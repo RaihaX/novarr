@@ -7,7 +7,8 @@
 #   deploy.sh --rollback --yes
 #
 # Safe to re-run: every step is idempotent. Order matters:
-#   DB backup (abort if it fails; site untouched) -> record rollback point ->
+#   DB backup, only when the new code has migrations or some are pending
+#   (abort if it fails; site untouched) -> record rollback point ->
 #   maintenance mode -> pull (fast-forward only) -> deps/assets ->
 #   config:clear -> migrate -> clear + rebuild caches -> queue:restart ->
 #   ownership -> php-fpm reload -> up -> health probe.
@@ -48,17 +49,27 @@ CHANGED=0
 MODE=deploy
 MODE_LABEL=Deploy
 ASSUME_YES=0
+# auto: dump the database only when this deploy brings database migrations
+# (or some are still pending); always / never: --backup / --no-backup.
+BACKUP_MODE="${NOVARR_DEPLOY_BACKUP:-auto}"
 PREV_COMMIT=""
 LAST_BACKUP=""
 
 usage() {
     cat <<'USAGE'
-Usage: deploy.sh [--rollback [--yes]]
+Usage: deploy.sh [--backup | --no-backup] [--rollback [--yes]]
 
-  (no option)   Back up the database, then deploy the latest master.
-  --rollback    Return to the commit and database dump recorded by the last
-                deploy (storage/backups/last-deploy.state). Restores the
-                database: anything written since that dump is lost.
+  (no option)   Deploy the latest master. The database is backed up first
+                only when the new code has database migrations (or some are
+                still pending): a code-only deploy is undone by its code.
+                The nightly backup runs either way.
+  --backup      Back up the database whatever the new code holds.
+  --no-backup   Never back up (a deploy with migrations then cannot restore
+                the database on --rollback).
+  --rollback    Return to the commit (and the database dump, when that
+                deploy took one) recorded by the last deploy
+                (storage/backups/last-deploy.state). With a dump the database
+                is restored: anything written since is lost.
   --yes, -y     Do not ask for confirmation (--rollback only).
   --help, -h    Show this help.
 USAGE
@@ -68,6 +79,8 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --rollback) MODE=rollback; MODE_LABEL=Rollback ;;
         --yes|-y) ASSUME_YES=1 ;;
+        --backup) BACKUP_MODE=always ;;
+        --no-backup) BACKUP_MODE=never ;;
         --help|-h) usage; rm -f -- "$SCRIPT_COPY"; exit 0 ;;
         *) echo "!! Unknown option: $1" >&2; usage >&2; rm -f -- "$SCRIPT_COPY"; exit 2 ;;
     esac
@@ -311,6 +324,29 @@ fpm_units() {
         | awk '{print $1}' | xargs echo || true
 }
 
+# Whether this deploy backs up the database: --backup / --no-backup, else
+# only when the commits about to be pulled touch database/migrations or the
+# server has migrations not run yet. Anything unknown (no fetch, no upstream)
+# counts as yes.
+needs_backup() {
+    case "$BACKUP_MODE" in
+        always) return 0 ;;
+        never) return 1 ;;
+    esac
+    local upstream
+    git fetch --quiet || return 0
+    upstream="$(git rev-parse --verify --quiet '@{u}')" || return 0
+    if [[ -n "$(git diff --name-only HEAD "$upstream" -- database/migrations)" ]]; then
+        echo "    The new code has database migrations"
+        return 0
+    fi
+    if php artisan migrate:status --pending 2>/dev/null | grep -q 'Pending'; then
+        echo "    Migrations are pending"
+        return 0
+    fi
+    return 1
+}
+
 # The rollback point: plain key=value lines, parsed (never sourced: storage/
 # is www-data's, and this script runs as root).
 # write_state writes this run's point to $PENDING_STATE_FILE (or the file
@@ -356,7 +392,8 @@ read_state() {
         echo "!! $STATE_FILE has no usable PREV_COMMIT" >&2
         return 1
     fi
-    if [[ "${LAST_BACKUP%/*}" != "$BACKUP_DIR" || "${LAST_BACKUP##*/}" != novarr-*.sql.gz || ! -f "$LAST_BACKUP" ]]; then
+    # No dump: that deploy had no migrations, the database is left alone.
+    if [[ -n "$LAST_BACKUP" ]] && [[ "${LAST_BACKUP%/*}" != "$BACKUP_DIR" || "${LAST_BACKUP##*/}" != novarr-*.sql.gz || ! -f "$LAST_BACKUP" ]]; then
         echo "!! The backup named in $STATE_FILE ('$LAST_BACKUP') is missing" >&2
         return 1
     fi
@@ -501,8 +538,12 @@ if [[ $MODE == rollback ]]; then
 
     echo "==> Rollback point (deploy started ${STATE_STARTED_AT:-at an unknown time}):"
     echo "    code:     $(git log -1 --format='%h %s' "$PREV_COMMIT")  (now at $(git rev-parse --short HEAD))"
-    echo "    database: $LAST_BACKUP"
-    echo "    The database is REPLACED by that dump: everything written since is lost."
+    if [[ -n "$LAST_BACKUP" ]]; then
+        echo "    database: $LAST_BACKUP"
+        echo "    The database is REPLACED by that dump: everything written since is lost."
+    else
+        echo "    database: left as it is (that deploy had no database migrations)"
+    fi
     if [[ $ASSUME_YES -ne 1 ]]; then
         if [[ ! -t 0 ]]; then
             echo "!! Not a terminal: pass --yes to roll back without asking." >&2
@@ -529,8 +570,12 @@ if [[ $MODE == rollback ]]; then
         echo "!! Could not read DB_* from .env" >&2
         exit 1
     fi
-    echo "==> Restoring the database from $LAST_BACKUP"
-    restore_database "$LAST_BACKUP"
+    if [[ -n "$LAST_BACKUP" ]]; then
+        echo "==> Restoring the database from $LAST_BACKUP"
+        restore_database "$LAST_BACKUP"
+    else
+        echo "==> Database left as it is (no dump: no migrations in that deploy)"
+    fi
 
     rebuild_caches
     finish_release
@@ -542,14 +587,18 @@ if [[ $MODE == rollback ]]; then
     exit 0
 fi
 
-echo "==> Backing up the database"
 if ! load_db_env; then
     echo "!! Could not read DB_* from .env — refusing to deploy. Nothing was changed." >&2
     exit 1
 fi
-if ! backup_database; then
-    echo "!! Database backup failed — refusing to deploy. Nothing was changed." >&2
-    exit 1
+if needs_backup; then
+    echo "==> Backing up the database"
+    if ! backup_database; then
+        echo "!! Database backup failed — refusing to deploy. Nothing was changed." >&2
+        exit 1
+    fi
+else
+    echo "==> No database changes in this deploy: no backup (the nightly backup still runs; --backup forces one)"
 fi
 
 # Rollback point, recorded before anything changes (pending until the pull

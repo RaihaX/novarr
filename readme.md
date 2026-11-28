@@ -898,8 +898,8 @@ Unraid: [UNRAID_DEPLOYMENT.md](UNRAID_DEPLOYMENT.md).
 On a plain Linux box the repo's `deploy.sh` is the whole release process. It:
 
 1. re-executes itself from a temp copy (so the pull can't change the running script);
-2. **dumps the database** into `storage/backups/` (five copies kept, written through a private credentials file and verified with `gzip -t`) and refuses to continue if the dump fails — nothing has changed yet;
-3. records the current commit and that dump in `storage/backups/last-deploy.state` (the rollback point);
+2. **dumps the database** into `storage/backups/` (five copies kept, written through a private credentials file and verified with `gzip -t`) and refuses to continue if the dump fails — nothing has changed yet. Only when the commits about to be pulled touch `database/migrations` or migrations are pending: a code-only deploy skips the dump (about 10 minutes on a large library) and is undone by its code alone; the nightly backup runs either way. `--backup` always dumps, `--no-backup` never does (or `NOVARR_DEPLOY_BACKUP=always|never|auto`);
+3. records the current commit and that dump (if any) in `storage/backups/last-deploy.state` (the rollback point);
 4. enters maintenance mode, printing a bypass secret;
 5. pulls with `--ff-only`, installs dependencies (`composer install --no-dev`, `yarn install --frozen-lockfile`), builds assets;
 6. migrates from a cleared config, then clears and rebuilds the config/route/view caches one by one, without touching the application cache (so scheduler locks survive);
@@ -913,7 +913,7 @@ On a plain Linux box the repo's `deploy.sh` is the whole release process. It:
 /var/www/novarr/deploy.sh --rollback --yes    # no prompt
 ```
 
-`--rollback` resets the code to the recorded commit, reinstalls dependencies, rebuilds assets, **replaces the database with the recorded dump** (anything written since is lost; tables are dropped first with `db:wipe`), rebuilds caches, brings the site up and probes it. It works after a failed deploy and after a successful one, once per deploy. The next `deploy.sh` run pulls `master` again, so fix forward before re-deploying.
+`--rollback` resets the code to the recorded commit, reinstalls dependencies, rebuilds assets, **replaces the database with the recorded dump** when that deploy took one (anything written since is lost; tables are dropped first with `db:wipe`; a code-only deploy leaves the database alone), rebuilds caches, brings the site up and probes it. It works after a failed deploy and after a successful one, once per deploy. The next `deploy.sh` run pulls `master` again, so fix forward before re-deploying.
 
 The script needs `mysqldump`/`mariadb-dump` and the `mariadb`/`mysql` client (`apt install mariadb-client`), plus `curl` for the health probe. Put immutable caching on `/build/assets/` and `no-cache` on `/sw.js` and `/build/manifest.json` in your nginx site (see `docker/nginx/nginx.conf` for the blocks).
 
