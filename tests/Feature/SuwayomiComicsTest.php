@@ -43,6 +43,9 @@ class SuwayomiComicsTest extends GoldenTestCase
     /** Manga id => its Suwayomi source name (QUERY_MANGA_SOURCE). */
     private array $mangaSources = [];
 
+    /** Manga ids whose first page is a web page, not an image (a broken comic site). */
+    private array $brokenPages = [];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -57,6 +60,11 @@ class SuwayomiComicsTest extends GoldenTestCase
             'novarr.suwayomi.comic_auto_add' => true,
             'novarr.comicvine.api_key' => null,
         ]);
+        $this->fakeServer();
+    }
+
+    private function fakeServer(): void
+    {
         $sources = json_encode(['data' => ['sources' => ['nodes' => [
             ['id' => self::MANGAPILL, 'name' => 'MangaPill', 'lang' => 'en', 'isNsfw' => false, 'supportsLatest' => true],
             ['id' => self::RCO, 'name' => 'Read Comics Online', 'lang' => 'en', 'isNsfw' => false, 'supportsLatest' => true],
@@ -74,9 +82,27 @@ class SuwayomiComicsTest extends GoldenTestCase
                 SuwayomiSource::QUERY_MANGA_SOURCE => isset($this->mangaSources[$v['id']])
                     ? json_encode(['data' => ['manga' => ['sourceId' => '1', 'source' => ['name' => $this->mangaSources[$v['id']]]]]])
                     : 'suwayomi/error.json',
+                // The page check (SuwayomiSource::firstPageIsImage): issue 1, its first page.
+                SuwayomiSource::MUTATION_FETCH_CHAPTERS => json_encode(['data' => ['fetchChapters' => ['chapters' => [
+                    ['id' => $v['input']['mangaId'] * 1000 + 1, 'name' => 'Issue #1', 'chapterNumber' => 1, 'sourceOrder' => 1, 'scanlator' => null, 'uploadDate' => '0'],
+                ]]]]),
+                SuwayomiSource::MUTATION_FETCH_PAGES => json_encode(['data' => ['fetchChapterPages' => ['pages' => [
+                    '/api/v1/manga/' . intdiv($v['input']['chapterId'], 1000) . '/chapter/1/page/0',
+                ]]]]),
                 default => null,
             };
-        }]);
+        }], $this->pageRoutes());
+    }
+
+    /** Pages: an image, or the site's home page for a series in brokenPages. */
+    private function pageRoutes(): array
+    {
+        $routes = [self::BASE . '/api/v1/manga/' => 'mangadex/page.png'];
+        foreach ($this->brokenPages as $mangaId) {
+            $routes[self::BASE . "/api/v1/manga/{$mangaId}/"] = '<!doctype html><html><body>Read Comics Online | Free Comics</body></html>';
+        }
+
+        return $routes;
     }
 
     private function comicRequest(string $title, array $candidates = []): NovelRequest
@@ -84,7 +110,7 @@ class SuwayomiComicsTest extends GoldenTestCase
         $this->enableSignIn();
 
         return NovelRequest::create([
-            'user_id' => $this->makeReader()->id, 'medium' => Novel::MEDIUM_COMIC, 'title' => $title,
+            'user_id' => (\App\User::where('username', 'sam')->first() ?? $this->makeReader())->id, 'medium' => Novel::MEDIUM_COMIC, 'title' => $title,
             'normalized_title' => mb_strtolower($title), 'status' => NovelRequest::STATUS_PENDING, 'candidates' => $candidates,
         ]);
     }
@@ -160,6 +186,35 @@ class SuwayomiComicsTest extends GoldenTestCase
         );
         $this->assertSame((int) $this->owner()->id, (int) $request->decided_by);
         Bus::assertDispatched(RunNovelCommand::class, fn($job) => str_contains(json_encode($job), 'novel:metadata'));
+    }
+
+    public function test_a_site_whose_pages_do_not_download_is_passed_over(): void
+    {
+        // Comic Vine says 2024; Read Comics Online's run confirms it but its images are gone.
+        $this->searches = [
+            self::RCO_LOL => [[7166, 'Absolute Batman']],
+            self::RCO => [[8001, 'Absolute Batman (2024-)']],
+        ];
+        $this->brokenPages = [8001];
+        $this->fakeServer();
+        $this->mangaSources = [7166 => 'ReadComicsOnline.lol'];
+        $request = $this->comicRequest('Absolute Batman', [
+            ['source' => ComicCatalogueSource::KEY, 'source_name' => 'Comic Vine', 'url' => 'https://comicvine.gamespot.com/x/4050-1/', 'title' => 'Absolute Batman', 'status' => '2024'],
+        ]);
+
+        $outcome = app(Requests::class)->findComic($request);
+
+        $this->assertSame(self::BASE . '/manga/7166', $outcome['novel']->translator_url, 'the next eligible site');
+        $this->assertSame(Novel::MEDIUM_COMIC, $outcome['novel']->medium);
+
+        // Every eligible site broken: nothing added, the matches wait for the owner.
+        $this->brokenPages = [9001];
+        $this->fakeServer();
+        $this->searches = [self::RCO => [[9001, 'Saga (2012-)']]];
+        $saga = $this->comicRequest('Saga');
+        $this->assertNull(app(Requests::class)->findComic($saga));
+        $this->assertTrue($saga->fresh()->isPending());
+        $this->assertSame(['Saga (2012-)'], array_column($saga->fresh()->candidateList(), 'title'));
     }
 
     public function test_several_runs_without_a_year_are_left_to_the_owner(): void

@@ -103,7 +103,40 @@ class SuwayomiComicFinder
             }
         }
 
-        return ['matches' => $matches, 'pick' => self::pick($matches, $wantedYear)];
+        // The first eligible match whose pages really download (a site may
+        // list issues whose images are gone): the next one otherwise.
+        $pick = null;
+        foreach (self::eligible($matches, $wantedYear) as $match) {
+            $mangaId = SuwayomiSource::mangaId($match['url']);
+            if ($mangaId === null || (new SuwayomiSource())->firstPageIsImage($mangaId) !== false) {
+                $pick = $match;
+                break;
+            }
+            \Illuminate\Support\Facades\Log::info("Comic finder: {$match['source_name']} lists \"{$match['title']}\" but its pages do not download; trying the next source");
+        }
+
+        return ['matches' => $matches, 'pick' => $pick];
+    }
+
+    /**
+     * The matches that may be added, best first: with a wanted year, that
+     * year's runs, then undated ones; without, all of them when they are one
+     * run (one year, or none named), else none (the owner decides). Pure.
+     */
+    public static function eligible(array $matches, ?int $wantedYear): array
+    {
+        if ($matches === []) {
+            return [];
+        }
+        if ($wantedYear !== null) {
+            $exact = array_values(array_filter($matches, fn($m) => $m['year'] === $wantedYear));
+            $undated = array_values(array_filter($matches, fn($m) => $m['year'] === null));
+
+            return array_merge($exact, $undated);
+        }
+        $years = array_unique(array_filter(array_column($matches, 'year'), fn($y) => $y !== null));
+
+        return count($years) <= 1 ? array_values($matches) : [];
     }
 
     /**
@@ -113,20 +146,6 @@ class SuwayomiComicFinder
      */
     public static function pick(array $matches, ?int $wantedYear): ?array
     {
-        if ($matches === []) {
-            return null;
-        }
-        if ($wantedYear !== null) {
-            foreach ($matches as $match) {
-                if ($match['year'] === $wantedYear) {
-                    return $match;
-                }
-            }
-
-            return $matches[0];
-        }
-        $years = array_unique(array_filter(array_column($matches, 'year'), fn($y) => $y !== null));
-
-        return count($years) <= 1 ? $matches[0] : null;
+        return self::eligible($matches, $wantedYear)[0] ?? null;
     }
 }

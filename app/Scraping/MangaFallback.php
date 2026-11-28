@@ -23,8 +23,10 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * Automatic fallback source for manga chapters their own source keeps
- * failing on (`php artisan manga:fill-missing`, hourly). Manga only: two
- * translations of a text novel cannot be matched safely by chapter number.
+ * failing on (`php artisan manga:fill-missing`, hourly). Manga and comics
+ * (an issue from another of the Suwayomi comic sources, the run told apart by
+ * the years in the site's title: comicTitle(), comicYearsAgree()); never a
+ * text novel: two translations cannot be matched safely by chapter number.
  *
  * 1. Qualifying chapters (qualifyingQuery()): a manga's chapters that are
  *    pending, not blacklisted, not deleted, of a series that is not paused,
@@ -141,6 +143,11 @@ class MangaFallback
     /** series URL => TOC rows (null = could not be had), for this run. */
     private array $tocs = [];
 
+    /** The series being worked on: its medium (the alternates' chapter lists) and, for a comic, its run's start year. */
+    private string $medium = Novel::MEDIUM_MANGA;
+
+    private ?int $comicYear = null;
+
     /** lane => unix time the next chapter may start. */
     private array $nextAllowedAt = [];
 
@@ -195,7 +202,8 @@ class MangaFallback
         $parked = (int) ($novel->source_fail_streak ?? 0) > 0;
 
         $query = NovelChapter::query()->where('novel_id', $novel->id);
-        if (!$novel->isManga() || $novel->paused_at !== null) {
+        // Manga, and comics (1.x: an issue from another comic source).
+        if (!$novel->hasPages() || $novel->paused_at !== null) {
             return $query->whereRaw('1 = 0');
         }
 
@@ -236,7 +244,7 @@ class MangaFallback
             return collect();
         }
 
-        return Novel::query()->manga()->whereNull('paused_at')->whereIn('id', $ids)->orderBy('id')->get()
+        return Novel::query()->paged()->whereNull('paused_at')->whereIn('id', $ids)->orderBy('id')->get()
             ->filter(fn(Novel $novel) => self::qualifyingQuery($novel)->exists())
             ->values();
     }
@@ -266,6 +274,27 @@ class MangaFallback
      * every "the" dropped, single spaces. Colour tags stay ("(Colored)" is
      * another set of pages). Pure.
      */
+    /**
+     * A comic site's title as the series: the run's years and edition
+     * brackets dropped ("Secret Wars (2015)", "Angel (1999)"), and a trailing
+     * "Comic(s)" some sites add ("Secret Wars Comic"). The years are compared
+     * apart (comicYearsAgree()). Pure.
+     */
+    public static function comicTitle(string $title): string
+    {
+        $title = preg_replace('/\((?:[^()]*\b(?:19|20)\d{2}\b[^()]*)\)|\[[^\]]*\]/u', ' ', $title) ?? $title;
+
+        return trim(preg_replace('/\s+comics?\s*$/iu', '', trim($title)) ?? $title);
+    }
+
+    /** Two comic titles name the same run: no year on one of them, or the same start year. Pure. */
+    public static function comicYearsAgree(?int $wanted, string $title): bool
+    {
+        $year = \App\Comics\SuwayomiComicFinder::year($title);
+
+        return $wanted === null || $year === null || $wanted === $year;
+    }
+
     public static function normalizeTitle(string $title): string
     {
         $title = html_entity_decode(trim($title), ENT_QUOTES | ENT_HTML5, 'UTF-8');
@@ -282,11 +311,11 @@ class MangaFallback
     }
 
     /** Normalised keys of titles ('' dropped). Pure. */
-    public static function titleKeys(array $titles): array
+    public static function titleKeys(array $titles, bool $comic = false): array
     {
         $keys = [];
         foreach ($titles as $title) {
-            $key = is_scalar($title) ? self::normalizeTitle((string) $title) : '';
+            $key = is_scalar($title) ? self::normalizeTitle($comic ? self::comicTitle((string) $title) : (string) $title) : '';
             if ($key !== '') {
                 $keys[$key] = true;
             }
@@ -305,7 +334,7 @@ class MangaFallback
      * $wanted are the series' normalised titles. A colored edition matches
      * only a colored series. Pure.
      */
-    public static function matchesTitles(array $item, array $wanted, bool $seriesColored): bool
+    public static function matchesTitles(array $item, array $wanted, bool $seriesColored, bool $comic = false, ?int $year = null): bool
     {
         $name = (string) ($item['name'] ?? '');
         if (!$seriesColored && self::isColored($name)) {
@@ -316,7 +345,10 @@ class MangaFallback
             if (!$seriesColored && self::isColored((string) $title)) {
                 continue;
             }
-            $key = self::normalizeTitle((string) $title);
+            if ($comic && !self::comicYearsAgree($year, (string) $title)) {
+                continue; // another run of the same name
+            }
+            $key = self::normalizeTitle($comic ? self::comicTitle((string) $title) : (string) $title);
             if ($key !== '' && in_array($key, $wanted, true)) {
                 return true;
             }
@@ -381,6 +413,8 @@ class MangaFallback
     private function processNovel(Novel $novel, bool $refresh): array
     {
         $stats = ['filled' => 0, 'failed' => 0, 'searched' => 0, 'planned' => 0, 'set_aside' => 0];
+        $this->medium = $novel->isComic() ? Novel::MEDIUM_COMIC : Novel::MEDIUM_MANGA;
+        $this->comicYear = null;
         $stuck = self::qualifyingQuery($novel)->count();
         $this->note("{$novel->name}: {$stuck} chapter(s) its source keeps failing on.");
 
@@ -829,16 +863,16 @@ class MangaFallback
     {
         $url = $alternate->series_url;
         if (!array_key_exists($url, $this->tocs)) {
-            $this->tocs[$url] = $this->fetchToc($source, $url, $alternate->title);
+            $this->tocs[$url] = $this->fetchToc($source, $url, $alternate->title, $this->medium);
         }
 
         return $this->tocs[$url];
     }
 
-    private function fetchToc(Source $source, string $url, string $title): ?array
+    private function fetchToc(Source $source, string $url, string $title, string $medium = Novel::MEDIUM_MANGA): ?array
     {
         $probe = new Novel();
-        $probe->forceFill(['name' => $title, 'translator_url' => $url, 'medium' => Novel::MEDIUM_MANGA]);
+        $probe->forceFill(['name' => $title, 'translator_url' => $url, 'medium' => $medium]);
         try {
             $rows = $source->tableOfContents($probe);
         } catch (\Throwable $e) {
@@ -922,7 +956,8 @@ class MangaFallback
         }
 
         $wantedTitles = self::wantedTitles($novel, (array) ($state->source_titles ?? []));
-        $wanted = self::titleKeys($wantedTitles);
+        $wanted = self::titleKeys($wantedTitles, $novel->isComic());
+        $this->comicYear = $novel->isComic() ? self::comicYear($novel, $wantedTitles) : null;
         $colored = self::isColored(implode(' ', $wantedTitles));
         $queries = self::searchQueries($novel, (array) ($state->source_titles ?? []));
         $ownCount = NovelChapter::where('novel_id', $novel->id)->count();
@@ -1058,7 +1093,7 @@ class MangaFallback
                 if ($url === '' || isset($hits[$url]) || self::isOwnSeries($novel, $source, $url)) {
                     continue;
                 }
-                if (self::matchesTitles($item, $wanted, $colored)) {
+                if (self::matchesTitles($item, $wanted, $colored, $novel->isComic(), $this->comicYear)) {
                     $hits[$url] = (string) ($item['name'] ?? '');
                 }
             }
@@ -1074,7 +1109,7 @@ class MangaFallback
         $best = null;
         $tocSource = SourceResolver::forUrl((string) array_key_first($hits));
         foreach (array_slice($hits, 0, self::MAX_EXACT_TOCS, true) as $url => $title) {
-            $rows = $this->tocs[$url] ??= $this->fetchToc($tocSource, $url, $title);
+            $rows = $this->tocs[$url] ??= $this->fetchToc($tocSource, $url, $title, $this->medium);
             if ($rows === null) {
                 continue;
             }
@@ -1113,8 +1148,11 @@ class MangaFallback
     protected function searchSources(Novel $novel): array
     {
         $own = SourceHealth::keyForNovel($novel);
-        // Every installed source, not the reader search's first max_sources_per_search.
-        $sources = app(RequestSearch::class)->sources(app(Discover::class), Novel::MEDIUM_MANGA, all: true);
+        // A comic: the Suwayomi comic sources (not the catalogue, which has no pages).
+        $sources = $novel->isComic()
+            ? RequestSearch::suwayomiComicSources(app(Discover::class))
+            // Every installed source, not the reader search's first max_sources_per_search.
+            : app(RequestSearch::class)->sources(app(Discover::class), Novel::MEDIUM_MANGA, all: true);
 
         return array_filter($sources, fn(Source $s, string $key) => $key !== $own, ARRAY_FILTER_USE_BOTH);
     }
@@ -1130,6 +1168,9 @@ class MangaFallback
     {
         $own = SourceHealth::keyForNovel($novel);
         $result = [];
+        if ($novel->isComic()) {
+            return [];
+        }
         foreach (app(RequestSearch::class)->standIns(app(Discover::class), Novel::MEDIUM_MANGA) as $winner => $members) {
             unset($members[$own]);
             if ($members !== []) {
@@ -1175,6 +1216,10 @@ class MangaFallback
     {
         $queries = [];
         foreach (array_merge([(string) $novel->name], array_slice($sourceTitles, 0, 1)) as $title) {
+            // Comic sites search on words: the run's years would only narrow it wrongly.
+            if ($novel->isComic()) {
+                $title = self::comicTitle($title);
+            }
             $key = self::normalizeTitle($title);
             if ($key !== '' && !isset($queries[$key])) {
                 $queries[$key] = trim($title);
@@ -1182,6 +1227,21 @@ class MangaFallback
         }
 
         return array_values($queries);
+    }
+
+    /** A comic series' start year: its own, else one its titles name ("Angel (1999)"). */
+    public static function comicYear(Novel $novel, array $titles): ?int
+    {
+        if ((int) ($novel->start_year ?? 0) > 0) {
+            return (int) $novel->start_year;
+        }
+        foreach ($titles as $title) {
+            if (($year = \App\Comics\SuwayomiComicFinder::year((string) $title)) !== null) {
+                return $year;
+            }
+        }
+
+        return null;
     }
 
     /** "Weeb Central", "MangaDex" (a Discover label's medium suffix dropped). */
@@ -1423,7 +1483,7 @@ class MangaFallback
             ->groupBy('novel_id')
             ->pluck('n', 'novel_id')
             ->all();
-        $manga = Novel::whereIn('id', $novelIds)->manga()->get()->keyBy('id');
+        $manga = Novel::whereIn('id', $novelIds)->paged()->get()->keyBy('id');
 
         $notes = [];
         foreach ($novelIds as $id) {

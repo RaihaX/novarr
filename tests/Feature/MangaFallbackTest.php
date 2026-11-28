@@ -437,6 +437,41 @@ class MangaFallbackTest extends TestCase
         $this->assertSame('MangaPill', NovelChapter::where('novel_id', $novel->id)->where('chapter', '45.5')->value('filled_from'));
     }
 
+    public function testAComicIssueIsFilledFromAnotherComicSourceOfTheSameRun(): void
+    {
+        // MangaPill plays a Suwayomi comic source here.
+        config(['novarr.suwayomi.comic_sources' => ['MangaPill']]);
+        $novel = $this->series('Angel (1999)');
+        $novel->forceFill(['medium' => 'comic'])->save();
+        $this->stuck($novel, 1);
+        $this->server['search'] = [self::PILL => [[41, 'Angel (2011)'], [42, 'Angel Comic']]];
+        $this->server['chapters'] = [41 => [[1, 1]], 42 => [[1, 1]]];
+
+        $stats = $this->fill();
+
+        $this->assertSame(1, $stats['searched'], 'only the comic sources');
+        $this->assertSame(0, $this->searchesOf(self::WEEB));
+        $this->assertSame(1, $stats['filled']);
+        $alternate = MangaAlternate::where('novel_id', $novel->id)->sole();
+        $this->assertSame(self::BASE . '/manga/42', $alternate->series_url, 'the 2011 run is another comic');
+        $this->assertSame('MangaPill', NovelChapter::where('novel_id', $novel->id)->where('chapter', 1)->value('filled_from'));
+    }
+
+    public function testComicTitlesAndYearsArePure(): void
+    {
+        $this->assertSame('Secret Wars', MangaFallback::comicTitle('Secret Wars Comic'));
+        $this->assertSame('Secret Wars', MangaFallback::comicTitle('Secret Wars (2015)'));
+        $this->assertSame('Batman 2099', MangaFallback::comicTitle('Batman 2099'));
+        $this->assertTrue(MangaFallback::comicYearsAgree(1999, 'Angel Comic'));
+        $this->assertTrue(MangaFallback::comicYearsAgree(1999, 'Angel (1999-2001)'));
+        $this->assertFalse(MangaFallback::comicYearsAgree(1999, 'Angel (2011)'));
+        $this->assertTrue(MangaFallback::comicYearsAgree(null, 'Angel (2011)'));
+        $wanted = MangaFallback::titleKeys(['Secret Wars (2015)'], true);
+        $this->assertTrue(MangaFallback::matchesTitles(['name' => 'Secret Wars Comic'], $wanted, false, true, 2015));
+        $this->assertFalse(MangaFallback::matchesTitles(['name' => 'Secret Wars (1984)'], $wanted, false, true, 2015));
+        $this->assertFalse(MangaFallback::matchesTitles(['name' => 'Secret Wars Comic'], MangaFallback::titleKeys(['Secret Wars (2015)']), false), 'manga matching unchanged');
+    }
+
     public function testFamilyStandInsArePure(): void
     {
         $names = ['a' => 'Mangakakalot', 'b' => 'MangaPill', 'c' => 'Manganato', 'd' => 'Mangabat', 'e' => 'MangaFox'];

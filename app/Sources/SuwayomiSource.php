@@ -210,6 +210,48 @@ class SuwayomiSource extends AbstractSource implements ExpandsDiscover, PagedDis
         ), fn($n) => $n !== ''));
     }
 
+    /**
+     * Does the series' first chapter's first page download as a real image?
+     * True / false, or null when the server could not be asked (no answer to
+     * the chapter or page list). Some comic sites list issues whose images
+     * are gone or lead to their home page: such a series is not picked
+     * (App\Comics\SuwayomiComicFinder).
+     */
+    public function firstPageIsImage(int $mangaId): ?bool
+    {
+        $data = $this->graphql(self::MUTATION_FETCH_CHAPTERS, ['input' => ['mangaId' => $mangaId]]);
+        $chapters = $data['fetchChapters']['chapters'] ?? null;
+        if (!is_array($chapters)) {
+            return null;
+        }
+        $chapters = array_values(array_filter($chapters, fn($c) => is_array($c) && is_numeric($c['id'] ?? null)));
+        if ($chapters === []) {
+            return false;
+        }
+        usort($chapters, fn($a, $b) => ((int) ($a['sourceOrder'] ?? 0)) <=> ((int) ($b['sourceOrder'] ?? 0)));
+
+        $pages = $this->graphql(self::MUTATION_FETCH_PAGES, ['input' => ['chapterId' => (int) $chapters[0]['id']]]);
+        $list = $pages['fetchChapterPages']['pages'] ?? null;
+        if (!is_array($list)) {
+            return null;
+        }
+        $url = $list === [] ? null : self::absolute((string) $list[0]);
+        if ($url === null) {
+            return false;
+        }
+
+        $tmp = tempnam(sys_get_temp_dir(), 'novarr-page-');
+        try {
+            $ok = app(Fetcher::class)->download($url, $tmp, [], 30 * 1024 * 1024);
+
+            return $ok && @getimagesize($tmp) !== false;
+        } catch (\Throwable $e) {
+            return null;
+        } finally {
+            @unlink($tmp);
+        }
+    }
+
     /** Is this Suwayomi source name a comic source? Case-insensitive. Pure but for config. */
     public static function isComicSource(?string $name): bool
     {
