@@ -283,7 +283,7 @@ class RequestSearch
      *
      * @return array<string, Source>
      */
-    public function sources(Discover $discover, string $medium): array
+    public function sources(Discover $discover, string $medium, bool $all = false): array
     {
         // Books: the catalogues (Google Books + Open Library), not a site to scrape.
         if ($medium === \App\Novel::MEDIUM_BOOK) {
@@ -306,7 +306,11 @@ class RequestSearch
             (array) config('novarr.requests.source_name_preference', []),
             (array) config('novarr.requests.source_families', []),
         );
-        $ordered = array_slice($ordered, 0, max(1, (int) config('novarr.requests.max_sources_per_search', 15)));
+        // A reader waits on a search: at most max_sources_per_search. The
+        // manga gap filler ($all) walks every source over its cycle instead.
+        if (!$all) {
+            $ordered = array_slice($ordered, 0, max(1, (int) config('novarr.requests.max_sources_per_search', 15)));
+        }
 
         $result = [];
         foreach ($ordered as $key) {

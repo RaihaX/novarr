@@ -1113,7 +1113,8 @@ class MangaFallback
     protected function searchSources(Novel $novel): array
     {
         $own = SourceHealth::keyForNovel($novel);
-        $sources = app(RequestSearch::class)->sources(app(Discover::class), Novel::MEDIUM_MANGA);
+        // Every installed source, not the reader search's first max_sources_per_search.
+        $sources = app(RequestSearch::class)->sources(app(Discover::class), Novel::MEDIUM_MANGA, all: true);
 
         return array_filter($sources, fn(Source $s, string $key) => $key !== $own, ARRAY_FILTER_USE_BOTH);
     }

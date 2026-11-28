@@ -421,6 +421,22 @@ class MangaFallbackTest extends TestCase
         $this->assertSame(['suwayomi:' . self::WEEB], MangaAlternate::where('novel_id', $novel->id)->pluck('source_key')->all());
     }
 
+    public function testEverySourceIsSearchedNotOnlyTheReaderSearchsFirstFew(): void
+    {
+        // The reader search asks 2 sources; MangaPill (last in preference) has the series.
+        config(['novarr.requests.max_sources_per_search' => 2]);
+        $novel = $this->series('Stone Ocean');
+        $this->stuck($novel, 45.5);
+        $this->server['search'] = [self::PILL => [[41, 'Stone Ocean']]];
+        $this->server['chapters'] = [41 => [[45.5, 455]]];
+
+        $stats = $this->fill();
+
+        $this->assertSame(4, $stats['searched'], 'MangaDex, Weeb Central, MangaFox and MangaPill');
+        $this->assertSame(1, $stats['filled']);
+        $this->assertSame('MangaPill', NovelChapter::where('novel_id', $novel->id)->where('chapter', '45.5')->value('filled_from'));
+    }
+
     public function testFamilyStandInsArePure(): void
     {
         $names = ['a' => 'Mangakakalot', 'b' => 'MangaPill', 'c' => 'Manganato', 'd' => 'Mangabat', 'e' => 'MangaFox'];
