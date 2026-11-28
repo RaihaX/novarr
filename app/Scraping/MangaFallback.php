@@ -1215,11 +1215,14 @@ class MangaFallback
     public static function searchQueries(Novel $novel, array $sourceTitles): array
     {
         $queries = [];
-        foreach (array_merge([(string) $novel->name], array_slice($sourceTitles, 0, 1)) as $title) {
-            // Comic sites search on words: the run's years would only narrow it wrongly.
-            if ($novel->isComic()) {
-                $title = self::comicTitle($title);
-            }
+        $titles = array_merge([(string) $novel->name], array_slice($sourceTitles, 0, 1));
+        if ($novel->isComic()) {
+            // Comic sites: the title without the run's years (some sites
+            // drop them), then with them ("Angel (1999)"): a short name alone
+            // can leave the run off the first page of hits.
+            $titles = array_merge(array_map([self::class, 'comicTitle'], $titles), $titles);
+        }
+        foreach ($titles as $title) {
             $key = self::normalizeTitle($title);
             if ($key !== '' && !isset($queries[$key])) {
                 $queries[$key] = trim($title);

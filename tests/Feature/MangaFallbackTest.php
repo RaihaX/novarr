@@ -470,6 +470,13 @@ class MangaFallbackTest extends TestCase
         $this->assertTrue(MangaFallback::matchesTitles(['name' => 'Secret Wars Comic'], $wanted, false, true, 2015));
         $this->assertFalse(MangaFallback::matchesTitles(['name' => 'Secret Wars (1984)'], $wanted, false, true, 2015));
         $this->assertFalse(MangaFallback::matchesTitles(['name' => 'Secret Wars Comic'], MangaFallback::titleKeys(['Secret Wars (2015)']), false), 'manga matching unchanged');
+
+        $comic = new Novel(['name' => 'Angel (1999)']);
+        $comic->medium = 'comic';
+        $this->assertSame(['Angel', 'Angel (1999)'], MangaFallback::searchQueries($comic, []), 'without the years, then with them');
+        $manga = new Novel(['name' => 'Angel (1999)']);
+        $manga->medium = 'manga';
+        $this->assertSame(['Angel (1999)'], MangaFallback::searchQueries($manga, []));
     }
 
     public function testFamilyStandInsArePure(): void
