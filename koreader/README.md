@@ -670,6 +670,12 @@ there too). To remove the plugin completely, delete `koreader/plugins/novarr.kop
 
 ## Troubleshooting
 
+- **Everything is slow after updating (1.12.0 to 1.15.0)**: with books, manga and comics
+  the library list can hold thousands of entries, and those versions read the whole saved
+  list again for every lookup of the book you have open (its name, cover, whether it is
+  a book). Update to 1.15.1 or later (Settings ▸ check for updates; restart KOReader if
+  the menus are too slow to reach, it then offers the update by itself): the list is read
+  once and kept in memory until the server sends a new one.
 - **"Couldn't reach the Novarr server"**: check the address and port (open it in a
   browser on your phone on the same Wi-Fi), that the server is running, and that the
   e-reader is connected to the same network. Away from home, add the server's second
