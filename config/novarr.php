@@ -738,7 +738,7 @@ return [
         'timeout' => (int) env('NOVARR_SUWAYOMI_TIMEOUT', 90),
         'comic_sources' => array_values(array_filter(array_map(
             'trim',
-            explode(',', (string) env('NOVARR_SUWAYOMI_COMIC_SOURCES', 'ReadComicsOnline.lol,Read Comics Online,ZipComic,XOXO Comics,ComicHubFree'))
+            explode(',', (string) env('NOVARR_SUWAYOMI_COMIC_SOURCES', 'ReadComicsOnline.lol,Read Comics Online,ZipComic,XOXO Comics,ComicHubFree,Digital Comic Museum'))
         ), fn($n) => $n !== '')),
         'comic_auto_add' => (bool) env('NOVARR_SUWAYOMI_COMIC_AUTO_ADD', true),
     ],
