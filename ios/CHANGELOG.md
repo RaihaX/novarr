@@ -7,6 +7,7 @@ from `project.yml`, then a short list in plain English for readers.
 
 Everything the Android app can do, now on iPhone and iPad.
 
+- The app icon is Novarr's own: indigo bars with the amber one for the chapter you're on, on the dark background, as on Android and the web.
 - Home is a summary of your categories, with new chapters underneath and your stats. Turn Continue, Favourites, Want to read and Reading & listening back on in Settings › Home, and choose the tab Novarr opens on.
 - Categories: make, rename, reorder and hide them from Home. Your Library has a tab for each category, plus Uncategorised.
 - Press and hold a series, then choose Select to pick several at once. You can add them to categories, mark them read or unread (with Undo), or download them for offline reading.
