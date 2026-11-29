@@ -166,6 +166,24 @@ class SourceHealthTest extends TestCase
         $this->assertSame('suwayomi:42', SourceHealth::keyForSource(new \App\Sources\SuwayomiSource('42')));
     }
 
+    public function test_a_chapter_left_on_another_site_is_recorded_against_that_site(): void
+    {
+        $group = Group::find(9001) ?? tap(new Group(), fn($g) => $g->forceFill(['id' => 9001, 'label' => 'G', 'url' => 'https://group.test'])->save());
+        // A series moved to NovelFire; chapters it does not list keep their NovelPing URLs.
+        $moved = Novel::create(['name' => 'Moved', 'status' => 0, 'group_id' => $group->id, 'no_of_chapters' => 1, 'translator_url' => 'https://novelfire.net/book/moved']);
+
+        $this->assertSame('novelfire', SourceHealth::keyForChapter($moved, 'https://novelfire.net/book/moved/chapter-1'));
+        $this->assertSame('novelfire', SourceHealth::keyForChapter($moved, 'https://www.novelfire.net/book/moved/chapter-2'), 'www. is the same site');
+        $this->assertSame('novelarrow', SourceHealth::keyForChapter($moved, 'https://novelping.com/chapter/moved/chapter-3'));
+        $this->assertSame('novelfire', SourceHealth::keyForChapter($moved, null), 'no URL: the series\' source');
+
+        // Suwayomi: every chapter is on the server's own address, so the series' lane.
+        config(['novarr.suwayomi.url' => 'http://192.168.1.37:4567']);
+        $manga = Novel::create(['name' => 'M', 'status' => 0, 'group_id' => $group->id, 'no_of_chapters' => 1, 'translator_url' => 'http://192.168.1.37:4567/manga/5']);
+        $manga->forceFill(['medium' => 'manga', 'source_ref' => '42'])->save();
+        $this->assertSame(SourceHealth::keyForNovel($manga), SourceHealth::keyForChapter($manga, 'http://192.168.1.37:4567/manga/5/chapter/1'));
+    }
+
     // ---- hook points ----------------------------------------------------------------
 
     /** A ChapterScraper whose fetch answers from $responder (no network, no sleeping). */

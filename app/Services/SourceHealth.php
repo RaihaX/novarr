@@ -186,6 +186,32 @@ class SourceHealth
     }
 
     /** The source key of an adapter instance (a Discover entry or a registered source). Never throws. */
+    /**
+     * The key a chapter download is recorded under: the series' source
+     * (keyForNovel()), unless the chapter's own URL is on another site, as a
+     * series moved to a new source keeps the chapters the new one does not
+     * list on the old one: those are fetched from, and counted against, the
+     * site their URL is on.
+     */
+    public static function keyForChapter(Novel $novel, ?string $chapterUrl): string
+    {
+        $novelKey = self::keyForNovel($novel);
+        try {
+            $chapterHost = AbstractSource::urlHost((string) $chapterUrl);
+            $novelHost = self::novelHost($novel);
+            $bare = fn(?string $h) => $h === null ? null : preg_replace('/^www\./', '', strtolower($h));
+            if ($chapterHost === null || $chapterHost === '' || $novelHost === null || $bare($chapterHost) === $bare($novelHost)) {
+                return $novelKey;
+            }
+            $probe = new Novel();
+            $probe->forceFill(['translator_url' => (string) $chapterUrl, 'medium' => $novel->medium, 'group_id' => $novel->group_id]);
+
+            return self::keyForNovel($probe);
+        } catch (\Throwable $e) {
+            return $novelKey;
+        }
+    }
+
     public static function keyForSource(Source $source): string
     {
         try {
