@@ -110,7 +110,7 @@ class ComicImporter
             if ($outcome['created']) {
                 $created[$novel->id] = true;
             }
-            $infos[$novel->id] ??= ['info' => $outcome['info'], 'first_page' => $outcome['first_page'], 'year' => $outcome['year']];
+            $infos[$novel->id] ??= ['info' => $outcome['info'], 'first_page' => $outcome['first_page'], 'year' => $outcome['year'], 'issue' => $outcome['issue'] ?? null];
             if ($outcome['chapter'] === null) {
                 $result['skipped'][] = ['name' => $unit['name'], 'reason' => $outcome['reason']];
             } else {
@@ -143,7 +143,8 @@ class ComicImporter
             try {
                 // What the reader asked for fills what the files leave out.
                 $asked = $request ?? self::waitingRequests($novel)->first();
-                $this->metadata->fill($novel, $infos[$id]['info'] ?? null, $infos[$id]['first_page'] ?? null, isset($created[$id]), $asked);
+                // The issue's own year and number tell Comic Vine's runs of the name apart.
+                $this->metadata->fill($novel, $infos[$id]['info'] ?? null, $infos[$id]['first_page'] ?? null, isset($created[$id]), $asked, false, $infos[$id]['issue'] ?? null);
             } catch (\Throwable $e) {
                 Log::warning("Comics: details of series {$id} not filled: " . $e->getMessage());
             }
@@ -196,7 +197,7 @@ class ComicImporter
                 $existing ??= $created ? null : self::downloadedRow($novel, $what);
                 if ($existing !== null) {
                     return ['novel' => $novel, 'created' => $created, 'chapter' => null, 'reason' => ComicLibrary::label($novel) . ' ' . $existing->label,
-                        'info' => $info, 'first_page' => null, 'year' => $what['year']];
+                        'info' => $info, 'first_page' => null, 'year' => $what['year'], 'issue' => self::issueHint($what)];
                 }
             }
 
@@ -209,10 +210,18 @@ class ComicImporter
             $first = ChapterPage::where('novel_chapter_id', $chapter->id)->orderBy('page')->value('path');
 
             return ['novel' => $novel, 'created' => $created, 'chapter' => $chapter, 'reason' => null, 'info' => $info,
-                'first_page' => $first !== null ? ChapterPage::disk()->path($first) : null, 'year' => $what['year'], 'filled' => $pending !== null];
+                'first_page' => $first !== null ? ChapterPage::disk()->path($first) : null, 'year' => $what['year'], 'issue' => self::issueHint($what), 'filled' => $pending !== null];
         } finally {
             File::deleteDirectory($work);
         }
+    }
+
+    /** A single issue's year and number (ComicMetadata::match()'s hint), or null for a volume / an undated file. */
+    private static function issueHint(array $what): ?array
+    {
+        return ($what['kind'] ?? null) === 'issue' && ($what['issue'] ?? null) !== null && ($what['year'] ?? null) !== null
+            ? ['year' => (int) $what['year'], 'number' => (float) $what['issue']]
+            : null;
     }
 
     /**

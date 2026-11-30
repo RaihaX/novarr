@@ -43,6 +43,9 @@ class ComicIssueFillTest extends TestCase
     /** What it answers to one query ("Angel 2000"), instead of $prowlarr. */
     private array $answers = [];
 
+    /** Comic Vine's series (search results); none by default. */
+    private array $comicVine = [];
+
     /** @var list<HttpRequest> */
     private array $sent = [];
 
@@ -84,7 +87,11 @@ class ComicIssueFillTest extends TestCase
                 return Http::response(['version' => '1.1', 'id' => $body['id'], 'result' => $body['method'] === 'append' ? 101 : []]);
             }
 
-            // Catalogues / Comic Vine: nothing.
+            if (str_starts_with($url, 'https://comicvine.gamespot.com/api/search/')) {
+                return Http::response(['status_code' => 1, 'error' => 'OK', 'results' => $this->comicVine]);
+            }
+
+            // Catalogues: nothing.
             return Http::response(['items' => [], 'docs' => []]);
         });
     }
@@ -227,6 +234,39 @@ class ComicIssueFillTest extends TestCase
         $this->assertSame(0, (int) $novel->scrape_failures, 'nothing stuck left: the failure state is settled');
         $this->assertNull($novel->last_scrape_issue);
         $this->assertSame(DownloadGrab::STATUS_IMPORTED, $grab->refresh()->status);
+    }
+
+    public function test_the_filled_issue_tells_comic_vines_runs_of_the_name_apart(): void
+    {
+        config(['novarr.comics.comicvine.api_key' => 'cv-key']);
+        $volume = fn(int $id, int $year, int $issues, string $publisher) => [
+            'id' => $id, 'name' => 'Secret Wars', 'start_year' => (string) $year, 'publisher' => ['name' => $publisher],
+            'count_of_issues' => $issues, 'site_detail_url' => "https://comicvine.gamespot.com/secret-wars/4050-{$id}/",
+        ];
+        // The longer run is the older one: "the most issues" alone picks the wrong series.
+        // And a foreign edition of the same year and length is listed before the original.
+        $this->comicVine = [$volume(84347, 2015, 9, 'Panini España'), $volume(51453, 1985, 80, 'Marvel UK'), $volume(81833, 2015, 9, 'Marvel')];
+
+        $wars = $this->series('Secret Wars'); // from a reader site: no start year
+        $zero = $this->issue($wars, 0);
+        $this->completedGrab($wars, 'Secret Wars 000 - FCBD (2015) (digital)');
+        $this->drop('Secret Wars 000 - FCBD (2015) (digital)/Secret Wars 000 - FCBD (2015) (digital).cbz', 'FAKE:3');
+        app(ComicInbox::class)->scan();
+
+        $this->assertSame(1, (int) $zero->refresh()->status);
+        $wars->refresh();
+        $this->assertSame('81833', $wars->comicvine_id, '#0 dated 2015 is of the run started in 2015: the original, not its Spanish edition');
+        $this->assertSame(2015, (int) $wars->start_year);
+        $this->assertSame('Marvel', $wars->publisher);
+
+        // Two runs of the name and neither can carry the issue: no guess.
+        $metadata = app(\App\Comics\ComicMetadata::class);
+        $other = $this->series('Secret Wars');
+        $this->assertNull($metadata->match($other, ['year' => 2002, 'number' => 3.0]));
+        $this->assertSame(2015, $metadata->match($other, ['year' => 2016, 'number' => 8.0])['start_year'], '#8 of a 2015 run can be dated 2016');
+        $this->assertSame(1985, $metadata->match($other)['start_year'], 'nothing to go by: the most issues, as before');
+        $other->forceFill(['start_year' => 2015])->save();
+        $this->assertSame(81833, (int) $metadata->match($other)['id'], 'the start year known: the same tie-break');
     }
 
     public function test_a_grab_bound_to_the_series_fills_only_the_rows_of_its_numbers(): void

@@ -2,6 +2,7 @@
 
 namespace App\Comics;
 
+use App\Downloads\ComicIssueFinder;
 use App\Books\BookLookup;
 use App\Novel;
 use App\NovelRequest;
@@ -35,7 +36,8 @@ class ComicMetadata
     {
     }
 
-    public function fill(Novel $novel, ?array $info = null, ?string $firstPage = null, bool $isNew = false, ?NovelRequest $request = null, bool $force = false): array
+    /** $issue: the year and number of an issue of the series just imported (['year', 'number']): match()'s hint. */
+    public function fill(Novel $novel, ?array $info = null, ?string $firstPage = null, bool $isNew = false, ?NovelRequest $request = null, bool $force = false, ?array $issue = null): array
     {
         $done = [];
         $set = function (string $field, mixed $value) use ($novel, &$done) {
@@ -60,7 +62,7 @@ class ComicMetadata
         $coverUrl = null;
         $matched = false;
         if (ComicVine::enabled() && ($force || $novel->comicvine_checked_at === null)) {
-            $volume = $novel->comicvine_id ? $this->comicVine->volume((int) $novel->comicvine_id) : $this->match($novel);
+            $volume = $novel->comicvine_id ? $this->comicVine->volume((int) $novel->comicvine_id) : $this->match($novel, $issue);
             if ($volume !== null) {
                 $matched = true;
                 $novel->comicvine_id = (string) $volume['id'];
@@ -105,8 +107,16 @@ class ComicMetadata
         return $done;
     }
 
-    /** Comic Vine's series for this one: the same normalised name, the same start year when both are known. */
-    public function match(Novel $novel): ?array
+    /**
+     * Comic Vine's series for this one: the same normalised name, the same
+     * start year when both are known. Start year unknown: of the runs that
+     * can carry the issue just imported ($issue: its year and number,
+     * ComicIssueFinder::yearFits(): "Secret Wars" #0 dated 2015 is the 2015
+     * run, not the longer 1985 one); several runs of the name and none that
+     * can carry it: no guess. Several left either way: the most issues, then
+     * the lower Comic Vine id.
+     */
+    public function match(Novel $novel, ?array $issue = null): ?array
     {
         $key = DuplicateSeries::normalize((string) $novel->name);
         $year = $novel->start_year ? (int) $novel->start_year : null;
@@ -115,19 +125,28 @@ class ComicMetadata
         if ($same === []) {
             return null;
         }
+        // Of several: the most issues (the main series, not a one-shot), then
+        // the one Comic Vine listed first (the lower id: the original run is
+        // entered before its foreign editions, "Secret Wars" (2015) by Marvel
+        // before Panini España's of the same year and length).
+        $best = function (array $volumes): ?array {
+            usort($volumes, fn($a, $b) => [(int) $b['issues'], (int) $a['id']] <=> [(int) $a['issues'], (int) $b['id']]);
+
+            return $volumes[0] ?? null;
+        };
         if ($year !== null) {
-            foreach ($same as $v) {
-                if ($v['start_year'] === $year) {
-                    return $v;
-                }
-            }
-
-            return null;
+            return $best(array_values(array_filter($same, fn($v) => $v['start_year'] === $year)));
         }
-        // No year: the one with the most issues (the main series, not a one-shot).
-        usort($same, fn($a, $b) => (int) $b['issues'] <=> (int) $a['issues']);
+        if (is_numeric($issue['year'] ?? null)) {
+            $number = is_numeric($issue['number'] ?? null) ? (float) $issue['number'] : 1.0;
+            $fits = array_values(array_filter($same, fn($v) => $v['start_year'] !== null && ComicIssueFinder::yearFits((int) $v['start_year'], $number, (int) $issue['year'])));
+            if ($fits === [] && count($same) > 1) {
+                return null;
+            }
+            $same = $fits ?: $same;
+        }
 
-        return $same[0];
+        return $best($same);
     }
 
     /** A catalogue result that is a comic / graphic novel of this title, or null. */
