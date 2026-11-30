@@ -38,30 +38,39 @@
     </div>
 </div>
 
-@if($now->isNotEmpty())
+@if($now->isNotEmpty() || $listening->isNotEmpty())
     <section class="dash-panel mb-4" id="reading-now-section" aria-labelledby="nowTitle">
-        @include('readers._now', ['now' => $now, 'names' => $names])
+        @include('readers._now', ['now' => $now, 'listening' => $listening, 'names' => $names])
     </section>
 @endif
 
 @include('stats._body')
 
-{{-- Where they are in each series (their reading positions). --}}
+{{-- Their reading and listening by medium (ReaderActivity::overview() for this reader); each medium opens their history of it. --}}
+@include('readers._media', [
+    'media' => $media,
+    'windowDays' => $windowDays,
+    'mediumLink' => fn($m) => route('readers.history', ['user' => $reader->id, 'medium' => $m]),
+    'showReaders' => false,
+    'caption' => $reader->name . "'s reading and listening by medium: today, 7 days, " . $windowDays . ' days and all-time',
+])
+
+{{-- Where they are in each series and audiobook (their positions). --}}
 <div class="card mb-4">
     <div class="panel-head">
         <h2 class="panel-title">In progress</h2>
         <span class="chart-note">Newest {{ $inProgress->count() }}</span>
     </div>
     @if($inProgress->isEmpty())
-        <div class="card-body"><p class="text-muted mb-0">No reading positions yet.</p></div>
+        <div class="card-body"><p class="text-muted mb-0">No reading positions or audiobooks in progress yet.</p></div>
     @else
         <div class="table-responsive">
             <table class="table table-hover align-middle table-responsive-cards" id="inProgressTable">
-                <caption class="visually-hidden">{{ $reader->name }}'s reading positions, newest first</caption>
+                <caption class="visually-hidden">{{ $reader->name }}'s reading positions and audiobooks, newest first</caption>
                 <thead>
                     <tr>
-                        <th>Series</th>
-                        <th>Chapter</th>
+                        <th>Title</th>
+                        <th>Where</th>
                         <th class="text-end">Progress</th>
                         <th>Device</th>
                         <th class="text-end">When</th>
@@ -69,9 +78,23 @@
                 </thead>
                 <tbody>
                     @foreach($inProgress as $p)
-                        <tr>
-                            <td class="cell-primary text-truncate" style="max-width: 300px;"><a href="{{ route('novels.show', $p->novel_id) }}">{{ $p->novel_name }}</a></td>
-                            <td data-label="Chapter" @if($p->label) title="{{ $p->label }}" @endif>{{ $p->number !== '' ? 'Chapter ' . $p->number : ($p->label ?: '—') }}</td>
+                        @php $pListen = ($p->kind ?? 'read') === 'listen'; @endphp
+                        <tr data-position-kind="{{ $pListen ? 'listen' : 'read' }}">
+                            <td class="cell-primary reader-session-title">
+                                <span class="reader-item">
+                                    @if($pListen)
+                                        <a href="{{ route('audiobooks.show', $p->audiobook_id) }}">{{ $p->novel_name }}</a>
+                                    @else
+                                        <a href="{{ route('novels.show', $p->novel_id) }}">{{ $p->novel_name }}</a>
+                                    @endif
+                                    <span class="reader-medium-tag"><span class="legend-dot {{ \App\Services\ReaderActivity::mediumTone($p->medium) }}" aria-hidden="true"></span>{{ \App\Services\ReaderActivity::mediumLabel($p->medium) }}</span>
+                                </span>
+                            </td>
+                            @if($pListen)
+                                <td data-label="Where">{{ $p->finished ? 'Finished' : 'At ' . \App\Support\StatsMath::duration(intdiv($p->position_ms, 1000)) }}</td>
+                            @else
+                                <td data-label="Where" @if($p->label) title="{{ $p->label }}" @endif>{{ $p->number !== '' ? ucfirst(\App\Services\ReaderActivity::unit($p->medium, 1)) . ' ' . $p->number : ($p->label ?: '—') }}</td>
+                            @endif
                             <td class="text-end" data-label="Progress"><span class="mono-figure">{{ $p->progress === null ? '—' : $p->progress . '%' }}</span></td>
                             @php $pLabel = $p->device_name ?? $p->client; @endphp
                             <td data-label="Device">
@@ -80,7 +103,7 @@
                                 @else
                                     <span class="reader-device">
                                         @if($pLabel)<span class="reader-device-name" @if($p->device_name && $p->client && $p->client !== $p->device_name) title="{{ $p->client }}" @endif>{{ $pLabel }}</span>@endif
-                                        @if($p->ip)<span class="reader-device-ip mono-muted"><a href="{{ route('readers.history', ['user' => $reader->id, 'ip' => $p->ip]) }}" class="reader-ip">{{ $p->ip }}</a></span>@endif
+                                        @if($p->ip && $pListen)<span class="reader-device-ip mono-muted"><span class="reader-ip">{{ $p->ip }}</span></span>@elseif($p->ip)<span class="reader-device-ip mono-muted"><a href="{{ route('readers.history', ['user' => $reader->id, 'ip' => $p->ip]) }}" class="reader-ip">{{ $p->ip }}</a></span>@endif
                                         @if($p->public)<span class="chip-mono chip-mono-pending reader-chip-public">Public address</span>@endif
                                     </span>
                                 @endif
@@ -203,10 +226,10 @@
         <a href="{{ route('readers.history', ['user' => $reader->id]) }}" class="chart-note">Full history</a>
     </div>
     @if($recent === [])
-        <div class="card-body"><p class="text-muted mb-0">Nothing read yet.</p></div>
+        <div class="card-body"><p class="text-muted mb-0">Nothing read or listened to yet.</p></div>
     @else
-        @include('readers._sessions', ['sessions' => $recent, 'names' => $names, 'caption' => $reader->name . "'s recent reading sessions, newest first", 'showReader' => false, 'ipFilter' => ['user' => $reader->id]])
+        @include('readers._sessions', ['sessions' => $recent, 'names' => $names, 'caption' => $reader->name . "'s recent reading sessions and listening, newest first", 'showReader' => false, 'ipFilter' => ['user' => $reader->id]])
     @endif
 </div>
-<p class="page-note">@include('readers._recorded-note')</p>
+<p class="page-note">Listening is kept as time per hour: a listening session is back-to-back hours of one audiobook, with no device or address (not recorded for listening). @include('readers._recorded-note')</p>
 @endsection

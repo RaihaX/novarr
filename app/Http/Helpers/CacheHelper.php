@@ -65,11 +65,12 @@ class CacheHelper
      * The admin's Readers dashboard aggregates for all accounts (tiles,
      * chart, per-reader figures, most popular — App\Services\ReaderActivity::
      * overview()). Global; expires only (60 s), so it is never stale for long.
+     * One per medium view ($medium null = All).
      */
-    public static function readerActivityKey(): string
+    public static function readerActivityKey(?string $medium = null): string
     {
-        // v2: each reader's last read carries its device.
-        return 'reader_activity_v2';
+        // v2: each reader's last read carries its device. v3: by medium, listening.
+        return 'reader_activity_v3' . ($medium === null ? '' : '_' . $medium);
     }
 
     /** Cache key for NovelController::novelStats(), per reader. */
