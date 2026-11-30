@@ -1,0 +1,501 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\ChapterPage;
+use App\Comics\ComicInbox;
+use App\Comics\ComicLibrary;
+use App\Comics\PageExtractor;
+use App\DownloadGrab;
+use App\DownloadWanted;
+use App\Downloads\ComicIssueFinder;
+use App\Downloads\WantedList;
+use App\Downloads\WantedSearcher;
+use App\Novel;
+use App\NovelChapter;
+use App\Scraping\MangaFallback;
+use App\Services\DuplicateSeries;
+use Carbon\Carbon;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
+use Tests\Support\FakePageExtractor;
+use Tests\TestCase;
+
+/**
+ * Comic issues no reader site can deliver (set aside by the manga fallback),
+ * filled from Usenet / torrents: the importer fills the series' own pending
+ * rows (App\Comics\ComicImporter), `comics:fill-missing` searches and grabs
+ * only releases of the same run (App\Downloads\ComicIssueFinder), and the
+ * Health page says what is happening. Prowlarr, NZBGet and Transmission are
+ * faked.
+ */
+class ComicIssueFillTest extends TestCase
+{
+    use RefreshDatabase;
+
+    /** What the faked Prowlarr answers. */
+    private array $prowlarr = [];
+
+    /** @var list<HttpRequest> */
+    private array $sent = [];
+
+    private string $page;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Storage::fake('manga');
+        Storage::fake('public');
+        Mail::fake();
+        File::deleteDirectory(dirname(ComicLibrary::inbox()));
+        File::ensureDirectoryExists(ComicLibrary::inbox());
+        $this->app->instance(PageExtractor::class, new FakePageExtractor());
+        $this->page = (string) file_get_contents(base_path('tests/fixtures/mangadex/page.jpg'));
+        config([
+            'novarr.comics.settle_seconds' => 0,
+            'novarr.prowlarr.url' => 'http://prowlarr.test',
+            'novarr.prowlarr.api_key' => 'secret-key',
+            'novarr.nzbget.url' => 'http://nzbget.test:6789',
+            'novarr.transmission.url' => 'http://transmission.test:9091',
+            'novarr.downloads.auto_search' => false,
+            'novarr.downloads.auto_grab' => true,
+            'novarr.comics.fill_from_downloads' => true,
+            'novarr.comics.fill_max_grabs' => 3,
+            'novarr.comics.fill_backoff_hours' => [24, 72, 168],
+        ]);
+        Http::fake(function (HttpRequest $request) {
+            $this->sent[] = $request;
+            $url = $request->url();
+            if (str_starts_with($url, 'http://prowlarr.test/api/v1/search')) {
+                return Http::response($this->prowlarr);
+            }
+            if ($url === 'http://nzbget.test:6789/jsonrpc') {
+                $body = $request->data();
+
+                return Http::response(['version' => '1.1', 'id' => $body['id'], 'result' => $body['method'] === 'append' ? 101 : []]);
+            }
+
+            // Catalogues / Comic Vine: nothing.
+            return Http::response(['items' => [], 'docs' => []]);
+        });
+    }
+
+    protected function tearDown(): void
+    {
+        File::deleteDirectory(dirname(ComicLibrary::inbox()));
+        Carbon::setTestNow();
+        parent::tearDown();
+    }
+
+    // ---- Fixtures -------------------------------------------------------------------
+
+    /** A comic series from a reader site, with the failure state the fallback left. */
+    private function series(string $name, ?int $year = null): Novel
+    {
+        $novel = Novel::create([
+            'name' => $name, 'group_id' => 0, 'status' => 0, 'medium' => Novel::MEDIUM_COMIC,
+            'translator_url' => 'http://suwayomi.test/manga/' . crc32($name),
+        ]);
+        $novel->forceFill(['start_year' => $year, 'scrape_failures' => 3, 'last_scrape_issue' => 'Pages failed'])->save();
+
+        return $novel->fresh();
+    }
+
+    /** One issue row: downloaded, or pending and set aside by the fallback. */
+    private function issue(Novel $novel, float $number, bool $downloaded = false): NovelChapter
+    {
+        $text = rtrim(rtrim(number_format($number, 2, '.', ''), '0'), '.');
+        $chapter = NovelChapter::create([
+            'novel_id' => $novel->id,
+            'chapter' => $text,
+            'label' => "#{$text}",
+            'url' => $novel->translator_url . '/chapter/' . $text,
+            'unique_id' => 'suwayomi:' . crc32($novel->name . $text),
+        ]);
+        $chapter->forceFill($downloaded
+            ? ['status' => 1, 'page_count' => 20, 'download_date' => now()->subMonth()]
+            : ['status' => 0, 'attempts' => 3, 'last_failure_reason' => 'partial_pages', 'next_attempt_at' => now()->addDays(7), 'unavailable_until' => now()->addDays(7)]
+        )->save();
+
+        return $chapter->fresh();
+    }
+
+    private function drop(string $relative, string $bytes): void
+    {
+        $path = ComicLibrary::inbox() . '/' . $relative;
+        File::ensureDirectoryExists(dirname($path));
+        file_put_contents($path, $bytes);
+    }
+
+    private function completedGrab(Novel $novel, string $name, string $protocol = 'usenet'): DownloadGrab
+    {
+        return DownloadGrab::create([
+            'kind' => DownloadGrab::KIND_COMIC, 'protocol' => $protocol, 'client' => $protocol === 'usenet' ? 'nzbget' : 'transmission',
+            'client_ref' => '9', 'title' => $name, 'status' => DownloadGrab::STATUS_COMPLETED, 'completed_path' => $name,
+            'novel_id' => $novel->id, 'progress' => 100,
+        ]);
+    }
+
+    private function release(string $title, array $extra = []): array
+    {
+        $protocol = $extra['protocol'] ?? 'usenet';
+
+        return array_merge([
+            'guid' => 'guid-' . md5($title . $protocol), 'indexer' => 'NZBgeek', 'protocol' => $protocol, 'title' => $title,
+            'size' => 60 * 1024 * 1024, 'age' => 30, 'seeders' => $protocol === 'torrent' ? 10 : null,
+            'downloadUrl' => 'http://prowlarr.test/1/download?link=' . md5($title), 'categories' => [['id' => 7030]],
+        ], $extra);
+    }
+
+    private function fill(array $options = []): \Illuminate\Testing\PendingCommand
+    {
+        return $this->artisan('comics:fill-missing', $options);
+    }
+
+    private function searches(): int
+    {
+        return collect($this->sent)->filter(fn($r) => str_contains($r->url(), '/api/v1/search'))->count();
+    }
+
+    /** @return list<string> the NZB names sent to NZBGet */
+    private function appended(): array
+    {
+        return collect($this->sent)
+            ->filter(fn($r) => $r->url() === 'http://nzbget.test:6789/jsonrpc' && ($r->data()['method'] ?? null) === 'append')
+            ->map(fn($r) => $r->data()['params'][0])
+            ->values()->all();
+    }
+
+    // ---- The importer: fill instead of skip --------------------------------------------
+
+    public function test_a_downloaded_issue_fills_the_pending_row_and_a_downloaded_one_is_still_skipped(): void
+    {
+        $novel = $this->series('Secret Wars', 2015);
+        $zero = $this->issue($novel, 0);
+        $one = $this->issue($novel, 1, true);
+        $grab = $this->completedGrab($novel, 'Secret Wars 000-001 (2015) (Digital)');
+        $this->drop('Secret Wars 000-001 (2015) (Digital)/Secret Wars 000 (2015) (Digital).cbz', 'FAKE:3');
+        $this->drop('Secret Wars 000-001 (2015) (Digital)/Secret Wars 001 (2015) (Digital).cbz', 'FAKE:5');
+
+        $counts = app(ComicInbox::class)->scan();
+
+        $this->assertSame(1, $counts['imported']);
+        $zero->refresh();
+        $this->assertSame(1, (int) $zero->status);
+        $this->assertSame(3, (int) $zero->page_count);
+        $this->assertSame('Usenet', $zero->filled_from);
+        $this->assertNotNull($zero->filled_at);
+        $this->assertNotNull($zero->download_date);
+        $this->assertNull($zero->unavailable_until);
+        $this->assertNull($zero->next_attempt_at);
+        $this->assertNull($zero->last_failure_reason);
+        $this->assertSame(0, (int) $zero->attempts);
+        $this->assertSame('#0', $zero->label, 'its label, number and url stay');
+        $this->assertSame($novel->translator_url . '/chapter/0', $zero->url);
+        $pages = ChapterPage::where('novel_chapter_id', $zero->id)->orderBy('page')->pluck('path')->all();
+        $this->assertSame(["{$novel->id}/{$zero->id}/001.jpg", "{$novel->id}/{$zero->id}/002.jpg", "{$novel->id}/{$zero->id}/003.jpg"], $pages);
+        Storage::disk('manga')->assertExists("{$novel->id}/{$zero->id}/003.jpg");
+
+        $one->refresh();
+        $this->assertSame(20, (int) $one->page_count, 'the downloaded issue is skipped');
+        $this->assertSame(0, ChapterPage::where('novel_chapter_id', $one->id)->count());
+        $this->assertSame(2, NovelChapter::where('novel_id', $novel->id)->count(), 'no new row for a number the series has');
+
+        $novel->refresh();
+        $this->assertSame(0, (int) $novel->scrape_failures, 'nothing stuck left: the failure state is settled');
+        $this->assertNull($novel->last_scrape_issue);
+        $this->assertSame(DownloadGrab::STATUS_IMPORTED, $grab->refresh()->status);
+    }
+
+    public function test_a_grab_bound_to_the_series_fills_only_the_rows_of_its_numbers(): void
+    {
+        $novel = $this->series('Dune', 1984);
+        [$first, $second, $third] = [$this->issue($novel, 1), $this->issue($novel, 2), $this->issue($novel, 3)];
+        $this->completedGrab($novel, 'Dune (1984) issues', 'torrent');
+        $this->drop('Dune (1984) issues/Dune 002 (1984).cbz', 'FAKE:2');
+        $this->drop('Dune (1984) issues/Dune 004 (1984).cbz', 'FAKE:2');
+
+        app(ComicInbox::class)->scan();
+
+        $this->assertSame(1, (int) $second->refresh()->status);
+        $this->assertSame('Torrent', $second->filled_from);
+        $this->assertSame(0, (int) $first->refresh()->status, 'not its number: still pending');
+        $this->assertSame(0, (int) $third->refresh()->status);
+        $this->assertNotNull($first->unavailable_until);
+        $new = NovelChapter::where('novel_id', $novel->id)->where('chapter', 4)->sole();
+        $this->assertSame('comic:i:4', $new->unique_id, 'a number the series lacks is added as today');
+        $this->assertNull($new->filled_from);
+        $novel->refresh();
+        $this->assertSame(0, (int) $novel->scrape_failures, 'only set-aside issues are left: settled');
+        $this->assertStringContainsString('2 chapters are not available from any source right now (1, 3)', (string) $novel->last_scrape_issue);
+    }
+
+    public function test_a_file_dropped_in_the_inbox_fills_the_pending_row_of_its_series(): void
+    {
+        $novel = $this->series('Saga');
+        $pending = $this->issue($novel, 2);
+
+        app(ComicInbox::class)->scan(); // nothing yet
+        $this->drop('Saga 002.cbz', 'FAKE:4');
+        app(ComicInbox::class)->scan();
+
+        $pending->refresh();
+        $this->assertSame(1, (int) $pending->status);
+        $this->assertSame('Comics inbox', $pending->filled_from);
+        $this->assertSame(1, NovelChapter::where('novel_id', $novel->id)->count());
+
+        $this->get(route('novels.show', $novel->id))->assertOk()
+            ->assertSee('id="seriesFilledFrom"', false)
+            ->assertSee('1 issue filled from other sources (Comics inbox 1)');
+    }
+
+    // ---- What may be grabbed ------------------------------------------------------------
+
+    public function test_only_a_release_of_the_same_run_is_acceptable(): void
+    {
+        $dune = new Novel(['name' => 'Dune']);
+        $keys = ComicIssueFinder::seriesKeys($dune);
+        $own = [1.0, 2.0, 3.0];
+
+        $this->assertNotNull(ComicIssueFinder::acceptable('Dune 001 (1984) (Digital) cbz', $keys, 1984, $own, $own));
+        $this->assertNull(ComicIssueFinder::acceptable('Dune - House Atreides 001 (2009) cbz', $keys, 1984, $own, $own), 'another series');
+        $this->assertNull(ComicIssueFinder::acceptable('Dune House Atreides 001 cbz', $keys, null, $own, $own));
+        $this->assertNull(ComicIssueFinder::acceptable('Dune 001 (2020) cbz', $keys, 1984, $own, $own), 'another run');
+        $this->assertNotNull(ComicIssueFinder::acceptable('Dune 002 cbz', $keys, 1984, $own, $own), 'no year: a single missing issue');
+        $this->assertNull(ComicIssueFinder::acceptable('Dune 001-003 cbz', $keys, 1984, $own, $own), 'no year: never a pack');
+        $this->assertNull(ComicIssueFinder::acceptable('Dune v01 (1984) cbz', $keys, 1984, $own, $own), 'a volume is not an issue');
+        // Year unknown: the series' own numbers, a pack no larger than the series.
+        $this->assertNotNull(ComicIssueFinder::acceptable('Dune 001-003 cbz', $keys, null, $own, $own));
+        $this->assertNull(ComicIssueFinder::acceptable('Dune 001-006 cbz', $keys, null, $own, $own));
+        $this->assertNull(ComicIssueFinder::acceptable('Dune 004 cbz', $keys, null, $own, $own));
+        $this->assertNull(ComicIssueFinder::acceptable('Dune 002 cbz', $keys, null, [1.0], $own), 'covers no missing issue');
+
+        $angel = new Novel(['name' => 'Angel (1999)']);
+        $angelKeys = ComicIssueFinder::seriesKeys($angel);
+        $this->assertContains(DuplicateSeries::normalize('Angel'), $angelKeys);
+        $this->assertNull(ComicIssueFinder::acceptable('Angel 005 (2019) cbz', $angelKeys, 1999, [5.0], range(1, 17)));
+        $this->assertSame([0.0, 1.0, 2.0, 3.0], ComicIssueFinder::acceptable('Secret Wars 000-003 (2015) cbz', ComicIssueFinder::seriesKeys(new Novel(['name' => 'Secret Wars'])), 2015, [0.0], [0.0, 1.0, 2.0, 3.0])['numbers']);
+    }
+
+    public function test_the_finder_grabs_one_pack_covering_every_missing_issue_over_single_issues(): void
+    {
+        Carbon::setTestNow('2026-11-30 10:00:00');
+        $novel = $this->series('Angel (1999)');
+        foreach (range(1, 17) as $n) {
+            $this->issue($novel, $n, !in_array($n, [4, 5, 6], true));
+        }
+        $this->prowlarr = [
+            $this->release('Angel 004 (1999) (Digital) cbz'),
+            $this->release('Angel 005 (1999) (Digital) cbz'),
+            $this->release('Angel 001-017 (1999-2001) (Digital) cbz', ['size' => 1024 * 1024 * 1024]),
+        ];
+
+        $this->fill()->expectsOutputToContain('Grabbed “Angel 001-017 (1999-2001) (Digital) cbz”')->assertSuccessful();
+
+        $this->assertSame(['Angel 001-017 (1999-2001) (Digital) cbz.nzb'], $this->appended());
+        $this->assertStringContainsString('query=Angel%201999', collect($this->sent)->first(fn($r) => str_contains($r->url(), '/api/v1/search'))->url());
+        $grab = DownloadGrab::sole();
+        $this->assertSame($novel->id, $grab->novel_id);
+        $this->assertTrue($grab->auto);
+        $row = ComicIssueFinder::rowFor($novel->id);
+        $this->assertSame($row->id, $grab->wanted_id);
+        $this->assertSame(1, $row->searches);
+        $this->assertSame('2026-12-01 10:00:00', $row->next_search_at->toDateTimeString(), 'the first backoff step: 24 hours');
+    }
+
+    public function test_without_a_full_pack_single_issues_are_grabbed_a_few_per_run(): void
+    {
+        $novel = $this->series('Angel (1999)');
+        foreach (range(1, 17) as $n) {
+            $this->issue($novel, $n, !in_array($n, [4, 5, 6, 7], true));
+        }
+        $this->prowlarr = [
+            $this->release('Angel 007 (1999) (Digital) cbz'),
+            $this->release('Angel 006 (1999) (Digital) cbz'),
+            $this->release('Angel 005 (1999) (Digital) cbz'),
+            $this->release('Angel 004 (1999) (Digital) cbz'),
+            $this->release('Angel 004 (1999) (Digital) cbz', ['protocol' => 'torrent', 'guid' => 't4']),
+        ];
+
+        $this->fill()->assertSuccessful();
+
+        $this->assertSame(['Angel 004 (1999) (Digital) cbz.nzb', 'Angel 005 (1999) (Digital) cbz.nzb', 'Angel 006 (1999) (Digital) cbz.nzb'], $this->appended(), 'lowest first, usenet preferred, three a run');
+        $this->assertSame(3, DownloadGrab::where('novel_id', $novel->id)->count());
+    }
+
+    public function test_the_wrong_run_is_never_grabbed(): void
+    {
+        $dune = $this->series('Dune', 1984);
+        foreach ([1, 2, 3] as $n) {
+            $this->issue($dune, $n);
+        }
+        $angel = $this->series('Angel (1999)');
+        foreach (range(1, 17) as $n) {
+            $this->issue($angel, $n, $n !== 5);
+        }
+        $this->prowlarr = [
+            $this->release('Dune House Atreides 001 (2009) (Digital) cbz'),
+            $this->release('Dune - House Atreides 002 (2009) (Digital) cbz'),
+            $this->release('Dune 001 (2020) (Digital) cbz'),
+            $this->release('Angel 005 (2019) (Digital) cbz'),
+            $this->release('Angel 001-005 (2019) (Digital) cbz'),
+        ];
+
+        $this->fill()->expectsOutputToContain('Nothing acceptable')->assertSuccessful();
+
+        $this->assertSame([], $this->appended());
+        $this->assertSame(0, DownloadGrab::count());
+        $this->assertSame(2, $this->searches());
+    }
+
+    public function test_two_runs_passing_is_ambiguous_and_nothing_is_grabbed(): void
+    {
+        $novel = $this->series('Dune'); // no start year
+        foreach ([1, 2, 3] as $n) {
+            $this->issue($novel, $n);
+        }
+        $this->prowlarr = [
+            $this->release('Dune 001 (1984) (Digital) cbz'),
+            $this->release('Dune 002 (2020) (Digital) cbz'),
+        ];
+
+        $this->fill()->expectsOutputToContain('More than one run of this name (1984, 2020)')->assertSuccessful();
+
+        $this->assertSame(0, DownloadGrab::count());
+        $this->assertTrue(ComicIssueFinder::rowFor($novel->id)->needs_choice, 'left to the owner');
+        $this->assertSame([$novel->id => '3 issues on no source · more than one run of this name on Usenet or torrents; choose with Find more issues'], MangaFallback::healthNotes([$novel->id]));
+    }
+
+    public function test_the_backoff_and_an_active_grab_are_respected(): void
+    {
+        $novel = $this->series('Dune', 1984);
+        $this->issue($novel, 1);
+        $this->prowlarr = [];
+
+        $this->fill()->assertSuccessful();
+        $this->assertSame(1, $this->searches());
+        $this->fill()->expectsOutputToContain('next search')->assertSuccessful();
+        $this->assertSame(1, $this->searches(), 'not due yet');
+
+        $this->travel(25)->hours();
+        DownloadGrab::create([
+            'kind' => DownloadGrab::KIND_COMIC, 'protocol' => 'usenet', 'client' => 'nzbget', 'client_ref' => '5',
+            'title' => 'Dune 001 (1984)', 'status' => DownloadGrab::STATUS_DOWNLOADING, 'completed_path' => 'Dune 001 (1984)',
+            'novel_id' => $novel->id, 'progress' => 40,
+        ]);
+        $this->fill()->expectsOutputToContain('a download of it is under way')->assertSuccessful();
+        $this->assertSame(1, $this->searches(), 'a grab of the series is under way');
+
+        DownloadGrab::query()->update(['status' => DownloadGrab::STATUS_FAILED]);
+        $this->fill()->assertSuccessful();
+        $this->assertSame(2, $this->searches(), 'due and free again');
+        $this->assertSame(2, ComicIssueFinder::rowFor($novel->id)->searches);
+    }
+
+    public function test_switched_off_or_without_prowlarr_nothing_happens(): void
+    {
+        $novel = $this->series('Dune', 1984);
+        $this->issue($novel, 1);
+        $this->prowlarr = [$this->release('Dune 001 (1984) (Digital) cbz')];
+
+        config(['novarr.comics.fill_from_downloads' => false]);
+        $this->fill()->expectsOutputToContain('is off')->assertSuccessful();
+        config(['novarr.comics.fill_from_downloads' => true, 'novarr.prowlarr.url' => '']);
+        $this->fill()->expectsOutputToContain('not set up')->assertSuccessful();
+        config(['novarr.prowlarr.url' => 'http://prowlarr.test', 'novarr.nzbget.url' => '', 'novarr.transmission.url' => '']);
+        $this->fill()->expectsOutputToContain('No download client')->assertSuccessful();
+
+        $this->assertSame([], $this->sent);
+        $this->assertSame(0, DownloadWanted::count());
+        $this->assertSame(0, DownloadGrab::count());
+        $this->assertSame([], \App\Downloads\ComicIssueFinder::healthNotes([$novel->id]));
+    }
+
+    public function test_a_dry_run_says_what_it_would_grab_and_changes_nothing(): void
+    {
+        $novel = $this->series('Dune', 1984);
+        foreach ([1, 2, 3] as $n) {
+            $this->issue($novel, $n);
+        }
+        $this->prowlarr = [$this->release('Dune 001-003 (1984) (Digital) cbz', ['size' => 200 * 1024 * 1024])];
+
+        $this->fill(['--dry-run' => true, '--novel' => $novel->id])
+            ->expectsOutputToContain('would grab for #1, 2 and 3: “Dune 001-003 (1984) (Digital) cbz”')
+            ->assertSuccessful();
+
+        $this->assertSame([], $this->appended());
+        $this->assertSame(0, DownloadGrab::count());
+        $this->assertSame(0, DownloadWanted::count());
+    }
+
+    // ---- The wanted list and the Health page ------------------------------------------------
+
+    public function test_the_wanted_list_leaves_series_rows_to_the_finder_and_search_now_uses_its_rules(): void
+    {
+        $novel = $this->series('Dune', 1984);
+        $this->issue($novel, 2);
+        app(ComicIssueFinder::class)->sync();
+        $row = ComicIssueFinder::rowFor($novel->id);
+        $this->assertNotNull($row);
+        $this->assertSame('Dune (missing issues)', $row->title());
+
+        $list = app(WantedList::class);
+        $list->sync();
+        $this->assertNotNull($row->fresh(), 'kept by the request sync');
+        $this->assertTrue($list->due(10)->isEmpty(), 'not searched by downloads:search-wanted');
+
+        $this->prowlarr = [$this->release('Dune 002 (1984) (Digital) cbz'), $this->release('Dune House Atreides 002 (2009) (Digital) cbz')];
+        $result = app(WantedSearcher::class)->search($row, false);
+        $this->assertSame('grabbed', $result['status']);
+        $this->assertSame(['Dune 002 (1984) (Digital) cbz.nzb'], $this->appended());
+
+        // The series has every issue now: the row goes.
+        NovelChapter::where('novel_id', $novel->id)->update(['status' => 1]);
+        DownloadGrab::query()->update(['status' => DownloadGrab::STATUS_IMPORTED]);
+        app(ComicIssueFinder::class)->sync();
+        $this->assertNull($row->fresh());
+    }
+
+    public function test_the_health_page_says_what_is_being_done_on_usenet_and_torrents(): void
+    {
+        Carbon::setTestNow('2026-11-30 10:00:00');
+        $dune = $this->series('Dune', 1984);
+        foreach ([1, 2, 3] as $n) {
+            $this->issue($dune, $n);
+        }
+        $angel = $this->series('Angel (1999)');
+        foreach (range(1, 17) as $n) {
+            $this->issue($angel, $n, $n > 14);
+        }
+        $wars = $this->series('Secret Wars', 2015);
+        $this->issue($wars, 0);
+
+        // Dune: not searched yet. Angel: downloading. Secret Wars: nothing found.
+        DownloadGrab::create([
+            'kind' => DownloadGrab::KIND_COMIC, 'protocol' => 'usenet', 'client' => 'nzbget', 'client_ref' => '5',
+            'title' => 'Angel 001-017 (1999-2001)', 'status' => DownloadGrab::STATUS_DOWNLOADING, 'completed_path' => 'Angel 001-017 (1999-2001)',
+            'novel_id' => $angel->id, 'progress' => 40,
+        ]);
+        $this->prowlarr = [];
+        $this->fill(['--novel' => $wars->id])->assertSuccessful();
+
+        $notes = MangaFallback::healthNotes([$dune->id, $angel->id, $wars->id]);
+        $this->assertSame('3 issues on no source · searching Usenet and torrents', $notes[$dune->id]);
+        $this->assertSame('14 issues on no source · downloading from NZBGet (40%)', $notes[$angel->id]);
+        $this->assertSame('1 issue on no source · nothing found on Usenet or torrents (looks again 1 Dec 2026)', $notes[$wars->id]);
+
+        $this->get(route('health.index'))->assertOk()
+            ->assertSee('Not available on the source')
+            ->assertSee('3 issues on no source · searching Usenet and torrents')
+            ->assertSee('14 issues on no source · downloading from NZBGet (40%)')
+            ->assertSee('1 issue on no source · nothing found on Usenet or torrents (looks again 1 Dec 2026)');
+
+        // Off: the reader sites' date, as before.
+        config(['novarr.comics.fill_from_downloads' => false]);
+        $this->assertSame('3 issues on no source (looks again 7 Dec 2026)', MangaFallback::healthNotes([$dune->id])[$dune->id]);
+    }
+}

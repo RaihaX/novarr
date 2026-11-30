@@ -107,7 +107,9 @@ use Illuminate\Support\Facades\Log;
  *    it leaves Needs attention. The Health page's "Not available on the
  *    source" panel lists those series beside the parked ones
  *    (unavailableNovels()), and the series page shows such a chapter as
- *    "Unavailable".
+ *    "Unavailable". settle() is this step, also used when a comic's issues
+ *    are filled from Usenet / torrents (App\Comics\ComicImporter), whose
+ *    set-aside issues App\Downloads\ComicIssueFinder looks for there.
  */
 class MangaFallback
 {
@@ -468,16 +470,32 @@ class MangaFallback
             }
         }
 
-        if (!$this->dryRun && ($stats['filled'] > 0 || $stats['set_aside'] > 0) && !self::stillFailing($novel)) {
-            $aside = self::setAsideChapters((int) $novel->id);
-            if ($aside->isEmpty()) {
-                $this->clearFailureState($novel);
-            } else {
-                $this->clearFailureState($novel, self::setAsideMessage($aside));
-            }
+        if (!$this->dryRun && ($stats['filled'] > 0 || $stats['set_aside'] > 0)) {
+            self::settle($novel, $this->output);
         }
 
         return $stats;
+    }
+
+    /**
+     * Recovery (5. in the class doc): when the series has nothing stuck left
+     * (no pending chapter failing for one of REASONS that is not set aside),
+     * its failure state is cleared, with the calm set-aside line as its issue
+     * when set-aside chapters remain. Also called after chapters were filled
+     * another way (App\Comics\ComicImporter: issues from Usenet / torrents).
+     * Returns whether it settled.
+     *
+     * @param  \Closure(string): void|null  $output  a line for the console
+     */
+    public static function settle(Novel $novel, ?\Closure $output = null): bool
+    {
+        if (self::stillFailing($novel)) {
+            return false;
+        }
+        $aside = self::setAsideChapters((int) $novel->id);
+        self::clearFailureState($novel, $aside->isEmpty() ? null : self::setAsideMessage($aside), $output);
+
+        return true;
     }
 
     /**
@@ -791,7 +809,7 @@ class MangaFallback
      * The manual fix's last step: scrape_failures, last_scrape_issue, the
      * park streak. $issue: the calm line when set-aside chapters remain.
      */
-    private function clearFailureState(Novel $novel, ?string $issue = null): void
+    private static function clearFailureState(Novel $novel, ?string $issue = null, ?\Closure $output = null): void
     {
         $novel->refresh();
         SourceUnavailable::release($novel);
@@ -803,10 +821,13 @@ class MangaFallback
         ])->saveQuietly();
         if ($issue === null) {
             Log::info("Manga fallback: {$novel->name} has no stuck chapters left; its failure state is cleared.");
-            $this->say("  {$novel->name}: nothing stuck left; failure state cleared.");
+            $line = "  {$novel->name}: nothing stuck left; failure state cleared.";
         } else {
             Log::info("Manga fallback: {$novel->name}: {$issue} Its failure state is cleared.");
-            $this->say("  {$novel->name}: {$issue} Failure state cleared.");
+            $line = "  {$novel->name}: {$issue} Failure state cleared.";
+        }
+        if ($output !== null) {
+            $output($line);
         }
     }
 
@@ -1357,8 +1378,12 @@ class MangaFallback
         return $out;
     }
 
-    /** "N chapters filled from other sources (Weeb Central 7, MangaDex 126)", or null when none. */
-    public static function filledSummary(int $novelId): ?string
+    /**
+     * "N chapters filled from other sources (Weeb Central 7, MangaDex 126)",
+     * or null when none. $comic: "issues" (a comic's issues filled from
+     * another comic site, or from Usenet / torrents: App\Comics\ComicImporter).
+     */
+    public static function filledSummary(int $novelId, bool $comic = false): ?string
     {
         $counts = self::filledCounts($novelId);
         if ($counts === []) {
@@ -1370,7 +1395,9 @@ class MangaFallback
             $parts[] = "{$name} {$n}";
         }
 
-        return number_format($total) . ' ' . ($total === 1 ? 'chapter' : 'chapters') . ' filled from other sources (' . implode(', ', $parts) . ')';
+        $noun = $comic ? ['issue', 'issues'] : ['chapter', 'chapters'];
+
+        return number_format($total) . ' ' . ($total === 1 ? $noun[0] : $noun[1]) . ' filled from other sources (' . implode(', ', $parts) . ')';
     }
 
     /**
@@ -1468,7 +1495,10 @@ class MangaFallback
      * source" panel: "Filled N from X" when any were; "N chapters on no
      * source (looks again <date>)" when some are set aside; then "Looking on
      * other sources" or "No other source has it (checked <date>)" while
-     * chapters still wait for the fallback.
+     * chapters still wait for the fallback. A comic says "issues", and while
+     * Usenet / torrents are searched for its set-aside issues
+     * (App\Downloads\ComicIssueFinder) that search's state takes the place
+     * of the date: "3 issues on no source · downloading from NZBGet (40%)".
      *
      * @return array<int, string> novel id => note
      */
@@ -1488,6 +1518,9 @@ class MangaFallback
             ->pluck('n', 'novel_id')
             ->all();
         $manga = Novel::whereIn('id', $novelIds)->paged()->get()->keyBy('id');
+        $downloads = \App\Downloads\ComicIssueFinder::healthNotes(
+            $manga->filter(fn(Novel $n) => $n->isComic() && isset($aside[(int) $n->id]))->keys()->map(fn($id) => (int) $id)->all()
+        );
 
         $notes = [];
         foreach ($novelIds as $id) {
@@ -1504,7 +1537,11 @@ class MangaFallback
             if ($novel !== null && self::enabled()) {
                 $set = $aside[$id] ?? null;
                 if ($set !== null) {
-                    $parts[] = ($set['count'] === 1 ? '1 chapter' : "{$set['count']} chapters") . ' on no source (looks again ' . self::dateText($set['until']) . ')';
+                    $noun = $novel->isComic() ? ['issue', 'issues'] : ['chapter', 'chapters'];
+                    $count = ($set['count'] === 1 ? "1 {$noun[0]}" : "{$set['count']} {$noun[1]}") . ' on no source';
+                    $parts[] = isset($downloads[$id])
+                        ? $count . ' · ' . $downloads[$id]
+                        : $count . ' (looks again ' . self::dateText($set['until']) . ')';
                 }
                 // With set-aside chapters, the search note only while others still wait.
                 if ($set === null || self::qualifyingQuery($novel)->exists()) {

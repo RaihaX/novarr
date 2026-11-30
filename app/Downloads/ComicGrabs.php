@@ -15,7 +15,9 @@ use App\Novel;
  *               imported / failed (it stays in the inbox to seed).
  *   options()   a finished grab: the importer's options — the series it was
  *               grabbed for (novel_id: "Find more issues"), the reader
- *               request (request_id: a wanted comic), copy for a torrent.
+ *               request (request_id: a wanted comic), copy for a torrent,
+ *               origin ("Usenet" / "Torrent": filled_from of a pending
+ *               issue it fills).
  *   imported()  the grab is done: imported, with the series.
  *   failed()    the import failed: the grab says why; true when the entry
  *               stays where it is (a torrent) instead of going to _failed.
@@ -54,7 +56,7 @@ final class ComicGrabs
         return null;
     }
 
-    /** @return array{copy?: bool, novel_id?: ?int, request_id?: ?int} */
+    /** @return array{copy?: bool, novel_id?: ?int, request_id?: ?int, origin?: string} */
     public static function options(string $name): array
     {
         $grab = self::completed($name);
@@ -62,7 +64,9 @@ final class ComicGrabs
             return [];
         }
 
-        return ['copy' => $grab->isTorrent(), 'novel_id' => $grab->novel_id ?: null, 'request_id' => $grab->novel_request_id ?: null];
+        return ['copy' => $grab->isTorrent(), 'novel_id' => $grab->novel_id ?: null, 'request_id' => $grab->novel_request_id ?: null,
+            // An issue that fills a pending row says where it came from (filled_from).
+            'origin' => $grab->isTorrent() ? 'Torrent' : 'Usenet'];
     }
 
     public static function imported(string $name, ?Novel $novel): void

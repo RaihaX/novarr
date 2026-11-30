@@ -40,6 +40,10 @@ class WantedSearcher
 
     public function search(DownloadWanted $row, bool $automatic = true): array
     {
+        if ($row->isSeriesIssues()) {
+            // A series' missing comic issues: its own rules (what may be grabbed for it).
+            return app(ComicIssueFinder::class)->searchRow($row, $automatic);
+        }
         $byRequest = in_array($row->kind, [DownloadGrab::KIND_EBOOK, DownloadGrab::KIND_COMIC], true);
         $request = $byRequest ? NovelRequest::find($row->novel_request_id) : null;
         $novel = $row->kind === DownloadGrab::KIND_AUDIOBOOK ? Novel::find($row->novel_id) : null;

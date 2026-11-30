@@ -3,10 +3,12 @@
 namespace App\Comics;
 
 use App\ChapterPage;
+use App\Console\Commands\ChapterScraper;
 use App\Http\Helpers\CacheHelper;
 use App\Novel;
 use App\NovelChapter;
 use App\NovelRequest;
+use App\Scraping\MangaFallback;
 use App\Scraping\PageDownloader;
 use App\Services\Discover;
 use App\Services\DuplicateSeries;
@@ -34,8 +36,20 @@ use Illuminate\Support\Facades\Log;
  * else an existing comic series of the same normalised name (of several, the
  * one of the same start year, else the latest that began before the issue's
  * year), else a new one (complete on arrival, never scraped; reads right to
- * left only when ComicInfo says Manga=YesAndRightToLeft). An issue / volume
- * the series has already is skipped. Every new series and every series that
+ * left only when ComicInfo says Manga=YesAndRightToLeft).
+ *
+ * An issue / volume the series has a row for that is NOT downloaded (status
+ * 0, not blacklisted, not deleted: an issue its reader site never delivered,
+ * App\Scraping\MangaFallback sets those aside) is filled: the unit's pages
+ * are stored for THAT row (same layout, series id / chapter id) and it is
+ * marked downloaded as any download is (fill(); filled_from = where it came
+ * from: the grab's "Usenet" / "Torrent", else "Comics inbox"); its label,
+ * number and url stay. A row matches by number (an issue fills a row that is
+ * not a volume, a volume a volume row), so a grab bound to the series
+ * (novel_id) fills only the rows of the numbers it brings. A series with a
+ * filled issue has its failure state settled (MangaFallback::settle()).
+ * An issue / volume the series has already downloaded (its id, or its
+ * number) is skipped. Every new series and every series that
  * gained an issue has its details filled (App\Comics\ComicMetadata) and the
  * reader requests waiting for it (the grab's, or a pending wanted comic of
  * the same title) are approved and told it is here.
@@ -48,6 +62,9 @@ use Illuminate\Support\Facades\Log;
 class ComicImporter
 {
     private const LOCK = 'comics_import';
+
+    /** filled_from of an issue filled from a file dropped into the inbox (a grab says "Usenet" / "Torrent"). */
+    public const INBOX_ORIGIN = 'Comics inbox';
 
     public function __construct(private PageExtractor $extractor, private ComicMetadata $metadata)
     {
@@ -68,15 +85,17 @@ class ComicImporter
         $expected = !empty($options['novel_id']) ? Novel::where('medium', Novel::MEDIUM_COMIC)->find((int) $options['novel_id']) : null;
         $request = !empty($options['request_id']) ? NovelRequest::find((int) $options['request_id']) : null;
         $folderName = $entry['kind'] === 'folder' ? (string) $entry['name'] : null;
+        $origin = mb_substr(trim((string) ($options['origin'] ?? '')) ?: self::INBOX_ORIGIN, 0, 191);
 
         $result = ['novels' => [], 'chapters' => [], 'skipped' => [], 'failed' => []];
         $touched = [];
         $created = [];
         $infos = [];
+        $filled = [];
 
         foreach ($units as $unit) {
             try {
-                $outcome = Cache::lock(self::LOCK, 900)->block(60, fn() => $this->importUnit($unit, $folderName, $expected, $request));
+                $outcome = Cache::lock(self::LOCK, 900)->block(60, fn() => $this->importUnit($unit, $folderName, $expected, $request, $origin));
             } catch (ComicImportFailed $e) {
                 $result['failed'][] = ['name' => $unit['name'], 'path' => $unit['path'], 'reason' => $e->getMessage()];
 
@@ -96,6 +115,9 @@ class ComicImporter
                 $result['skipped'][] = ['name' => $unit['name'], 'reason' => $outcome['reason']];
             } else {
                 $result['chapters'][] = $outcome['chapter'];
+                if (!empty($outcome['filled'])) {
+                    $filled[$novel->id] = true;
+                }
             }
         }
 
@@ -108,6 +130,15 @@ class ComicImporter
 
         foreach ($touched as $id => $novel) {
             $novel->forceFill(['no_of_chapters' => NovelChapter::where('novel_id', $id)->count()])->saveQuietly();
+            if (isset($filled[$id])) {
+                // Issues its reader site never delivered are here now: the
+                // series' failure state is settled as the manga fallback does.
+                try {
+                    MangaFallback::settle($novel);
+                } catch (\Throwable $e) {
+                    Log::warning("Comics: failure state of series {$id} not settled: " . $e->getMessage());
+                }
+            }
             CacheHelper::clearNovelCache((int) $id);
             try {
                 // What the reader asked for fills what the files leave out.
@@ -126,7 +157,7 @@ class ComicImporter
     /**
      * One unit into its series. ['novel', 'created', 'chapter' (null: skipped), 'reason', 'info', 'first_page', 'year'].
      */
-    private function importUnit(array $unit, ?string $folderName, ?Novel $expected, ?NovelRequest $request): array
+    private function importUnit(array $unit, ?string $folderName, ?Novel $expected, ?NovelRequest $request, string $origin): array
     {
         $work = self::workDirectory();
         try {
@@ -158,19 +189,27 @@ class ComicImporter
             }
 
             $existing = NovelChapter::where('novel_id', $novel->id)->where('unique_id', $what['unique_id'])->first();
-            if ($existing !== null) {
-                return ['novel' => $novel, 'created' => $created, 'chapter' => null, 'reason' => ComicLibrary::label($novel) . ' ' . $existing->label,
-                    'info' => $info, 'first_page' => null, 'year' => $what['year']];
+            $pending = $created ? null : self::pendingRow($novel, $what, $existing);
+            if ($pending === null) {
+                // Already downloaded: the row of this id, else (a series from a
+                // reader site, its own ids) a downloaded row of the same number.
+                $existing ??= $created ? null : self::downloadedRow($novel, $what);
+                if ($existing !== null) {
+                    return ['novel' => $novel, 'created' => $created, 'chapter' => null, 'reason' => ComicLibrary::label($novel) . ' ' . $existing->label,
+                        'info' => $info, 'first_page' => null, 'year' => $what['year']];
+                }
             }
 
-            $chapter = $this->store($novel, $what, $pages, $copy, !$created);
+            $chapter = $pending !== null
+                ? $this->fill($novel, $pending, $pages, $copy, $origin)
+                : $this->store($novel, $what, $pages, $copy, !$created);
             if ($info !== null && $info['rtl'] && $novel->reading_mode === null) {
                 $novel->forceFill(['reading_mode' => 'rtl'])->saveQuietly();
             }
             $first = ChapterPage::where('novel_chapter_id', $chapter->id)->orderBy('page')->value('path');
 
             return ['novel' => $novel, 'created' => $created, 'chapter' => $chapter, 'reason' => null, 'info' => $info,
-                'first_page' => $first !== null ? ChapterPage::disk()->path($first) : null, 'year' => $what['year']];
+                'first_page' => $first !== null ? ChapterPage::disk()->path($first) : null, 'year' => $what['year'], 'filled' => $pending !== null];
         } finally {
             File::deleteDirectory($work);
         }
@@ -354,6 +393,78 @@ class ComicImporter
         $chapter->page_count = count($pages);
         $chapter->save();
 
+        try {
+            $this->writePages($novel, $chapter, $pages, $copy);
+        } catch (ComicImportFailed $e) {
+            $chapter->forceDelete();
+            throw $e;
+        }
+
+        return $chapter;
+    }
+
+    /**
+     * A pending row of the series filled with the unit's pages: the same
+     * disk layout (series id / chapter id), then marked downloaded exactly as
+     * a download from its own source or a fallback fill is
+     * (ChapterScraper::updateMangaChapter(): status, page count, download
+     * date, retry state and unavailable_until cleared), with filled_from /
+     * filled_at saying where the pages came from. Its label, number and url
+     * stay. All or nothing: a failure leaves the row pending, no pages.
+     */
+    private function fill(Novel $novel, NovelChapter $chapter, array $pages, bool $copy, string $origin): NovelChapter
+    {
+        // Pages of an earlier, partial attempt from its reader site.
+        ChapterPage::purgeChapter($chapter);
+        $this->writePages($novel, $chapter, $pages, $copy);
+        $chapter->forceFill(['filled_from' => $origin, 'filled_at' => now()]);
+        ChapterScraper::updateMangaChapter($chapter, count($pages));
+        Log::info('Comics: filled a pending issue', ['novel' => $novel->id, 'chapter' => $chapter->id, 'label' => $chapter->label, 'from' => $origin]);
+
+        return $chapter;
+    }
+
+    /**
+     * The series' pending row this unit fills: not downloaded (status 0),
+     * not blacklisted, not deleted, of the unit's number — an issue fills a
+     * row that is not a volume, a volume fills a volume row. The row of the
+     * unit's own id when it has one (and it is pending), else the first of
+     * that number. Null: none (a unit without a number never fills).
+     */
+    public static function pendingRow(Novel $novel, array $what, ?NovelChapter $existing = null): ?NovelChapter
+    {
+        if ($existing !== null) {
+            return (int) $existing->status === 0 && !$existing->blacklist ? $existing : null;
+        }
+
+        return self::sameNumber($novel, $what)?->where('status', 0)->where('blacklist', 0)->orderBy('id')->first();
+    }
+
+    /** A downloaded row of the series with the unit's number (issue / volume as in pendingRow()), or null. */
+    private static function downloadedRow(Novel $novel, array $what): ?NovelChapter
+    {
+        return self::sameNumber($novel, $what)?->where('status', 1)->orderBy('id')->first();
+    }
+
+    /** The series' rows of the unit's number and kind (query), or null when the unit has no number. */
+    private static function sameNumber(Novel $novel, array $what)
+    {
+        if ($what['number'] === null || !in_array($what['kind'], ['issue', 'volume'], true)) {
+            return null;
+        }
+        $number = (float) $what['number'];
+
+        return NovelChapter::query()
+            ->where('novel_id', $novel->id)
+            ->whereBetween('chapter', [$number - MangaFallback::NUMBER_EPSILON, $number + MangaFallback::NUMBER_EPSILON])
+            ->when($what['kind'] === 'volume',
+                fn($q) => $q->where('unique_id', 'like', 'comic:v:%'),
+                fn($q) => $q->where(fn($r) => $r->whereNull('unique_id')->orWhere(fn($s) => $s->where('unique_id', 'not like', 'comic:v:%')->where('unique_id', 'not like', 'comic:t:%'))));
+    }
+
+    /** The pages into the chapter's folder and its ChapterPage rows, all or nothing (no pages left behind on failure). */
+    private function writePages(Novel $novel, NovelChapter $chapter, array $pages, bool $copy): void
+    {
         $root = rtrim(ChapterPage::disk()->path(''), '/');
         $relative = ChapterPage::chapterDirectory((int) $novel->id, (int) $chapter->id);
         $dir = $root . '/' . $relative;
@@ -387,11 +498,8 @@ class ComicImporter
             });
         } catch (\Throwable $e) {
             ChapterPage::purgeChapter($chapter);
-            $chapter->forceDelete();
             throw $e instanceof ComicImportFailed ? $e : new ComicImportFailed('The pages could not be stored: ' . $e->getMessage());
         }
-
-        return $chapter;
     }
 
     /**
