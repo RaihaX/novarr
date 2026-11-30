@@ -869,7 +869,8 @@ class MangaFallback
         return $this->tocs[$url];
     }
 
-    private function fetchToc(Source $source, string $url, string $title, string $medium = Novel::MEDIUM_MANGA): ?array
+    /** A chapter list (TOC rows) for a series URL on $source; null when it could not be had or is empty. Shared with SeriesRehome. */
+    public function fetchToc(Source $source, string $url, string $title, string $medium = Novel::MEDIUM_MANGA): ?array
     {
         $probe = new Novel();
         $probe->forceFill(['name' => $title, 'translator_url' => $url, 'medium' => $medium]);
@@ -1124,7 +1125,7 @@ class MangaFallback
     }
 
     /** Is $url the series itself (same source, same series)? */
-    private static function isOwnSeries(Novel $novel, Source $source, string $url): bool
+    public static function isOwnSeries(Novel $novel, Source $source, string $url): bool
     {
         $own = (string) $novel->translator_url;
         if ($own === '') {
@@ -1145,7 +1146,7 @@ class MangaFallback
      *
      * @return array<string, Source>
      */
-    protected function searchSources(Novel $novel): array
+    public function searchSources(Novel $novel): array
     {
         $own = SourceHealth::keyForNovel($novel);
         // A comic: the Suwayomi comic sources (not the catalogue, which has no pages).
@@ -1164,7 +1165,7 @@ class MangaFallback
      *
      * @return array<string, array<string, Source>>
      */
-    protected function standIns(Novel $novel): array
+    public function standIns(Novel $novel): array
     {
         $own = SourceHealth::keyForNovel($novel);
         $result = [];
@@ -1182,7 +1183,7 @@ class MangaFallback
     }
 
     /** The titles the series' own source reports for it, or null when it could not say. */
-    private function ownSourceTitles(Novel $novel): ?array
+    public function ownSourceTitles(Novel $novel): ?array
     {
         try {
             $source = SourceResolver::for($novel);
@@ -1314,7 +1315,7 @@ class MangaFallback
         $this->say($line);
     }
 
-    private static function numberText(float $number): string
+    public static function numberText(float $number): string
     {
         return rtrim(rtrim(number_format($number, 3, '.', ''), '0'), '.');
     }
@@ -1491,10 +1492,15 @@ class MangaFallback
         $notes = [];
         foreach ($novelIds as $id) {
             $parts = [];
+            $novel = $manga->get($id);
+            // Moved to a new address lately (SeriesRehome): said first.
+            if ($novel !== null && $novel->rehomed_at !== null && $novel->rehomed_at->gt(Carbon::now()->subDays(self::searchDays()))
+                && ($moved = SeriesRehome::movedNote($novel)) !== null) {
+                $parts[] = $moved;
+            }
             foreach ($filled[$id] ?? [] as $name => $n) {
                 $parts[] = "Filled {$n} from {$name}";
             }
-            $novel = $manga->get($id);
             if ($novel !== null && self::enabled()) {
                 $set = $aside[$id] ?? null;
                 if ($set !== null) {
