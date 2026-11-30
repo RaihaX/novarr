@@ -762,6 +762,16 @@ return [
     | fallback_chapters_per_run   — chapters filled per series per run.
     | fallback_max_minutes        — total run time of one run.
     |
+    | Re-homing (App\Scraping\SeriesRehome, `manga:rehome`, hourly): a manga or
+    | comic whose table of contents came back empty several runs in a row (its
+    | address died: the site moved the series) is looked up again, on its own
+    | source first (a new address on the same site), then on the other
+    | installed sources, and moved to the match that carries its chapters.
+    | Downloaded chapters stay downloaded. Never a text novel or a book.
+    | rehome_enabled              — the hourly job (the command still runs by hand).
+    | rehome_after_toc_failures   — empty TOC runs in a row before a series qualifies.
+    | rehome_search_days          — a series nothing was found for is looked up again this often.
+    |
     */
     'manga' => [
         'max_page_bytes' => (int) env('NOVARR_MANGA_MAX_PAGE_BYTES', 30 * 1024 * 1024),
@@ -772,6 +782,9 @@ return [
         'fallback_max_sources' => (int) env('NOVARR_MANGA_FALLBACK_MAX_SOURCES', 8),
         'fallback_chapters_per_run' => (int) env('NOVARR_MANGA_FALLBACK_CHAPTERS_PER_RUN', 30),
         'fallback_max_minutes' => (int) env('NOVARR_MANGA_FALLBACK_MAX_MINUTES', 20),
+        'rehome_enabled' => (bool) env('NOVARR_MANGA_REHOME_ENABLED', true),
+        'rehome_after_toc_failures' => (int) env('NOVARR_MANGA_REHOME_AFTER_TOC_FAILURES', 2),
+        'rehome_search_days' => (int) env('NOVARR_MANGA_REHOME_SEARCH_DAYS', 7),
     ],
 
     /*

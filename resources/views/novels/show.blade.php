@@ -817,6 +817,13 @@
                 · <a href="{{ route('health.storage') }}">Storage</a>
             </p>
         </div>
+        {{-- Moved to a new address after the old one died (manga:rehome). --}}
+        @if($data->hasPages() && ($movedNote = \App\Scraping\SeriesRehome::movedNote($data)))
+            <div class="qa-section" id="seriesRehomed">
+                <div class="qa-label">Source address</div>
+                <p class="text-muted mb-0">{{ $movedNote }}</p>
+            </div>
+        @endif
         {{-- Chapters whose pages came from another source (manga:fill-missing). --}}
         @if($data->isManga() && ($filledSummary = \App\Scraping\MangaFallback::filledSummary((int) $data->id)))
             <div class="qa-section" id="seriesFilledFrom">

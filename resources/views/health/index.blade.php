@@ -81,6 +81,9 @@
                     <div class="attention-row-body">
                         <a href="{{ route('novels.show', $item['id']) }}" class="attention-row-title">{{ $item['name'] }}</a>
                         <span class="attention-row-reason">{{ $item['reason'] }}</span>
+                        @if(!empty($item['note']))
+                            <span class="attention-row-reason" data-rehome-note>{{ $item['note'] }}</span>
+                        @endif
                         <span class="attention-row-source">{{ $host ?? 'no source url configured' }}</span>
                     </div>
                     <div class="attention-row-actions">
