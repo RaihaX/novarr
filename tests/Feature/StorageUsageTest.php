@@ -201,7 +201,9 @@ class StorageUsageTest extends TestCase
 
         $pages = $this->bucket($result, 'manga_pages');
         $this->assertSame(600 + 400 + 70, $pages['bytes']);
-        $this->assertSame(70, $pages['meta']['unattributed_bytes']);
+        // The folder of a series with no row at all is a leftover; the soft-deleted one is not.
+        $this->assertSame(['bytes' => 70, 'files' => 1, 'count' => 1], $pages['meta']['leftovers']['series']);
+        $this->assertSame(['bytes' => 70, 'files' => 1, 'count' => 1], StorageUsage::leftoverTotal($pages['meta']));
         $this->assertSame(80, $this->bucket($result, 'covers')['bytes']);
         $this->assertSame(1000, $this->bucket($result, 'epubs')['bytes']);
         $this->assertSame(5000, $this->bucket($result, 'backups')['bytes']);
