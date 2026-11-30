@@ -77,8 +77,17 @@ final class DownloadProfile
         return array_values((array) config('novarr.downloads.formats.' . $kind, $kind === DownloadGrab::KIND_COMIC ? ['cbz', 'cbr', 'cb7', 'pdf'] : []));
     }
 
-    /** Why this result is not grabbed alone, or null when it may be. */
-    public static function refusal(array $result, string $kind, array $wanted, ?array $blocklist = null): ?string
+    /**
+     * Why this result is not grabbed alone, or null when it may be.
+     *
+     * $assumeFormat: the caller vouches for the format of a release whose
+     * name says none (App\Downloads\ComicIssueFinder: a scene comic release,
+     * "Angel 002 (1999) (digital) (Son of Ultron-Empire)", never names its
+     * archive; filed under Books/Comics and parsed as an issue of the very
+     * series, it is one). It is then scored as the least of the kind's
+     * archive formats would be. A format the name does say is judged as ever.
+     */
+    public static function refusal(array $result, string $kind, array $wanted, ?array $blocklist = null, bool $assumeFormat = false): ?string
     {
         // A comic's release names carry no author: the series' name (every
         // word of it), the number and the format decide.
@@ -93,7 +102,8 @@ final class DownloadProfile
             return 'the author is not in its name';
         }
         $format = $result['format'] ?? null;
-        if ($format === null ? !config('novarr.downloads.allow_unknown_format.' . $kind, false) : !in_array($format, self::formats($kind), true)) {
+        $vouched = $format === null && $assumeFormat;
+        if (!$vouched && ($format === null ? !config('novarr.downloads.allow_unknown_format.' . $kind, false) : !in_array($format, self::formats($kind), true))) {
             return $format === null ? 'its name does not say the format' : "{$format} is not an allowed format";
         }
         $size = (int) ($result['size'] ?? 0);
@@ -124,7 +134,8 @@ final class DownloadProfile
                 return "older than {$maxAge} days";
             }
         }
-        if ((float) ($result['score'] ?? 0) < (float) config('novarr.downloads.min_score', 80)) {
+        $score = (float) ($result['score'] ?? 0) + ($vouched ? self::assumedFormatScore($kind) : 0);
+        if ($score < (float) config('novarr.downloads.min_score', 80)) {
             return 'its score is too low';
         }
         if (Downloads::clientFor((string) ($result['protocol'] ?? '')) === null) {
@@ -137,9 +148,20 @@ final class DownloadProfile
         return null;
     }
 
-    public static function confident(array $result, string $kind, array $wanted, ?array $blocklist = null): bool
+    public static function confident(array $result, string $kind, array $wanted, ?array $blocklist = null, bool $assumeFormat = false): bool
     {
-        return self::refusal($result, $kind, $wanted, $blocklist) === null;
+        return self::refusal($result, $kind, $wanted, $blocklist, $assumeFormat) === null;
+    }
+
+    /** What a vouched-for format adds to the score: the least an allowed archive format of the kind earns in the ranking. */
+    public static function assumedFormatScore(string $kind): float
+    {
+        if ($kind !== DownloadGrab::KIND_COMIC) {
+            return 0.0;
+        }
+        $scores = array_intersect_key(ReleaseRanking::COMIC_FORMATS, array_flip(array_diff(self::formats($kind), ['pdf'])));
+
+        return (float) ($scores === [] ? 0 : min($scores));
     }
 
     /**
@@ -147,10 +169,10 @@ final class DownloadProfile
      *
      * @return list<array>
      */
-    public static function picks(array $results, string $kind, array $wanted): array
+    public static function picks(array $results, string $kind, array $wanted, ?\Closure $assumeFormat = null): array
     {
         $blocklist = DownloadBlock::query()->get(['guid', 'title', 'indexer'])->all();
-        $ok = array_values(array_filter($results, fn($r) => self::confident($r, $kind, $wanted, $blocklist)));
+        $ok = array_values(array_filter($results, fn($r) => self::confident($r, $kind, $wanted, $blocklist, $assumeFormat !== null && $assumeFormat($r))));
         $prefer = self::preferProtocol();
         $formats = array_flip(self::formats($kind));
         // A single issue / volume before a pack of them (packs only when nothing else passes).

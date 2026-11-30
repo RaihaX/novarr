@@ -34,13 +34,24 @@ use Illuminate\Support\Facades\Log;
  *    pending issue left. At most fill_series_per_run series a run, never
  *    past today's search cap (SearchBudget).
  *
- * 2. Searching (searchSeries()): one Prowlarr search (DownloadSearch, comics
- *    categories) for the series' name without its run's years, plus the
- *    start year when known ("Angel 1999"). The results are ranked for that
- *    name (ReleaseRanking) and only the confident ones are considered
+ * 2. Searching (searchSeries()): Prowlarr searches (DownloadSearch, comics
+ *    categories) for the series' name without its run's years
+ *    (queries()): the name alone when the start year is unknown; else the
+ *    name with each year the missing issues can carry ("Angel 1999", "Angel
+ *    2000", "Angel 2001": queryYears(), at most MAX_YEAR_QUERIES), since
+ *    an indexer answers at most 100 releases and a common name alone is
+ *    flooded by other series. Then, for up to MAX_ISSUE_QUERIES missing
+ *    issues no acceptable release covers yet, the name with the issue
+ *    number ("Secret Wars 000": issueQueries()). Every search counts
+ *    against the daily cap; the results are merged (by guid), ranked for
+ *    the name (ReleaseRanking) and only the confident ones are considered
  *    (DownloadProfile::picks(): format, size, seeders, warnings such as "a
  *    different series", blocklist, client set up; usenet / torrent per the
- *    preferred protocol).
+ *    preferred protocol; a name that says no format passes when its indexer
+ *    filed it under Books/Comics: filedAsComic()). No result at all, for any query, is not an
+ *    answer (Prowlarr answers an empty list when one of its indexers
+ *    fails): the backoff does not climb and the series is searched again
+ *    in EMPTY_RETRY_HOURS.
  *
  * 3. What may be grabbed (acceptable(), pure): the release's series name
  *    (ComicName) must normalise (DuplicateSeries::normalize(), as
@@ -50,18 +61,28 @@ use Illuminate\Support\Facades\Log;
  *    pack of them, never a volume / TPB) covering at least one missing
  *    issue; and
  *      - the series' start year known (novels.start_year, else the year in
- *        its name: MangaFallback::comicYear()): a year in the release must
- *        be that year (MangaFallback::comicYearsAgree(): the same run); a
- *        release without a year only as a single issue of a missing number;
+ *        its name: MangaFallback::comicYear()): a pack's year must be that
+ *        year; a single issue's year must be one a monthly run started that
+ *        year can carry for that number (yearFits(): #1 the start year
+ *        only, #2–#12 that year or the next, …: "Angel 014 (2000)" is of
+ *        Angel (1999), "Angel 02 (of 04) (2001)" is another run); a
+ *        release without a year only as a single issue of a missing number.
+ *        The same issue offered with two different years: that issue is
+ *        left alone;
  *      - unknown: every number of the release is one of the series' own
  *        issues, and a pack holds no more issues than the series lists.
- *    Two runs among the acceptable releases (different years): ambiguous,
- *    nothing is grabbed (needs_choice: the owner's "Find more issues").
+ *        Two runs among the acceptable releases (different years):
+ *        ambiguous, nothing is grabbed.
+ *    Ambiguous with nothing else to grab: needs_choice (the owner's "Find
+ *    more issues").
  *
  * 4. Grabbing (plan()): a pack covering every missing issue first (one
  *    grab); else single issues, lowest missing number first, at most
  *    fill_max_grabs a run; else the pack covering the most missing issues.
- *    A refused grab moves on to the next release of the same slot.
+ *    A refused grab moves on to the next release of the same slot. More
+ *    issues on offer than a run grabs: the series is searched again an hour
+ *    on (once the grabs have arrived), the backoff starting over. A release
+ *    grabbed for the series once is never grabbed for it again.
  *    Off when novarr.comics.fill_from_downloads is false, Prowlarr or every
  *    download client is not set up, or automatic grabs are off
  *    (DownloadProfile::autoGrab()). A dry run searches (it counts against
@@ -69,6 +90,15 @@ use Illuminate\Support\Facades\Log;
  */
 class ComicIssueFinder
 {
+    /** Searches "name year" per run at most (the years the missing issues can carry). */
+    public const MAX_YEAR_QUERIES = 4;
+
+    /** Searches "name 003" per run at most (missing issues nothing covers yet). */
+    public const MAX_ISSUE_QUERIES = 3;
+
+    /** No result at all for any query (an indexer failing, not an answer): searched again after these hours. */
+    public const EMPTY_RETRY_HOURS = 6;
+
     public function __construct(private DownloadSearch $search, private Grabber $grabber)
     {
     }
@@ -326,9 +356,38 @@ class ComicIssueFinder
 
         $year = MangaFallback::comicYear($novel, self::titles($novel));
         $name = MangaFallback::comicTitle((string) $novel->name) ?: (string) $novel->name;
-        $query = trim($name . ($year !== null ? " {$year}" : ''));
+        $keys = self::seriesKeys($novel);
+        $own = self::ownNumbers((int) $novel->id);
+        $what = self::numbersText($missing);
+
+        // By guid: the same release answers more than one query.
+        $found = [];
+        $ran = 0;
+        $search = function (string $query) use (&$found, &$ran, $novel, $automatic): bool {
+            // The first search is the run's (or the caller's) to allow; the others stop at the daily cap.
+            if ($ran > 0 && $automatic && !SearchBudget::available()) {
+                return false;
+            }
+            $ran++;
+            foreach ($this->search->run(DownloadGrab::KIND_COMIC, $query, null, $novel)['results'] as $result) {
+                $found[(string) ($result['guid'] ?? $result['title'] ?? count($found))] ??= $result;
+            }
+
+            return true;
+        };
         try {
-            $search = $this->search->run(DownloadGrab::KIND_COMIC, $query, null, $novel);
+            foreach (self::queries($name, $year, $missing) as $query) {
+                if (!$search($query)) {
+                    break;
+                }
+            }
+            if ($found !== []) {
+                foreach (self::issueQueries($name, self::uncovered(array_values($found), $keys, $year, $missing, $own)) as $query) {
+                    if (!$search($query)) {
+                        break;
+                    }
+                }
+            }
         } catch (DownloadFailed $e) {
             if (!$dryRun) {
                 $row = $row ?? $this->newRow($novel);
@@ -343,10 +402,28 @@ class ComicIssueFinder
             return ['status' => 'error', 'message' => $e->getMessage()];
         }
 
+        if ($found === []) {
+            // Not one release of any kind for the name: Prowlarr answers an
+            // empty list when an indexer of its fails, so this is no answer.
+            $message = "Prowlarr answered no result at all for “{$name}” (one of its indexers may be failing)";
+            if (!$dryRun) {
+                $row = $row ?? $this->newRow($novel);
+                $row->forceFill([
+                    'last_error' => $message . '.',
+                    'last_searched_at' => now(),
+                    'next_search_at' => now()->addHours(self::EMPTY_RETRY_HOURS),
+                ])->save();
+            }
+
+            return ['status' => 'error', 'message' => $message . (!$dryRun ? '; searched again in ' . self::EMPTY_RETRY_HOURS . ' hours.' : '.')];
+        }
+
         $wanted = ['kind' => DownloadGrab::KIND_COMIC, 'title' => $name, 'author' => null, 'language' => null, 'year' => $year, 'number' => null, 'number_kind' => 'issue'];
-        $results = self::rerank(array_values(array_filter($search['results'], fn($r) => !($r['blocklisted'] ?? false))), $wanted);
-        $plan = self::plan($results, $wanted, self::seriesKeys($novel), $year, $missing, self::ownNumbers((int) $novel->id), self::maxGrabs());
-        $what = self::numbersText($missing);
+        // Never the release already grabbed for the series once: imported without
+        // filling the issue, or failed, a second grab of it changes nothing.
+        $grabbed = DownloadGrab::where('kind', DownloadGrab::KIND_COMIC)->where('novel_id', $novel->id)->whereNotNull('guid')->pluck('guid')->flip();
+        $results = self::rerank(array_values(array_filter($found, fn($r) => !($r['blocklisted'] ?? false) && !$grabbed->has((string) ($r['guid'] ?? '')))), $wanted);
+        $plan = self::plan($results, $wanted, $keys, $year, $missing, $own, self::maxGrabs());
 
         $searches = $row !== null ? $row->searches + 1 : 1;
         if (!$dryRun) {
@@ -390,10 +467,12 @@ class ComicIssueFinder
 
         $owner = $this->owner();
         $grabs = [];
-        foreach ($plan['slots'] as $slot) {
+        $covered = [];
+        foreach ($plan['slots'] as $i => $slot) {
             foreach ($slot as $pick) {
                 try {
                     $grabs[] = $this->grabber->grab($pick, DownloadGrab::KIND_COMIC, null, $novel, $owner, true, $row);
+                    $covered += array_fill_keys(array_map('strval', $plan['covers'][$i] ?? []), true);
                     break;
                 } catch (DownloadFailed $e) {
                     Log::info("Comics fill: automatic grab of “{$pick['title']}” refused: " . $e->getMessage());
@@ -404,7 +483,13 @@ class ComicIssueFinder
         if ($grabs === []) {
             return ['status' => 'nothing', 'message' => "Every acceptable release for {$what} was refused by its client" . ($row->last_error ? " ({$row->last_error})" : '') . '.'];
         }
-        $row->forceFill(['last_error' => null])->save();
+        $row->forceFill(['last_error' => null]);
+        if ($plan['coverable'] > count($covered)) {
+            // More issues are on offer than a run grabs (fill_max_grabs): the
+            // rest an hour on (once these have arrived), the backoff starting over.
+            $row->forceFill(['searches' => 0, 'next_search_at' => now()->addHour()]);
+        }
+        $row->save();
         Log::info("Comics fill: {$novel->name} (ID {$novel->id}): grabbed " . implode(', ', array_map(fn($g) => "“{$g->title}”", $grabs)) . " for {$what}.");
 
         return ['status' => 'grabbed', 'message' => 'Grabbed ' . implode(', ', array_map(fn($g) => "“{$g->title}”", $grabs)) . " for {$what}.", 'grabs' => $grabs];
@@ -439,6 +524,105 @@ class ComicIssueFinder
         $keys = ['score', 'format', 'title_match', 'author_match', 'pack', 'warnings', 'why'];
 
         return ReleaseRanking::rank(array_map(fn(array $r) => array_diff_key($r, array_flip($keys)), $results), $wanted);
+    }
+
+    /**
+     * The searches of a run before any issue is asked for by number (class
+     * doc 2.): the name alone, or the name with each year the missing issues
+     * can carry. Pure.
+     *
+     * @param  list<float>  $missing
+     * @return list<string>
+     */
+    public static function queries(string $name, ?int $year, array $missing): array
+    {
+        if ($year === null) {
+            return [$name];
+        }
+
+        return array_map(fn(int $y) => "{$name} {$y}", self::queryYears($year, $missing));
+    }
+
+    /**
+     * The years a monthly run started in $start can carry for the missing
+     * issues (yearSpan()), lowest issue first, at most MAX_YEAR_QUERIES. Pure.
+     *
+     * @param  list<float>  $missing
+     * @return list<int>
+     */
+    public static function queryYears(int $start, array $missing): array
+    {
+        $years = [];
+        sort($missing);
+        foreach ($missing as $number) {
+            [$from, $to] = self::yearSpan($start, (float) $number);
+            foreach (range($from, $to) as $y) {
+                $years[$y] = true;
+                if (count($years) >= self::MAX_YEAR_QUERIES) {
+                    break 2;
+                }
+            }
+        }
+        $years = array_keys($years ?: [$start => true]);
+        sort($years);
+
+        return $years;
+    }
+
+    /**
+     * "Secret Wars 000": the name with the number of each missing issue no
+     * acceptable release covers yet (whole numbers; at most
+     * MAX_ISSUE_QUERIES, lowest first). Pure.
+     *
+     * @param  list<float>  $uncovered
+     * @return list<string>
+     */
+    public static function issueQueries(string $name, array $uncovered): array
+    {
+        $whole = array_values(array_filter($uncovered, fn($n) => abs($n - round($n)) < MangaFallback::NUMBER_EPSILON));
+        sort($whole);
+
+        return array_map(fn($n) => sprintf('%s %03d', $name, (int) round($n)), array_slice($whole, 0, self::MAX_ISSUE_QUERIES));
+    }
+
+    /**
+     * The missing issues no acceptable release among $results covers. Pure.
+     *
+     * @return list<float>
+     */
+    public static function uncovered(array $results, array $seriesKeys, ?int $year, array $missing, array $own): array
+    {
+        $covered = [];
+        foreach ($results as $result) {
+            foreach (self::acceptable((string) ($result['title'] ?? ''), $seriesKeys, $year, $missing, $own)['covers'] ?? [] as $number) {
+                $covered[(string) $number] = true;
+            }
+        }
+
+        return array_values(array_filter($missing, fn($n) => !isset($covered[(string) $n])));
+    }
+
+    /**
+     * The years issue $number of a monthly run started in $start can carry:
+     * issue 1 (and 0) is of the start year by definition; issue n comes
+     * n − 1 months after it, the first one out anywhere from January to
+     * December. Pure.
+     *
+     * @return array{0: int, 1: int}  first and last year
+     */
+    public static function yearSpan(int $start, float $number): array
+    {
+        $n = max(1, (int) ceil($number));
+
+        return [$start + intdiv($n - 1, 12), $start + intdiv($n + 10, 12)];
+    }
+
+    /** Whether a single issue dated $releaseYear can be issue $number of the run started in $start (yearSpan()). Pure. */
+    public static function yearFits(int $start, float $number, int $releaseYear): bool
+    {
+        [$from, $to] = self::yearSpan($start, $number);
+
+        return $releaseYear >= $from && $releaseYear <= $to;
     }
 
     /**
@@ -479,11 +663,11 @@ class ComicIssueFinder
         }
 
         if ($year !== null) {
-            if ($parsed['year'] !== null && (int) $parsed['year'] !== $year) {
-                return null; // another run of the same name
+            if ($pack && ($parsed['year'] === null || (int) $parsed['year'] !== $year)) {
+                return null; // a pack: of the run's start year, never without a year
             }
-            if ($parsed['year'] === null && $pack) {
-                return null; // no year: only a single missing issue
+            if (!$pack && $parsed['year'] !== null && !self::yearFits($year, $numbers[0], (int) $parsed['year'])) {
+                return null; // another run of the same name
             }
         } else {
             foreach ($numbers as $n) {
@@ -500,26 +684,49 @@ class ComicIssueFinder
     }
 
     /**
+     * Filed under Books/Comics by its indexer: a release whose name says no
+     * format is then taken as a comic archive (scene names never say it:
+     * "Angel 002 (1999) (digital) (Son of Ultron-Empire)"), acceptable()
+     * having matched the name to the series, the issue and the year. Pure.
+     */
+    public static function filedAsComic(array $result): bool
+    {
+        return in_array(Prowlarr::COMICS_CATEGORY, array_map('intval', (array) ($result['categories'] ?? [])), true);
+    }
+
+    /**
      * The grabs to make, as slots (each the releases to try in order): a
      * pack covering every missing issue; else a single release per missing
      * issue (at most $maxGrabs); else the pack covering the most. Of the
      * confident results only (DownloadProfile::picks(): its order). Pure but
      * for the blocklist read.
      *
-     * @return array{slots: list<list<array>>, ambiguous: bool, years: list<int>, acceptable: int}
+     * @return array{slots: list<list<array>>, covers: list<list<float>>, coverable: int, ambiguous: bool, years: list<int>, acceptable: int}
+     *   covers: the missing issues each slot brings; coverable: how many missing issues some acceptable release brings
      */
     public static function plan(array $ranked, array $wanted, array $seriesKeys, ?int $year, array $missing, array $own, int $maxGrabs): array
     {
         $ok = [];
-        foreach (DownloadProfile::picks($ranked, DownloadGrab::KIND_COMIC, $wanted) as $result) {
+        foreach (DownloadProfile::picks($ranked, DownloadGrab::KIND_COMIC, $wanted, self::filedAsComic(...)) as $result) {
             $what = self::acceptable((string) ($result['title'] ?? ''), $seriesKeys, $year, $missing, $own);
             if ($what !== null) {
                 $ok[] = $result + ['_fill' => $what];
             }
         }
-        $years = array_values(array_unique(array_filter(array_map(fn($r) => $r['_fill']['year'], $ok), fn($y) => $y !== null)));
-        sort($years);
-        $out = ['slots' => [], 'ambiguous' => count($years) > 1, 'years' => $years, 'acceptable' => count($ok)];
+        $yearsOf = function (array $releases): array {
+            $years = array_values(array_unique(array_filter(array_map(fn($r) => $r['_fill']['year'], $releases), fn($y) => $y !== null)));
+            sort($years);
+
+            return $years;
+        };
+        // Start year unknown: two years among the acceptable releases are two
+        // runs. Known: the years were checked per issue (yearFits()).
+        $years = $yearsOf($ok);
+        $coverable = [];
+        foreach ($ok as $r) {
+            $coverable += array_fill_keys(array_map('strval', $r['_fill']['covers']), true);
+        }
+        $out = ['slots' => [], 'covers' => [], 'coverable' => count($coverable), 'ambiguous' => $year === null && count($years) > 1, 'years' => $years, 'acceptable' => count($ok)];
         if ($ok === [] || $out['ambiguous']) {
             return $out;
         }
@@ -529,23 +736,37 @@ class ComicIssueFinder
         $full = array_values(array_filter($packs, fn($r) => count($r['_fill']['covers']) === count($missing)));
         if ($full !== []) {
             $out['slots'][] = array_map($clean, $full);
+            $out['covers'][] = $missing;
 
             return $out;
         }
 
+        $split = [];
         foreach ($missing as $number) {
             if (count($out['slots']) >= max(1, $maxGrabs)) {
                 break;
             }
             $singles = array_values(array_filter($ok, fn($r) => !$r['_fill']['pack'] && abs($r['_fill']['numbers'][0] - $number) < MangaFallback::NUMBER_EPSILON));
+            if (count($issueYears = $yearsOf($singles)) > 1) {
+                // The same issue dated two different years: two runs; left alone.
+                $split = array_values(array_unique(array_merge($split, $issueYears)));
+                continue;
+            }
             if ($singles !== []) {
                 $out['slots'][] = array_map($clean, $singles);
+                $out['covers'][] = [$number];
             }
         }
         if ($out['slots'] === [] && $packs !== []) {
             // The most missing issues first, then picks()' order (usort is stable).
             usort($packs, fn($a, $b) => count($b['_fill']['covers']) <=> count($a['_fill']['covers']));
             $out['slots'][] = array_map($clean, $packs);
+            $out['covers'][] = $packs[0]['_fill']['covers'];
+        }
+        if ($out['slots'] === [] && $split !== []) {
+            sort($split);
+            $out['ambiguous'] = true;
+            $out['years'] = $split;
         }
 
         return $out;
