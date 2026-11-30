@@ -26,7 +26,10 @@ class NovelHealth
      * attention_ignored_until) are left out until the snooze expires. Snoozing
      * never pauses downloads — the scraper keeps working on them.
      *
-     * @return array<int, array{id: int, name: string, reason: string, url: ?string}>
+     * `note`: a calm second line, only for a dead series address nothing
+     * was found for yet (App\Scraping\SeriesRehome).
+     *
+     * @return array<int, array{id: int, name: string, reason: string, url: ?string, note?: string}>
      */
     public function needingAttention(): array
     {
@@ -38,7 +41,7 @@ class NovelHealth
             ->where('scrape_failures', '>=', 3)
             ->whereHas('chapters', fn($q) => $q->where('status', 0)->where('blacklist', 0))
             ->orderBy('name')
-            ->get(['id', 'name', 'scrape_failures', 'last_scrape_issue', 'translator_url', 'alternative_url', 'group_id']);
+            ->get(['id', 'name', 'scrape_failures', 'last_scrape_issue', 'translator_url', 'alternative_url', 'group_id', 'last_toc_issue', 'rehome_note']);
 
         foreach ($failing as $novel) {
             $attention[$novel->id] = [
@@ -76,7 +79,7 @@ class NovelHealth
                 ->where($notParked)
                 ->where($notSetAside))
             ->orderBy('name')
-            ->get(['id', 'name', 'translator_url', 'alternative_url', 'group_id', 'created_at', 'scrape_failures']);
+            ->get(['id', 'name', 'translator_url', 'alternative_url', 'group_id', 'created_at', 'scrape_failures', 'last_toc_issue', 'rehome_note']);
 
         // Batch the per-novel stats into two grouped aggregate queries (served by
         // idx_novel_download_date) instead of two queries inside the loop.
@@ -137,7 +140,7 @@ class NovelHealth
             ->where($this->notSnoozed(...))
             ->where('toc_failures', '>=', 2)
             ->orderBy('name')
-            ->get(['id', 'name', 'translator_url', 'alternative_url', 'group_id', 'toc_failures', 'last_toc_issue']);
+            ->get(['id', 'name', 'translator_url', 'alternative_url', 'group_id', 'toc_failures', 'last_toc_issue', 'rehome_note']);
 
         foreach ($tocFailing as $novel) {
             if (isset($attention[$novel->id])) {
@@ -157,7 +160,14 @@ class NovelHealth
             $novel = $item['novel'];
             unset($item['novel']);
 
-            return $item + ['url' => $urls[$novel->id] ?? null];
+            // A dead series address nothing was found for yet (App\Scraping\SeriesRehome):
+            // the calm second line of the row.
+            $item += ['url' => $urls[$novel->id] ?? null];
+            if ($novel->last_toc_issue === \App\Console\Commands\NovelScraper::EMPTY_TOC_ISSUE && filled($novel->rehome_note)) {
+                $item['note'] = (string) $novel->rehome_note;
+            }
+
+            return $item;
         }, $attention));
     }
 

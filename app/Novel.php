@@ -126,6 +126,9 @@ class Novel extends Model
         // Comics (App\Comics).
         'start_year' => 'integer',
         'comicvine_checked_at' => 'datetime',
+        // A dead series address moved (App\Scraping\SeriesRehome).
+        'rehome_checked_at' => 'datetime',
+        'rehomed_at' => 'datetime',
     ];
 
     public function chapters(): HasMany
