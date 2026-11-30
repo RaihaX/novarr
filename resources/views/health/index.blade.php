@@ -54,6 +54,9 @@
     </div>
 @endif
 
+{{-- Inboxes inboxes:check could not read (App\Services\InboxHealth). --}}
+@include('partials.inbox-warnings', ['inbox_problems' => $inbox_problems ?? []])
+
 {{-- Needs attention: owned by this page (the dashboard shows a one-line
      summary linking here). Same cached list the dashboard counts from, so
      the two never disagree; snoozed novels are listed under it. --}}

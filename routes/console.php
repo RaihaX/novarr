@@ -336,6 +336,16 @@ $oneServer(Schedule::command('comics:scan')
     ->withoutOverlapping(60)
     ->runInBackground());
 
+// Whether the comics, audiobooks and books inboxes can be read
+// (App\Services\InboxHealth): every five minutes, the result for Health and
+// Downloads, and the owner told once when one cannot be read (a stale
+// network share makes the scans above see an empty folder) and when it is back.
+$oneServer(Schedule::command('inboxes:check')
+    ->everyFiveMinutes()
+    ->name('inboxes_check')
+    ->withoutOverlapping(60)
+    ->runInBackground());
+
 // Comic issues no reader site has (set aside by manga:fill-missing at :35),
 // looked for on Usenet / torrents (App\Downloads\ComicIssueFinder): hourly at
 // :45, grabs bound to the series; comics:scan fills the issue rows when the

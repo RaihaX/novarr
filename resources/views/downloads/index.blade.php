@@ -39,6 +39,9 @@
     </div>
 </div>
 
+{{-- An inbox Novarr cannot read: why a completed download was not imported. --}}
+@include('partials.inbox-warnings', ['inbox_problems' => $inbox_problems ?? []])
+
 @unless($enabled)
     <div class="alert alert-warning" role="status" id="downloadsOff">
         Searching is off: set <code>NOVARR_PROWLARR_URL</code> and <code>NOVARR_PROWLARR_API_KEY</code>
