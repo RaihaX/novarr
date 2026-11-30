@@ -136,7 +136,7 @@ class A11yTest extends TestCase
             route('health.index') => ['Failed queue jobs', 'data-label="Queue"', 'data-label="Error"'],
             route('logs.index') => ['Log files', 'data-label="Size"', 'data-label="Modified"'],
             route('logs.show', basename($this->logFile)) => ['Entries in', 'data-label="Timestamp"', 'data-label="Level"'],
-            route('readers.index') => ['Every account', 'data-label="Last read"', 'data-label="Streak"', 'Most popular series', 'Recent reading sessions', 'aria-label="Stacked bar chart'],
+            route('readers.index') => ['Every account', 'data-label="Last activity"', 'By medium', 'data-label="Streak"', 'Most popular series', 'Recent reading sessions', 'aria-label="Stacked bar chart'],
             route('readers.history') => ['Reading sessions, newest first', 'data-label="When"', '<time datetime='],
             route('readers.show', \App\Support\CurrentReader::ownerId()) => ['Most-read novels', 'reading positions', 'recent reading sessions'],
         ];

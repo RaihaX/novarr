@@ -222,3 +222,106 @@
 @include media-breakpoint-down(md) {
     .table-responsive-cards .reader-device { align-items: flex-end; text-align: right; }
 }
+
+// --- Media (?medium=) ----------------------------------------------------------
+// The medium switch: one segmented row; on a narrow phone it scrolls inside
+// itself instead of pushing the page sideways.
+.reader-medium-switch {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: thin;
+
+    .segmented { flex-wrap: nowrap; }
+    .btn { white-space: nowrap; }
+}
+
+// A unit word after a figure ("12 chapters", "3 issues").
+.reader-unit {
+    font-family: $font-ui;
+    font-size: $fs-micro;
+    color: $text-muted;
+}
+
+// A title with its medium under it (sessions, popular, in progress).
+.reader-item {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    min-width: 0;
+
+    > a {
+        max-width: 320px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+}
+
+.reader-medium-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: $fs-micro;
+    color: $text-muted;
+    white-space: nowrap;
+
+    .legend-dot { width: 8px; height: 8px; }
+}
+
+.reader-medium-badge { margin-left: 4px; vertical-align: middle; font-weight: 500; }
+
+// The 30-day figure with the reader's media under it.
+.reader-month {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+}
+
+.reader-mix {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 2px $s-3;
+    max-width: 220px;
+    font-size: $fs-micro;
+    color: $text-muted;
+}
+
+.reader-mix-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+
+    .legend-dot { width: 8px; height: 8px; }
+}
+
+.reader-th-note {
+    display: block;
+    font-size: $fs-micro;
+    font-weight: 400;
+    color: $text-muted;
+}
+
+// By medium: a medium nobody used keeps its row, muted.
+.reader-media-table tr.is-unused .cell-primary a { color: $text-muted; }
+
+.chart-axis-note {
+    margin-top: $s-2;
+    font-size: $fs-micro;
+}
+
+@include media-breakpoint-down(md) {
+    .table-responsive-cards td:not(.cell-primary) .reader-item { align-items: flex-end; text-align: right; }
+    .table-responsive-cards .reader-item > a { max-width: 100%; white-space: normal; }
+}
+
+// Durations ("15 h 16 min") never break inside a figure or a tile.
+.reader-table .mono-figure,
+.reader-media-table .mono-figure,
+#popularListenedTable .mono-figure { white-space: nowrap; }
+
+.reader-tiles .dash-stat-value { white-space: nowrap; }
+.reader-tiles .dash-stat-value.is-duration { font-size: 1.35rem; }
