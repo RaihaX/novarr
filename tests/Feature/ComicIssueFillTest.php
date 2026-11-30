@@ -40,6 +40,9 @@ class ComicIssueFillTest extends TestCase
     /** What the faked Prowlarr answers. */
     private array $prowlarr = [];
 
+    /** What it answers to one query ("Angel 2000"), instead of $prowlarr. */
+    private array $answers = [];
+
     /** @var list<HttpRequest> */
     private array $sent = [];
 
@@ -71,7 +74,9 @@ class ComicIssueFillTest extends TestCase
             $this->sent[] = $request;
             $url = $request->url();
             if (str_starts_with($url, 'http://prowlarr.test/api/v1/search')) {
-                return Http::response($this->prowlarr);
+                parse_str((string) parse_url($url, PHP_URL_QUERY), $sent);
+
+                return Http::response($this->answers[$sent['query'] ?? ''] ?? $this->prowlarr);
             }
             if ($url === 'http://nzbget.test:6789/jsonrpc') {
                 $body = $request->data();
@@ -158,7 +163,20 @@ class ComicIssueFillTest extends TestCase
 
     private function searches(): int
     {
-        return collect($this->sent)->filter(fn($r) => str_contains($r->url(), '/api/v1/search'))->count();
+        return count($this->queries());
+    }
+
+    /** @return list<string> what Prowlarr was searched for, in order */
+    private function queries(): array
+    {
+        return collect($this->sent)
+            ->filter(fn($r) => str_contains($r->url(), '/api/v1/search'))
+            ->map(function ($r) {
+                parse_str((string) parse_url($r->url(), PHP_URL_QUERY), $sent);
+
+                return (string) ($sent['query'] ?? '');
+            })
+            ->values()->all();
     }
 
     /** @return list<string> the NZB names sent to NZBGet */
@@ -309,6 +327,7 @@ class ComicIssueFillTest extends TestCase
 
     public function test_without_a_full_pack_single_issues_are_grabbed_a_few_per_run(): void
     {
+        Carbon::setTestNow('2026-11-30 10:00:00');
         $novel = $this->series('Angel (1999)');
         foreach (range(1, 17) as $n) {
             $this->issue($novel, $n, !in_array($n, [4, 5, 6, 7], true));
@@ -325,6 +344,19 @@ class ComicIssueFillTest extends TestCase
 
         $this->assertSame(['Angel 004 (1999) (Digital) cbz.nzb', 'Angel 005 (1999) (Digital) cbz.nzb', 'Angel 006 (1999) (Digital) cbz.nzb'], $this->appended(), 'lowest first, usenet preferred, three a run');
         $this->assertSame(3, DownloadGrab::where('novel_id', $novel->id)->count());
+        // #7 is on offer too: an hour on, not a day, and the backoff starts over.
+        $row = ComicIssueFinder::rowFor($novel->id);
+        $this->assertSame(0, $row->searches);
+        $this->assertSame('2026-11-30 11:00:00', $row->next_search_at->toDateTimeString());
+
+        // The three arrived and filled their issues: the next run takes #7, and
+        // never again a release grabbed for the series before.
+        DownloadGrab::query()->update(['status' => DownloadGrab::STATUS_IMPORTED]);
+        NovelChapter::where('novel_id', $novel->id)->whereIn('chapter', [4, 5])->update(['status' => 1, 'unavailable_until' => null]);
+        $this->travel(61)->minutes();
+        $this->fill()->assertSuccessful();
+        $this->assertSame(['Angel 007 (1999) (Digital) cbz.nzb'], array_slice($this->appended(), 3), '#6 arrived without filling its issue: its release is not grabbed twice');
+        $this->assertSame(1, ComicIssueFinder::rowFor($novel->id)->searches, 'nothing more on offer: the backoff');
     }
 
     public function test_the_wrong_run_is_never_grabbed(): void
@@ -349,7 +381,11 @@ class ComicIssueFillTest extends TestCase
 
         $this->assertSame([], $this->appended());
         $this->assertSame(0, DownloadGrab::count());
-        $this->assertSame(2, $this->searches());
+        // Each year the missing issues can carry, then the issues nothing covers by number.
+        $this->assertSame(
+            ['Dune 1984', 'Dune 1985', 'Dune 001', 'Dune 002', 'Dune 003', 'Angel 1999', 'Angel 2000', 'Angel 005'],
+            $this->queries()
+        );
     }
 
     public function test_two_runs_passing_is_ambiguous_and_nothing_is_grabbed(): void
@@ -374,12 +410,12 @@ class ComicIssueFillTest extends TestCase
     {
         $novel = $this->series('Dune', 1984);
         $this->issue($novel, 1);
-        $this->prowlarr = [];
+        $this->prowlarr = [$this->release('Dune House Atreides 001 (2009) (Digital) cbz')];
 
         $this->fill()->assertSuccessful();
-        $this->assertSame(1, $this->searches());
+        $this->assertSame(['Dune 1984', 'Dune 001'], $this->queries());
         $this->fill()->expectsOutputToContain('next search')->assertSuccessful();
-        $this->assertSame(1, $this->searches(), 'not due yet');
+        $this->assertSame(2, $this->searches(), 'not due yet');
 
         $this->travel(25)->hours();
         DownloadGrab::create([
@@ -388,12 +424,142 @@ class ComicIssueFillTest extends TestCase
             'novel_id' => $novel->id, 'progress' => 40,
         ]);
         $this->fill()->expectsOutputToContain('a download of it is under way')->assertSuccessful();
-        $this->assertSame(1, $this->searches(), 'a grab of the series is under way');
+        $this->assertSame(2, $this->searches(), 'a grab of the series is under way');
 
         DownloadGrab::query()->update(['status' => DownloadGrab::STATUS_FAILED]);
         $this->fill()->assertSuccessful();
-        $this->assertSame(2, $this->searches(), 'due and free again');
-        $this->assertSame(2, ComicIssueFinder::rowFor($novel->id)->searches);
+        $this->assertSame(4, $this->searches(), 'due and free again');
+        $this->assertSame(2, ComicIssueFinder::rowFor($novel->id)->searches, 'a run counts once, however many searches it made');
+    }
+
+    public function test_issues_dated_the_years_after_the_start_year_are_of_the_same_run(): void
+    {
+        // Pure: the years issue n of a monthly run can carry.
+        $this->assertSame([1999, 1999], ComicIssueFinder::yearSpan(1999, 1));
+        $this->assertSame([1999, 1999], ComicIssueFinder::yearSpan(1999, 0), '#0 as #1');
+        $this->assertSame([1999, 2000], ComicIssueFinder::yearSpan(1999, 2));
+        $this->assertSame([1999, 2000], ComicIssueFinder::yearSpan(1999, 12));
+        $this->assertSame([2000, 2001], ComicIssueFinder::yearSpan(1999, 14));
+        $this->assertSame([2000, 2001], ComicIssueFinder::yearSpan(1999, 17));
+        $this->assertSame([1999, 2000, 2001], ComicIssueFinder::queryYears(1999, [2.0, 3.0, 14.0, 17.0]));
+        $this->assertSame([2007, 2008], ComicIssueFinder::queryYears(1999, [100.0]), 'only the years the missing issues can carry');
+        $this->assertCount(ComicIssueFinder::MAX_YEAR_QUERIES, ComicIssueFinder::queryYears(1999, [2.0, 20.0, 40.0, 60.0, 80.0]));
+        $this->assertSame(['Dune'], ComicIssueFinder::queries('Dune', null, [1.0]));
+        $this->assertSame(['Secret Wars 000', 'Secret Wars 007'], ComicIssueFinder::issueQueries('Secret Wars', [7.0, 0.0, 1.5]));
+
+        $angel = $this->series('Angel (1999)');
+        foreach (range(1, 17) as $n) {
+            $this->issue($angel, $n, !in_array($n, [2, 3, 14, 15], true));
+        }
+        $keys = ComicIssueFinder::seriesKeys($angel);
+        $missing = [2.0, 3.0, 14.0, 15.0];
+        $own = array_map('floatval', range(1, 17));
+        $this->assertNotNull(ComicIssueFinder::acceptable('Angel 014 (2000) (digital) (Son of Ultron-Empire)', $keys, 1999, $missing, $own));
+        $this->assertNotNull(ComicIssueFinder::acceptable('Angel 015 (2001) (digital) (Son of Ultron-Empire)', $keys, 1999, $missing, $own));
+        $this->assertNull(ComicIssueFinder::acceptable('Angel 02 (of 04) (2001) (digital-Empire)', $keys, 1999, $missing, $own), 'the 2001 run');
+        $this->assertNull(ComicIssueFinder::acceptable('Angel 003 (2022) (Digital) (Kileko-Empire)', $keys, 1999, $missing, $own), 'the 2022 run');
+        $this->assertNull(ComicIssueFinder::acceptable('Angel 014 (1999) (digital)', $keys, 1999, $missing, $own), '#14 is not out in the start year');
+        $this->assertNull(ComicIssueFinder::acceptable('Angel 001 (2000) (digital)', $keys, 1999, [1.0], $own), '#1 is of the start year only');
+        $this->assertNull(ComicIssueFinder::acceptable('Angel 001-017 (2000) (digital)', $keys, 1999, $missing, $own), 'a pack: the start year only');
+
+        // The run: a search per year, then #3 (nothing covers it) by number.
+        $this->answers = [
+            'Angel 1999' => [$this->release('Angel 002 (1999) (digital) (Son of Ultron-Empire)'), $this->release('Angel 001 (1999) (digital) (Son of Ultron-Empire)')],
+            'Angel 2000' => [$this->release('Angel 014 (2000) (digital) (Son of Ultron-Empire)'), $this->release('Angel 002 (1999) (digital) (Son of Ultron-Empire)')],
+            'Angel 2001' => [$this->release('Angel 015 (2001) (digital) (Son of Ultron-Empire)'), $this->release('Angel 02 (of 04) (2001) (digital-Empire)')],
+            'Angel 003' => [$this->release('Angel 003 (2022) (Digital) (Kileko-Empire)')],
+        ];
+
+        $this->fill()->assertSuccessful();
+
+        $this->assertSame(['Angel 1999', 'Angel 2000', 'Angel 2001', 'Angel 003'], $this->queries());
+        $this->assertSame([
+            'Angel 002 (1999) (digital) (Son of Ultron-Empire).nzb',
+            'Angel 014 (2000) (digital) (Son of Ultron-Empire).nzb',
+            'Angel 015 (2001) (digital) (Son of Ultron-Empire).nzb',
+        ], $this->appended(), 'three years, one run: not ambiguous; the other runs never');
+        $row = ComicIssueFinder::rowFor($angel->id);
+        $this->assertFalse($row->needs_choice);
+        $this->assertSame(1, $row->searches);
+    }
+
+    public function test_an_issue_the_name_alone_does_not_bring_up_is_searched_by_its_number(): void
+    {
+        $wars = $this->series('Secret Wars'); // no start year
+        foreach (range(0, 9) as $n) {
+            $this->issue($wars, $n, $n !== 0);
+        }
+        $this->answers = [
+            'Secret Wars' => [$this->release('Secret Wars 008 (2016) (digital) (Oroboros-DCP)'), $this->release('Secret Wars Journal 001 (2015) (Digital) (Zone-Empire)')],
+            'Secret Wars 000' => [$this->release('Secret Wars 000 - FCBD (2015) (digital) (Minutemen-Spaztastic)')],
+        ];
+
+        $this->fill()->expectsOutputToContain('Grabbed “Secret Wars 000 - FCBD (2015) (digital) (Minutemen-Spaztastic)” for #0')->assertSuccessful();
+
+        $this->assertSame(['Secret Wars', 'Secret Wars 000'], $this->queries());
+        $this->assertSame(['Secret Wars 000 - FCBD (2015) (digital) (Minutemen-Spaztastic).nzb'], $this->appended());
+    }
+
+    public function test_a_name_without_a_format_passes_only_when_filed_under_comics(): void
+    {
+        $wars = $this->series('Secret Wars');
+        foreach (range(0, 9) as $n) {
+            $this->issue($wars, $n, $n !== 0);
+        }
+        $wanted = ['kind' => DownloadGrab::KIND_COMIC, 'title' => 'Secret Wars', 'author' => null, 'language' => null, 'year' => null, 'number' => null, 'number_kind' => 'issue'];
+        $ranked = fn(array $release) => ComicIssueFinder::rerank([\App\Downloads\Prowlarr::normalise($release)], $wanted);
+        $name = 'Secret Wars 000 - FCBD (2015) (digital) (Minutemen-Spaztastic)';
+        $plan = fn(array $release) => ComicIssueFinder::plan($ranked($release), $wanted, ComicIssueFinder::seriesKeys($wars), null, [0.0], array_map('floatval', range(0, 9)), 3);
+
+        $this->assertCount(1, $plan($this->release($name))['slots'], 'Books/Comics: a comic archive');
+        $this->assertSame([], $plan($this->release($name, ['categories' => [['id' => 7000], ['id' => 7020]]]))['slots'], 'Books / EBook: its format is anyone\'s guess');
+        $this->assertSame([], $plan($this->release($name . ' epub'))['slots'], 'a format it does say is judged as ever');
+        // Elsewhere (the owner\'s comic requests) a name without a format still waits for a choice.
+        $this->assertSame('its name does not say the format', \App\Downloads\DownloadProfile::refusal($ranked($this->release($name))[0], DownloadGrab::KIND_COMIC, $wanted, []));
+    }
+
+    public function test_the_same_issue_dated_two_years_is_left_to_the_owner(): void
+    {
+        $novel = $this->series('Angel (1999)');
+        foreach (range(1, 17) as $n) {
+            $this->issue($novel, $n, $n !== 2);
+        }
+        $this->prowlarr = [
+            $this->release('Angel 002 (1999) (Digital) cbz'),
+            $this->release('Angel 002 (2000) (Digital) cbz'),
+        ];
+
+        $this->fill()->expectsOutputToContain('More than one run of this name (1999, 2000)')->assertSuccessful();
+
+        $this->assertSame(0, DownloadGrab::count());
+        $this->assertTrue(ComicIssueFinder::rowFor($novel->id)->needs_choice);
+    }
+
+    public function test_no_result_at_all_is_not_an_answer(): void
+    {
+        Carbon::setTestNow('2026-11-30 10:00:00');
+        $novel = $this->series('Angel (1999)');
+        foreach (range(1, 17) as $n) {
+            $this->issue($novel, $n, $n > 4);
+        }
+        // Prowlarr answers an empty list when one of its indexers fails.
+        $this->prowlarr = [];
+
+        $this->fill()->expectsOutputToContain('Prowlarr answered no result at all for “Angel”')->assertSuccessful();
+
+        $this->assertSame(['Angel 1999', 'Angel 2000'], $this->queries(), 'no issue is asked for by number');
+        $row = ComicIssueFinder::rowFor($novel->id);
+        $this->assertSame(0, $row->searches, 'the backoff does not climb');
+        $this->assertSame('2026-11-30 16:00:00', $row->next_search_at->toDateTimeString());
+        $this->assertStringContainsString('no result at all', (string) $row->last_error);
+        $this->assertSame('4 issues on no source · searching Usenet and torrents', MangaFallback::healthNotes([$novel->id])[$novel->id]);
+
+        // Prowlarr is back: searched and grabbed as ever.
+        $this->travel(7)->hours();
+        $this->prowlarr = [$this->release('Angel 001 (1999) (Digital) cbz')];
+        $this->fill()->assertSuccessful();
+        $this->assertSame(['Angel 001 (1999) (Digital) cbz.nzb'], $this->appended());
+        $this->assertNull(ComicIssueFinder::rowFor($novel->id)->last_error);
     }
 
     public function test_switched_off_or_without_prowlarr_nothing_happens(): void
@@ -480,7 +646,7 @@ class ComicIssueFillTest extends TestCase
             'title' => 'Angel 001-017 (1999-2001)', 'status' => DownloadGrab::STATUS_DOWNLOADING, 'completed_path' => 'Angel 001-017 (1999-2001)',
             'novel_id' => $angel->id, 'progress' => 40,
         ]);
-        $this->prowlarr = [];
+        $this->prowlarr = [$this->release('Secret Wars Journal 001 (2015) (Digital) (Zone-Empire)')];
         $this->fill(['--novel' => $wars->id])->assertSuccessful();
 
         $notes = MangaFallback::healthNotes([$dune->id, $angel->id, $wars->id]);

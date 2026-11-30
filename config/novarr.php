@@ -278,12 +278,14 @@ return [
     |                 for on Usenet / torrents, hourly (`comics:fill-missing`,
     |                 App\Downloads\ComicIssueFinder), and the download fills
     |                 the series' own issue rows. Only a release of the same
-    |                 run is grabbed (same name, same start year or, unknown,
-    |                 only the series' own issue numbers). Does nothing
+    |                 run is grabbed (same name; a year the issue can carry
+    |                 in a run of the series' start year or, unknown, only
+    |                 the series' own issue numbers). Does nothing
     |                 without Prowlarr and a download client, or with
     |                 automatic grabs off.
     | fill_max_grabs  single-issue grabs per series per run (one pack
-    |                 covering every missing issue is preferred).
+    |                 covering every missing issue is preferred; with more
+    |                 on offer the series is searched again an hour on).
     | fill_series_per_run  series searched per run (each search counts
     |                 against downloads.searches_per_day).
     | fill_backoff_hours  a series is searched again after these hours
