@@ -43,6 +43,9 @@ class SystemHealthController extends Controller
             'host_pace' => app(\App\Scraping\HostPace::class)->overview(),
             'pace_adaptive' => \App\Scraping\HostPace::adaptive(),
             'parked_novels' => \App\Scraping\MangaFallback::unavailableNovels(\App\Scraping\SourceUnavailable::parkedNovels()),
+            // Inboxes inboxes:check could not read (from the cache only:
+            // a dead network share must never hang this page).
+            'inbox_problems' => app(\App\Services\InboxHealth::class)->problems(),
         ]);
     }
 

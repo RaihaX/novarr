@@ -84,6 +84,9 @@ class DownloadController extends Controller
                 ->orderByDesc('monitored')->orderByDesc('needs_choice')->orderBy('next_search_at')->orderBy('id')->get(),
             'blocklist' => DownloadBlock::orderByDesc('id')->limit(200)->get(),
             'lastPoll' => \Illuminate\Support\Facades\Cache::get(DownloadPoller::LAST_POLL_KEY),
+            // Why a completed download may not have been imported: an inbox
+            // inboxes:check could not read (cache only, as on Health).
+            'inbox_problems' => app(\App\Services\InboxHealth::class)->problems(),
             'budget' => ['used' => SearchBudget::used(), 'cap' => DownloadProfile::searchesPerDay()],
             'settings' => [
                 'auto_search' => filter_var(DownloadProfile::setting('auto_search'), FILTER_VALIDATE_BOOLEAN),
