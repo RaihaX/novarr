@@ -10,41 +10,51 @@ use Illuminate\Http\Request;
 
 /**
  * The admin's Readers pages (admin-only, so home network only — see
- * App\Http\Middleware\IdentifyReader): who is reading right now, every
- * account's figures, what is popular, the reading history and one reader's
- * page. Thin: the queries live in App\Services\ReaderActivity (and
- * App\Services\ReadingStats for one reader's stats). Works with sign-in on
- * or off (off: usually just the owner).
+ * App\Http\Middleware\IdentifyReader): who is reading or listening right
+ * now, every account's figures by medium, what is popular, the history and
+ * one reader's page. Every page takes ?medium= (one of
+ * ReaderActivity::MEDIA; anything else means every medium). Thin: the
+ * queries live in App\Services\ReaderActivity (and App\Services\ReadingStats
+ * for one reader's stats). Works with sign-in on or off (off: usually just
+ * the owner).
  */
 class ReaderActivityController extends Controller
 {
-    /** GET /readers — the dashboard. */
-    public function index(ReaderActivity $activity)
+    /** GET /readers — the dashboard, for every medium or one (?medium=). */
+    public function index(Request $request, ReaderActivity $activity)
     {
+        $medium = ReaderActivity::normaliseMedium($request->query('medium'));
         $accounts = $activity->accounts();
 
         return view('readers.index', [
             'accounts' => $accounts,
             'names' => $accounts->keyBy('id'),
-            'overview' => $activity->overview(),
-            'now' => $activity->readingNow(),
-            'recent' => $activity->recentSessions(),
+            'medium' => $medium,
+            'overview' => $activity->overview(null, $medium),
+            'now' => $activity->readingNow(null, $medium),
+            'listening' => $activity->listeningNow(null, $medium),
+            'recent' => $activity->recentSessions(null, ReaderActivity::RECENT_SESSIONS, $medium),
         ]);
     }
 
     /** GET /readers/now — the "Reading now" panel alone, for its 30-second refresh. */
-    public function now(ReaderActivity $activity)
+    public function now(Request $request, ReaderActivity $activity)
     {
+        $medium = ReaderActivity::normaliseMedium($request->query('medium'));
+
         return response()->view('readers._now', [
-            'now' => $activity->readingNow(),
+            'now' => $activity->readingNow(null, $medium),
+            'listening' => $activity->listeningNow(null, $medium),
+            'medium' => $medium,
             'names' => $activity->accounts()->keyBy('id'),
         ]);
     }
 
     /**
-     * GET /readers/history — every read, newest first, filtered by account,
-     * series, address and (opt-in) bulk marks. Unknown or invalid filter values are
-     * ignored, never an error.
+     * GET /readers/history — every read and listening session, newest
+     * first, filtered by account, medium, series, address and (opt-in)
+     * bulk marks. Unknown or invalid filter values are ignored, never an
+     * error.
      */
     public function history(Request $request, ReaderActivity $activity)
     {
@@ -55,6 +65,7 @@ class ReaderActivityController extends Controller
         if ($userId !== null && !$names->has($userId)) {
             $userId = null;
         }
+        $medium = ReaderActivity::normaliseMedium($request->query('medium'));
         $novelId = $request->integer('novel') ?: null;
         $novel = $novelId === null ? null : Novel::find($novelId, ['id', 'name']);
         $bulk = $request->boolean('bulk');
@@ -62,7 +73,7 @@ class ReaderActivityController extends Controller
             ? (string) $request->query('ip') : null;
 
         $ids = $userId !== null ? [$userId] : $accounts->pluck('id')->map(fn($id) => (int) $id)->all();
-        $rows = $activity->historyPage($ids, $novel?->id, $bulk, $ip);
+        $rows = $activity->historyPage($ids, $novel?->id, $bulk, $ip, $medium);
 
         return view('readers.history', [
             'accounts' => $accounts,
@@ -71,26 +82,31 @@ class ReaderActivityController extends Controller
             // Collapsed within this page only: a session that straddles a
             // page boundary shows as two (once per page) — accepted, so the
             // page stays one indexed range read of HISTORY_PER_PAGE rows.
-            'sessions' => ReaderActivity::sessions($rows->items()),
+            'sessions' => ReaderActivity::sessionsOf($rows->items()),
             'userId' => $userId,
+            'medium' => $medium,
             'novel' => $novel,
             'bulk' => $bulk,
             'ip' => $ip,
         ]);
     }
 
-    /** GET /readers/{id} — one reader: their stats, positions, devices and recent history. */
+    /** GET /readers/{id} — one reader: their stats by medium, positions, devices and recent history. */
     public function show($id, ReaderActivity $activity, ReadingStats $stats)
     {
         $user = User::findOrFail($id);
+        $ids = [(int) $user->id];
 
         return view('readers.show', $stats->for((int) $user->id) + [
             'reader' => $user,
             'names' => collect([(int) $user->id => $user]),
-            'now' => $activity->readingNow([(int) $user->id]),
+            'media' => $activity->overview($ids)['media'],
+            'windowDays' => ReaderActivity::WINDOW_DAYS,
+            'now' => $activity->readingNow($ids),
+            'listening' => $activity->listeningNow($ids),
             'inProgress' => $activity->inProgress((int) $user->id),
             'devices' => $activity->devices($user),
-            'recent' => $activity->recentSessions([(int) $user->id], 20),
+            'recent' => $activity->recentSessions($ids, 20),
             'addresses' => $activity->addresses((int) $user->id),
         ]);
     }

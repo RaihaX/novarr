@@ -232,6 +232,20 @@ $oneServer(Schedule::command('manga:fill-missing')
     ->withoutOverlapping(40)
     ->runInBackground());
 
+// Re-homing (App\Scraping\SeriesRehome): hourly at :15 (before the :35
+// fallback, clear of the :00 TOC check and the :20 / :25 checks), a manga or
+// comic whose chapter list keeps coming back empty (the site moved the
+// series) is looked up again and moved to the address that carries its
+// chapters. A series nothing was found for waits
+// novarr.manga.rehome_search_days. The command takes its own lock and stops
+// starting work after SeriesRehome::MAX_MINUTES (15).
+$oneServer(Schedule::command('manga:rehome')
+    ->hourlyAt(15)
+    ->when(fn() => (bool) config('novarr.manga.rehome_enabled', true))
+    ->name('manga_rehome')
+    ->withoutOverlapping(30)
+    ->runInBackground());
+
 // Books added to the owner's Calibre-Web since the last run (App\Books\CalibreImport);
 // off until NOVARR_CALIBRE_WEB_URL is set, or with NOVARR_CALIBRE_WEB_SYNC=false.
 $oneServer(Schedule::command('books:calibre-import')
@@ -320,6 +334,18 @@ $oneServer(Schedule::command('comics:scan')
     ->everyTenMinutes()
     ->name('comics_scan')
     ->withoutOverlapping(60)
+    ->runInBackground());
+
+// Comic issues no reader site has (set aside by manga:fill-missing at :35),
+// looked for on Usenet / torrents (App\Downloads\ComicIssueFinder): hourly at
+// :45, grabs bound to the series; comics:scan fills the issue rows when the
+// download arrives. The command takes its own lock; off with
+// NOVARR_COMICS_FILL_FROM_DOWNLOADS=false or without Prowlarr / a client.
+$oneServer(Schedule::command('comics:fill-missing')
+    ->hourlyAt(45)
+    ->when(fn() => \App\Downloads\ComicIssueFinder::enabled())
+    ->name('comics_fill_missing')
+    ->withoutOverlapping(30)
     ->runInBackground());
 
 // Searching Usenet & torrents (App\Downloads). downloads:poll follows the

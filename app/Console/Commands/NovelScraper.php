@@ -16,6 +16,13 @@ class NovelScraper extends Command
     /** Retry-state reason for pending rows the source's TOC no longer lists. */
     public const SOURCE_MISSING = "source_missing";
 
+    /**
+     * The TOC issue of a run that listed nothing (recordTocHealth()). Several
+     * in a row on a manga or comic is how App\Scraping\SeriesRehome tells a
+     * dead series address (a shrink or a partial walk is not one).
+     */
+    public const EMPTY_TOC_ISSUE = "TOC returned 0 entries";
+
     /** Days a pending row may go unlisted by the TOC before it is parked. */
     public const STALE_DAYS = 3;
 
@@ -289,9 +296,13 @@ class NovelScraper extends Command
      * empireNovelToc), so a stored row missing from it has not vanished from
      * the source — no row is adopted by number.
      *
+     * $neverReset: no row is ever queued for re-download, whatever moved
+     * (App\Scraping\SeriesRehome moving a series to a new address: its
+     * downloaded chapters stay downloaded, for any number of rows).
+     *
      * @return array{created: int, updated: int, skipped: int, relocated_mass: int}
      */
-    public function syncTableOfContents($novel, array $toc, bool $incremental = false): array
+    public function syncTableOfContents($novel, array $toc, bool $incremental = false, bool $neverReset = false): array
     {
         $counts = ["created" => 0, "updated" => 0, "skipped" => 0, "relocated_mass" => 0];
 
@@ -376,8 +387,9 @@ class NovelScraper extends Command
             $matches,
             fn($m) => self::urlPathChanged((string) $m[0]->url, (string) $m[1]["url"])
         ));
-        $allowReset = $relocations <= 50 && $relocations <= 0.2 * max(1, $rows->count());
-        if (!$allowReset) {
+        $massMove = $relocations > 50 || $relocations > 0.2 * max(1, $rows->count());
+        $allowReset = !$massMove && !$neverReset;
+        if ($massMove && !$neverReset) {
             $counts["relocated_mass"] = $relocations;
             $this->warn("  {$relocations} chapter URLs changed at once — looks like a source migration; not re-downloading");
             \Log::warning(
@@ -466,7 +478,7 @@ class NovelScraper extends Command
         $issue = null;
 
         if ($count <= 0) {
-            $issue = "TOC returned 0 entries";
+            $issue = self::EMPTY_TOC_ISSUE;
         } elseif ($partial) {
             $issue = "TOC was partial: a page failed to load, only {$count} entries read";
         } elseif ($previous !== null && $previous > 0 && $count < $previous * 0.95) {

@@ -20,7 +20,10 @@ use Illuminate\Support\Collection;
  *               dropped once the request has its ePub or is decided.
  *   comics      every pending comic request (kind comic): added and
  *               dropped like a wanted book; found → `comics:scan` imports
- *               it and approves the request.
+ *               it and approves the request. A comic row bound to a series
+ *               (novel_id, no request) is that series' missing issues:
+ *               kept and searched by App\Downloads\ComicIssueFinder
+ *               (`comics:fill-missing`), not by due() / sync() here.
  *   audiobooks  a book is monitored when the owner turns on "Want the
  *               audiobook" on its page, or a reader presses "Ask for the
  *               audiobook" (requested_by; the owner is told). Dropped once
@@ -34,10 +37,14 @@ use Illuminate\Support\Collection;
  */
 class WantedList
 {
-    /** When the item searched $searches times is searched next: backoff_hours[n-1], the last one repeating. */
-    public static function nextSearch(int $searches): \Illuminate\Support\Carbon
+    /**
+     * When the item searched $searches times is searched next: backoff_hours[n-1],
+     * the last one repeating. $hours: another backoff (a series' missing comic
+     * issues: novarr.comics.fill_backoff_hours).
+     */
+    public static function nextSearch(int $searches, ?array $hours = null): \Illuminate\Support\Carbon
     {
-        $hours = (array) config('novarr.downloads.backoff_hours', [1, 6, 24, 72]) ?: [72];
+        $hours = array_values($hours ?? (array) config('novarr.downloads.backoff_hours', [1, 6, 24, 72])) ?: [72];
         $step = $hours[max(0, min($searches, count($hours)) - 1)] ?? end($hours);
 
         return now()->addMinutes((int) round(((float) $step) * 60));
@@ -57,7 +64,10 @@ class WantedList
                     $this->row($kind, request: $request);
                 }
             }
+            // Request rows only: a comic row bound to a series (its missing
+            // issues, App\Downloads\ComicIssueFinder) is kept in line there.
             DownloadWanted::where('kind', $kind)
+                ->whereNotNull('novel_request_id')
                 ->whereNotIn('novel_request_id', $wanted->pluck('id')->all() ?: [0])
                 ->delete();
         }
@@ -164,7 +174,9 @@ class WantedList
      */
     public function due(int $limit): Collection
     {
+        // A series' missing comic issues are searched by `comics:fill-missing`.
         return DownloadWanted::where('monitored', true)
+            ->where(fn($q) => $q->where('kind', '!=', DownloadGrab::KIND_COMIC)->orWhereNotNull('novel_request_id'))
             ->where(fn($q) => $q->whereNull('next_search_at')->orWhere('next_search_at', '<=', now()))
             ->orderByRaw('next_search_at IS NOT NULL')
             ->orderBy('next_search_at')

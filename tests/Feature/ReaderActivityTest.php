@@ -117,7 +117,7 @@ class ReaderActivityTest extends TestCase
         $this->assertSame($bc[2]->id, $this->figures($response, $sam)['last']['chapter_id']);
 
         $tiles = $response->viewData('overview')['tiles'];
-        $this->assertSame(['active_today' => 2, 'accounts' => 2, 'today' => 2, 'week' => 4, 'month' => 5], $tiles);
+        $this->assertSame(['active_today' => 2, 'accounts' => 2, 'today' => 2, 'week' => 4, 'month' => 5, 'listen_today' => 0, 'listen_week' => 0, 'listen_month' => 0], $tiles);
 
         // The chart stacks today's bar by reader, names in the legend and title.
         $html = $response->getContent();

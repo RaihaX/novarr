@@ -273,9 +273,28 @@ return [
     |                 comicvine.gamespot.com/api (free account). Without one,
     |                 the file's ComicInfo.xml, the book catalogues and the
     |                 first page as the cover are used.
+    | fill_from_downloads  issues of a comic series that no reader site can
+    |                 deliver (set aside by `manga:fill-missing`) are looked
+    |                 for on Usenet / torrents, hourly (`comics:fill-missing`,
+    |                 App\Downloads\ComicIssueFinder), and the download fills
+    |                 the series' own issue rows. Only a release of the same
+    |                 run is grabbed (same name, same start year or, unknown,
+    |                 only the series' own issue numbers). Does nothing
+    |                 without Prowlarr and a download client, or with
+    |                 automatic grabs off.
+    | fill_max_grabs  single-issue grabs per series per run (one pack
+    |                 covering every missing issue is preferred).
+    | fill_series_per_run  series searched per run (each search counts
+    |                 against downloads.searches_per_day).
+    | fill_backoff_hours  a series is searched again after these hours
+    |                 (24 h, 3 days, then weekly: the last one repeats).
     |
     */
     'comics' => [
+        'fill_from_downloads' => (bool) env('NOVARR_COMICS_FILL_FROM_DOWNLOADS', true),
+        'fill_max_grabs' => (int) env('NOVARR_COMICS_FILL_MAX_GRABS', 3),
+        'fill_series_per_run' => (int) env('NOVARR_COMICS_FILL_SERIES_PER_RUN', 5),
+        'fill_backoff_hours' => array_values(array_filter(array_map('floatval', explode(',', (string) env('NOVARR_COMICS_FILL_BACKOFF_HOURS', '24,72,168'))), fn($h) => $h > 0)) ?: [24, 72, 168],
         'inbox' => ($comicsInbox = trim((string) env('NOVARR_COMICS_INBOX', ''))) === ''
             ? storage_path('app/comics-inbox')
             : (str_starts_with($comicsInbox, '/') ? $comicsInbox : base_path($comicsInbox)),
@@ -762,6 +781,16 @@ return [
     | fallback_chapters_per_run   — chapters filled per series per run.
     | fallback_max_minutes        — total run time of one run.
     |
+    | Re-homing (App\Scraping\SeriesRehome, `manga:rehome`, hourly): a manga or
+    | comic whose table of contents came back empty several runs in a row (its
+    | address died: the site moved the series) is looked up again, on its own
+    | source first (a new address on the same site), then on the other
+    | installed sources, and moved to the match that carries its chapters.
+    | Downloaded chapters stay downloaded. Never a text novel or a book.
+    | rehome_enabled              — the hourly job (the command still runs by hand).
+    | rehome_after_toc_failures   — empty TOC runs in a row before a series qualifies.
+    | rehome_search_days          — a series nothing was found for is looked up again this often.
+    |
     */
     'manga' => [
         'max_page_bytes' => (int) env('NOVARR_MANGA_MAX_PAGE_BYTES', 30 * 1024 * 1024),
@@ -772,6 +801,9 @@ return [
         'fallback_max_sources' => (int) env('NOVARR_MANGA_FALLBACK_MAX_SOURCES', 8),
         'fallback_chapters_per_run' => (int) env('NOVARR_MANGA_FALLBACK_CHAPTERS_PER_RUN', 30),
         'fallback_max_minutes' => (int) env('NOVARR_MANGA_FALLBACK_MAX_MINUTES', 20),
+        'rehome_enabled' => (bool) env('NOVARR_MANGA_REHOME_ENABLED', true),
+        'rehome_after_toc_failures' => (int) env('NOVARR_MANGA_REHOME_AFTER_TOC_FAILURES', 2),
+        'rehome_search_days' => (int) env('NOVARR_MANGA_REHOME_SEARCH_DAYS', 7),
     ],
 
     /*
