@@ -322,6 +322,18 @@ $oneServer(Schedule::command('comics:scan')
     ->withoutOverlapping(60)
     ->runInBackground());
 
+// Comic issues no reader site has (set aside by manga:fill-missing at :35),
+// looked for on Usenet / torrents (App\Downloads\ComicIssueFinder): hourly at
+// :45, grabs bound to the series; comics:scan fills the issue rows when the
+// download arrives. The command takes its own lock; off with
+// NOVARR_COMICS_FILL_FROM_DOWNLOADS=false or without Prowlarr / a client.
+$oneServer(Schedule::command('comics:fill-missing')
+    ->hourlyAt(45)
+    ->when(fn() => \App\Downloads\ComicIssueFinder::enabled())
+    ->name('comics_fill_missing')
+    ->withoutOverlapping(30)
+    ->runInBackground());
+
 // Searching Usenet & torrents (App\Downloads). downloads:poll follows the
 // grabbed downloads in NZBGet / Transmission and takes in finished ebooks
 // (it asks no client when nothing is downloading); downloads:search-wanted

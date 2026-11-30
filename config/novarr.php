@@ -273,9 +273,28 @@ return [
     |                 comicvine.gamespot.com/api (free account). Without one,
     |                 the file's ComicInfo.xml, the book catalogues and the
     |                 first page as the cover are used.
+    | fill_from_downloads  issues of a comic series that no reader site can
+    |                 deliver (set aside by `manga:fill-missing`) are looked
+    |                 for on Usenet / torrents, hourly (`comics:fill-missing`,
+    |                 App\Downloads\ComicIssueFinder), and the download fills
+    |                 the series' own issue rows. Only a release of the same
+    |                 run is grabbed (same name, same start year or, unknown,
+    |                 only the series' own issue numbers). Does nothing
+    |                 without Prowlarr and a download client, or with
+    |                 automatic grabs off.
+    | fill_max_grabs  single-issue grabs per series per run (one pack
+    |                 covering every missing issue is preferred).
+    | fill_series_per_run  series searched per run (each search counts
+    |                 against downloads.searches_per_day).
+    | fill_backoff_hours  a series is searched again after these hours
+    |                 (24 h, 3 days, then weekly: the last one repeats).
     |
     */
     'comics' => [
+        'fill_from_downloads' => (bool) env('NOVARR_COMICS_FILL_FROM_DOWNLOADS', true),
+        'fill_max_grabs' => (int) env('NOVARR_COMICS_FILL_MAX_GRABS', 3),
+        'fill_series_per_run' => (int) env('NOVARR_COMICS_FILL_SERIES_PER_RUN', 5),
+        'fill_backoff_hours' => array_values(array_filter(array_map('floatval', explode(',', (string) env('NOVARR_COMICS_FILL_BACKOFF_HOURS', '24,72,168'))), fn($h) => $h > 0)) ?: [24, 72, 168],
         'inbox' => ($comicsInbox = trim((string) env('NOVARR_COMICS_INBOX', ''))) === ''
             ? storage_path('app/comics-inbox')
             : (str_starts_with($comicsInbox, '/') ? $comicsInbox : base_path($comicsInbox)),

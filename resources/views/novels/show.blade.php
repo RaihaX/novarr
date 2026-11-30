@@ -817,8 +817,9 @@
                 · <a href="{{ route('health.storage') }}">Storage</a>
             </p>
         </div>
-        {{-- Chapters whose pages came from another source (manga:fill-missing). --}}
-        @if($data->isManga() && ($filledSummary = \App\Scraping\MangaFallback::filledSummary((int) $data->id)))
+        {{-- Chapters whose pages came from another source (manga:fill-missing), and
+             comic issues filled from Usenet / torrents (comics:fill-missing). --}}
+        @if($data->hasPages() && ($filledSummary = \App\Scraping\MangaFallback::filledSummary((int) $data->id, $data->isComic())))
             <div class="qa-section" id="seriesFilledFrom">
                 <div class="qa-label">Other sources</div>
                 <p class="text-muted mb-0">{{ $filledSummary }}</p>
