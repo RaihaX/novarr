@@ -120,6 +120,13 @@ class CommandController extends Controller
             'command' => 'storage:measure',
             'params' => [],
         ],
+        // Health → Storage "Clean up" (not listed on the Commands page): then measures again.
+        'storage_prune' => [
+            'name' => 'Clean Up Storage Leftovers',
+            'description' => 'Remove manga folders of series or chapters no longer in the library, and unfinished downloads older than a day',
+            'command' => 'storage:prune-leftovers',
+            'params' => [],
+        ],
     ];
 
     public function index()

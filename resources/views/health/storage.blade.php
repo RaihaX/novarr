@@ -377,6 +377,41 @@
         btn.querySelector('.cmd-label').classList.remove('d-none');
         btn.querySelector('.cmd-spinner').classList.add('d-none');
     });
+
+    // Clean up the manga disk's leftovers (storage:prune-leftovers, which
+    // measures again when done): asked first, queued through the Commands
+    // runner, then reload.
+    const prune = document.getElementById('pruneLeftovers');
+    prune?.addEventListener('click', async () => {
+        const ok = await Novarr.confirmDialog(
+            'Folders of series and chapters that are no longer in the library at all, and downloads that never finished, are deleted from the manga disk. Series and chapters in the Trash are kept. This cannot be undone.',
+            { title: 'Clean up leftovers?', confirmText: 'Clean up', danger: true });
+        if (!ok) return;
+        prune.disabled = true;
+        prune.querySelector('.cmd-label').classList.add('d-none');
+        prune.querySelector('.cmd-spinner').classList.remove('d-none');
+        let result;
+        try {
+            result = await Novarr.executeCommand({ command: 'storage_prune' });
+        } catch (err) {
+            result = { success: false, message: err.message };
+        }
+        const output = (result?.output || '').trim();
+        if (result && result.success) {
+            const note = output.includes('already running')
+                ? 'A storage measurement or clean-up is already running.'
+                : (output.split('\n').find(l => /^(Removed|No leftovers)/.test(l.trim())) || 'Cleaned up.');
+            Novarr.showToast(note.trim(), 'success');
+            window.location.reload();
+            return;
+        }
+        const lines = output.split('\n').map(l => l.trim()).filter(Boolean);
+        const reason = result?.error || lines.find(l => /could not|cannot|not there|Stopped/i.test(l)) || lines.pop() || result?.message || 'unknown error';
+        Novarr.showToast('Clean-up failed: ' + reason, 'danger');
+        prune.disabled = false;
+        prune.querySelector('.cmd-label').classList.remove('d-none');
+        prune.querySelector('.cmd-spinner').classList.add('d-none');
+    });
 })();
 </script>
 @endpush

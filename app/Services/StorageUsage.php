@@ -26,7 +26,13 @@ use Illuminate\Support\Facades\Log;
  *
  * Where things live (see also config/filesystems.php):
  *   manga pages   the `manga` disk, {novel_id}/{chapter_id}/{page}.{ext}
- *                 (App\ChapterPage; NOVARR_MANGA_PATH, may be another mount)
+ *                 (App\ChapterPage; NOVARR_MANGA_PATH, may be another mount),
+ *                 and the download scratch {root}/.tmp; anything else at the
+ *                 top of that disk (backups, a database, the book and
+ *                 audiobook libraries) is not manga and is only named
+ *                 ("others"). Leftovers there (folders of series or chapters
+ *                 with no row at all, stale scratch) are measured and
+ *                 removed by StorageCleanup (storage:prune-leftovers)
  *   novel text    the database: chapter_texts.content (longtext), with a
  *                 stored word_count per chapter
  *   covers        the `public` disk: the original (files.file_path) and two
@@ -176,13 +182,32 @@ class StorageUsage
                 ];
             });
 
-        // Page folders of series that no longer exist (hard-deleted, or
-        // left by a failed clean-up): counted in the manga bucket only.
-        $unattributed = $manga['loose'];
+        // Leftovers on the manga disk (storage:prune-leftovers removes them):
+        // folders of series with no novels row at all and chapter folders
+        // with no novel_chapters row at all (soft-deleted ones are not
+        // leftovers: they can be restored from the Trash), and stale scratch.
+        $say('Leftovers');
+        $leftovers = [
+            'series' => ['bytes' => 0, 'files' => 0, 'count' => 0],
+            'chapters' => ['bytes' => 0, 'files' => 0, 'count' => 0],
+            'tmp' => $manga['tmp_stale'],
+        ];
+        $chapterDirs = [];
         foreach ($manga['series'] as $id => $usage) {
             if (!isset($knownIds[$id])) {
-                $unattributed['bytes'] += $usage['bytes'];
-                $unattributed['files'] += $usage['files'];
+                $leftovers['series']['bytes'] += $usage['bytes'];
+                $leftovers['series']['files'] += $usage['files'];
+                $leftovers['series']['count']++;
+            } else {
+                $chapterDirs += $usage['chapter_dirs'];
+            }
+        }
+        $existingChapters = self::existingChapterIds(array_keys($chapterDirs));
+        foreach ($chapterDirs as $chapterId => $usage) {
+            if (!isset($existingChapters[$chapterId])) {
+                $leftovers['chapters']['bytes'] += $usage['bytes'];
+                $leftovers['chapters']['files'] += $usage['files'];
+                $leftovers['chapters']['count']++;
             }
         }
 
@@ -203,8 +228,11 @@ class StorageUsage
 
         $bucket('manga_pages', $manga['total'], [
             'paths' => [$paths['manga']],
-            'unattributed_bytes' => $unattributed['bytes'],
-            'unattributed_files' => $unattributed['files'],
+            'leftovers' => $leftovers,
+            // Other things on the same disk, not manga, not counted here (some
+            // are buckets of their own: backups, Calibre books, audiobooks).
+            'others' => array_slice($manga['others'], 0, self::OTHERS_LISTED),
+            'others_count' => count($manga['others']),
         ]);
         $bucket('covers', $this->walk($paths['public']), ['paths' => [$paths['public']]]);
         $bucket('epubs', $this->walkAll($paths['epubs']), ['paths' => $paths['epubs']]);
@@ -539,22 +567,32 @@ class StorageUsage
     }
 
     /**
-     * The manga disk, one walk: per top-level folder named after a novel id
-     * (bytes, page files, chapter folders), files elsewhere ("loose") and the
-     * total.
+     * The manga disk, one walk. Only manga is measured: the series folders
+     * (top-level directories named after a number, App\ChapterPage) and the
+     * download scratch folder (TMP_DIR). Every other top-level entry —
+     * backups, a database's data directory, the books / audiobooks
+     * libraries, an inbox — is not manga: it is not walked, not counted and
+     * never an unreadable entry; its name is kept in `others` (sorted).
      *
-     * @return array{series: array<int, array{bytes: int, files: int, chapters: int}>,
-     *               loose: array{bytes: int, files: int}, total: array}
+     * Per series folder: bytes, page files, chapter folders, and per chapter
+     * folder named after a number its own bytes and files (`chapter_dirs`,
+     * so measure() can tell leftover chapters without walking again).
+     * `tmp_stale`: scratch entries last modified more than TMP_STALE_HOURS
+     * ago (unfinished downloads).
+     *
+     * @return array{series: array<int, array{bytes: int, files: int, chapters: int, chapter_dirs: array<int, array{bytes: int, files: int}>}>,
+     *               tmp_stale: array{bytes: int, files: int, count: int}, others: list<string>, total: array}
      */
     public function mangaUsage(): array
     {
         $root = $this->paths()['manga'];
         $series = [];
-        $loose = ['bytes' => 0, 'files' => 0];
+        $stale = ['bytes' => 0, 'files' => 0, 'count' => 0];
+        $others = [];
         $total = ['bytes' => 0, 'files' => 0, 'dirs' => 0, 'errors' => 0, 'missing' => !is_dir($root)];
 
         if (!is_dir($root)) {
-            return ['series' => [], 'loose' => $loose, 'total' => $total];
+            return ['series' => $series, 'tmp_stale' => $stale, 'others' => $others, 'total' => $total];
         }
 
         try {
@@ -563,59 +601,187 @@ class StorageUsage
             Log::warning("Storage usage: cannot read the manga folder {$root}: " . $e->getMessage());
             $total['errors']++;
 
-            return ['series' => [], 'loose' => $loose, 'total' => $total];
+            return ['series' => $series, 'tmp_stale' => $stale, 'others' => $others, 'total' => $total];
         }
 
-        // Book originals kept on the same disk (NOVARR_BOOKS_CALIBRE_PATH) are not manga,
-        // nor are audiobooks (NOVARR_AUDIOBOOKS_PATH, /mnt/manga/novarr-audiobooks).
-        $booksDir = ($books = config('novarr.books.calibre_path')) ? rtrim((string) $books, '/') : null;
-        $audiobooksDir = rtrim((string) config('novarr.audiobooks.path', ''), '/') ?: null;
-        // Nor a download inbox, should one be kept there (measured as its own bucket).
-        $inboxDirs = array_fill_keys($this->paths()['inboxes'], true);
+        $add = function (array $usage) use (&$total) {
+            $total['bytes'] += $usage['bytes'];
+            $total['files'] += $usage['files'];
+            $total['dirs'] += $usage['dirs'];
+            $total['errors'] += $usage['errors'];
+        };
 
         foreach ($top as $entry) {
+            $name = $entry->getFilename();
             try {
-                if ($entry->isLink()) {
-                    continue;
-                }
-                if ($booksDir !== null && rtrim($entry->getPathname(), '/') === $booksDir) {
-                    continue;
-                }
-                if ($audiobooksDir !== null && rtrim($entry->getPathname(), '/') === $audiobooksDir) {
-                    continue;
-                }
-                if (isset($inboxDirs[rtrim($entry->getPathname(), '/')])) {
-                    continue;
-                }
-                if ($entry->isDir()) {
-                    $usage = $this->walk($entry->getPathname());
-                    $total['bytes'] += $usage['bytes'];
-                    $total['files'] += $usage['files'];
-                    $total['dirs'] += $usage['dirs'] + 1;
-                    $total['errors'] += $usage['errors'];
-                    if (ctype_digit($entry->getFilename())) {
-                        $series[(int) $entry->getFilename()] = [
-                            'bytes' => $usage['bytes'],
-                            'files' => $usage['files'],
-                            'chapters' => $this->countSubdirectories($entry->getPathname()),
-                        ];
-                    } else {
-                        $loose['bytes'] += $usage['bytes'];
-                        $loose['files'] += $usage['files'];
-                    }
+                $isDir = !$entry->isLink() && $entry->isDir();
+                if ($isDir && self::isIdName($name)) {
+                    $usage = $this->seriesFolderUsage($entry->getPathname());
+                    $add($usage);
+                    $series[(int) $name] = [
+                        'bytes' => $usage['bytes'],
+                        'files' => $usage['files'],
+                        'chapters' => $usage['chapters'],
+                        'chapter_dirs' => $usage['chapter_dirs'],
+                    ];
+                } elseif ($isDir && $name === self::TMP_DIR) {
+                    $usage = $this->tmpUsage($entry->getPathname());
+                    $add($usage);
+                    $stale = $usage['stale'];
                 } else {
-                    $size = (int) $entry->getSize();
-                    $total['bytes'] += $size;
-                    $total['files']++;
-                    $loose['bytes'] += $size;
-                    $loose['files']++;
+                    $others[] = $name;
                 }
             } catch (\Throwable $e) {
                 $total['errors']++;
             }
         }
+        sort($others, SORT_NATURAL | SORT_FLAG_CASE);
 
-        return ['series' => $series, 'loose' => $loose, 'total' => $total];
+        return ['series' => $series, 'tmp_stale' => $stale, 'others' => $others, 'total' => $total];
+    }
+
+    /** The manga disk's download scratch folder (App\Scraping\PageDownloader, App\Comics\ComicImporter). */
+    public const TMP_DIR = '.tmp';
+
+    /** A scratch entry older than this is an unfinished download (a leftover); a younger one may be in use. */
+    public const TMP_STALE_HOURS = 24;
+
+    /** Names of the "not counted here" folders kept in the manga bucket's meta. */
+    public const OTHERS_LISTED = 12;
+
+    /** A folder named after a series or chapter id ("123"; not "0", "007" or "-1"). */
+    public static function isIdName(string $name): bool
+    {
+        return $name !== '' && ctype_digit($name) && $name[0] !== '0' && strlen($name) <= 18;
+    }
+
+    /** The leftovers in a manga bucket's meta, summed: {bytes, files, count}. */
+    public static function leftoverTotal(array $meta): array
+    {
+        $sum = ['bytes' => 0, 'files' => 0, 'count' => 0];
+        foreach ((array) ($meta['leftovers'] ?? []) as $part) {
+            foreach (array_keys($sum) as $k) {
+                $sum[$k] += (int) ($part[$k] ?? 0);
+            }
+        }
+
+        return $sum;
+    }
+
+    /**
+     * One series folder: each chapter folder walked on its own (sizes per
+     * chapter id) and anything else in it walked too.
+     *
+     * @return array{bytes: int, files: int, dirs: int, errors: int, chapters: int, chapter_dirs: array<int, array{bytes: int, files: int}>}
+     */
+    private function seriesFolderUsage(string $dir): array
+    {
+        $usage = ['bytes' => 0, 'files' => 0, 'dirs' => 1, 'errors' => 0, 'chapters' => 0, 'chapter_dirs' => []];
+        try {
+            $entries = new \FilesystemIterator($dir, \FilesystemIterator::SKIP_DOTS);
+        } catch (\Throwable $e) {
+            $usage['errors']++;
+
+            return $usage;
+        }
+        foreach ($entries as $entry) {
+            try {
+                if ($entry->isLink()) {
+                    continue;
+                }
+                if (!$entry->isDir()) {
+                    $usage['bytes'] += (int) $entry->getSize();
+                    $usage['files']++;
+                    continue;
+                }
+                $walk = $this->walk($entry->getPathname());
+                $usage['bytes'] += $walk['bytes'];
+                $usage['files'] += $walk['files'];
+                $usage['dirs'] += $walk['dirs'] + 1;
+                $usage['errors'] += $walk['errors'];
+                $usage['chapters']++;
+                if (self::isIdName($entry->getFilename())) {
+                    $usage['chapter_dirs'][(int) $entry->getFilename()] = ['bytes' => $walk['bytes'], 'files' => $walk['files']];
+                }
+            } catch (\Throwable $e) {
+                $usage['errors']++;
+            }
+        }
+
+        return $usage;
+    }
+
+    /**
+     * The scratch folder, entry by entry: all of it counts in the manga
+     * bucket; entries last modified more than TMP_STALE_HOURS ago are
+     * `stale` (leftovers of unfinished downloads).
+     *
+     * @return array{bytes: int, files: int, dirs: int, errors: int, stale: array{bytes: int, files: int, count: int}}
+     */
+    private function tmpUsage(string $dir): array
+    {
+        $usage = ['bytes' => 0, 'files' => 0, 'dirs' => 1, 'errors' => 0, 'stale' => ['bytes' => 0, 'files' => 0, 'count' => 0]];
+        $cutoff = self::tmpStaleBefore();
+        try {
+            $entries = new \FilesystemIterator($dir, \FilesystemIterator::SKIP_DOTS);
+        } catch (\Throwable $e) {
+            $usage['errors']++;
+
+            return $usage;
+        }
+        foreach ($entries as $entry) {
+            try {
+                if ($entry->isLink()) {
+                    continue;
+                }
+                $walk = $this->walk($entry->getPathname());
+                $usage['bytes'] += $walk['bytes'];
+                $usage['files'] += $walk['files'];
+                $usage['dirs'] += $walk['dirs'] + ($entry->isDir() ? 1 : 0);
+                $usage['errors'] += $walk['errors'];
+                $stat = @lstat($entry->getPathname());
+                if ($stat !== false && $stat['mtime'] < $cutoff) {
+                    $usage['stale']['bytes'] += $walk['bytes'];
+                    $usage['stale']['files'] += $walk['files'];
+                    $usage['stale']['count']++;
+                }
+            } catch (\Throwable $e) {
+                $usage['errors']++;
+            }
+        }
+
+        return $usage;
+    }
+
+    /** Unix time before which a scratch entry is stale (now() − TMP_STALE_HOURS). */
+    public static function tmpStaleBefore(): int
+    {
+        return now()->subHours(self::TMP_STALE_HOURS)->getTimestamp();
+    }
+
+    /**
+     * The chapter ids among $ids that have a novel_chapters row (soft-deleted
+     * included), looked up 500 at a time.
+     *
+     * @param  int[]  $ids
+     * @return array<int, true>
+     */
+    public static function existingChapterIds(array $ids): array
+    {
+        return self::existingIds('novel_chapters', $ids);
+    }
+
+    /** @return array<int, true> the ids of $ids with a row in $table (soft-deleted included) */
+    public static function existingIds(string $table, array $ids): array
+    {
+        $found = [];
+        foreach (array_chunk(array_values(array_unique($ids)), 500) as $chunk) {
+            foreach (DB::table($table)->whereIn('id', $chunk)->pluck('id') as $id) {
+                $found[(int) $id] = true;
+            }
+        }
+
+        return $found;
     }
 
     /**
@@ -1292,21 +1458,5 @@ class StorageUsage
         }
 
         return $total;
-    }
-
-    private function countSubdirectories(string $dir): int
-    {
-        $count = 0;
-        try {
-            foreach (new \FilesystemIterator($dir, \FilesystemIterator::SKIP_DOTS) as $entry) {
-                if (!$entry->isLink() && $entry->isDir()) {
-                    $count++;
-                }
-            }
-        } catch (\Throwable $e) {
-            return $count;
-        }
-
-        return $count;
     }
 }

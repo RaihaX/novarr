@@ -17,8 +17,21 @@
                     · chapter_texts table with indexes {{ $h($b['meta']['chapter_texts_bytes']) }}
                 @endif
             </span>
-        @elseif($b['key'] === 'manga_pages' && !empty($b['meta']['unattributed_bytes']))
-            <span class="stg-meta">{{ $h($b['meta']['unattributed_bytes']) }} in folders of series no longer in the library</span>
+        @elseif($b['key'] === 'manga_pages')
+            @php $leftovers = \App\Services\StorageUsage::leftoverTotal($b['meta']); @endphp
+            @if($leftovers['count'] > 0)
+                <span class="stg-meta" data-leftovers="{{ $leftovers['count'] }}">
+                    {{ $h($leftovers['bytes']) }} in {{ number_format($leftovers['count']) }} leftover {{ \Illuminate\Support\Str::plural('folder', $leftovers['count']) }} (series or chapters no longer in the library, unfinished downloads)
+                    <button type="button" class="btn btn-sm btn-secondary ms-1" id="pruneLeftovers">
+                        <span class="cmd-label">Clean up</span>
+                        <span class="cmd-spinner d-none"><span class="spinner-border spinner-border-sm me-1"></span>Cleaning up</span>
+                    </button>
+                </span>
+            @endif
+            @if(!empty($b['meta']['others']))
+                @php $more = max(0, (int) ($b['meta']['others_count'] ?? 0) - count($b['meta']['others'])); @endphp
+                <span class="stg-meta" data-others>Also on this disk, not counted here: {{ implode(', ', $b['meta']['others']) }}{{ $more > 0 ? ", and {$more} more" : '' }}</span>
+            @endif
         @elseif($b['key'] === 'backups' && !empty($b['meta']['remote']))
             <span class="stg-meta">Not counted: backups on {{ implode(', ', $b['meta']['remote']) }} (not this server)</span>
         @elseif($b['key'] === 'audiobooks')
