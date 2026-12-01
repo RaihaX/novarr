@@ -52,6 +52,27 @@ $stats-comic: $danger;
 .stats-bars.is-pattern .bar-chart-col:hover .bar-chart-bar { background: $brand-violet; }
 .stats-bars { grid-template-rows: 180px auto; }
 
+// Listening now: one row an audiobook, a thin bar in the listening colour.
+.stats-now-list {
+    list-style: none;
+    margin: 0;
+    padding: 0 $s-4 $s-3;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0 $s-5;
+
+    @media (min-width: 992px) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+    li { min-width: 0; padding: 9px 0; display: flex; flex-direction: column; gap: 3px; }
+    .now-head { display: flex; align-items: baseline; gap: $s-2; min-width: 0; }
+    .now-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .now-author { color: $text-muted; font-size: $fs-micro; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
+    .now-figure { font-family: $font-mono; font-size: $fs-micro; color: $text; }
+    .now-progress { display: block; height: 4px; margin-top: 2px; background: $surface-alt; border-radius: 2px; overflow: hidden; }
+    .now-progress span { display: block; height: 100%; background: $stats-book; border-radius: 2px; }
+    .now-note { font-size: $fs-micro; color: $text-muted; }
+}
+
 // Heatmap.
 .stats-heatmap-scroll {
     overflow-x: auto;

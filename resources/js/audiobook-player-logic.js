@@ -190,12 +190,98 @@ export function resumePosition(serverProgress, localSave, durationMs) {
     return num(durationMs) > 0 && num(durationMs) - pos <= NEAR_END_MS ? 0 : pos;
 }
 
-/** The PUT /api/v1/audiobooks/{id}/progress body. */
-export function progressBody(positionMs, speed, finished, recordedAt) {
+/** The PUT /api/v1/audiobooks/{id}/progress body (played_ms: playedTake()'s `sent`, left out when not given). */
+export function progressBody(positionMs, speed, finished, recordedAt, playedMs) {
     const body = { position_ms: Math.max(0, Math.round(num(positionMs))), speed: normalizeSpeed(speed) };
     if (finished !== undefined && finished !== null) body.finished = !!finished;
     if (recordedAt) body.recorded_at = new Date(recordedAt).toISOString();
+    if (playedMs !== undefined && playedMs !== null) body.played_ms = Math.max(0, Math.min(MAX_PLAYED_MS, Math.floor(num(playedMs))));
     return body;
+}
+
+// --- Time played (the progress PUT's played_ms) ---------------------------
+//
+// The server credits listening time from played_ms: the real milliseconds
+// the audio actually played since this browser's last write it
+// acknowledged (App\Audiobooks\ListeningTime). The clock is a plain object,
+// never mutated (each function returns a new one):
+//   pending   ms played and not yet acknowledged by a 2xx answer
+//   inFlight  the part of pending carried by PUTs still waiting for an answer
+//   run       the stretch playing now, {since, pos, speed}, or null
+// A stretch counts its wall-clock time, but never more than the book moved
+// in it at its speed (+ PLAYED_TOLERANCE_MS): a laptop asleep with the
+// audio "playing" does not count. Seeks stop the clock first (the glue's
+// seekTo()), so a stretch never spans a jump.
+
+/** The API's ceiling for played_ms (a day); more waits for the next PUT. */
+export const MAX_PLAYED_MS = 86_400_000;
+
+/** Timer rounding allowed over what the book moved in a stretch. */
+export const PLAYED_TOLERANCE_MS = 1000;
+
+/** A clock with nothing played. */
+export function playedClock() {
+    return { pending: 0, inFlight: 0, run: null };
+}
+
+/**
+ * Whether an <audio> element (or {paused, ended, seeking, readyState}) is
+ * actually playing: not paused, not ended, not seeking, and with data to
+ * play (HAVE_FUTURE_DATA or better; buffering drops below it).
+ */
+export function isActuallyPlaying(media) {
+    if (!media) return false;
+    return !media.paused && !media.ended && !media.seeking && num(media.readyState) >= 3;
+}
+
+/** The ms a finished stretch adds: its wall clock, at most what the book moved at its speed (+ tolerance). */
+function stretchMs(run, nowMs, positionMs) {
+    const wall = Math.max(0, num(nowMs) - run.since);
+    const moved = num(positionMs) - run.pos;
+    if (moved <= 0) return 0;
+    return Math.max(0, Math.min(wall, moved / run.speed + PLAYED_TOLERANCE_MS));
+}
+
+/**
+ * The clock after the player's state is known: `playing` starts a stretch
+ * (when none runs), not playing ends it into pending. A speed change ends
+ * the stretch and starts another at the new speed.
+ */
+export function playedUpdate(clock, playing, nowMs, positionMs, speed) {
+    const c = clock || playedClock();
+    const s = normalizeSpeed(speed);
+    if (c.run && (!playing || Math.abs(c.run.speed - s) > 0.001)) {
+        const ended = { ...c, pending: c.pending + stretchMs(c.run, nowMs, positionMs), run: null };
+        return playing ? playedUpdate(ended, true, nowMs, positionMs, s) : ended;
+    }
+    if (playing && !c.run) return { ...c, run: { since: num(nowMs), pos: num(positionMs), speed: s } };
+    return c;
+}
+
+/**
+ * For a PUT: the running stretch folded into pending (and restarted from
+ * now), and `sent`, the whole ms not yet acknowledged nor carried by a PUT
+ * still in flight (at most MAX_PLAYED_MS). {clock, sent}; `sent` goes in the
+ * body as played_ms and back to playedSettled() with the answer.
+ */
+export function playedTake(clock, nowMs, positionMs) {
+    let c = clock || playedClock();
+    if (c.run) {
+        c = { ...c, pending: c.pending + stretchMs(c.run, nowMs, positionMs), run: { ...c.run, since: num(nowMs), pos: num(positionMs) } };
+    }
+    const sent = Math.max(0, Math.min(MAX_PLAYED_MS, Math.floor(c.pending - c.inFlight)));
+    return { clock: { ...c, inFlight: c.inFlight + sent }, sent };
+}
+
+/** The clock after a PUT that carried `sent` was answered: ok (2xx) drops it, otherwise the next PUT carries it again. */
+export function playedSettled(clock, sent, ok) {
+    const c = clock || playedClock();
+    const n = Math.max(0, num(sent));
+    return {
+        ...c,
+        inFlight: Math.max(0, c.inFlight - n),
+        pending: ok ? Math.max(0, c.pending - n) : c.pending,
+    };
 }
 
 /** Whether a periodic save is due: playing, moved, and SAVE_INTERVAL_MS since the last one. */

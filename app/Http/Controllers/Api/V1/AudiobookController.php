@@ -150,8 +150,21 @@ class AudiobookController extends Controller
 
     /**
      * PUT /api/v1/audiobooks/{id}/progress — {position_ms, speed, finished?,
-     * recorded_at?} → {progress, stale}. An older write than the stored one
-     * is ignored (stale: true) and answered with what is stored.
+     * recorded_at?, played_ms?} → {progress, stale}. An older write than the
+     * stored one is ignored (stale: true), adds no listening time, and is
+     * answered with what is stored.
+     *
+     * played_ms (optional integer, 0–86,400,000): the real milliseconds the
+     * audio actually played (playing, not paused or buffering) on this
+     * device since its last write of this audiobook that the server
+     * acknowledged (a 2xx answer). A client that could not send keeps
+     * adding to it, so one late write carries the whole stretch. When sent,
+     * the listening time credited is played_ms, at most the wall clock
+     * since the stored row + 2 s (a day for the first write), whatever the
+     * position did (a rewind listened again counts; a seek adds nothing by
+     * itself), spread back over the hours before the write. Absent or null:
+     * credited from the position's movement, at most 10 min a write
+     * (App\Audiobooks\ListeningTime has both rules).
      */
     public function saveProgress(Request $request, int $id): JsonResponse
     {
@@ -161,6 +174,7 @@ class AudiobookController extends Controller
             'speed' => 'required|numeric|min:' . ListeningProgress::MIN_SPEED . '|max:' . ListeningProgress::MAX_SPEED,
             'finished' => 'sometimes|nullable|boolean',
             'recorded_at' => 'sometimes|nullable|date',
+            'played_ms' => 'sometimes|nullable|integer|min:0|max:' . (\App\Audiobooks\ListeningTime::MAX_PLAYED_SECONDS * 1000),
         ]);
 
         $result = $this->progress->record(
@@ -171,6 +185,7 @@ class AudiobookController extends Controller
             array_key_exists('finished', $data) && $data['finished'] !== null ? (bool) $data['finished'] : null,
             !empty($data['recorded_at']) ? Carbon::parse($data['recorded_at']) : null,
             ReadingClient::from($request),
+            isset($data['played_ms']) ? (int) $data['played_ms'] : null,
         );
 
         return response()->json(['progress' => ListeningProgress::present($result['row']), 'stale' => $result['stale']]);

@@ -5,6 +5,7 @@ import {
     SPEEDS, totalDuration, clampPosition, partAt, positionOf, chapterAt, previousChapterTarget, nextChapterTarget,
     skip, nextSpeed, normalizeSpeed, startSleepTimer, sleepTimerDue, sleepRemaining, formatTime, humanDuration,
     resumePosition, progressBody, saveDue, sortBookmarks, bookmarkLabel, keyAction, SLEEP_END_OF_CHAPTER,
+    playedClock, isActuallyPlaying, playedUpdate, playedTake, playedSettled, MAX_PLAYED_MS, PLAYED_TOLERANCE_MS,
 } from '../../resources/js/audiobook-player-logic.js';
 
 // Three parts: 0–60 s, 60–150 s, 150–180 s.
@@ -161,4 +162,99 @@ test('keyboard: space plays / pauses, arrows skip (shift: further)', () => {
     assert.deepEqual(keyAction('ArrowLeft'), { action: 'skip', deltaMs: -15000 });
     assert.deepEqual(keyAction('ArrowRight', true), { action: 'skip', deltaMs: 30000 });
     assert.equal(keyAction('x'), null);
+});
+
+test('the progress body carries played_ms when given, within the API bounds', () => {
+    assert.deepEqual(progressBody(10, 1, undefined, undefined, 15000.7), { position_ms: 10, speed: 1, played_ms: 15000 });
+    assert.deepEqual(progressBody(10, 1, undefined, undefined, 0), { position_ms: 10, speed: 1, played_ms: 0 });
+    assert.deepEqual(progressBody(10, 1, undefined, undefined, -5), { position_ms: 10, speed: 1, played_ms: 0 });
+    assert.equal(progressBody(10, 1, undefined, undefined, MAX_PLAYED_MS * 2).played_ms, MAX_PLAYED_MS);
+    assert.equal('played_ms' in progressBody(10, 1), false);
+    assert.equal('played_ms' in progressBody(10, 1, undefined, undefined, null), false);
+});
+
+test('actually playing: not paused, ended or seeking, and with data to play', () => {
+    const base = { paused: false, ended: false, seeking: false, readyState: 4 };
+    assert.equal(isActuallyPlaying(base), true);
+    assert.equal(isActuallyPlaying({ ...base, readyState: 3 }), true);
+    assert.equal(isActuallyPlaying({ ...base, readyState: 2 }), false); // buffering (waiting)
+    assert.equal(isActuallyPlaying({ ...base, paused: true }), false);
+    assert.equal(isActuallyPlaying({ ...base, ended: true }), false);
+    assert.equal(isActuallyPlaying({ ...base, seeking: true }), false);
+    assert.equal(isActuallyPlaying(null), false);
+});
+
+test('the played clock counts only stretches of playing', () => {
+    let c = playedClock();
+    c = playedUpdate(c, true, 1000, 0, 1);          // starts
+    c = playedUpdate(c, true, 5000, 4000, 1);       // still playing: nothing folded yet
+    assert.equal(c.pending, 0);
+    c = playedUpdate(c, false, 11000, 10000, 1);    // paused after 10 s
+    assert.equal(c.pending, 10000);
+    assert.equal(c.run, null);
+    c = playedUpdate(c, false, 60000, 10000, 1);    // paused a while: nothing
+    assert.equal(c.pending, 10000);
+    // At 2x, 5 s of wall clock moves 10 s of the book: 5 s played.
+    c = playedUpdate(c, true, 60000, 10000, 2);
+    c = playedUpdate(c, false, 65000, 20000, 2);
+    assert.equal(c.pending, 15000);
+});
+
+test('a stretch never counts more than the book moved (a sleeping laptop), nor a move backwards', () => {
+    let c = playedUpdate(playedClock(), true, 0, 0, 1);
+    // An hour of wall clock, 30 s of the book: 30 s + the tolerance.
+    c = playedUpdate(c, false, 3_600_000, 30000, 1);
+    assert.equal(c.pending, 30000 + PLAYED_TOLERANCE_MS);
+    let d = playedUpdate(playedClock(), true, 0, 50000, 1);
+    d = playedUpdate(d, false, 10000, 40000, 1);
+    assert.equal(d.pending, 0);
+});
+
+test('a speed change ends the stretch at the old speed and starts one at the new', () => {
+    let c = playedUpdate(playedClock(), true, 0, 0, 1);
+    c = playedUpdate(c, true, 10000, 10000, 2);     // 10 s at 1x, then 2x
+    assert.equal(c.pending, 10000);
+    assert.deepEqual(c.run, { since: 10000, pos: 10000, speed: 2 });
+    c = playedUpdate(c, false, 20000, 30000, 2);
+    assert.equal(c.pending, 20000);
+});
+
+test('a PUT carries what is unacknowledged; 2xx drops it, a failure keeps it for the next', () => {
+    let c = playedUpdate(playedClock(), true, 0, 0, 1);
+    // The periodic save while playing: folds the stretch and restarts it.
+    let t = playedTake(c, 15000, 15000);
+    assert.equal(t.sent, 15000);
+    assert.deepEqual(t.clock.run, { since: 15000, pos: 15000, speed: 1 });
+    c = playedSettled(t.clock, t.sent, false);      // failed: still pending
+    assert.equal(c.pending, 15000);
+    assert.equal(c.inFlight, 0);
+    t = playedTake(c, 30000, 30000);                 // the next one carries both
+    assert.equal(t.sent, 30000);
+    c = playedSettled(t.clock, t.sent, true);
+    assert.equal(c.pending, 0);
+    assert.equal(c.inFlight, 0);
+    // Nothing played since: 0 is sent.
+    c = playedUpdate(c, false, 30000, 30000, 1);
+    assert.equal(playedTake(c, 40000, 30000).sent, 0);
+});
+
+test('two PUTs in flight never carry the same time twice', () => {
+    let c = playedUpdate(playedClock(), true, 0, 0, 1);
+    const a = playedTake(c, 15000, 15000);           // carries 15 s
+    const b = playedTake(a.clock, 20000, 20000);     // only the 5 s since
+    assert.equal(a.sent, 15000);
+    assert.equal(b.sent, 5000);
+    // A answers after B was sent: failed; B succeeded. A's 15 s goes with the next.
+    c = playedSettled(b.clock, b.sent, true);
+    c = playedSettled(c, a.sent, false);
+    assert.equal(c.pending, 15000);
+    assert.equal(c.inFlight, 0);
+    assert.equal(playedTake(playedUpdate(c, false, 20000, 20000, 1), 20000, 20000).sent, 15000);
+});
+
+test('one PUT carries at most a day; the rest waits for the next', () => {
+    const c = { pending: MAX_PLAYED_MS + 5000, inFlight: 0, run: null };
+    const t = playedTake(c, 0, 0);
+    assert.equal(t.sent, MAX_PLAYED_MS);
+    assert.equal(playedTake(playedSettled(t.clock, t.sent, true), 0, 0).sent, 5000);
 });

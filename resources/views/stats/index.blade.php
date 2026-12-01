@@ -75,6 +75,36 @@
     </div>
 </div>
 
+{{-- Listening now: started, unfinished audiobooks (up to 3, newest first), shown only when there are some. --}}
+@php $listeningNow = $s['listening_now'] ?? []; @endphp
+@if($listeningNow !== [])
+    <div class="card stats-now mb-4">
+        <div class="panel-head">
+            <h2 class="panel-title">Listening now</h2>
+            <span class="chart-note">Where you are</span>
+        </div>
+        <ul class="stats-now-list">
+            @foreach($listeningNow as $b)
+                @php
+                    $speed = (float) $b['speed'];
+                    $restSeconds = intdiv(max(0, $b['duration_ms'] - $b['position_ms']), 1000);
+                @endphp
+                <li>
+                    <div class="now-head">
+                        <a class="now-title" href="{{ route('audiobooks.show', $b['audiobook_id']) }}">{{ $b['title'] }}</a>
+                        @if($b['author'])<span class="now-author">{{ $b['author'] }}</span>@endif
+                    </div>
+                    <div class="now-figure">{{ StatsMath::duration(intdiv($b['position_ms'], 1000)) }} of {{ StatsMath::duration(intdiv($b['duration_ms'], 1000)) }} · {{ $b['percent'] }}%</div>
+                    <span class="now-progress" role="progressbar" aria-label="{{ $b['title'] }}: {{ $b['percent'] }}% listened" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ $b['percent'] }}"><span style="width: {{ $b['percent'] }}%"></span></span>
+                    @if(abs($speed - 1.0) > 0.001 && $restSeconds > 0)
+                        <div class="now-note">At {{ rtrim(rtrim(number_format($speed, 2), '0'), '.') }}× the rest takes about {{ StatsMath::duration((int) round($restSeconds / $speed)) }}.</div>
+                    @endif
+                </li>
+            @endforeach
+        </ul>
+    </div>
+@endif
+
 @if($nothing)
     <div class="card mb-4"><div class="card-body">
         <div class="chart-empty">
