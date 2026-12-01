@@ -242,11 +242,13 @@
             $abWanted = \App\Downloads\WantedList::audiobookFor((int) $data->id);
             // Who asked: a reader's audiobook request bound to this book, else an older ask (requested_by).
             $abAsker = $abWanted ? ($abWanted->request?->requester ?? $abWanted->requester) : null;
+            // Asked for by a reader but not out yet (Coming soon): nothing to search for before its day.
+            $abNotOut = $abWanted && $abWanted->novel_request_id && $abWanted->request?->isUnreleased() ? $abWanted->request : null;
         @endphp
         @if($isAdmin)
             <details class="nv-find-audiobook" id="findAudiobook">
                 <summary><x-icon name="headphones" :size="14" /> Find the audiobook
-                    @if($abWanted)<span class="chip-mono chip-mono-pending">{{ $abWanted->needs_choice ? 'Needs your choice' : 'Wanted' }}{{ $abAsker && !$abAsker->isAdmin() ? ' · asked for by ' . $abAsker->name : '' }}</span>@endif
+                    @if($abWanted)<span class="chip-mono chip-mono-pending">{{ $abNotOut ? 'Coming soon' : ($abWanted->needs_choice ? 'Needs your choice' : 'Wanted') }}{{ $abAsker && !$abAsker->isAdmin() ? ' · asked for by ' . $abAsker->name : '' }}</span>@endif
                 </summary>
                 <form method="POST" action="{{ route('novels.audiobook_monitor', $data->id) }}" class="nv-audiobook-monitor">
                     @csrf
@@ -254,6 +256,9 @@
                     <button type="submit" class="btn btn-sm btn-secondary" id="audiobookMonitorBtn">{{ $abWanted ? 'Stop looking for it' : 'Want the audiobook' }}</button>
                     <span class="form-text">{{ $abWanted ? 'Novarr searches for it by itself' . ($abWanted->next_search_at ? ', next ' . $abWanted->next_search_at->diffForHumans() : '') . ', and grabs a clear match.' : 'Novarr searches for it by itself, again later until it finds one, and grabs a clear match.' }}</span>
                 </form>
+                @if($abNotOut)
+                    <p class="form-text" id="audiobookNotOutYet">{{ \App\Downloads\WantedList::notOutYetMessage($abNotOut) }}</p>
+                @else
                 @include('downloads._finder', [
                     'kind' => 'audiobook',
                     'query' => \App\Downloads\DownloadSearch::defaultQuery(null, $data),
@@ -263,6 +268,7 @@
                     'heading' => 'Search Usenet & torrents for the audiobook',
                     'finderId' => 'audiobookFinder',
                 ])
+                @endif
             </details>
         @else
             <div class="nv-listen nv-listen-ask" id="askAudiobook">

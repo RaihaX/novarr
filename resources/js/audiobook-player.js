@@ -17,6 +17,13 @@
  * it too, and drops it if its answer still arrives. Kept in memory only:
  * a page closed while the last save fails loses that much.
  *
+ * "Mark as unread" / "Mark as finished" (markOptions(), markBody()): the
+ * player stops first, saves are held while the write is out (so neither a
+ * pause save nor the leave-the-page keepalive can follow it with the old
+ * place), and once it is answered the page forgets what it had not sent
+ * (position, played time) and shows the new state: unread back at 0, not
+ * finished, nothing saved until the reader plays or moves again.
+ *
  * Media Session API (lock screen / OS media keys, artwork, chapters as
  * previous / next track), sleep timer (minutes or end of chapter), speed
  * (remembered per browser), keyboard: space, ←/→ (shift: 30 s).
@@ -25,12 +32,14 @@
  * leaving the page saves, stops the audio and unbinds everything.
  */
 import { api, messageOf, networkMessage } from './api';
+import { confirmDialog } from './confirm';
 import { deviceHeaders } from './device';
 import {
     SPEEDS, SLEEP_END_OF_CHAPTER, totalDuration, clampPosition, partAt, positionOf, chapterAt,
     previousChapterTarget, nextChapterTarget, skip, normalizeSpeed, startSleepTimer, sleepTimerDue,
     sleepRemaining, formatTime, resumePosition, progressBody, saveDue, sortBookmarks, bookmarkLabel, keyAction,
     playedClock, isActuallyPlaying, playedUpdate, playedTake, playedSettled,
+    MARK_UNREAD, MARK_FINISHED, markOptions, markBody, markUnreadNeedsConfirm,
 } from './audiobook-player-logic';
 
 const toast = (msg, type = 'info') => window.Novarr?.showToast?.(msg, type);
@@ -85,6 +94,9 @@ function createPlayer(root, book) {
     const bookmarkList = $('[data-ab-bookmarks]');
     const bookmarkForm = $('[data-ab-bookmark-form]');
     const statusEl = $('[data-ab-status]');
+    const markUnreadBtn = $(`[data-ab-mark="${MARK_UNREAD}"]`);
+    const markFinishedBtn = $(`[data-ab-mark="${MARK_FINISHED}"]`);
+    const markStateEl = $('[data-ab-mark-state]');
 
     let partIndex = -1;
     let pendingSeek = null;     // offset (ms) to apply once the part's metadata loads
@@ -99,6 +111,12 @@ function createPlayer(root, book) {
     let touched = false;
     // Time actually played and not yet acknowledged (played_ms).
     let played = playedClock();
+    // The place the server last answered with (a mark as finished keeps it).
+    let storedPos = Math.max(0, Number(book.progress?.position_ms) || 0);
+    // A mark's write is out: no save may go (it could land after it with the old place).
+    let marking = false;
+    let inflightSave = null;
+    let inflightKeepalive = null;
     const listeners = [];
 
     const on = (target, type, fn, opts) => {
@@ -139,6 +157,7 @@ function createPlayer(root, book) {
     }
 
     function seekTo(positionMs, play = !audio.paused) {
+        if (marking) return;
         touched = true;
         const target = partAt(parts, clampPosition(positionMs, duration));
         if (!target) return;
@@ -171,6 +190,7 @@ function createPlayer(root, book) {
             sleepStatus.textContent = left !== null ? `Stops in ${formatTime(left)}` : '';
         }
         updatePositionState(pos);
+        renderMarks(pos);
     }
 
     function renderPlaying() {
@@ -209,8 +229,17 @@ function createPlayer(root, book) {
 
     // --- Saving ------------------------------------------------------------
 
-    async function save({ keepalive = false, markFinished } = {}) {
-        if (partIndex < 0 || !touched) return;
+    function save(opts = {}) {
+        if (partIndex < 0 || !touched || marking) return Promise.resolve();
+        const p = sendSave(opts);
+        if (!opts.keepalive) {
+            inflightSave = p;
+            p.finally(() => { if (inflightSave === p) inflightSave = null; });
+        }
+        return p;
+    }
+
+    async function sendSave({ keepalive = false, markFinished } = {}) {
         const pos = position();
         const taken = playedTake(played, Date.now(), pos);
         played = taken.clock;
@@ -225,7 +254,7 @@ function createPlayer(root, book) {
         storageSet(localKey(book.id), JSON.stringify({ position_ms: pos, at: Date.now(), finished }));
         try {
             if (keepalive) {
-                fetch(`/api/v1/audiobooks/${book.id}/progress`, {
+                inflightKeepalive = fetch(`/api/v1/audiobooks/${book.id}/progress`, {
                     method: 'PUT',
                     keepalive: true,
                     credentials: 'same-origin',
@@ -242,6 +271,7 @@ function createPlayer(root, book) {
             }
             const r = await apiWithDevice('PUT', `/api/v1/audiobooks/${book.id}/progress`, body);
             played = playedSettled(played, sent, r.ok);
+            if (r.ok && r.data?.progress) storedPos = Math.max(0, Number(r.data.progress.position_ms) || 0);
             if (!r.ok && r.status !== 422) say(messageOf(r, 'Your place could not be saved'));
         } catch {
             // Offline: the local save keeps the place; the next save catches up (played_ms too).
@@ -260,6 +290,66 @@ function createPlayer(root, book) {
         const res = await fetch(url, { method, headers, credentials: 'same-origin', body: JSON.stringify(body) });
         const data = await res.json().catch(() => ({}));
         return { ok: res.ok, status: res.status, data };
+    }
+
+    // --- Mark as unread / finished -----------------------------------------
+
+    function renderMarks(pos = position()) {
+        const offer = markOptions({ position_ms: Math.max(storedPos, pos), finished });
+        if (markUnreadBtn) markUnreadBtn.hidden = !offer.unread;
+        if (markFinishedBtn) markFinishedBtn.hidden = !offer.finished;
+        if (markStateEl) markStateEl.hidden = !finished;
+    }
+
+    async function mark(kind) {
+        if (marking) return;
+        if (kind === MARK_UNREAD && markUnreadNeedsConfirm(Math.max(storedPos, position()))) {
+            const ok = await confirmDialog('Forget where you are in this audiobook? It starts again from the beginning and is no longer in progress. Time already listened stays in your stats.', {
+                title: 'Mark as unread', confirmText: 'Mark as unread',
+            });
+            if (!ok) return;
+        }
+        // Stop first, hold every save, and let a save already out land before the mark.
+        marking = true;
+        for (const b of [markUnreadBtn, markFinishedBtn]) if (b) b.disabled = true;
+        pause();
+        syncPlayed(true);
+        await Promise.all([inflightSave, inflightKeepalive].map((p) => (p ? p.catch(() => {}) : null)));
+        const body = markBody(kind, kind === MARK_FINISHED ? storedPos : 0, speed);
+        try {
+            const r = await apiWithDevice('PUT', `/api/v1/audiobooks/${book.id}/progress`, body);
+            if (!r.ok) {
+                toast(messageOf(r, kind === MARK_UNREAD ? 'It could not be marked as unread' : 'It could not be marked as finished'), 'danger');
+                return;
+            }
+            applyMark(kind, r.data?.progress);
+            const text = kind === MARK_UNREAD ? 'Marked as unread: it starts from the beginning.' : 'Marked as finished.';
+            toast(text, 'success');
+            say(text);
+        } catch (err) {
+            toast(networkMessage(err, kind === MARK_UNREAD ? 'It could not be marked as unread' : 'It could not be marked as finished'), 'danger');
+        } finally {
+            marking = false;
+            for (const b of [markUnreadBtn, markFinishedBtn]) if (b) b.disabled = false;
+        }
+    }
+
+    // The page takes the mark's state and forgets what it had not sent.
+    function applyMark(kind, progress) {
+        const unread = kind === MARK_UNREAD;
+        finished = !unread;
+        storedPos = Math.max(0, Number(progress?.position_ms ?? (unread ? 0 : storedPos)) || 0);
+        if (unread) {
+            const start = partAt(parts, 0);
+            if (start) loadPart(start.index, start.offsetMs, false);
+        }
+        played = playedClock();
+        touched = false;
+        const pos = unread ? 0 : position();
+        lastSaved = { at: Date.now(), pos };
+        storageSet(localKey(book.id), JSON.stringify({ position_ms: unread ? 0 : storedPos, at: Date.now(), finished }));
+        render(pos);
+        renderPlaying();
     }
 
     // --- Bookmarks ---------------------------------------------------------
@@ -336,6 +426,7 @@ function createPlayer(root, book) {
     // --- Controls ----------------------------------------------------------
 
     function play() {
+        if (marking) return;
         touched = true;
         wantPlay = true;
         audio.play().catch(() => {});
@@ -405,6 +496,9 @@ function createPlayer(root, book) {
         save();
     });
 
+    if (markUnreadBtn) on(markUnreadBtn, 'click', () => mark(MARK_UNREAD));
+    if (markFinishedBtn) on(markFinishedBtn, 'click', () => mark(MARK_FINISHED));
+
     if (sleepSelect) on(sleepSelect, 'change', () => setSleep(sleepSelect.value === '' ? null : (sleepSelect.value === SLEEP_END_OF_CHAPTER ? SLEEP_END_OF_CHAPTER : Number(sleepSelect.value))));
 
     if (bookmarkForm) {
@@ -464,6 +558,7 @@ function createPlayer(root, book) {
         }
         finished = true;
         renderPlaying();
+        renderMarks();
         save({ markFinished: true });
         say('Finished.');
     });

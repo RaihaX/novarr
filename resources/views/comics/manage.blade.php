@@ -89,9 +89,10 @@
             <li class="ab-row">
                 <div class="ab-row-body">
                     <span class="ab-row-title">{{ $req->title }}</span>
-                    <span class="ab-row-meta">{{ $req->author ?: 'Comic' }} · asked {{ $req->created_at?->diffForHumans() }}</span>
+                    <span class="ab-row-meta">{{ $req->author ?: 'Comic' }} · asked {{ $req->created_at?->diffForHumans() }}@if($req->isUnreleased()) · <span class="wanted-held">not out yet: out {{ $req->release_date->format('j M Y') }}</span>@endif</span>
                 </div>
-                @if(\App\Downloads\Downloads::enabled())
+                {{-- Not out yet (Coming soon): nothing to search for before its day. --}}
+                @if(\App\Downloads\Downloads::enabled() && !$req->isUnreleased())
                     <a class="btn btn-sm btn-secondary" href="{{ route('downloads.index', ['tab' => 'wanted']) }}">Find it</a>
                 @endif
             </li>

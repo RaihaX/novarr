@@ -22,7 +22,27 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import studio.visns.novarr.api.AudiobookProgress
 import studio.visns.novarr.api.AudiobookSummary
+import studio.visns.novarr.app.AppModel
+import studio.visns.novarr.domain.AudiobookMark
+import studio.visns.novarr.domain.AudiobookMarks
+import studio.visns.novarr.ui.components.LocalApp
 import studio.visns.novarr.domain.ListeningSync
 import studio.visns.novarr.ui.components.Cover
 import studio.visns.novarr.ui.components.ProgressLine
@@ -38,13 +58,14 @@ fun AudiobookTile(
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     onLongClick: (() -> Unit)? = null,
+    longClickLabel: String = "Select",
     onClick: () -> Unit,
 ) {
     Column(
         modifier
             .then(
                 if (onLongClick != null) {
-                    Modifier.combinedClickable(onClickLabel = "Listen", role = Role.Button, onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "Select")
+                    Modifier.combinedClickable(onClickLabel = "Listen", role = Role.Button, onClick = onClick, onLongClick = onLongClick, onLongClickLabel = longClickLabel)
                 } else {
                     Modifier.clickable(onClickLabel = "Listen", role = Role.Button, onClick = onClick)
                 },
@@ -87,12 +108,78 @@ fun caption(item: AudiobookSummary): String {
     }
 }
 
-/** Home's and the Audiobooks screen's "Continue listening" row. */
+/**
+ * Home's and the Audiobooks screen's "Continue listening" row. With
+ * [onMark], holding a cover offers "Mark as unread" / "Mark as finished".
+ */
 @Composable
-fun ContinueListeningRow(items: List<AudiobookSummary>, wide: Boolean, onOpen: (AudiobookSummary) -> Unit) {
+fun ContinueListeningRow(
+    items: List<AudiobookSummary>,
+    wide: Boolean,
+    onMark: ((AudiobookSummary, AudiobookMark) -> Unit)? = null,
+    onOpen: (AudiobookSummary) -> Unit,
+) {
+    val haptics = LocalHapticFeedback.current
     LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         items(items, key = { it.id }) { item ->
-            AudiobookTile(item, Modifier.width(if (wide) 130.dp else 108.dp)) { onOpen(item) }
+            var menu by remember { mutableStateOf(false) }
+            val offer = AudiobookMarks.offer(item.progress)
+            Box {
+                AudiobookTile(
+                    item,
+                    Modifier.width(if (wide) 130.dp else 108.dp),
+                    onLongClick = if (onMark != null && offer.any) ({ haptics.performHapticFeedback(HapticFeedbackType.LongPress); menu = true }) else null,
+                    longClickLabel = MARK_OPTIONS,
+                ) { onOpen(item) }
+                if (onMark != null) {
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        AudiobookMarkItems(offer) { menu = false; onMark(item, it) }
+                    }
+                }
+            }
         }
     }
+}
+
+/** The long-press label for an audiobook's mark menu. */
+const val MARK_OPTIONS = "Listening options"
+
+/** "Mark as unread" / "Mark as finished", as [offer] allows, for a menu. */
+@Composable
+fun AudiobookMarkItems(offer: AudiobookMarks.Offer, onMark: (AudiobookMark) -> Unit) {
+    if (offer.unread) DropdownMenuItem(text = { Text("Mark as unread") }, onClick = { onMark(AudiobookMark.Unread) })
+    if (offer.finished) DropdownMenuItem(text = { Text("Mark as finished") }, onClick = { onMark(AudiobookMark.Finished) })
+}
+
+/**
+ * Marks audiobooks unread or finished ([ListeningModel.mark], on the app's
+ * scope so leaving the screen still records it) and confirms on [snackbar]
+ * with Undo, which puts each back where it was.
+ */
+class AudiobookMarker internal constructor(
+    private val app: AppModel,
+    private val scope: CoroutineScope,
+    private val snackbar: SnackbarHostState,
+) {
+    fun mark(id: Int, progress: AudiobookProgress?, mark: AudiobookMark) = mark(listOf(id to progress), mark)
+
+    fun mark(targets: List<Pair<Int, AudiobookProgress?>>, mark: AudiobookMark) {
+        if (targets.isEmpty()) return
+        scope.launch {
+            val made = app.scope.async { targets.mapNotNull { (id, progress) -> app.listening.mark(id, mark, progress) } }.await()
+            if (made.isEmpty()) {
+                snackbar.showSnackbar("Not connected.")
+                return@launch
+            }
+            val result = snackbar.showSnackbar(AudiobookMarks.message(mark, made.size), actionLabel = "Undo", duration = SnackbarDuration.Short)
+            if (result == SnackbarResult.ActionPerformed) app.scope.launch { made.forEach { app.listening.undo(it) } }
+        }
+    }
+}
+
+@Composable
+fun rememberAudiobookMarker(snackbar: SnackbarHostState): AudiobookMarker {
+    val app = LocalApp.current
+    val scope = rememberCoroutineScope()
+    return remember(app, scope, snackbar) { AudiobookMarker(app, scope, snackbar) }
 }

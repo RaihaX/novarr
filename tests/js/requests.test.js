@@ -291,14 +291,14 @@ test('my requests group by state with counts', () => {
     assert.deepEqual(MINE.map(mineGroup), ['waiting', 'approved', 'ready', 'ready', 'declined', 'declined', 'waiting']);
     assert.equal(mineGroup({ status: 'weird' }), 'other');
     assert.equal(mineGroup(null), 'other');
-    assert.deepEqual(mineCounts(MINE), { active: 3, waiting: 2, approved: 1, ready: 2, declined: 2, all: 7 });
-    assert.deepEqual(mineCounts(null), { active: 0, waiting: 0, approved: 0, ready: 0, declined: 0, all: 0 });
+    assert.deepEqual(mineCounts(MINE), { active: 3, soon: 0, waiting: 2, approved: 1, ready: 2, declined: 2, all: 7 });
+    assert.deepEqual(mineCounts(null), { active: 0, soon: 0, waiting: 0, approved: 0, ready: 0, declined: 0, all: 0 });
     assert.ok(inMineFilter(MINE[1], 'active'));
     assert.ok(!inMineFilter(MINE[2], 'active'));
     assert.ok(inMineFilter(MINE[2], 'ready'));
     assert.ok(inMineFilter(MINE[4], 'declined'));
     assert.ok(inMineFilter(MINE[4], 'all'));
-    assert.deepEqual(MINE_FILTERS.map((f) => f.id), ['active', 'ready', 'declined', 'all']);
+    assert.deepEqual(MINE_FILTERS.map((f) => f.id), ['active', 'soon', 'ready', 'declined', 'all']);
 });
 
 test('the filter opens on what needs attention', () => {

@@ -6,6 +6,7 @@ import {
     skip, nextSpeed, normalizeSpeed, startSleepTimer, sleepTimerDue, sleepRemaining, formatTime, humanDuration,
     resumePosition, progressBody, saveDue, sortBookmarks, bookmarkLabel, keyAction, SLEEP_END_OF_CHAPTER,
     playedClock, isActuallyPlaying, playedUpdate, playedTake, playedSettled, MAX_PLAYED_MS, PLAYED_TOLERANCE_MS,
+    MARK_UNREAD, MARK_FINISHED, MARK_UNREAD_CONFIRM_MS, markOptions, markBody, markUnreadNeedsConfirm,
 } from '../../resources/js/audiobook-player-logic.js';
 
 // Three parts: 0–60 s, 60–150 s, 150–180 s.
@@ -257,4 +258,33 @@ test('one PUT carries at most a day; the rest waits for the next', () => {
     const t = playedTake(c, 0, 0);
     assert.equal(t.sent, MAX_PLAYED_MS);
     assert.equal(playedTake(playedSettled(t.clock, t.sent, true), 0, 0).sent, 5000);
+});
+
+// --- Mark as unread / Mark as finished -------------------------------------
+
+test('mark as unread is offered with any progress or when finished; mark as finished when not finished', () => {
+    assert.deepEqual(markOptions(null), { unread: false, finished: true });
+    assert.deepEqual(markOptions({ position_ms: 0, finished: false }), { unread: false, finished: true });
+    assert.deepEqual(markOptions({ position_ms: 60000, finished: false }), { unread: true, finished: true });
+    assert.deepEqual(markOptions({ position_ms: 0, finished: true }), { unread: true, finished: false });
+    assert.deepEqual(markOptions({ position_ms: 9000000, finished: true }), { unread: true, finished: false });
+});
+
+test('the mark bodies are the shared contract: played_ms 0, unread at 0, finished at the stored place', () => {
+    assert.deepEqual(markBody(MARK_UNREAD, 3600000, 1.5), { position_ms: 0, speed: 1.5, finished: false, played_ms: 0 });
+    assert.deepEqual(markBody(MARK_FINISHED, 3600000, 1.5), { position_ms: 3600000, speed: 1.5, finished: true, played_ms: 0 });
+    // No stored place: 0; no speed: 1.
+    assert.deepEqual(markBody(MARK_FINISHED, undefined, undefined), { position_ms: 0, speed: 1, finished: true, played_ms: 0 });
+    assert.deepEqual(markBody(MARK_UNREAD, null, 'x'), { position_ms: 0, speed: 1, finished: false, played_ms: 0 });
+    assert.equal(markBody('other', 0, 1), null);
+    // Never a recorded_at: the server's own time orders it after anything this page sent.
+    assert.equal('recorded_at' in markBody(MARK_UNREAD, 0, 1), false);
+});
+
+test('mark as unread asks first only past five minutes in', () => {
+    assert.equal(MARK_UNREAD_CONFIRM_MS, 300000);
+    assert.equal(markUnreadNeedsConfirm(60000), false);     // the reader's "1 min of 12 h": just do it
+    assert.equal(markUnreadNeedsConfirm(300000), false);
+    assert.equal(markUnreadNeedsConfirm(300001), true);
+    assert.equal(markUnreadNeedsConfirm(undefined), false);
 });

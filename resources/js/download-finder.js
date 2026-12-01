@@ -8,6 +8,8 @@
  *     table (title, indexer + protocol badge, size, age or seeders, why);
  *   - "Grab" posts POST /downloads/grab {search_id, guid} and adds the grab
  *     to the list under it;
+ *   - a target not out yet (Coming soon) is refused by both (409
+ *     not_out_yet): the note / a toast says the day and how to change it;
  *   - each grab in that list ([data-grab-id], also the ones the page was
  *     rendered with) is polled through GET /downloads/grabs/{id} until it
  *     is imported or failed: "Downloading 43%", "Finished — ready to
@@ -133,9 +135,11 @@ async function grab(root, searchId, result, btn) {
         return;
     }
     if (!r.ok) {
-        toast(messageOf(r, 'Could not grab it'), 'danger');
-        btn.disabled = false;
-        btn.textContent = 'Grab';
+        // Not out yet (409 not_out_yet): information, and nothing to grab before its day.
+        const notOut = r.data && r.data.code === 'not_out_yet';
+        toast(messageOf(r, 'Could not grab it'), notOut ? 'info' : 'danger');
+        btn.disabled = notOut;
+        btn.textContent = notOut ? 'Not out yet' : 'Grab';
         return;
     }
     btn.textContent = 'Grabbed';

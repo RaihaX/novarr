@@ -19,6 +19,7 @@ use App\Downloads\WantedSearcher;
 use App\Novel;
 use App\NovelRequest;
 use App\Services\AdminAlert;
+use App\Services\Requests\ReleaseDates;
 use App\Services\Requests\RequestNotifier;
 use App\Services\Requests\RequestRefused;
 use App\Services\Requests\Requests;
@@ -40,6 +41,8 @@ use Illuminate\Support\Facades\Gate;
  *                               resources/js/download-finder.js)
  *   POST /downloads/grab        JSON: grab a result of that search (by its
  *                               guid; a manual grab overrides the profile)
+ *                               Both refuse a target not out yet (Coming
+ *                               soon): 409 not_out_yet (notOutYet()).
  *   GET  /downloads/grabs/{id}  JSON: a grab's status (the widget polls it)
  *   POST /downloads/grabs/{id}/fail    Mark failed & search again
  *   POST /downloads/grabs/{id}/import  take a finished download into a
@@ -114,6 +117,14 @@ class DownloadController extends Controller
         if (trim((string) ($data['q'] ?? '')) === '' && $bookRequest === null && $novel === null) {
             return response()->json(['message' => 'Type what to search for.'], 422);
         }
+        if ($bookRequest !== null && ReleaseDates::needsFirstLookup($bookRequest)) {
+            // Its first search: its release day looked up once, as before
+            // "Search now" (never throws), so a title not out yet is refused below.
+            app(ReleaseDates::class)->check($bookRequest);
+        }
+        if (($held = WantedList::heldRequestFor($bookRequest, $novel, $data['kind'])) !== null) {
+            return self::notOutYet($held);
+        }
 
         try {
             $found = $search->run($data['kind'], (string) ($data['q'] ?? ''), $bookRequest, $novel);
@@ -164,6 +175,10 @@ class DownloadController extends Controller
         }
         $bookRequest = $search['request_id'] ? NovelRequest::find($search['request_id']) : null;
         $novel = $search['novel_id'] ? Novel::find($search['novel_id']) : null;
+        // Its request may have been dated since the search (Release date, the daily lookup).
+        if (($held = WantedList::heldRequestFor($bookRequest, $novel, (string) $search['kind'])) !== null) {
+            return self::notOutYet($held);
+        }
 
         try {
             $grab = $grabber->grab($result, $search['kind'], $bookRequest, $novel, $reader->user());
@@ -248,12 +263,22 @@ class DownloadController extends Controller
         return back()->with($counts['problems'] === [] ? 'success' : 'error', $message . ($counts['problems'] !== [] ? ' ' . implode(' ', $counts['problems']) : ''));
     }
 
+    /**
+     * The owner's "Search now". A row whose request is not out yet is held
+     * as an automatic search is (WantedSearcher's 'unreleased': nothing is
+     * searched, no budget spent, its release day looked up first when it
+     * never was): the answer says the day and how to change it, as
+     * information (session 'info'), not an error.
+     */
     public function wantedSearch(int $id, WantedSearcher $searcher): RedirectResponse
     {
         $result = $searcher->search(DownloadWanted::findOrFail($id), false);
 
-        // (A manual search is never held as 'unreleased': the owner searches a pre-order when they like.)
-        return back()->with(in_array($result['status'], ['grabbed', 'needs_choice', 'nothing', 'unreleased'], true) ? 'success' : 'error', $result['message']);
+        return back()->with(match ($result['status']) {
+            'grabbed', 'needs_choice', 'nothing' => 'success',
+            'unreleased' => 'info',
+            default => 'error',
+        }, $result['message']);
     }
 
     public function wantedUnmonitor(int $id, WantedList $list): RedirectResponse
@@ -421,6 +446,21 @@ class DownloadController extends Controller
         }
 
         return ['error' => null, 'joined' => false];
+    }
+
+    /**
+     * 409 {message, code: "not_out_yet", request_id, release_date}: the
+     * owner's search or grab is for a request not out yet (Coming soon:
+     * WantedList::heldRequestFor()). Nothing is searched or grabbed before
+     * its day; the message says the day and that Release date on the
+     * Requests page changes it.
+     */
+    private static function notOutYet(NovelRequest $request): JsonResponse
+    {
+        return (new RequestRefused(409, WantedList::notOutYetMessage($request), 'not_out_yet', [
+            'request_id' => (int) $request->id,
+            'release_date' => $request->release_date?->toDateString(),
+        ]))->toResponse();
     }
 
     /** @return array{0: ?NovelRequest, 1: ?Novel} */

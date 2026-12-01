@@ -263,6 +263,52 @@ class SuwayomiComicsTest extends GoldenTestCase
         $this->assertSame(['Saga'], array_column($request->fresh()->candidateList(), 'title'));
     }
 
+    public function test_a_comic_not_out_yet_is_not_added_until_its_day(): void
+    {
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-01 10:00:00', config('app.timezone')));
+        $this->searches = [self::RCO_LOL => [[7166, 'Absolute Batman']]];
+        $this->mangaSources = [7166 => 'ReadComicsOnline.lol'];
+
+        // Dated (here by the owner): the match is kept as a candidate, nothing is added.
+        $request = $this->comicRequest('Absolute Batman');
+        $request->forceFill(['release_date' => '2027-02-03', 'release_date_by_owner' => true])->save();
+        $this->assertNull(app(Requests::class)->findComic($request));
+        $request->refresh();
+        $this->assertTrue($request->isPending());
+        $this->assertNull($request->novel_id);
+        $this->assertSame(['Absolute Batman'], array_column($request->candidateList(), 'title'));
+        Bus::assertNotDispatched(RunNovelCommand::class);
+
+        // Never looked up: looked up first (the book catalogues, no Comic Vine
+        // key here); a day ahead holds it the same way.
+        config(['novarr.requests.release_lookup_before_search' => true]);
+        $this->app->instance(\App\Books\BookLookup::class, new class extends \App\Books\BookLookup {
+            public function __construct()
+            {
+            }
+
+            public function candidates(array $query, int $limit = 10): array
+            {
+                return [\App\Books\BookLookup::shape(['source' => 'google', 'title' => 'Absolute Batman', 'authors' => [], 'release_date' => '2027-01-15'])];
+            }
+        });
+        $request->forceFill(['status' => NovelRequest::STATUS_DECLINED])->save();
+        Cache::flush();
+        $fresh = $this->comicRequest('Absolute Batman');
+        $this->assertNull(app(Requests::class)->findComic($fresh));
+        $fresh->refresh();
+        $this->assertSame(['2027-01-15', true], [$fresh->release_date->toDateString(), $fresh->isUnreleased()]);
+        $this->assertNotNull($fresh->release_checked_at);
+        $this->assertTrue($fresh->isPending());
+
+        // Its day comes: added as before.
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2027-01-15 09:00:00', config('app.timezone')));
+        Cache::flush();
+        $outcome = app(Requests::class)->findComic($fresh->fresh());
+        $this->assertNotNull($outcome);
+        $this->assertSame(NovelRequest::STATUS_APPROVED, $fresh->fresh()->status);
+    }
+
     public function test_a_catalogue_candidate_still_cannot_be_approved(): void
     {
         $request = $this->comicRequest('Saga', [

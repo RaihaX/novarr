@@ -94,6 +94,30 @@ class Requests
         return $limit <= 0 ? null : $limit;
     }
 
+    /**
+     * The requests of $query that count towards a reader's pending limit
+     * (maxPending()), in SQL: pending title requests (every medium, and
+     * books asked for by title: an uploaded book has its own limit,
+     * maxPendingUploads()), less those not out yet (Coming soon,
+     * NovelRequest::isUnreleased(): a release_date after today, the app's
+     * timezone). A request whose day has come counts again.
+     *
+     * @param  \Illuminate\Database\Eloquent\Builder<NovelRequest>  $query
+     * @return \Illuminate\Database\Eloquent\Builder<NovelRequest>
+     */
+    public static function countsTowardsLimit(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    {
+        return $query->where('status', NovelRequest::STATUS_PENDING)
+            ->where(fn($q) => $q->where('medium', '!=', Novel::MEDIUM_BOOK)->orWhereNull('upload_path'))
+            ->where(fn($q) => $q->whereNull('release_date')->orWhereDate('release_date', '<=', now()->toDateString()));
+    }
+
+    /** Is $date ("Y-m-d", a new request's release day) after today, so the title is not out yet? */
+    private static function comesOutLater(?string $date): bool
+    {
+        return $date !== null && $date !== '' && substr($date, 0, 10) > now()->toDateString();
+    }
+
     /** A reader's uploaded books waiting for the owner (their own limit: a whole shelf can arrive at once). */
     public static function maxPendingUploads(): int
     {
@@ -456,12 +480,13 @@ class Requests
                     return ['request' => $joined, 'joined' => true];
                 }
 
+                // A title not out yet (Coming soon) never counts towards the
+                // limit: a new one is never refused for it (its day known
+                // now and ahead), and the reader's own count leaves out the
+                // pending ones whose day is still ahead (countsTowardsLimit()).
                 $limit = static::maxPending();
-                if (!$user->isAdmin() && $limit !== null
-                    && NovelRequest::where('user_id', $user->id)->where('status', NovelRequest::STATUS_PENDING)
-                        // Title requests: every medium, and books asked for by title (no file).
-                        ->where(fn($q) => $q->where('medium', '!=', Novel::MEDIUM_BOOK)->orWhereNull('upload_path'))
-                        ->count() >= $limit) {
+                if (!$user->isAdmin() && $limit !== null && !static::comesOutLater($fields['release_date'] ?? null)
+                    && static::countsTowardsLimit(NovelRequest::where('user_id', $user->id))->count() >= $limit) {
                     throw new RequestRefused(429, 'You have ' . $limit . ' requests waiting already. Wait for the owner to decide on one, or cancel one.', 'pending_limit', ['limit' => $limit]);
                 }
 
@@ -967,7 +992,9 @@ class Requests
      * (App\Comics\SuwayomiComicFinder): the matches not yet on it are added
      * to its candidates, and with novarr.suwayomi.comic_auto_add a clear
      * match is approved on the owner's behalf: the series is added as a
-     * comic and its issues start downloading (approve()). Returns the
+     * comic and its issues start downloading (approve()), never while the
+     * request is not out yet (NovelRequest::isUnreleased(), its release day
+     * looked up first when it never was: ReleaseDates). Returns the
      * approval's outcome, or null when nothing was added. Nothing it meets
      * is thrown: a failure is logged and the request stays pending (the
      * Usenet / torrent wanted list keeps looking).
@@ -999,6 +1026,16 @@ class Requests
             return null;
         }
         if (!config('novarr.suwayomi.comic_auto_add', true)) {
+            return null;
+        }
+        // Not out yet ("Coming soon"): never added, so nothing downloads
+        // before its release day (looked up first when it never was).
+        if (ReleaseDates::needsFirstLookup($request)) {
+            app(ReleaseDates::class)->check($request);
+        }
+        if ($request->isUnreleased()) {
+            Log::info("Request {$request->id}: comic found on {$pick['source_name']} but not out until {$request->release_date->toDateString()}; left to the owner");
+
             return null;
         }
         $owner = User::where('role', User::ROLE_ADMIN)->orderBy('id')->first();

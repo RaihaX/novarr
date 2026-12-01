@@ -9,6 +9,7 @@ use App\NovelRequestFollower;
 use App\Services\ReadingLists;
 use App\Services\Requests\RequestBrowse;
 use App\Services\Requests\RequestCategories;
+use App\Services\Requests\ReleaseDates;
 use App\Services\Requests\RequestRefused;
 use App\Services\Requests\Requests;
 use App\Support\CurrentReader;
@@ -22,7 +23,8 @@ use Illuminate\Validation\Rule;
  *
  * Reader routes (also on the public address): list, show, make, cancel.
  * Admin routes (home network only, like every admin feature): approve,
- * decline, rerank. The "admin view" — every request (?scope=all), the full
+ * decline, rerank, release-date (the owner dates a pending request by
+ * hand: "Coming soon"). The "admin view" — every request (?scope=all), the full
  * ranked shortlist, can_decide — is given when the request context may
  * decide (the `admin` gate: the admin, not on the public address).
  *
@@ -50,9 +52,13 @@ class RequestController extends Controller
      * caller's own and those they joined ("Me too"); the admin view may ask
      * for everyone's (scope=all). status: pending | approved | declined |
      * available. → 200 {requests, page, has_more, can_decide, pending_limit,
-     * audiobook_requests}: audiobook_requests true when readers can ask for
-     * audiobooks here (Requests::audiobookRequestsEnabled(); clients offer
-     * the audiobook choice only then).
+     * audiobook_requests}: pending_limit is how many pending title requests
+     * the reader may have (null for the admin, or no limit); requests not
+     * out yet (unreleased, Coming soon) and those the reader only joined do
+     * not count towards it (Requests::countsTowardsLimit()).
+     * audiobook_requests true when readers can ask for audiobooks here
+     * (Requests::audiobookRequestsEnabled(); clients offer the audiobook
+     * choice only then).
      */
     public function index(Request $request): JsonResponse
     {
@@ -150,19 +156,23 @@ class RequestController extends Controller
      * the library already, by its title or as the audiobook of the matching
      * library book); 409 already_requested {by_me, status, request_id};
      * 429 pending_limit {limit} (audiobook requests count with the other
-     * title requests).
+     * title requests; a request not out yet, Coming soon, does not count
+     * while its day is ahead, and a new one whose release day is known and
+     * ahead is never refused for the limit).
      *
      * Every request object (here and everywhere) carries audiobook_id: the
      * audiobook to open once an audiobook request is available (null
      * otherwise, and for every other medium); novel_id is then its book, or
-     * null for a standalone audiobook. Then, last, release_date
-     * ("YYYY-MM-DD" or null) and unreleased (bool): the day a book (or its
-     * audiobook) comes out, when the catalogue result gave a full date (a
-     * year alone gives null; `requests:release-dates` looks titles up
-     * daily), and whether the request is pending with that day still ahead
-     * (a pre-order: its search on the wanted list is held until that day,
-     * the owner's "Search now" aside). A book result's audiobook request
-     * takes the book's date.
+     * null for a standalone audiobook. Then release_date ("YYYY-MM-DD" or
+     * null) and unreleased (bool): the day the title comes out, when the
+     * catalogue result gave a full date (a year alone gives null; a book,
+     * audiobook or comic request without one is looked up before its first
+     * search and by `requests:release-dates` daily; the owner can set it for
+     * any medium), and whether the request is pending with that day still
+     * ahead ("Coming soon": nothing is searched for or grabbed for it before
+     * that day, automatically or by the owner, who changes the day with
+     * Release date; it does not count towards pending_limit). A book result's audiobook request takes the book's date. Last,
+     * release_date_by_owner (bool): the owner set the date by hand.
      *
      * The audiobook in_library refusal (and a book result's audiobook
      * flags) match an audiobook by title only when its author (its book's,
@@ -346,7 +356,7 @@ class RequestController extends Controller
      * into the audiobooks inbox. 422 unknown_audiobook: no such audiobook.
      * (The web Requests page's "Use one in the library" sends this too.)
      * 409 not_pending: decided already. The request object as everywhere
-     * (release_date, unreleased last).
+     * (release_date, unreleased, release_date_by_owner last).
      */
     public function approve(Request $http, int $id, Requests $requests): JsonResponse
     {
@@ -395,6 +405,45 @@ class RequestController extends Controller
 
         try {
             $request = $requests->decline($request, app(CurrentReader::class)->user(), $data['reason'] ?? null);
+        } catch (RequestRefused $refused) {
+            return $refused->toResponse();
+        }
+
+        return response()->json(['request' => $this->present($request->fresh())]);
+    }
+
+    /**
+     * PUT /api/v1/requests/{id}/release-date (admin) — the owner dates a
+     * pending request by hand (any medium; App\Services\Requests\ReleaseDates):
+     *   {release_date: "2027-03-12"}  that day; release_date_by_owner true;
+     *   {release_date: null}          "it's out": the date cleared,
+     *                                 release_date_by_owner true (never held,
+     *                                 never looked up again);
+     *   {automatic: true}             back to the catalogues: the date is
+     *                                 kept, release_date_by_owner false and the
+     *                                 next lookup decides again.
+     * Its wanted row follows: held until a day still ahead, searched soon
+     * when it is no longer held. 200 {request}; 409 not_pending once decided;
+     * 422 for anything else.
+     */
+    public function releaseDate(Request $http, int $id, ReleaseDates $dates): JsonResponse
+    {
+        if ($off = static::disabled()) {
+            return $off;
+        }
+        $request = NovelRequest::find($id);
+        if ($request === null) {
+            return static::notFound();
+        }
+        $automatic = $http->boolean('automatic');
+        $data = $http->validate($automatic
+            ? ['automatic' => 'accepted']
+            : ['release_date' => 'present|nullable|date_format:Y-m-d|after:1900-01-01|before:2200-01-01']);
+
+        try {
+            $request = $automatic
+                ? $dates->useCatalogues($request)
+                : $dates->setByOwner($request, $data['release_date'] ?? null);
         } catch (RequestRefused $refused) {
             return $refused->toResponse();
         }

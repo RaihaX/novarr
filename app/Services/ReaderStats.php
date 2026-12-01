@@ -49,8 +49,11 @@ use Illuminate\Support\Facades\DB;
  *    progress write's time. The title is the matched book's name, else the
  *    audiobook's own (as Readers shows it). Not limited to the range.
  *
- * Cached per reader and range for CACHE_SECONDS (expires only; listening
- * now included, so it can be up to 5 minutes behind the player).
+ * Cached per reader and range for CACHE_SECONDS. It expires, and is
+ * forgotten (forget()) when a progress write changes whether an audiobook
+ * is started or finished (a first listen, a finish, "Mark as unread" /
+ * "Mark as finished"); an ordinary position write keeps it, so Listening
+ * now's figures can be up to 5 minutes behind the player.
  */
 class ReaderStats
 {
@@ -96,6 +99,14 @@ class ReaderStats
     public static function cacheKey(int $userId, int $range): string
     {
         return "reader_stats_v3_u{$userId}_r{$range}";
+    }
+
+    /** Forgets the reader's cached stats, every range (ListeningProgress::record() on a started / finished change). */
+    public static function forget(int $userId): void
+    {
+        foreach (self::RANGES as $range) {
+            Cache::forget(self::cacheKey($userId, $range));
+        }
     }
 
     public function for(int $userId, int $range = 30): array

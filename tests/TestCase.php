@@ -39,6 +39,10 @@ abstract class TestCase extends BaseTestCase
             // unless a test turns it on (with Http::fake).
             'novarr.comics.inbox' => sys_get_temp_dir() . '/novarr-test-comics-' . getmypid() . '/inbox',
             'novarr.comics.comicvine.api_key' => '',
+            // The release-day lookup before a request's first automatic
+            // search asks the book catalogues: off unless a test turns it on
+            // (with the catalogues faked), so no other test reaches them.
+            'novarr.requests.release_lookup_before_search' => false,
         ]);
     }
 

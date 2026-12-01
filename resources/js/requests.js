@@ -19,15 +19,23 @@
  *                  request / "Me too": POST /api/v1/requests {medium, list, page, key, note}
  *                  (the page the card came from); 410 browse_expired → reload the list
  *   B. mine        GET /api/v1/requests?scope=mine&page= (own and joined), shown
- *                  by state (In progress / Ready to read / Declined / All), ten
+ *                  by state (In progress / Coming soon / Ready to read /
+ *                  Declined / All; Coming soon, the requests not out yet,
+ *                  soonest first and only shown while it holds any), ten
  *                  rows at a time; cancel / leave: DELETE …/{id}
  *   C. review      (only when the list answers can_decide) GET ?scope=all&status=pending;
- *                  POST …/{id}/approve | decline | rerank; decided: GET ?scope=all
+ *                  the ones not out yet below the queue, under "Coming soon"
+ *                  (soonest first); POST …/{id}/approve | decline | rerank;
+ *                  decided: GET ?scope=all
  *                  an audiobook request: "Use one in the library" (a dialog
  *                  listing GET /api/v1/audiobooks?search=, those of its title
  *                  first) → POST …/{id}/approve {audiobook_id}
+ *                  every pending row: "Release date" (a dialog) → PUT
+ *                  …/{id}/release-date {release_date: day | null} | {automatic:
+ *                  true}; the row moves between the queue and Coming soon
  *   Every list: a request not out yet (unreleased) has a "Not out yet · out
- *   12 Mar 2027" badge (its search waits for that day).
+ *   12 Mar 2027" badge (nothing is searched for before that day); a request
+ *   just made that is not out yet says so in its message (comingSoonNote()).
  *   D. categories  right-click / long-press a search or shelf card → "Add to
  *                  category" (./categories.js): in the library → PUT
  *                  /api/v1/lists/memberships; otherwise the request is made (or
@@ -40,7 +48,7 @@
 import { Modal } from 'bootstrap';
 import {
     POLL_MS, resultAction, sourceLine, skippedLine, searchingLine, statusLabel,
-    pendingUsedLine, orderCandidates, defaultCandidate, selectable, candidateDetail,
+    pendingUsedLine, showsReviewLink, orderCandidates, defaultCandidate, selectable, candidateDetail,
     rankingInProgress, retryAfterSeconds, relativeTime, oldestFirst, decidedOnly,
     isFollower, mineAction, alsoWantedLine, requestedAfterLeaving,
     browseUrl, browseState, browseLoadingLine, shelfMetaLine, newResults, requestBody,
@@ -48,6 +56,8 @@ import {
     MEDIUM_STORAGE_KEY, initialMedium, mediumNoun, searchBox, seriesLine,
     MINE_PAGE, MINE_FILTERS, mineCounts, defaultMineFilter, mineFilterLabel, mineView, mineEmptyLine,
     unreleasedLine, audiobookChoices, preselectedAudiobook, audiobookApproveError,
+    visibleMineFilters, withComingSoon, reviewGroups, releaseDateSummary, canUseCatalogueDate,
+    releaseDateBody, releaseDateSaved,
 } from './requests-logic';
 import { rowsForResult, membershipDiff, chosenIds, isTaken, badgeText } from './categories-logic';
 import { openCategorySheet, loadCategories } from './categories';
@@ -256,6 +266,7 @@ export function initRequestsPage() {
     const freeDlg = dialog('reqFreeDialog');
     const declineDlg = dialog('reqDeclineDialog');
     const audiobookDlg = dialog('reqAudiobookDialog');
+    const releaseDlg = dialog('reqReleaseDialog');
     const noteCount = bindCounter($('reqNoteText'), $('reqNoteCount'), signal);
     const freeCount = bindCounter($('reqFreeNote'), $('reqFreeCount'), signal);
     const declineCount = bindCounter($('reqDeclineReason'), $('reqDeclineCount'), signal);
@@ -376,9 +387,9 @@ export function initRequestsPage() {
                     requested: { status: request.status || 'pending', by_me: true },
                     requested_categories: Array.isArray(request.requested_categories) ? request.requested_categories : ids,
                 });
-                toast(r.data.joined
+                toast(withComingSoon(r.data.joined
                     ? `You joined the request for “${result.title}”: it goes in your categories when it’s ready.`
-                    : `Requested “${result.title}”: it goes in your categories when it’s ready.`, 'success');
+                    : `Requested “${result.title}”: it goes in your categories when it’s ready.`, request), 'success');
                 refreshAfterChange();
                 return;
             }
@@ -681,9 +692,9 @@ export function initRequestsPage() {
                 const status = (r.data.request && r.data.request.status) || (entry.result.requested && entry.result.requested.status) || 'pending';
                 updateKey(entry.result.key, { requested: { status, by_me: true } });
                 entry.card.querySelector('.req-action')?.focus({ preventScroll: true });
-                toast(r.data.joined
+                toast(withComingSoon(r.data.joined
                     ? `You joined the request for “${entry.result.title}”. You’ll hear when it’s ready.`
-                    : `Requested “${entry.result.title}”. You’ll see here when the owner decides.`, 'success');
+                    : `Requested “${entry.result.title}”. You’ll see here when the owner decides.`, r.data.request), 'success');
                 refreshAfterChange();
                 return;
             }
@@ -821,7 +832,7 @@ export function initRequestsPage() {
                 if (r.ok) {
                     const requested = { status: (r.data.request && r.data.request.status) || 'pending', by_me: true };
                     updateKey(result.key, audio ? { audiobook: { ...(result.audiobook || {}), requested } } : { requested });
-                    outcomes.push({ format, ok: true, joined: Boolean(r.data.joined) });
+                    outcomes.push({ format, ok: true, joined: Boolean(r.data.joined), request: r.data.request || null });
                     continue;
                 }
                 if (code === 'in_library' || code === 'already_requested') {
@@ -889,9 +900,9 @@ export function initRequestsPage() {
             const r = await api('POST', '/api/v1/requests', body, signal);
             if (r.ok) {
                 freeDlg.close();
-                toast(r.data.joined
+                toast(withComingSoon(r.data.joined
                     ? `Someone already asked for “${title}”: you joined their request.`
-                    : `Requested “${title}”. You’ll see here when the owner decides.`, 'success');
+                    : `Requested “${title}”. You’ll see here when the owner decides.`, r.data.request), 'success');
                 refreshAfterChange();
                 return;
             }
@@ -1467,7 +1478,8 @@ export function initRequestsPage() {
 
     function renderMineFilters(counts) {
         mineFilters.hidden = counts.all === 0 && !mineHasMore;
-        mineFilters.replaceChildren(...MINE_FILTERS.map((f) => {
+        // Coming soon only while it holds something (or is the one chosen).
+        mineFilters.replaceChildren(...visibleMineFilters(counts, mineFilter).map((f) => {
             const btn = el('button', `btn btn-secondary${f.id === mineFilter ? ' active' : ''}`,
                 mineFilterLabel(f.id, counts, mineHasMore && f.id !== 'active'));
             btn.type = 'button';
@@ -1518,7 +1530,7 @@ export function initRequestsPage() {
         const actions = row.querySelector('.req-row-actions');
         // The owner's own book request: its review page (upload / match), as
         // in the review list; an audiobook request: its search.
-        if (req.review_url && req.status === 'pending') {
+        if (showsReviewLink(req) && req.status === 'pending') {
             const label = reviewLabel(req);
             const review = el('a', 'btn btn-sm btn-secondary', label);
             review.href = req.review_url;
@@ -1758,13 +1770,33 @@ export function initRequestsPage() {
         reviewEl.querySelectorAll('.req-row')[shown]?.focus();
     }, { signal });
 
-    function renderPending() {
+    /**
+     * The queue (oldest first), then the requests not out yet under "Coming
+     * soon" (soonest first). keep: the rows already on screen are moved,
+     * not rebuilt (a choice or a pasted URL in one is kept), except
+     * `rebuild` (a request id whose answer changed); a fresh load builds
+     * every row.
+     */
+    function renderPending({ keep = false, rebuild = null } = {}) {
+        const shown = keep ? new Map([...reviewEl.querySelectorAll(':scope > .req-row[data-request-id]')].map((r) => [r.dataset.requestId, r])) : new Map();
         reviewEl.innerHTML = '';
         if (!pending.length) {
             emptyState(reviewEl, 'Nothing to review.', 'New requests from readers appear here.');
             return;
         }
-        pending.forEach((req) => reviewEl.append(reviewRow(req)));
+        const rowFor = (req) => (String(req.id) !== String(rebuild) && shown.get(String(req.id))) || reviewRow(req);
+        const { queue, soon } = reviewGroups(pending);
+        if (!queue.length) emptyState(reviewEl, 'Nothing to review now.', 'The requests below aren’t out yet.');
+        queue.forEach((req) => reviewEl.append(rowFor(req)));
+        if (soon.length) {
+            const head = el('li', 'req-group-head');
+            const title = el('h3', 'req-group-title', 'Coming soon ');
+            title.id = 'reqReviewSoonTitle';
+            title.append(el('span', 'req-tab-count', `(${soon.length})`));
+            head.append(title, el('p', 'req-group-body', 'Not out yet: nothing is searched for or downloaded before the release day. You can still approve or decline them.'));
+            reviewEl.append(head);
+            soon.forEach((req) => reviewEl.append(rowFor(req)));
+        }
     }
 
     /** The reader's link: plain text, and an explicit "Open link" (new tab, no referrer). Never fetched. */
@@ -1808,7 +1840,8 @@ export function initRequestsPage() {
             decline.type = 'button';
             decline.setAttribute('aria-label', `Decline ${req.title}`);
             decline.addEventListener('click', () => openDecline(req, decline), { signal });
-            actions.append(review);
+            // (Not "Find the audiobook" under Coming soon: nothing is searched before its day.)
+            if (showsReviewLink(req)) actions.append(review);
             // An audiobook request: or fulfil it with an audiobook already here.
             if (req.medium === 'audiobook') {
                 const use = el('button', 'btn btn-sm btn-secondary', 'Use one in the library');
@@ -1817,7 +1850,7 @@ export function initRequestsPage() {
                 use.addEventListener('click', () => openAudiobookPicker(req, use), { signal });
                 actions.append(use);
             }
-            actions.append(decline);
+            actions.append(releaseButton(req), decline);
             actions.after(errorBox);
             return row;
         }
@@ -1838,9 +1871,18 @@ export function initRequestsPage() {
         decline.setAttribute('aria-label', `Decline ${req.title}`);
         approve.addEventListener('click', () => approveRequest(req, row, approve, chosen, errorBox, false), { signal });
         decline.addEventListener('click', () => openDecline(req, decline), { signal });
-        actions.append(approve, decline);
+        actions.append(approve, releaseButton(req), decline);
         actions.after(errorBox);
         return row;
+    }
+
+    /** A pending row's "Release date" (the dialog below). */
+    function releaseButton(req) {
+        const btn = el('button', 'btn btn-sm btn-ghost req-release-btn', 'Release date');
+        btn.type = 'button';
+        btn.setAttribute('aria-label', `Release date of ${req.title}`);
+        btn.addEventListener('click', () => openReleaseDate(req, btn), { signal });
+        return btn;
     }
 
     /** The ranked shortlist as radios; returns the approve body for the choice. */
@@ -2062,11 +2104,16 @@ export function initRequestsPage() {
     }
 
     function removePending(id, row) {
-        const next = row.nextElementSibling || row.previousElementSibling;
+        const sibling = (node, dir) => {
+            let n = node[dir];
+            while (n && !n.matches('.req-row')) n = n[dir];
+            return n;
+        };
+        const next = sibling(row, 'nextElementSibling') || sibling(row, 'previousElementSibling');
         pending = pending.filter((p) => p.id !== id);
         row.remove();
         setCount(pending.length);
-        if (!pending.length) renderPending();
+        renderPending({ keep: true }); // the groups and their counts (the other rows are kept)
         (next?.querySelector('button, a, input') || reviewSec.querySelector('[data-review-tab="pending"]'))?.focus({ preventScroll: true });
     }
 
@@ -2107,6 +2154,72 @@ export function initRequestsPage() {
             if (!signal.aborted) declineDlg.busy(false);
         }
     }, { signal });
+
+    // ---- Release date (the owner dates a pending request) -------------------------------
+    let dating = null;
+    const releaseInput = $('reqReleaseDate');
+    const releaseOut = $('reqReleaseOut');
+    const releaseAuto = $('reqReleaseAuto');
+
+    function openReleaseDate(req, opener) {
+        dating = req;
+        $('reqReleaseSubject').textContent = `${req.title} — asked by ${(req.requested_by && req.requested_by.name) || 'a reader'}`;
+        $('reqReleaseNow').textContent = releaseDateSummary(req);
+        releaseInput.value = req.release_date || '';
+        releaseAuto.hidden = !canUseCatalogueDate(req);
+        releaseDlg.open('#reqReleaseDate');
+        releaseDlg.setOpener(opener);
+    }
+
+    function releaseBusy(on) {
+        releaseDlg.busy(on);
+        releaseOut.disabled = on;
+        releaseAuto.disabled = on;
+    }
+
+    async function sendReleaseDate(action) {
+        const req = dating;
+        if (!req) return;
+        const choice = releaseDateBody(action, releaseInput.value);
+        if (choice.error) {
+            releaseDlg.error(choice.error);
+            releaseInput.focus();
+            return;
+        }
+        releaseBusy(true);
+        releaseDlg.error('');
+        try {
+            const r = await api('PUT', `/api/v1/requests/${req.id}/release-date`, choice.body, signal);
+            if (!r.ok) {
+                releaseDlg.error(messageOf(r, 'The release date was not saved'));
+                if ((r.data && r.data.code === 'not_pending') || r.status === 404) loadReview();
+                return;
+            }
+            const updated = r.data.request;
+            pending = pending.map((p) => (p.id === updated.id ? updated : p));
+            renderPending({ keep: true, rebuild: updated.id }); // the row moves to the queue or to Coming soon
+            const moved = reviewEl.querySelector(`[data-request-id="${updated.id}"] .req-release-btn`);
+            releaseDlg.setOpener(moved);
+            releaseDlg.close();
+            moved?.closest('.req-row')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            toast(releaseDateSaved(action, updated), 'success');
+            if (mine.some((m) => m.id === updated.id)) {
+                mine = mine.map((m) => (m.id === updated.id ? { ...m, ...updated, mine: m.mine, can_cancel: m.can_cancel } : m));
+                renderMine();
+            }
+        } catch (err) {
+            if (!signal.aborted) releaseDlg.error(networkMessage(err, 'The release date was not saved'));
+        } finally {
+            if (!signal.aborted) releaseBusy(false);
+        }
+    }
+
+    releaseDlg.form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        sendReleaseDate('save');
+    }, { signal });
+    releaseOut.addEventListener('click', () => sendReleaseDate('out'), { signal });
+    releaseAuto.addEventListener('click', () => sendReleaseDate('automatic'), { signal });
 
     // ---- "Use one in the library" (an audiobook request) -----------------------------
     let fulfilling = null;

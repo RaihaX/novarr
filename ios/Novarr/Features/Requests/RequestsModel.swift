@@ -469,15 +469,13 @@ final class RequestsModel {
         Task {
             defer { sending = false }
             do {
-                if shelf {
-                    _ = try await createFromShelf(client, result, note: note)
-                } else {
-                    _ = try await client.createRequest(searchId: searchId!, key: result.key, note: note)
-                }
+                let created = shelf
+                    ? try await createFromShelf(client, result, note: note)
+                    : try await client.createRequest(searchId: searchId!, key: result.key, note: note)
                 app?.noteSuccess()
                 updateResults { Requests.markRequested($0, key: result.key) }
                 requestSheet = nil
-                notice = Requests.requestedNotice
+                notice = Requests.createdNotice(created)
                 loadLists()
             } catch {
                 let api = APIError.from(error)
@@ -508,7 +506,7 @@ final class RequestsModel {
                             ? Requests.markRequested(list, key: result.key)
                             : Requests.markAudiobookTaken(list, key: result.key, byMe: true)
                     }
-                    outcomes.append(.init(format: format, result: .created(joined: created.joined)))
+                    outcomes.append(.init(format: format, result: .created(joined: created.joined), request: created.request))
                 } catch {
                     let api = APIError.from(error)
                     app?.noteFailure(api)
@@ -545,7 +543,8 @@ final class RequestsModel {
                                                note: nil, format: .audiobook)
                 app?.noteSuccess()
                 updateResults { Requests.markAudiobookTaken($0, key: key, byMe: true) }
-                notice = Requests.outcomeMessage([.init(format: .audiobook, result: .created(joined: created.joined))])
+                notice = Requests.outcomeMessage([.init(format: .audiobook, result: .created(joined: created.joined),
+                                                        request: created.request)])
                 loadLists()
             } catch {
                 let api = APIError.from(error)
@@ -569,7 +568,7 @@ final class RequestsModel {
                     : try await client.createRequest(searchId: searchId!, key: result.key, note: nil)
                 app?.noteSuccess()
                 updateResults { Requests.markRequested($0, key: result.key) }
-                notice = created.joined ? Requests.joinedNotice : Requests.requestedNotice
+                notice = Requests.createdNotice(created)
                 loadLists()
             } catch {
                 let api = APIError.from(error)
@@ -660,7 +659,7 @@ final class RequestsModel {
                         let created = try await client.createFreeTextRequest(
                             title: title, medium: format.freeTextMedium, link: link.isEmpty ? nil : link, note: note)
                         app?.noteSuccess()
-                        outcomes.append(.init(format: format, result: .created(joined: created.joined)))
+                        outcomes.append(.init(format: format, result: .created(joined: created.joined), request: created.request))
                     } catch {
                         app?.noteFailure(APIError.from(error))
                         outcomes.append(.init(format: format, result: .refused(message: Requests.message(error))))
@@ -683,11 +682,11 @@ final class RequestsModel {
         Task {
             defer { sending = false }
             do {
-                _ = try await client.createFreeTextRequest(title: title, medium: draft.medium.wire,
-                                                           link: link.isEmpty ? nil : link, note: note)
+                let created = try await client.createFreeTextRequest(title: title, medium: draft.medium.wire,
+                                                                     link: link.isEmpty ? nil : link, note: note)
                 app?.noteSuccess()
                 freeText = nil
-                notice = Requests.requestedNotice
+                notice = Requests.createdNotice(created)
                 loadLists()
             } catch {
                 app?.noteFailure(APIError.from(error))
@@ -742,9 +741,7 @@ final class RequestsModel {
                     app.noteSuccess()
                     updateResults { list in list.map { $0.key == result.key ? Categories.afterBrowse($0, action: action) : $0 } }
                     categorySheet = nil
-                    notice = created.joined
-                        ? "Me too: you'll be told when it's ready, and it goes into your categories."
-                        : "Requested. Once it's in the library it goes into your categories."
+                    notice = Requests.categoriesNotice(created)
                     loadLists()
                 } catch {
                     let api = APIError.from(error)

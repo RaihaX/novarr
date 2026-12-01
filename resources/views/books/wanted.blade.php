@@ -100,6 +100,10 @@
                 $wantedRow = \App\DownloadWanted::where('kind', 'ebook')->where('novel_request_id', $book->id)->first();
             @endphp
             <div class="book-review-panel mt-3">
+                @if($book->isUnreleased())
+                    {{-- Coming soon: nothing to search for before its day (the server refuses it too); uploading the ePub above still works. --}}
+                    <p class="dl-wanted-line" id="wantedNotOutYet">{{ \App\Downloads\WantedList::notOutYetMessage($book) }}</p>
+                @else
                 @if($wantedRow)
                     <p class="dl-wanted-line" id="wantedStatus">
                         @if($wantedRow->monitored)
@@ -118,6 +122,7 @@
                     'grabs' => \App\DownloadGrab::where('novel_request_id', $book->id)->orderByDesc('id')->limit(10)->get(),
                     'finderId' => 'wantedFinder',
                 ])
+                @endif
             </div>
         @endif
     @endif

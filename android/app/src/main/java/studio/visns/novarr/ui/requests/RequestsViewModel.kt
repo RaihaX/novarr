@@ -25,6 +25,7 @@ import studio.visns.novarr.api.SearchResult
 import studio.visns.novarr.api.rethrowIfCancellation
 import studio.visns.novarr.app.AppModel
 import studio.visns.novarr.domain.Categories
+import studio.visns.novarr.domain.ComingSoon
 import studio.visns.novarr.domain.RequestFormats
 import studio.visns.novarr.domain.RequestFormats.Format
 import studio.visns.novarr.domain.Requests
@@ -508,11 +509,12 @@ class RequestsViewModel(private val app: AppModel, initial: Section) : ViewModel
         viewModelScope.launch {
             try {
                 val note = requestNote.trim().takeIf { it.isNotEmpty() }?.take(Requests.NOTE_MAX)
-                if (shelf) createFromShelf(client, result, note) else client.createRequest(searchId!!, result.key, note)
+                val created = if (shelf) createFromShelf(client, result, note) else client.createRequest(searchId!!, result.key, note)
                 app.noteSuccess()
                 updateResults { Requests.markRequested(it, result.key) }
                 requestSheet = null
-                notice = "Requested. You'll hear when the owner decides."
+                // Not out yet: the line says it's under Coming soon.
+                notice = ComingSoon.requestedNotice(created.request)
                 loadLists()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
@@ -566,7 +568,7 @@ class RequestsViewModel(private val app: AppModel, initial: Section) : ViewModel
             updateResults {
                 if (format == Format.AUDIOBOOK) RequestFormats.markAudiobookRequested(it, result.key, byMe = true) else Requests.markRequested(it, result.key)
             }
-            RequestFormats.Sent(format, joined = created.joined)
+            RequestFormats.Sent(format, joined = created.joined, request = created.request)
         } catch (e: Exception) {
             e.rethrowIfCancellation()
             val error = ApiError.from(e)
@@ -640,7 +642,7 @@ class RequestsViewModel(private val app: AppModel, initial: Section) : ViewModel
                 val created = if (fromShelf) createFromShelf(client, result, null) else client.createRequest(searchId!!, result.key, null)
                 app.noteSuccess()
                 updateResults { Requests.markRequested(it, result.key) }
-                notice = if (created.joined) Requests.JOINED_NOTICE else "Requested. You'll hear when the owner decides."
+                notice = if (created.joined) Requests.JOINED_NOTICE else ComingSoon.requestedNotice(created.request)
                 loadLists()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
@@ -689,7 +691,7 @@ class RequestsViewModel(private val app: AppModel, initial: Section) : ViewModel
         sheetError = null
         viewModelScope.launch {
             try {
-                client.createFreeTextRequest(
+                val created = client.createFreeTextRequest(
                     draft.title.trim(),
                     draft.medium.wire,
                     draft.link.trim().takeIf { it.isNotEmpty() },
@@ -697,7 +699,7 @@ class RequestsViewModel(private val app: AppModel, initial: Section) : ViewModel
                 )
                 app.noteSuccess()
                 freeText = null
-                notice = "Requested. You'll hear when the owner decides."
+                notice = ComingSoon.requestedNotice(created)
                 loadLists()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
@@ -720,9 +722,9 @@ class RequestsViewModel(private val app: AppModel, initial: Section) : ViewModel
                 val note = draft.note.trim().takeIf { it.isNotEmpty() }?.take(Requests.NOTE_MAX)
                 val sent = formats.map { format ->
                     try {
-                        client.createFreeTextRequest(title, if (format == Format.AUDIOBOOK) RequestFormats.AUDIOBOOK_MEDIUM else draft.medium.wire, link, note)
+                        val created = client.createFreeTextRequest(title, if (format == Format.AUDIOBOOK) RequestFormats.AUDIOBOOK_MEDIUM else draft.medium.wire, link, note)
                         app.noteSuccess()
-                        RequestFormats.Sent(format)
+                        RequestFormats.Sent(format, request = created)
                     } catch (e: Exception) {
                         e.rethrowIfCancellation()
                         app.noteFailure(ApiError.from(e))

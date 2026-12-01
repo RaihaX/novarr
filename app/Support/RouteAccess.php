@@ -252,7 +252,7 @@ final class RouteAccess
         'mail_preview.index', 'mail_preview.show',
         'api.v1.discover', 'api.v1.discover.browse', 'api.v1.discover.searches.store', 'api.v1.discover.searches.show',
         'api.v1.novels.store',
-        'api.v1.requests.approve', 'api.v1.requests.decline', 'api.v1.requests.rerank',
+        'api.v1.requests.approve', 'api.v1.requests.decline', 'api.v1.requests.rerank', 'api.v1.requests.release_date',
         'books.review', 'books.review.search', 'books.review.approve', 'books.review.decline', 'books.review.upload', 'books.review.use_existing', 'downloads.seed_forever',
         'books.calibre', 'books.calibre.import', 'books.calibre.cover',
         // Audiobooks: the inbox, matching, "Scan now"

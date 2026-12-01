@@ -13,7 +13,7 @@
                 <span class="home-cover-title">{{ $abTitle }}</span>
             @endif
             <span class="ab-chip"><x-icon name="headphones" :size="11" />Audio</span>
-            @if($abPercent > 0)
+            @if($abPercent > 0 || $abFinished)
                 <span class="home-cover-edge"><i style="width: {{ $abFinished ? 100 : $abPercent }}%"></i></span>
             @endif
         </div>

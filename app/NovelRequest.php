@@ -28,12 +28,16 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * in one step; audiobook_id is that audiobook, novel_id its book when it is
  * matched to one (else null).
  *
- * release_date: the day a book (or its audiobook) comes out, when the
- * catalogue gives a full date (the search result's, or `requests:
- * release-dates` looking the title up; release_checked_at is when). A
- * pending request whose day is still ahead is unreleased (isUnreleased(),
- * a pre-order): its wanted row is held until that day, not searched
- * automatically (App\Downloads\WantedSearcher).
+ * release_date: the day the title comes out. A book (or its audiobook)
+ * takes it from the catalogue when the search result gives a full date; a
+ * book, an audiobook or a comic is looked up later too (`requests:
+ * release-dates` daily, and once before its first automatic search:
+ * App\Services\Requests\ReleaseDates; release_checked_at is when). The
+ * owner can set it by hand for any medium (release_date_by_owner: no lookup
+ * changes it again until the owner hands it back). A pending request whose
+ * day is still ahead is unreleased (isUnreleased(), "Coming soon"): its
+ * wanted row is held until that day, not searched or grabbed automatically
+ * (App\Downloads\WantedSearcher).
  *
  * followers: readers who joined the request ("Me too",
  * App\NovelRequestFollower); they hear its decisions as the requester does.
@@ -85,6 +89,7 @@ class NovelRequest extends Model
         'audiobook_id' => 'integer',
         'release_date' => 'date',
         'release_checked_at' => 'datetime',
+        'release_date_by_owner' => 'boolean',
     ];
 
     protected static function booted(): void
@@ -159,9 +164,13 @@ class NovelRequest extends Model
     }
 
     /**
-     * A pre-order: pending, with a release_date after today (the app's
-     * timezone). Its wanted row is searched from that day on
-     * (releaseStartsAt()), not before, unless the owner presses "Search now".
+     * Coming soon: pending, with a release_date after today (the app's
+     * timezone), whatever the medium (a novel or manga has one only when the
+     * owner set it). Its wanted row, when it has one, is searched from that
+     * day on (releaseStartsAt()), not before, by Novarr or by the owner
+     * (App\Downloads\WantedList::heldRequestFor()). It does not count
+     * towards the reader's pending limit while its day is ahead
+     * (App\Services\Requests\Requests::countsTowardsLimit()).
      */
     public function isUnreleased(): bool
     {

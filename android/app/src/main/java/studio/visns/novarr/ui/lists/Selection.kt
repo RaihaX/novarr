@@ -19,6 +19,7 @@ import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -189,6 +190,9 @@ fun rememberLongPress(onLongPress: (Int) -> Unit): (Int) -> Unit {
  * count, Select all, then Set categories, Mark read and Mark unread, with
  * Download and Remove download in the overflow. [categorise] / [markRead]
  * null: not offered (e.g. audiobooks without a matched book).
+ * [markReadLabels]: the two mark buttons' labels (read, unread), where
+ * "Mark as read" alone would be ambiguous; [more]: further overflow items
+ * (label to action), after a divider.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -202,6 +206,8 @@ fun SelectionTopBar(
     download: (() -> Unit)?,
     removeDownload: (() -> Unit)?,
     enabled: Boolean = true,
+    markReadLabels: Pair<String, String> = "Mark as read" to "Mark as unread",
+    more: List<Pair<String, () -> Unit>> = emptyList(),
 ) {
     var menu by remember { mutableStateOf(false) }
     TopAppBar(
@@ -212,15 +218,17 @@ fun SelectionTopBar(
             if (!allSelected) IconButton(onClick = onSelectAll) { Icon(Icons.Outlined.SelectAll, contentDescription = "Select all") }
             categorise?.let { IconButton(onClick = it, enabled = enabled) { Icon(Icons.AutoMirrored.Outlined.Label, contentDescription = "Set categories") } }
             markRead?.let { mark ->
-                IconButton(onClick = { mark(true) }, enabled = enabled) { Icon(Icons.Outlined.DoneAll, contentDescription = "Mark as read") }
-                IconButton(onClick = { mark(false) }, enabled = enabled) { Icon(Icons.Outlined.RemoveDone, contentDescription = "Mark as unread") }
+                IconButton(onClick = { mark(true) }, enabled = enabled) { Icon(Icons.Outlined.DoneAll, contentDescription = markReadLabels.first) }
+                IconButton(onClick = { mark(false) }, enabled = enabled) { Icon(Icons.Outlined.RemoveDone, contentDescription = markReadLabels.second) }
             }
-            if (download != null || removeDownload != null) {
+            if (download != null || removeDownload != null || more.isNotEmpty()) {
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "More") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         download?.let { DropdownMenuItem(text = { Text("Download") }, enabled = enabled, onClick = { menu = false; it() }) }
                         removeDownload?.let { DropdownMenuItem(text = { Text("Remove download") }, onClick = { menu = false; it() }) }
+                        if (more.isNotEmpty() && (download != null || removeDownload != null)) HorizontalDivider()
+                        more.forEach { (label, action) -> DropdownMenuItem(text = { Text(label) }, enabled = enabled, onClick = { menu = false; action() }) }
                     }
                 }
             }

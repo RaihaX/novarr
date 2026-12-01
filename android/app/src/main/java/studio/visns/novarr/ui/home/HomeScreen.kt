@@ -1,5 +1,6 @@
 package studio.visns.novarr.ui.home
 
+import studio.visns.novarr.domain.AudiobookMarks
 import studio.visns.novarr.ui.StatsRoute
 import studio.visns.novarr.ui.stats.HomeStatsCard
 import studio.visns.novarr.ui.stats.StatsCardViewModel
@@ -296,6 +297,8 @@ fun HomeScreen(nav: NavController, statsCard: (@Composable () -> Unit)? = null) 
     // Listening moves "Continue listening" along: reload it when a book is closed or another opened.
     val playingId = app.listening.nowPlaying.collectAsStateWithLifecycle().value?.id
     LaunchedEffect(audiobooksOffered, playingId) { if (audiobooksOffered) model.refreshListening() }
+    // Marked unread or finished on this device: out of Continue listening at once (Undo brings it back).
+    val listeningMarks by app.listening.marks.collectAsStateWithLifecycle()
     val unseenRequests by app.requestsUnseen.collectAsStateWithLifecycle(0)
     val layout by app.prefs.homeLayout.collectAsStateWithLifecycle(HomeLayout())
     // The lists: "Want to read" (the feed's shelf, kept in step with the local list), Favourites and the folders.
@@ -367,7 +370,7 @@ fun HomeScreen(nav: NavController, statsCard: (@Composable () -> Unit)? = null) 
                 }
                 when {
                     feed != null -> {
-                        val listening = if (audiobooksOffered) model.listening else emptyList()
+                        val listening = if (audiobooksOffered) AudiobookMarks.continuing(model.listening, listeningMarks) else emptyList()
                         // The order and what is on: HomeShelves.sections (pure, unit-tested). Search is drawn above.
                         val sections = HomeShelves.sections(
                             lists = listsState.lists,

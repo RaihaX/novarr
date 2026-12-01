@@ -138,6 +138,8 @@ Route::prefix('v1')
         Route::post('/requests/{id}/approve', [ApiV1\RequestController::class, 'approve'])->whereNumber('id')->name('requests.approve');
         Route::post('/requests/{id}/decline', [ApiV1\RequestController::class, 'decline'])->whereNumber('id')->name('requests.decline');
         Route::post('/requests/{id}/rerank', [ApiV1\RequestController::class, 'rerank'])->whereNumber('id')->name('requests.rerank');
+        // The owner dates a pending request by hand ("Coming soon", App\Services\Requests\ReleaseDates).
+        Route::put('/requests/{id}/release-date', [ApiV1\RequestController::class, 'releaseDate'])->whereNumber('id')->name('requests.release_date');
         Route::get('/notifications', [ApiV1\NotificationController::class, 'index'])->name('notifications');
         // New chapters to read in series the reader follows (one combined phone notification).
         Route::get('/updates', [ApiV1\UpdatesController::class, 'index'])->name('updates');

@@ -49,6 +49,8 @@ import studio.visns.novarr.api.AudiobookSummary
 import studio.visns.novarr.api.AudiobooksPage
 import studio.visns.novarr.api.rethrowIfCancellation
 import studio.visns.novarr.app.AppModel
+import studio.visns.novarr.domain.AudiobookMark
+import studio.visns.novarr.domain.AudiobookMarks
 import studio.visns.novarr.store.OfflineStore
 import studio.visns.novarr.ui.AudiobookUploadRoute
 import studio.visns.novarr.ui.PlayerRoute
@@ -178,6 +180,11 @@ fun AudiobooksScreen(nav: NavController) {
     val selection = model.selection
     SelectionEffects(selection, snackbar)
     val longPress = rememberLongPress(selection::longPress)
+    // Marks made on this device (unread / finished) show at once over the server's progress.
+    val marks by app.listening.marks.collectAsStateWithLifecycle()
+    val marker = rememberAudiobookMarker(snackbar)
+    val shownItems = AudiobookMarks.shown(model.items, marks)
+    val continuing = AudiobookMarks.continuing(model.continueItems, marks)
     LaunchedEffect(model.items) { selection.retain(model.items.map { it.id }) }
     LaunchedEffect(listsOffered) { if (listsOffered && !app.lists.loaded.value) app.lists.refresh() }
 
@@ -191,6 +198,16 @@ fun AudiobooksScreen(nav: NavController) {
         topBar = {
             if (selection.active) {
                 val books = model.chosenBooks()
+                // The selection's LISTENING progress (the icons above mark their books' chapters).
+                val chosen = AudiobookMarks.shown(model.chosen(), marks)
+                val offer = AudiobookMarks.offer(chosen.map { it.progress })
+                fun markListening(mark: AudiobookMark) {
+                    val targets = chosen
+                        .filter { AudiobookMarks.offer(it.progress).let { o -> if (mark == AudiobookMark.Unread) o.unread else o.finished } }
+                        .map { it.id to it.progress }
+                    selection.exit()
+                    marker.mark(targets, mark)
+                }
                 SelectionTopBar(
                     count = selection.selection.count,
                     allSelected = selection.selection.allSelected(model.items.map { it.id }),
@@ -201,6 +218,11 @@ fun AudiobooksScreen(nav: NavController) {
                     markRead = if (books.isNotEmpty()) ({ read -> skippedNote()?.let { selection.notice = it }; selection.markRead(read, books.toSet()) }) else null,
                     download = { selection.downloadAudiobooks(model.chosen()) },
                     removeDownload = { selection.removeAudiobookDownloads(model.chosen()) },
+                    markReadLabels = "Mark book as read" to "Mark book as unread",
+                    more = buildList {
+                        if (offer.unread) add("Mark as unread" to { markListening(AudiobookMark.Unread) })
+                        if (offer.finished) add("Mark as finished" to { markListening(AudiobookMark.Finished) })
+                    },
                 )
                 return@Scaffold
             }
@@ -249,11 +271,15 @@ fun AudiobooksScreen(nav: NavController) {
                 }
                 // Uploads started on this device (nothing when there are none).
                 if (model.search.isBlank()) item(span = full) { AudiobookUploadsList(inset = 0.dp) }
-                if (model.search.isBlank() && model.continueItems.isNotEmpty()) {
+                if (model.search.isBlank() && continuing.isNotEmpty()) {
                     item(span = full) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("Continue listening", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-                            ContinueListeningRow(model.continueItems, wide) { nav.navigate(PlayerRoute(it.id)) }
+                            ContinueListeningRow(
+                                continuing,
+                                wide,
+                                onMark = { item, mark -> marker.mark(item.id, item.progress, mark) },
+                            ) { nav.navigate(PlayerRoute(it.id)) }
                         }
                     }
                     item(span = full) {
@@ -265,7 +291,7 @@ fun AudiobooksScreen(nav: NavController) {
                         LoadFailed("Audiobooks unavailable", model.failure.orEmpty()) { model.load() }
                     }
                     !model.loaded -> item(span = full) { CenteredProgress() }
-                    model.items.isEmpty() -> item(span = full) {
+                    shownItems.isEmpty() -> item(span = full) {
                         EmptyState(
                             if (model.search.isBlank()) "No audiobooks yet" else "No audiobooks match",
                             if (model.search.isBlank()) "Audiobooks your server's owner adds show up here, and on the book's page."
@@ -274,7 +300,7 @@ fun AudiobooksScreen(nav: NavController) {
                         )
                     }
                     else -> {
-                        items(model.items, key = { it.id }) { item ->
+                        items(shownItems, key = { it.id }) { item ->
                             AudiobookTile(item, selected = item.id in selection.selection, onLongClick = { longPress(item.id) }) {
                                 if (!selection.tap(item.id)) nav.navigate(PlayerRoute(item.id))
                             }

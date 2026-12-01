@@ -103,6 +103,63 @@ class ComicVine
         ];
     }
 
+    /** How many of a series' earliest issues firstStoreDate() reads (issues with no store_date may sort first). */
+    public const FIRST_ISSUES = 10;
+
+    /**
+     * The day a series' first issue went (or goes) on sale: the earliest
+     * full store_date among its earliest issues ("Y-m-d"), or null (no key,
+     * no answer, no issue with a store date). store_date is the on-sale
+     * day. Older issues often have none, and those sort first: when one of
+     * them has a cover_date that is already past, the series is out and
+     * its real first day is not known (null), rather than the day of a
+     * later issue that happens to have one. cover_date, which runs about
+     * two months late, is only ever that evidence, never the day itself.
+     * One request (issues of the volume, store_date ascending).
+     */
+    public function firstStoreDate(int $volumeId): ?string
+    {
+        if (!self::enabled() || $volumeId <= 0) {
+            return null;
+        }
+        $json = $this->get('issues', [
+            'filter' => 'volume:' . $volumeId,
+            'sort' => 'store_date:asc',
+            'field_list' => 'store_date,cover_date,issue_number',
+            'limit' => self::FIRST_ISSUES,
+        ]);
+        $dates = [];
+        $today = now()->toDateString();
+        foreach ((array) ($json['results'] ?? []) as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $date = \App\Books\BookLookup::fullDate(isset($row['store_date']) ? (string) $row['store_date'] : null);
+            if ($date !== null) {
+                $dates[] = $date;
+                continue;
+            }
+            // An issue with no on-sale day but a cover date already past: the series is out.
+            $cover = \App\Books\BookLookup::fullDate(isset($row['cover_date']) ? (string) $row['cover_date'] : null);
+            if ($cover !== null && $cover <= $today) {
+                return null;
+            }
+        }
+        sort($dates);
+
+        return $dates[0] ?? null;
+    }
+
+    /** The Comic Vine volume id in a series page URL (".../saga/4050-48081/"), or null. */
+    public static function volumeIdFromUrl(?string $url): ?int
+    {
+        if (is_string($url) && preg_match('~^https?://(?:www\.)?comicvine\.gamespot\.com/.*?/4050-(\d+)/?(?:[?#].*)?$~i', $url, $m)) {
+            return (int) $m[1] > 0 ? (int) $m[1] : null;
+        }
+
+        return null;
+    }
+
     /**
      * A Comic Vine volume row in Novarr's words: id, name, start_year,
      * publisher, description (plain text), cover_url (large), issues,

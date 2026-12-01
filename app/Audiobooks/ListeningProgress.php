@@ -125,7 +125,28 @@ class ListeningProgress
             app(ListeningTime::class)->add($userId, (int) $audiobook->id, $at, ListeningTime::listenedSeconds(...$delta), ListeningTime::audioSeconds(...$delta));
         }
 
-        return ['row' => $this->get($userId, (int) $audiobook->id), 'stale' => !$applied];
+        $row = $this->get($userId, (int) $audiobook->id);
+        if ($applied && self::state($previous) !== self::state($row)) {
+            // Started, finished or neither changed (a mark as unread / finished,
+            // a first listen): Stats' Listening now and finished counts must not
+            // wait for the cache to expire. Ordinary ticks keep the cache.
+            \App\Services\ReaderStats::forget($userId);
+        }
+
+        return ['row' => $row, 'stale' => !$applied];
+    }
+
+    /** 'finished', 'started' (position past 0, not finished) or 'none' (no row, or at 0). */
+    private static function state(?object $row): string
+    {
+        if ($row === null) {
+            return 'none';
+        }
+        if ($row->finished_at !== null) {
+            return 'finished';
+        }
+
+        return (int) $row->position_ms > 0 ? 'started' : 'none';
     }
 
     private function updateIfNotNewer(int $userId, int $audiobookId, array $values): int

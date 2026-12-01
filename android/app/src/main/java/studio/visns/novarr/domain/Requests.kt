@@ -294,12 +294,13 @@ object Requests {
 
     /**
      * "2 of 5 pending": this account's own pending requests against the
-     * limit (joined ones don't count). Null without a limit (the admin) and
+     * limit (joined ones don't count, nor do those not out yet: Coming soon
+     * requests are outside the limit). Null without a limit (the admin) and
      * while none is pending.
      */
     fun pendingLabel(mine: List<ReaderRequest>, limit: Int?): String? {
         if (limit == null || limit <= 0) return null
-        val pending = mine.count { !it.isFollower && status(it) == Status.PENDING }
+        val pending = mine.count { !it.isFollower && status(it) == Status.PENDING && !isUnreleased(it) }
         return if (pending == 0) null else "$pending of $limit pending"
     }
 
@@ -428,14 +429,24 @@ object Requests {
      * older server that doesn't say).
      */
     fun unreleasedLine(request: ReaderRequest, locale: Locale = Locale.getDefault()): String? {
-        if (!request.unreleased || status(request) != Status.PENDING) return null
-        val day = request.releaseDate?.trim()?.takeIf { it.length >= 10 }
-            ?.let { runCatching { LocalDate.parse(it.substring(0, 10)) }.getOrNull() }
-            ?: return UNRELEASED
-        return "$UNRELEASED · out ${day.format(DateTimeFormatter.ofPattern("d MMM yyyy", locale))}"
+        if (!isUnreleased(request)) return null
+        val day = releaseDayLabel(request, locale) ?: return UNRELEASED
+        return "$UNRELEASED · out $day"
     }
 
     const val UNRELEASED = "Not out yet"
+
+    /** A pending request for a title that is not out yet (what [unreleasedLine] and Coming soon go by). */
+    fun isUnreleased(request: ReaderRequest): Boolean = request.unreleased && status(request) == Status.PENDING
+
+    /** The release day ("YYYY-MM-DD", anything after it ignored); null for none or an unreadable value. */
+    fun releaseDay(request: ReaderRequest): LocalDate? =
+        request.releaseDate?.trim()?.takeIf { it.length >= 10 }
+            ?.let { runCatching { LocalDate.parse(it.substring(0, 10)) }.getOrNull() }
+
+    /** The release day as "12 Mar 2027" in [locale]; null without a readable one. */
+    fun releaseDayLabel(request: ReaderRequest, locale: Locale = Locale.getDefault()): String? =
+        releaseDay(request)?.format(DateTimeFormatter.ofPattern("d MMM yyyy", locale))
 
     private fun trimNumber(raw: String): String = raw.trim().removeSuffix(".0")
 }

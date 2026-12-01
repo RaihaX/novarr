@@ -905,6 +905,11 @@ return [
         'page_url' => env('NOVARR_REQUESTS_URL'),
         'browse' => (bool) env('NOVARR_REQUESTS_BROWSE', true),
         'browse_cache_minutes' => (int) env('NOVARR_REQUESTS_BROWSE_CACHE_MINUTES', 360),
+        // A wanted book, audiobook or comic request with no release day that
+        // was never looked up is looked up once just before its first
+        // automatic search, so a title not out yet is held ("Coming soon")
+        // rather than searched at once (App\Services\Requests\ReleaseDates).
+        'release_lookup_before_search' => (bool) env('NOVARR_REQUESTS_RELEASE_LOOKUP_BEFORE_SEARCH', true),
     ],
 
     /*
