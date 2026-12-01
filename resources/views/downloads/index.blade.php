@@ -15,6 +15,7 @@
     $tabs = ['attention' => 'Needs you', 'queue' => 'Queue', 'seeding' => 'Seeding', 'history' => 'History', 'wanted' => 'Wanted', 'blocklist' => 'Blocklist', 'settings' => 'Settings'];
     $counts = ['attention' => \App\Http\Controllers\DownloadController::attentionCount($attention), 'queue' => $queue->count(), 'wanted' => $wanted->where('monitored', true)->count(), 'blocklist' => $blocklist->count()];
     $targetOf = function ($grab) {
+        if ($grab->request && $grab->request->isAudiobook()) return ['Audiobook asked for: ' . $grab->request->title, route('audiobooks.manage', ['request' => $grab->request->id])];
         if ($grab->request) return ['Wanted: ' . $grab->request->title, route('books.review', $grab->request->id)];
         if ($grab->novel) return ['Audiobook of ' . $grab->novel->name, route('novels.show', $grab->novel->id)];
         return [null, null];
@@ -121,7 +122,7 @@
         <h3 class="dl-attention-head">Pick a result <span class="count-chip">{{ $attention['choice']->count() }}</span></h3>
         <ul class="dl-grabs">
             @foreach($attention['choice'] as $w)
-                @php $url = $w->request ? route('books.review', $w->request->id) : ($w->novel ? route('novels.show', $w->novel->id) : null); @endphp
+                @php $url = $w->isAudiobookRequest() ? $w->pageUrl() : ($w->request ? route('books.review', $w->request->id) : ($w->novel ? route('novels.show', $w->novel->id) : null)); @endphp
                 <li class="dl-grab">
                     <div class="dl-grab-body">
                         <span class="dl-grab-title">{{ $w->request?->title ?? $w->novel?->name ?? 'Wanted #' . $w->id }}</span>
@@ -305,7 +306,7 @@
 @if($tab === 'wanted')
 <section aria-labelledby="wantedTitle">
     <h2 class="panel-title visually-hidden" id="wantedTitle">Wanted</h2>
-    <p class="form-text">Every book and comic a reader asked for by title, and every book whose audiobook is wanted. Novarr searches for each by itself (after 1 h, 6 h, 24 h, then every 3 days) and grabs a clear match; the rest wait for your choice.</p>
+    <p class="form-text">Every book, comic and audiobook a reader asked for by title, and every book whose audiobook is wanted. Novarr searches for each by itself (after 1 h, 6 h, 24 h, then every 3 days) and grabs a clear match; the rest wait for your choice.</p>
     @if($wanted->isEmpty())
         <p class="ab-empty">Nothing is wanted.</p>
     @else

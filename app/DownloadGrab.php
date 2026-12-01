@@ -142,7 +142,11 @@ class DownloadGrab extends Model
             'status_line' => \App\Downloads\Downloads::statusLine($this),
             'seeding' => $this->isTorrent(),
             'target' => $request !== null
-                ? ['type' => 'request', 'id' => (int) $request->id, 'title' => $request->title, 'url' => $request->medium === Novel::MEDIUM_COMIC ? route('requests.index') : route('books.review', $request->id)]
+                ? ['type' => 'request', 'id' => (int) $request->id, 'title' => $request->title, 'url' => match (true) {
+                    $request->isComic() => route('requests.index'),
+                    $request->isAudiobook() => route('audiobooks.manage', ['request' => $request->id]),
+                    default => route('books.review', $request->id),
+                }]
                 : ($novel !== null ? ['type' => 'book', 'id' => (int) $novel->id, 'title' => $novel->name, 'url' => route('novels.show', $novel->id)] : null),
             'next_url' => $next,
             'status_url' => route('downloads.grabs.show', $this->id),

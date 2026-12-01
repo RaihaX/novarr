@@ -4,10 +4,12 @@
  * is resources/js/requests.js.
  *
  * Shapes are the JSON API's (App\Http\Controllers\Api\V1\RequestPresenter):
- * a search result {title, sources, in_library, novel_id, requested}, a
- * request {status, decline_reason, novel_id, candidates, also_wanted_by,
- * mine, followers, …}, an admin-view candidate {index, source_name, reason,
- * chapters_available, highest_chapter, gaps, updated_at, error}.
+ * a search result {title, sources, in_library, novel_id, requested, and for
+ * a book audiobook: {in_library, audiobook_id, requested}}, a request
+ * {status, medium (… | audiobook), decline_reason, novel_id, audiobook_id,
+ * candidates, also_wanted_by, mine, followers, …}, an admin-view candidate
+ * {index, source_name, reason, chapters_available, highest_chapter, gaps,
+ * updated_at, error}.
  */
 
 /** How long before the searching line says sources are slow. */
@@ -317,14 +319,135 @@ export function newResults(results, shownKeys) {
  * POST /api/v1/requests body for a card, by where it came from:
  *   {type: 'search', searchId}  → {search_id, key}
  *   {type: 'shelf', list, page, medium?} → {medium?, list, page, key}
- * plus the note when there is one.
+ * plus the note when there is one, and format: 'audiobook' for the
+ * audiobook of a book (the book itself, the default, sends no format).
  */
-export function requestBody(origin, key, note = '') {
+export function requestBody(origin, key, note = '', format = 'ebook') {
     const base = origin && origin.type === 'shelf'
         ? { ...(origin.medium ? { medium: origin.medium } : {}), list: origin.list, page: Number(origin.page) || 1, key }
         : { search_id: origin ? origin.searchId : null, key };
     const text = String(note || '').trim();
-    return text ? { ...base, note: text } : base;
+    const withNote = text ? { ...base, note: text } : base;
+    return format === 'audiobook' ? { ...withNote, format: 'audiobook' } : withNote;
+}
+
+// ---- Book or audiobook (a book result, when the server offers audiobooks) ----------
+
+/** The two things a book result can be asked for, in the order they are sent. */
+export const FORMATS = ['ebook', 'audiobook'];
+
+/**
+ * Why a format of a result cannot be asked for: 'In the library',
+ * 'You asked for this' (asked or joined), 'Requested' (someone else's,
+ * too late to join); '' when it can be (a request, or "Me too").
+ */
+function blockedBecause(state) {
+    if (!state) return '';
+    if (state.in_library) return 'In the library';
+    const requested = state.requested;
+    if (requested) {
+        if (requested.by_me) return 'You asked for this';
+        if (!JOINABLE_STATUSES.includes(requested.status)) return 'Requested';
+    }
+    return '';
+}
+
+/**
+ * The Book / Audiobook choices of a result's request dialog, or null when
+ * there is no choice (not a book, or audiobook requests are off: the
+ * dialog asks for the result as before). Each {format, label, disabled,
+ * why, checked}: the book is checked when it can be asked for, else the
+ * audiobook.
+ */
+export function formatChoices(result, audiobookRequests) {
+    if (!audiobookRequests || !result || result.medium !== 'book') return null;
+    const audiobook = result.audiobook || { in_library: false, requested: null };
+    const bookWhy = blockedBecause({ in_library: result.in_library, requested: result.requested });
+    const audioWhy = blockedBecause(audiobook);
+    const choices = [
+        { format: 'ebook', label: 'Book', disabled: bookWhy !== '', why: bookWhy, checked: false },
+        { format: 'audiobook', label: 'Audiobook', disabled: audioWhy !== '', why: audioWhy, checked: false },
+    ];
+    const first = choices.find((c) => !c.disabled);
+    if (first) first.checked = true;
+    return choices;
+}
+
+/**
+ * The formats to send, in order (book first), from the dialog's checked
+ * boxes; enabled ones only. [] means nothing to send (say "Choose…").
+ */
+export function chosenFormats(choices, checked) {
+    const on = new Set(checked || []);
+    return FORMATS.filter((f) => on.has(f) && (choices || []).some((c) => c.format === f && !c.disabled));
+}
+
+/**
+ * The quiet second action of a book card whose own action is not
+ * "Request" (it is in the library, or already requested): "Ask for the
+ * audiobook" while its audiobook is neither in the library nor asked for
+ * by the reader (someone else's request is joined). null otherwise.
+ */
+export function audiobookAction(result, audiobookRequests) {
+    if (!audiobookRequests || !result || result.medium !== 'book') return null;
+    if (resultAction(result).kind === 'request') return null; // the dialog offers both
+    if (blockedBecause(result.audiobook || {}) !== '') return null;
+    return { kind: 'audiobook', label: 'Ask for the audiobook' };
+}
+
+/** "the book" / "the audiobook" for messages. */
+function formatNoun(format) {
+    return format === 'audiobook' ? 'the audiobook' : 'the book';
+}
+
+/**
+ * ONE message for the POSTs of a dialog (book first): each outcome
+ * {format, ok, joined, message}. All made: "Requested the book and the
+ * audiobook of “X”." (success); some joined: "… joined …"; one refused:
+ * the part that worked, then the refusal's own message (warning); all
+ * refused: the messages (danger, or warning when one was only "already").
+ *
+ * @returns {{text: string, tone: 'success'|'warning'|'danger'}}
+ */
+export function formatOutcome(title, outcomes) {
+    const list = (outcomes || []).filter(Boolean);
+    const made = list.filter((o) => o.ok && !o.joined).map((o) => formatNoun(o.format));
+    const joined = list.filter((o) => o.ok && o.joined).map((o) => formatNoun(o.format));
+    const failed = list.filter((o) => !o.ok);
+    const parts = [];
+    if (made.length) parts.push(`Requested ${made.join(' and ')} of “${title}”.`);
+    if (joined.length) parts.push(`You joined the request for ${joined.join(' and ')} of “${title}”.`);
+    const single = list.length === 1;
+    for (const f of failed) {
+        const msg = String(f.message || 'It was not requested.').trim();
+        parts.push(single || !parts.length ? msg : `${formatNoun(f.format).replace(/^t/, 'T')}: ${msg}`);
+    }
+    const tone = failed.length === 0 ? 'success' : (failed.length < list.length ? 'warning' : 'danger');
+    return { text: parts.join(' '), tone };
+}
+
+/**
+ * Where a request opens once it is here: an audiobook request its audiobook
+ * ("Listen"), falling back to its book; any other its series ("Open").
+ * null when there is nothing to open.
+ */
+export function openLink(request) {
+    if (!request) return null;
+    if (request.medium === 'audiobook' && request.audiobook_id) {
+        return { href: `/audiobooks/${request.audiobook_id}`, label: 'Listen' };
+    }
+    if (request.novel_id) return { href: `/novels/${request.novel_id}`, label: 'Open' };
+    return null;
+}
+
+/**
+ * The owner's link on a pending request with its own page (review_url):
+ * an audiobook request's search on the audiobooks page, a wanted book's
+ * upload, an uploaded book's review.
+ */
+export function reviewLabel(request) {
+    if (request && request.medium === 'audiobook') return 'Find the audiobook';
+    return request && request.wanted ? 'Upload the ePub' : 'Review and match';
 }
 
 /** Review list: pending requests oldest first (the API answers newest first). */

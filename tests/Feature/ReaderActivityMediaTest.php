@@ -50,10 +50,14 @@ class ReaderActivityMediaTest extends TestCase
         return $book;
     }
 
-    /** $user listened $seconds to $book in the hour $hour of $day (a listening_activity row). */
+    /**
+     * $user listened $seconds (real time) to $book in the hour $hour of $day
+     * (a listening_activity row), at 2x: twice that of the book is recorded
+     * (audio_seconds), so every figure below proves the pages show real time.
+     */
     private function listen(User $user, Audiobook $book, string $day, int $hour, int $seconds): void
     {
-        DB::table('listening_activity')->insert(['user_id' => $user->id, 'day' => $day, 'hour' => $hour, 'audiobook_id' => $book->id, 'seconds' => $seconds]);
+        DB::table('listening_activity')->insert(['user_id' => $user->id, 'day' => $day, 'hour' => $hour, 'audiobook_id' => $book->id, 'seconds' => $seconds, 'audio_seconds' => $seconds * 2]);
     }
 
     private function progress(User $user, Audiobook $book, $at, int $positionMs = 3_600_000, ?string $device = 'Pixel 9'): void

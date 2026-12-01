@@ -88,9 +88,12 @@ object Requests {
     /**
      * A request's medium as a label ("Book", "Web Novel", "Manga"); a medium
      * this app doesn't know yet is shown by its own name, never as another.
+     * An audiobook request reads "Audiobook" (it is not a search medium:
+     * readers find it under Books).
      */
     fun mediumLabel(raw: String?): String =
-        Medium.fromOrNull(raw)?.singular ?: raw?.trim()?.takeIf { it.isNotEmpty() }?.replaceFirstChar { it.uppercase() }.orEmpty()
+        if (raw?.trim()?.lowercase() == RequestFormats.AUDIOBOOK_MEDIUM) "Audiobook"
+        else Medium.fromOrNull(raw)?.singular ?: raw?.trim()?.takeIf { it.isNotEmpty() }?.replaceFirstChar { it.uppercase() }.orEmpty()
 
     // The search field
 
@@ -368,6 +371,17 @@ object Requests {
         return usable.firstOrNull { it.index == chosen }?.index ?: usable.firstOrNull()?.index
     }
 
+    /**
+     * Whether the owner can approve [request] from the app. An audiobook
+     * request can't: the server fills it on its own once its audiobook is
+     * downloaded or dropped into the audiobooks inbox (approving it without
+     * an audiobook is refused, 422 `audiobook_inbox`). Decline still works.
+     */
+    fun approvableInApp(request: ReaderRequest): Boolean = !request.isAudiobook
+
+    /** The review card's line for a request the app can't approve ([approvableInApp]). */
+    const val AUDIOBOOK_REVIEW_NOTE = "Added when its audiobook arrives: find it from Manage audiobooks on the web."
+
     /** No candidate to choose (a free-text request, or every source failed): approve takes a series page URL instead. */
     fun needsUrl(request: ReaderRequest): Boolean = shortlist(request.candidates).none(::selectable)
 
@@ -465,12 +479,17 @@ object RequestFeed {
     fun lastId(previous: Long?, items: List<FeedItem>): Long? =
         listOfNotNull(previous, items.maxOfOrNull { it.id }).maxOrNull()
 
-    /** Where tapping an item goes: the review part for a new request; the series once available; else My requests. */
-    data class Target(val section: Requests.Section, val novelId: Int? = null)
+    /**
+     * Where tapping an item goes: the review part for a new request; the
+     * audiobook when the item names one (an audiobook request whose
+     * audiobook is here), else the series once available; else My requests.
+     */
+    data class Target(val section: Requests.Section, val novelId: Int? = null, val audiobookId: Int? = null)
 
-    fun target(item: FeedItem): Target = when (item.kind) {
-        KIND_NEW -> Target(Requests.Section.REVIEW)
-        KIND_AVAILABLE -> Target(Requests.Section.MINE, item.novelId)
+    fun target(item: FeedItem): Target = when {
+        item.kind == KIND_NEW -> Target(Requests.Section.REVIEW)
+        item.audiobookId != null -> Target(Requests.Section.MINE, audiobookId = item.audiobookId)
+        item.kind == KIND_AVAILABLE -> Target(Requests.Section.MINE, item.novelId)
         else -> Target(Requests.Section.MINE)
     }
 

@@ -20,7 +20,8 @@ use Illuminate\Support\Facades\DB;
  * own rows only), chapter_texts.word_count (estimated from text length
  * where the backfill hasn't reached), novel_tag/tags (genres),
  * audiobook_progress.finished_at and listening_activity
- * (App\Audiobooks\ListeningTime: seconds per day and hour).
+ * (App\Audiobooks\ListeningTime: seconds per day and hour; every
+ * listening figure here reads its real `seconds`, never audio_seconds).
  *
  * Rules:
  *  - Chapters marked read in bulk (chapter_reads.bulk) count in the
@@ -31,12 +32,14 @@ use Illuminate\Support\Facades\DB;
  *  - "Minutes" for reading are an estimate (READING_WPM words a minute; a
  *    manga chapter MANGA_CHAPTER_MINUTES), so reading and listening can
  *    share one scale (heatmap, by medium, genres); listening minutes are
- *    real.
+ *    real: the time the reader spent listening, so an hour at 1.8x
+ *    covers 1.8 hours of the book. Book time is recorded beside it
+ *    (listening_activity.audio_seconds) and shown nowhere.
  *  - A series is finished when every one of its (non-blacklisted, not
  *    deleted) chapters is read and it is complete (novels.status) or a
  *    book; it was finished when its last chapter was read.
  *  - A streak day has a non-bulk read or at least STREAK_LISTEN_SECONDS of
- *    listening.
+ *    listening (real time).
  *
  * Cached per reader and range for CACHE_SECONDS (expires only).
  */
@@ -81,7 +84,7 @@ class ReaderStats
 
     public static function cacheKey(int $userId, int $range): string
     {
-        return "reader_stats_v1_u{$userId}_r{$range}";
+        return "reader_stats_v2_u{$userId}_r{$range}";
     }
 
     public function for(int $userId, int $range = 30): array

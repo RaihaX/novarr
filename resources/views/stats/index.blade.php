@@ -52,7 +52,7 @@
             <div class="health-detail">&asymp;{{ StatsMath::compact($h['words_per_day']) }} a day lately</div>
         </div>
     </div>
-    <div class="card dash-stat stats-tile">
+    <div class="card dash-stat stats-tile" title="Time you spent listening. At a faster speed you cover more of the book than this: an hour at 1.5x is an hour and a half of the book.">
         <div class="card-body">
             <div class="dash-stat-value {{ $h['listening_seconds'] > 0 ? '' : 'text-muted' }}">{{ number_format(StatsMath::hours($h['listening_seconds']), 1) }}<span class="dash-stat-unit">h</span></div>
             <div class="dash-stat-label">Hours listened</div>

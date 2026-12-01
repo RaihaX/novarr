@@ -36,6 +36,7 @@ enum NotificationIds {
     static let kindKey = "kind"
     static let sectionKey = "section"
     static let novelKey = "novelId"
+    static let audiobookKey = "audiobookId"
     static let kindRequests = "requests"
     static let kindSeries = "series"
     static let kindHome = "home"

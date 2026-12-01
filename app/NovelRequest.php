@@ -19,6 +19,15 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * (App\Services\Requests\CandidateRanking): languages, chapters_available,
  * highest_chapter, gaps, updated_at, error, reason. Best first.
  *
+ * medium: novel | manga | book | comic (Novel::MEDIUM_*), or audiobook
+ * (MEDIUM_AUDIOBOOK, here: an audiobook is not a series medium, so Novel has
+ * no constant for it). An audiobook request is always wanted: it goes on the
+ * downloads' wanted list (kind audiobook) and is fulfilled when its
+ * audiobook arrives (a grab, an inbox drop-in, a reader's upload, the owner
+ * pointing it at one: Requests::audiobookArrived()), approved and available
+ * in one step; audiobook_id is that audiobook, novel_id its book when it is
+ * matched to one (else null).
+ *
  * followers: readers who joined the request ("Me too",
  * App\NovelRequestFollower); they hear its decisions as the requester does.
  * Deleting a request deletes its followers (Requests::delete() and the
@@ -37,6 +46,12 @@ class NovelRequest extends Model
     /** Requests that block another request for the same work. */
     public const OPEN_STATUSES = [self::STATUS_PENDING, self::STATUS_APPROVED];
 
+    /**
+     * An audiobook request's medium. Not a Novel::MEDIUM_* (an audiobook is
+     * not a series in the library), so it lives here.
+     */
+    public const MEDIUM_AUDIOBOOK = 'audiobook';
+
     /** What a reader can search for and request by title (a book arrives as an upload instead). */
     public const MEDIA = [Novel::MEDIUM_NOVEL, Novel::MEDIUM_MANGA];
 
@@ -51,6 +66,7 @@ class NovelRequest extends Model
         'available_at' => 'datetime',
         'requester_notified_at' => 'datetime',
         'upload_meta' => 'array',
+        'audiobook_id' => 'integer',
     ];
 
     protected static function booted(): void
@@ -60,9 +76,13 @@ class NovelRequest extends Model
             \App\Services\Requests\RequestCategories::forgetRequest((int) $request->id);
             // A cancelled book upload takes its parked file and cover with it.
             \App\Books\BookUploads::discard($request);
+            // An audiobook request's wanted row goes with it (a book's own want stays).
+            if ($request->isAudiobook()) {
+                \App\Downloads\WantedList::dropRequest($request);
+            }
         });
-        // A wanted book (asked for by title) goes on the downloads' wanted
-        // list and is searched at once, when searching is set up.
+        // A wanted book (asked for by title), comic or audiobook goes on the
+        // downloads' wanted list and is searched at once, when searching is set up.
         static::created(function (self $request) {
             if ($request->isWanted() && \App\Downloads\Downloads::enabled()) {
                 try {
@@ -101,6 +121,12 @@ class NovelRequest extends Model
         return $this->belongsTo(Novel::class);
     }
 
+    /** An audiobook request's audiobook, once it is here. */
+    public function audiobook(): BelongsTo
+    {
+        return $this->belongsTo(Audiobook::class);
+    }
+
     /** pending | approved | declined | available */
     public function displayStatus(): string
     {
@@ -120,13 +146,14 @@ class NovelRequest extends Model
         return array_values(array_filter((array) ($this->candidates ?? []), 'is_array'));
     }
 
-    /** "manga" / "novel" / "book" for messages. */
+    /** "manga" / "novel" / "book" / "comic" / "audiobook" for messages. */
     public function mediumLabel(): string
     {
         return match ($this->medium) {
             Novel::MEDIUM_MANGA => 'manga',
             Novel::MEDIUM_BOOK => 'book',
             Novel::MEDIUM_COMIC => 'comic',
+            self::MEDIUM_AUDIOBOOK => 'audiobook',
             default => 'novel',
         };
     }
@@ -145,19 +172,33 @@ class NovelRequest extends Model
      * A book asked for by title (from the catalogue): no file yet, the owner
      * finds and uploads it. A comic request is always wanted: it is
      * fulfilled by a download or a drop-in to the comics inbox
-     * (App\Comics\ComicImporter approves it when its series arrives).
+     * (App\Comics\ComicImporter approves it when its series arrives). So is
+     * an audiobook request (fulfilled when its audiobook arrives,
+     * Requests::audiobookArrived()). Only a book (isUpload()) is ever
+     * fulfilled with an ePub: check isWantedBook() for that.
      */
     public function isWanted(): bool
     {
-        if ($this->medium === Novel::MEDIUM_COMIC) {
+        if ($this->medium === Novel::MEDIUM_COMIC || $this->medium === self::MEDIUM_AUDIOBOOK) {
             return true;
         }
 
         return $this->medium === Novel::MEDIUM_BOOK && empty(((array) ($this->upload_meta ?? []))['sha1']);
     }
 
+    /** A book asked for by title that still waits for its ePub (not a comic or an audiobook). */
+    public function isWantedBook(): bool
+    {
+        return $this->isUpload() && $this->isWanted();
+    }
+
     public function isComic(): bool
     {
         return $this->medium === Novel::MEDIUM_COMIC;
+    }
+
+    public function isAudiobook(): bool
+    {
+        return $this->medium === self::MEDIUM_AUDIOBOOK;
     }
 }

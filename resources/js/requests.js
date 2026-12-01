@@ -6,6 +6,11 @@
  *
  *   A. search      POST /api/v1/requests/searches, then GET …/{id} every 1.5 s
  *                  request a result: POST /api/v1/requests {search_id, key, note}
+ *                  (a book, when the server answers audiobook_requests: the
+ *                  dialog offers Book and / or Audiobook, one POST per format,
+ *                  the book first, format: 'audiobook' for the audiobook; one
+ *                  combined message after; a book card already in the library
+ *                  or requested offers "Ask for the audiobook")
  *                  "Me too" (someone else asked): the same POST, no note
  *                  → 200 {joined: true}
  *                  free text:        POST /api/v1/requests {title, medium, link, note}
@@ -34,6 +39,7 @@ import {
     rankingInProgress, retryAfterSeconds, relativeTime, oldestFirst, decidedOnly,
     isFollower, mineAction, alsoWantedLine, requestedAfterLeaving,
     browseUrl, browseState, browseLoadingLine, shelfMetaLine, newResults, requestBody,
+    formatChoices, chosenFormats, audiobookAction, formatOutcome, openLink, reviewLabel,
     MEDIUM_STORAGE_KEY, initialMedium, mediumNoun, searchBox, seriesLine,
     MINE_PAGE, MINE_FILTERS, mineCounts, defaultMineFilter, mineFilterLabel, mineView, mineEmptyLine,
 } from './requests-logic';
@@ -47,7 +53,7 @@ const RANK_POLL_MAX = 120;
 /** Pages of pending requests loaded for the review list (50 each). */
 const REVIEW_PAGES = 4;
 
-const MEDIUM_LABEL = { novel: 'Web Novel', manga: 'Manga', book: 'Book', comic: 'Comic' };
+const MEDIUM_LABEL = { novel: 'Web Novel', manga: 'Manga', book: 'Book', comic: 'Comic', audiobook: 'Audiobook' };
 
 /** JSON API call with the session cookie: {ok, status, data, headers}. Throws only on network errors / abort. */
 async function api(method, url, body, signal) {
@@ -263,6 +269,11 @@ export function initRequestsPage() {
     // Books first; the reader's last choice when there is one.
     let medium = initialMedium(storedGet(MEDIUM_STORAGE_KEY), new URLSearchParams(window.location.search).get('medium'));
     let searching = false;
+    // Readers can ask for audiobooks here: the API's audiobook_requests (any answer that carries it).
+    let audiobookRequests = false;
+    const noteAudiobooks = (data) => {
+        if (data && typeof data.audiobook_requests === 'boolean') audiobookRequests = data.audiobook_requests;
+    };
     let retryUntil = 0;
     let retryTimer = null;
 
@@ -497,6 +508,7 @@ export function initRequestsPage() {
             while (search.status === 'running') {
                 await sleep(POLL_MS, signal);
                 const p = await api('GET', `/api/v1/requests/searches/${encodeURIComponent(id)}`, undefined, signal);
+                noteAudiobooks(p.data);
                 if (!p.ok) {
                     setStatus(false, '');
                     showSearchError(messageOf(p, 'The search was lost'));
@@ -594,6 +606,7 @@ export function initRequestsPage() {
             a.href = action.href;
             a.setAttribute('aria-label', `${result.title} is in the library — open it`);
             slot.append(a);
+            appendAudiobookAction(entry, slot);
             return;
         }
         const btn = el('button', `btn btn-sm ${action.kind === 'request' || action.kind === 'join' ? 'btn-primary' : 'btn-secondary'} req-action`, action.label);
@@ -614,6 +627,18 @@ export function initRequestsPage() {
             btn.addEventListener('click', () => joinResult(entry, btn), { signal });
         }
         slot.append(btn);
+        appendAudiobookAction(entry, slot);
+    }
+
+    /** A book in the library or already requested: its audiobook may still be asked for (quietly). */
+    function appendAudiobookAction(entry, slot) {
+        const alt = audiobookAction(entry.result, audiobookRequests);
+        if (!alt) return;
+        const ask = el('button', 'btn btn-sm btn-ghost req-action-alt', alt.label);
+        ask.type = 'button';
+        ask.setAttribute('aria-label', `Ask for the audiobook of ${entry.result.title}`);
+        ask.addEventListener('click', () => openNote(entry, ask), { signal });
+        slot.append(ask);
     }
 
     /**
@@ -669,11 +694,36 @@ export function initRequestsPage() {
 
     // ---- Request a result (note dialog) ----------------------------------------
     let noteEntry = null;
+    let noteChoices = null; // formatChoices() of the entry, or null (no choice: the result as before)
     const noteMeta = $('reqNoteMeta');
     const noteSynopsis = $('reqNoteSynopsis');
+    const noteFormats = $('reqNoteFormats');
+    const noteFormatList = $('reqNoteFormatList');
+
+    /** The Book / Audiobook checkboxes, each disabled with why when it cannot be asked for. */
+    function renderFormats(choices) {
+        noteFormatList.replaceChildren();
+        noteFormats.hidden = !choices;
+        if (!choices) return;
+        choices.forEach((c) => {
+            const label = el('label', `req-radio req-format${c.disabled ? ' is-disabled' : ''}`);
+            const input = document.createElement('input');
+            input.type = 'checkbox';
+            input.name = 'format';
+            input.value = c.format;
+            input.checked = c.checked;
+            input.disabled = c.disabled;
+            label.append(input, ` ${c.label}`);
+            if (c.why) label.append(el('span', 'req-format-why', c.why));
+            noteFormatList.append(label);
+        });
+    }
+
     function openNote(entry, opener) {
         noteEntry = entry;
         const { result } = entry;
+        noteChoices = formatChoices(result, audiobookRequests);
+        renderFormats(noteChoices);
         $('reqNoteSubject').textContent = `${result.title}${result.author ? ` — ${result.author}` : ''}`;
         // A search card shows its synopsis and sources itself; a shelf card
         // has no room for them, so the dialog does.
@@ -702,6 +752,10 @@ export function initRequestsPage() {
         e.preventDefault();
         const entry = noteEntry;
         if (!entry) return;
+        if (noteChoices) {
+            submitFormats(entry);
+            return;
+        }
         noteDlg.busy(true);
         noteDlg.error('');
         const note = $('reqNoteText').value.trim();
@@ -731,6 +785,70 @@ export function initRequestsPage() {
             if (!signal.aborted) noteDlg.busy(false);
         }
     }, { signal });
+
+    /**
+     * A book with the Book / Audiobook choice: one POST per checked format
+     * (the book first), the card's flags updated from each answer, then ONE
+     * message for both. The dialog stays open (with the message) only when
+     * nothing was made and nothing was learnt.
+     */
+    async function submitFormats(entry) {
+        const checked = [...noteFormatList.querySelectorAll('input[name="format"]:checked')].map((i) => i.value);
+        const formats = chosenFormats(noteChoices, checked);
+        if (!formats.length) {
+            noteDlg.error('Choose the book, the audiobook, or both.');
+            noteFormatList.querySelector('input:not(:disabled)')?.focus();
+            return;
+        }
+        noteDlg.busy(true);
+        noteDlg.error('');
+        const note = $('reqNoteText').value.trim();
+        const { result } = entry;
+        const outcomes = [];
+        let learnt = false;
+        try {
+            for (const format of formats) {
+                const r = await api('POST', '/api/v1/requests', requestBody(entry.origin, result.key, note, format), signal);
+                const audio = format === 'audiobook';
+                const code = r.data && r.data.code;
+                if (r.ok) {
+                    const requested = { status: (r.data.request && r.data.request.status) || 'pending', by_me: true };
+                    updateKey(result.key, audio ? { audiobook: { ...(result.audiobook || {}), requested } } : { requested });
+                    outcomes.push({ format, ok: true, joined: Boolean(r.data.joined) });
+                    continue;
+                }
+                if (code === 'in_library' || code === 'already_requested') {
+                    learnt = true;
+                    const patch = code === 'in_library'
+                        ? (audio ? { in_library: true, audiobook_id: r.data.audiobook_id || null } : null)
+                        : { requested: { status: r.data.status || 'pending', by_me: Boolean(r.data.by_me) } };
+                    if (audio) updateKey(result.key, { audiobook: { ...(result.audiobook || {}), ...patch } });
+                    else updateKey(result.key, code === 'in_library' ? { in_library: true, novel_id: r.data.novel_id || result.novel_id } : patch);
+                } else if (code === 'browse_expired' && entry.origin.type === 'shelf') {
+                    noteDlg.setOpener(null);
+                    noteDlg.close();
+                    applyRefusal(entry, r);
+                    return;
+                }
+                outcomes.push({ format, ok: false, message: messageOf(r, 'It was not requested') });
+            }
+        } catch (err) {
+            if (signal.aborted) return;
+            outcomes.push({ format: formats[outcomes.length] || 'ebook', ok: false, message: networkMessage(err, 'The request was not made') });
+        } finally {
+            if (!signal.aborted) noteDlg.busy(false);
+        }
+        const made = outcomes.some((o) => o.ok);
+        const message = formatOutcome(result.title, outcomes);
+        if (!made && !learnt) {
+            noteDlg.error(message.text);
+            return;
+        }
+        noteDlg.setOpener(entry.card.isConnected ? entry.card.querySelector('.req-action') : null);
+        noteDlg.close();
+        toast(message.text, message.tone);
+        if (made) refreshAfterChange();
+    }
 
     // ---- Request by title (free text) ------------------------------------------
     function openFree({ title = '', medium: m = medium } = {}) {
@@ -770,8 +888,10 @@ export function initRequestsPage() {
                 refreshAfterChange();
                 return;
             }
-            const link2 = r.data && r.data.code === 'in_library' && r.data.novel_id
-                ? { label: 'Open it', href: `/novels/${r.data.novel_id}` } : null;
+            const link2 = r.data && r.data.code === 'in_library'
+                ? (r.data.audiobook_id ? { label: 'Listen', href: `/audiobooks/${r.data.audiobook_id}` }
+                    : (r.data.novel_id ? { label: 'Open it', href: `/novels/${r.data.novel_id}` } : null))
+                : null;
             freeDlg.error(messageOf(r, 'The request was not made'), link2);
         } catch (err) {
             if (!signal.aborted) freeDlg.error(networkMessage(err, 'The request was not made'));
@@ -883,6 +1003,7 @@ export function initRequestsPage() {
     /** One GET of the browse endpoint for a medium: {state, r}. Throws on network errors / abort. */
     async function fetchBrowse(m, list, page) {
         const r = await api('GET', browseUrl({ medium: m, list, page }), undefined, signal);
+        noteAudiobooks(r.data);
         return { state: browseState(r.status, r.data), r };
     }
 
@@ -1281,6 +1402,7 @@ export function initRequestsPage() {
                 return;
             }
             minePage = page;
+            noteAudiobooks(r.data);
             // A request can move to the next page while paging (new ones come first).
             const seen = new Set(page === 1 ? [] : mine.map((x) => x.id));
             const fresh = (r.data.requests || []).filter((x) => !seen.has(x.id));
@@ -1384,18 +1506,21 @@ export function initRequestsPage() {
         row.querySelector('.req-row-link').remove();
         row.querySelector('.req-row-decide').remove();
         const actions = row.querySelector('.req-row-actions');
-        // The owner's own book request: its review page (upload / match), as in the review list.
+        // The owner's own book request: its review page (upload / match), as
+        // in the review list; an audiobook request: its search.
         if (req.review_url && req.status === 'pending') {
-            const reviewLabel = req.wanted ? 'Upload the ePub' : 'Review and match';
-            const review = el('a', 'btn btn-sm btn-secondary', reviewLabel);
+            const label = reviewLabel(req);
+            const review = el('a', 'btn btn-sm btn-secondary', label);
             review.href = req.review_url;
-            review.setAttribute('aria-label', `${reviewLabel}: ${req.title}`);
+            review.setAttribute('aria-label', `${label}: ${req.title}`);
             actions.append(review);
         }
-        if (req.status === 'available' && req.novel_id) {
-            const open = el('a', 'btn btn-sm btn-primary', 'Open');
-            open.href = `/novels/${req.novel_id}`;
-            open.setAttribute('aria-label', `Open ${req.title}`);
+        // Here: the series, or the audiobook (its book when it has none).
+        const here = req.status === 'available' ? openLink(req) : null;
+        if (here) {
+            const open = el('a', 'btn btn-sm btn-primary', here.label);
+            open.href = here.href;
+            open.setAttribute('aria-label', `${here.label} ${req.title}`);
             actions.append(open);
         }
         const action = mineAction(req);
@@ -1447,11 +1572,18 @@ export function initRequestsPage() {
             renderMine();
             // Every card of the same work (search results and the shelf):
             // requestable again, or "Me too" when others still want it.
+            const sameTitle = (entry) => String(entry.result.title).toLowerCase() === String(req.title).toLowerCase();
             for (const set of cards.values()) {
                 for (const entry of set) {
                     if (entry.result.requested && entry.result.requested.by_me
-                        && entry.result.medium === req.medium && String(entry.result.title).toLowerCase() === String(req.title).toLowerCase()) {
+                        && entry.result.medium === req.medium && sameTitle(entry)) {
                         entry.result.requested = requestedAfterLeaving(req);
+                        renderAction(entry);
+                    }
+                    // An audiobook request is the audiobook of a book card.
+                    const audio = entry.result.audiobook;
+                    if (req.medium === 'audiobook' && entry.result.medium === 'book' && audio && audio.requested && audio.requested.by_me && sameTitle(entry)) {
+                        entry.result.audiobook = { ...audio, requested: requestedAfterLeaving(req) };
                         renderAction(entry);
                     }
                 }
@@ -1587,10 +1719,12 @@ export function initRequestsPage() {
             row.querySelector('.req-row-decide').remove();
             renderLink(row, req);
             const actions = row.querySelector('.req-row-actions');
-            if (req.novel_id) {
-                const open = el('a', 'btn btn-sm btn-secondary', 'Open series');
-                open.href = `/novels/${req.novel_id}`;
-                open.setAttribute('aria-label', `Open ${req.title}`);
+            const here = openLink(req);
+            if (here) {
+                const label = here.label === 'Listen' ? 'Open audiobook' : 'Open series';
+                const open = el('a', 'btn btn-sm btn-secondary', label);
+                open.href = here.href;
+                open.setAttribute('aria-label', `${label}: ${req.title}`);
                 actions.append(open);
                 row.append(actions); // compact: beside the text
             } else {
@@ -1651,13 +1785,15 @@ export function initRequestsPage() {
         errorBox.setAttribute('role', 'alert');
         errorBox.hidden = true;
 
-        // An uploaded book: matched and added on its own review page.
+        // An uploaded book: matched and added on its own review page. A book
+        // asked for by title has no file yet: the owner finds and uploads it.
+        // An audiobook arrives by itself (a download, the inbox): its search
+        // on the audiobooks page, no shortlist, no approve.
         if (req.review_url) {
-            // A book asked for by title has no file yet: the owner finds and uploads it.
-            const reviewLabel = req.wanted ? 'Upload the ePub' : 'Review and match';
-            const review = el('a', 'btn btn-sm btn-primary', reviewLabel);
+            const label = reviewLabel(req);
+            const review = el('a', 'btn btn-sm btn-primary', label);
             review.href = req.review_url;
-            review.setAttribute('aria-label', `${reviewLabel}: ${req.title}`);
+            review.setAttribute('aria-label', `${label}: ${req.title}`);
             const decline = el('button', 'btn btn-sm btn-ghost', 'Decline');
             decline.type = 'button';
             decline.setAttribute('aria-label', `Decline ${req.title}`);

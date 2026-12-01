@@ -25,7 +25,7 @@
     <div class="page-head-titles">
         <span class="page-head-kicker">Requests</span>
         <h1 class="page-title mb-0">Request a series</h1>
-        <p class="page-head-sub mb-0">Ask for a book, novel, manga or comic that isn’t in the library yet, or send a book you have as an ePub. The owner decides; you’ll see here when it’s ready to read.</p>
+        <p class="page-head-sub mb-0">Ask for a book (or its audiobook), novel, manga or comic that isn’t in the library yet, or send a book you have as an ePub. The owner decides; you’ll see here when it’s ready to read.</p>
     </div>
     <div class="page-head-actions">
         <a href="{{ route('books.upload') }}" class="btn btn-secondary" id="reqUploadBook">Upload a book</a>
@@ -244,6 +244,12 @@
                 <p class="req-dialog-subject" id="reqNoteSubject"></p>
                 <p class="req-dialog-meta" id="reqNoteMeta" hidden></p>
                 <p class="req-dialog-synopsis" id="reqNoteSynopsis" hidden></p>
+                {{-- A book, when audiobooks can be asked for: Book and / or Audiobook (requests.js fills it;
+                     one request per format, a box that cannot be asked for disabled with why). --}}
+                <fieldset class="mb-3" id="reqNoteFormats" hidden>
+                    <legend class="form-label">Ask for</legend>
+                    <div class="req-radio-row" id="reqNoteFormatList"></div>
+                </fieldset>
                 <label class="form-label" for="reqNoteText">Note for the owner <span class="text-muted">(optional)</span></label>
                 <textarea class="form-control" id="reqNoteText" name="note" rows="3" maxlength="500" aria-describedby="reqNoteCount"></textarea>
                 <div class="form-text" id="reqNoteCount">0 / 500</div>
@@ -277,6 +283,7 @@
                         <label class="req-radio"><input type="radio" name="medium" value="novel"> Web Novel</label>
                         <label class="req-radio"><input type="radio" name="medium" value="manga"> Manga</label>
                         <label class="req-radio"><input type="radio" name="medium" value="comic"> Comic</label>
+                        <label class="req-radio"><input type="radio" name="medium" value="audiobook"> Audiobook</label>
                     </div>
                 </fieldset>
                 <div class="mb-3">

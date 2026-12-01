@@ -21,6 +21,11 @@ use Illuminate\Support\Facades\Storage;
  * Imported by App\Audiobooks\AudiobookImporter from the drop-in folder.
  * The listening state (ListeningProgress, bookmarks) is per reader.
  *
+ * Every save fulfils the audiobook requests it answers (the same title as
+ * its own or its book's, or bound to its book on the wanted list:
+ * App\Services\Requests\Requests::audiobookArrived()), after the import's
+ * transaction commits; then the book's audiobook is no longer wanted.
+ *
  * A soft delete hides it everywhere and keeps its files and rows (a
  * restore brings it back); a hard delete removes its rows and the readers'
  * progress and bookmarks, not its files (they are the owner's: the folder
@@ -62,10 +67,23 @@ class Audiobook extends Model
         // The books' "has an audiobook" map (novel payloads) follows every change.
         static::saved(function (self $audiobook) {
             AudiobookLibrary::forgetNovelMap();
-            // The book has its audiobook: no longer wanted (App\Downloads\WantedList).
-            if ($audiobook->novel_id) {
-                \App\Downloads\WantedList::audiobookArrived((int) $audiobook->novel_id);
+            if ($audiobook->trashed()) {
+                return;
             }
+            // The audiobook requests it answers (once the import's rows are
+            // committed: a failed import fulfils nothing), then the book has
+            // its audiobook: no longer wanted (App\Downloads\WantedList).
+            $id = (int) $audiobook->id;
+            DB::afterCommit(function () use ($id) {
+                $fresh = self::find($id);
+                if ($fresh === null) {
+                    return;
+                }
+                app(\App\Services\Requests\Requests::class)->audiobookArrived($fresh);
+                if ($fresh->novel_id) {
+                    \App\Downloads\WantedList::audiobookArrived((int) $fresh->novel_id);
+                }
+            });
         });
         static::deleted(fn() => AudiobookLibrary::forgetNovelMap());
         static::restored(fn() => AudiobookLibrary::forgetNovelMap());

@@ -32,9 +32,11 @@ enum Requests {
 
     /// A request's medium as a label ("Book", "Web Novel", "Manga"); a medium
     /// this app doesn't know yet is shown by its own name, never as another.
+    /// "Audiobook" is a request's medium, never a searchable one.
     static func mediumLabel(_ raw: String?) -> String {
         if let known = RequestMedium.fromOrNil(raw) { return known.singular }
         let trimmed = raw?.trimmingCharacters(in: .whitespaces) ?? ""
+        if trimmed.lowercased() == audiobookMedium { return Format.audiobook.label }
         guard let first = trimmed.first else { return "" }
         return first.uppercased() + trimmed.dropFirst()
     }
@@ -338,6 +340,15 @@ enum Requests {
         return parts.joined(separator: " · ")
     }
 
+    /// Whether the owner approves it here, from a source (shortlist or series
+    /// URL). Not an audiobook request: the server fulfils it when its
+    /// audiobook is downloaded or dropped into the audiobooks inbox (approve
+    /// without one is 422 `audiobook_inbox`); the app only declines it.
+    static func approvableInApp(_ request: ReaderRequest) -> Bool { !request.isAudiobook }
+
+    /// What the review card says instead of the approve controls for an audiobook request.
+    static let audiobookArrivesNote = "Added when its audiobook arrives: find it from Manage audiobooks on the web."
+
     /// The signed-in account is the admin but this address can't decide (the public address).
     static func decidesElsewhere(isAdmin: Bool, canDecide: Bool) -> Bool { isAdmin && !canDecide }
 
@@ -500,17 +511,22 @@ enum RequestFeed {
         ([previous].compactMap { $0 } + items.map(\.id)).max()
     }
 
-    /// Where tapping goes: the review part for a new request; the series once available; else My requests.
+    /// Where tapping goes: the review part for a new request; the series once
+    /// available (an audiobook request: its audiobook, when the item names
+    /// one, as My requests' Listen); else My requests.
     struct Target: Equatable, Sendable {
         var section: RequestsRoute.Section
         var novelId: Int? = nil
+        var audiobookId: Int? = nil
     }
 
     static func target(_ item: FeedItem) -> Target {
         switch item.kind {
-        case kindNew: Target(section: .review)
-        case kindAvailable: Target(section: .mine, novelId: item.novelId)
-        default: Target(section: .mine)
+        case kindNew: return Target(section: .review)
+        case kindAvailable, kindApproved:
+            if let audiobookId = item.audiobookId { return Target(section: .mine, audiobookId: audiobookId) }
+            return item.kind == kindAvailable ? Target(section: .mine, novelId: item.novelId) : Target(section: .mine)
+        default: return Target(section: .mine)
         }
     }
 
@@ -564,7 +580,7 @@ enum BackgroundSchedule {
 
 extension FeedItem {
     init(id: Int64, kind: String, title: String = "", body: String = "", requestId: Int? = nil,
-         novelId: Int? = nil, at: String? = nil) {
+         novelId: Int? = nil, at: String? = nil, audiobookId: Int? = nil) {
         self.id = id
         self.kind = kind
         self.title = title
@@ -572,6 +588,7 @@ extension FeedItem {
         self.requestId = requestId
         self.novelId = novelId
         self.at = at
+        self.audiobookId = audiobookId
     }
 }
 

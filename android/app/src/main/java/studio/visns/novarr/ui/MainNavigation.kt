@@ -206,14 +206,17 @@ fun MainNavigation() {
         app.homeOpened()
     }
 
-    // A tapped request notification: the Requests screen on its part (over Home), and the series for an available one.
+    // A tapped request notification: the Requests screen on its part (over Home), and the audiobook or series for an available one.
     val openRequests by app.openRequestsRequest.collectAsStateWithLifecycle()
     LaunchedEffect(openRequests) {
         val target = openRequests ?: return@LaunchedEffect
         nav.navigate(RequestsRoute(target.section.name)) {
             popUpTo(nav.graph.findStartDestination().id)
         }
-        target.novelId?.let { nav.navigate(NovelRoute(it)) }
+        when {
+            target.audiobookId != null -> nav.navigate(PlayerRoute(target.audiobookId))
+            target.novelId != null -> nav.navigate(NovelRoute(target.novelId))
+        }
         app.requestsOpened()
     }
 

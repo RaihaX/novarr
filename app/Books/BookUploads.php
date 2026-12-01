@@ -85,7 +85,7 @@ class BookUploads
      */
     public function attach(NovelRequest $request, string $file, string $originalName): NovelRequest
     {
-        if (!$request->isPending() || !$request->isWanted()) {
+        if (!$request->isPending() || !$request->isWantedBook()) {
             throw new RequestRefused(409, 'This request already has its ePub, or is no longer waiting.', 'not_wanted');
         }
         $parked = $this->park($file, $originalName);

@@ -92,9 +92,10 @@ class ReaderStatsTest extends TestCase
         return $book;
     }
 
+    /** $userId listened $seconds (real time) to $book at 2x: twice that of the book is recorded, and Stats shows real time. */
     private function listen(int $userId, Audiobook $book, string $day, int $hour, int $seconds): void
     {
-        app(ListeningTime::class)->add($userId, $book->id, CarbonImmutable::parse(sprintf('%s %02d:10:00', $day, $hour), 'Australia/Perth'), $seconds);
+        app(ListeningTime::class)->add($userId, $book->id, CarbonImmutable::parse(sprintf('%s %02d:10:00', $day, $hour), 'Australia/Perth'), $seconds, $seconds * 2);
     }
 
     // ------------------------------------------------------------------
@@ -275,9 +276,15 @@ class ReaderStatsTest extends TestCase
 
         // Listening at 06:30 UTC lands at 14:00 local.
         $book = $this->audiobook('Local');
-        app(ListeningTime::class)->add($reader->id, $book->id, CarbonImmutable::parse('2026-11-27 06:30:00', 'UTC'), 120);
+        app(ListeningTime::class)->add($reader->id, $book->id, CarbonImmutable::parse('2026-11-27 06:30:00', 'UTC'), 120, 180);
         $row = DB::table('listening_activity')->first();
-        $this->assertSame(['2026-11-27', 14, 120], [substr((string) $row->day, 0, 10), (int) $row->hour, (int) $row->seconds]);
+        $this->assertSame(['2026-11-27', 14, 120, 180], [substr((string) $row->day, 0, 10), (int) $row->hour, (int) $row->seconds, (int) $row->audio_seconds]);
+        // The same hour adds to both figures; nothing at all adds nothing.
+        app(ListeningTime::class)->add($reader->id, $book->id, CarbonImmutable::parse('2026-11-27 06:50:00', 'UTC'), 10, 18);
+        app(ListeningTime::class)->add($reader->id, $book->id, CarbonImmutable::parse('2026-11-27 06:55:00', 'UTC'), 0, 0);
+        $row = DB::table('listening_activity')->first();
+        $this->assertSame([130, 198], [(int) $row->seconds, (int) $row->audio_seconds]);
+        $this->assertSame(1, DB::table('listening_activity')->count());
     }
 
     public function test_streaks_count_reading_or_a_minute_of_listening(): void
@@ -306,36 +313,87 @@ class ReaderStatsTest extends TestCase
         $progress = app(ListeningProgress::class);
         $t0 = CarbonImmutable::parse('2026-11-27 08:00:00', 'Australia/Perth');
         $total = fn() => (int) DB::table('listening_activity')->where('user_id', $reader->id)->sum('seconds');
+        $audio = fn() => (int) DB::table('listening_activity')->where('user_id', $reader->id)->sum('audio_seconds');
 
         // The first write has nothing to compare with.
         $progress->record($reader->id, $book, 0, 1.0, null, $t0);
         $this->assertSame(0, $total());
+        $this->assertSame(0, $audio());
         // 15 s of playing at 1x.
         $progress->record($reader->id, $book, 15_000, 1.0, null, $t0->addSeconds(15));
         $this->assertSame(15, $total());
-        // 15 s at 1.5x moves 22.5 s of audio: 15 s listened.
+        $this->assertSame(15, $audio());
+        // 15 s at 1.5x moves 22.5 s of audio: 15 s listened, 22 s of the book.
         $progress->record($reader->id, $book, 37_500, 1.5, null, $t0->addSeconds(30));
         $this->assertSame(30, $total());
+        $this->assertSame(37, $audio());
         // Paused for an hour, then 15 s more: only the 15 s.
         $progress->record($reader->id, $book, 52_500, 1.0, null, $t0->addSeconds(3630));
         $this->assertSame(45, $total());
+        $this->assertSame(52, $audio());
         // A seek an hour ahead 10 s later: at most the 10 s (+ the clock slack).
         $progress->record($reader->id, $book, 52_500 + 3_600_000, 1.0, null, $t0->addSeconds(3640));
         $this->assertSame(45 + 10 + ListeningTime::SLACK_SECONDS, $total());
+        $this->assertSame(52 + 10 + ListeningTime::SLACK_SECONDS, $audio());
         // Going back adds nothing.
         $progress->record($reader->id, $book, 10_000, 1.0, null, $t0->addSeconds(3660));
         $this->assertSame(57, $total());
+        $this->assertSame(64, $audio());
         // A stale (older) replayed write adds nothing.
         $progress->record($reader->id, $book, 900_000, 1.0, null, $t0->addSeconds(100));
         $this->assertSame(57, $total());
+        $this->assertSame(64, $audio());
         // Offline for 2 hours of real listening, replayed in one write: capped.
         $progress->record($reader->id, $book, 10_000 + 7_200_000, 1.0, null, $t0->addSeconds(3660 + 7200));
         $this->assertSame(57 + ListeningTime::MAX_SECONDS_PER_WRITE, $total());
+        $this->assertSame(64 + ListeningTime::MAX_SECONDS_PER_WRITE, $audio());
 
         // Pure function edge cases.
         $this->assertSame(0, ListeningTime::listenedSeconds(5000, $t0, 9000, $t0->subSeconds(5), 1.0));
         $this->assertSame(2, ListeningTime::listenedSeconds(0, $t0, 60_000, $t0, 1.0));
         $this->assertSame(20, ListeningTime::listenedSeconds(0, $t0, 60_000, $t0->addSeconds(30), 3.0));
+    }
+
+    public function test_audio_seconds_are_the_same_clamps_in_book_time(): void
+    {
+        $t0 = CarbonImmutable::parse('2026-11-27 08:00:00', 'Australia/Perth');
+        // 15 s of wall clock at 1.8x moves 27 s of the book: 15 real, 27 audio.
+        $this->assertSame(15, ListeningTime::listenedSeconds(0, $t0, 27_000, $t0->addSeconds(15), 1.8));
+        $this->assertSame(27, ListeningTime::audioSeconds(0, $t0, 27_000, $t0->addSeconds(15), 1.8));
+        // A seek forward: at most (wall + slack) × speed of the book.
+        $this->assertSame((int) floor((10 + ListeningTime::SLACK_SECONDS) * 1.8), ListeningTime::audioSeconds(0, $t0, 3_600_000, $t0->addSeconds(10), 1.8));
+        // The cap per write, in book time.
+        $this->assertSame((int) floor(ListeningTime::MAX_SECONDS_PER_WRITE * 1.8), ListeningTime::audioSeconds(0, $t0, 7_200_000, $t0->addSeconds(7200), 1.8));
+        $this->assertSame(ListeningTime::MAX_SECONDS_PER_WRITE, ListeningTime::listenedSeconds(0, $t0, 7_200_000, $t0->addSeconds(7200), 1.8));
+        // Going back, standing still and a negative wall clock add nothing.
+        $this->assertSame(0, ListeningTime::audioSeconds(9000, $t0, 5000, $t0->addSeconds(15), 1.8));
+        $this->assertSame(0, ListeningTime::audioSeconds(5000, $t0, 5000, $t0->addSeconds(15), 1.8));
+        $this->assertSame(0, ListeningTime::audioSeconds(5000, $t0, 9000, $t0->subSeconds(5), 1.8));
+        // Speed is clamped as in listenedSeconds(): 0 means 1x, 10x is MAX_SPEED.
+        $this->assertSame(2, ListeningTime::audioSeconds(0, $t0, 60_000, $t0, 0.0));
+        $this->assertSame((int) floor(32 * ListeningProgress::MAX_SPEED), ListeningTime::audioSeconds(0, $t0, 3_600_000, $t0->addSeconds(30), 10.0));
+    }
+
+    public function test_stats_show_real_time_when_listening_faster(): void
+    {
+        $reader = $this->makeReader();
+        $book = $this->audiobook('Fast', null, 10 * 3600 * 1000);
+        $progress = app(ListeningProgress::class);
+        $t0 = CarbonImmutable::parse('2026-11-27 08:00:00', 'Australia/Perth');
+        // Four writes 15 s apart at 2x: 45 s of real time, 90 s of the book.
+        foreach ([0, 1, 2, 3] as $i) {
+            $progress->record($reader->id, $book, $i * 30_000, 2.0, null, $t0->addSeconds($i * 15));
+        }
+        $this->assertSame(45, (int) DB::table('listening_activity')->sum('seconds'));
+        // Book time is recorded beside it, shown nowhere.
+        $this->assertSame(90, (int) DB::table('listening_activity')->sum('audio_seconds'));
+
+        $s = app(ReaderStats::class)->fresh($reader->id, 30);
+        $this->assertSame(45, $s['headline']['listening_seconds']);
+        $this->assertSame(45, $s['headline']['listening_seconds_today']);
+        $this->assertSame(45, $s['range_totals']['listening_seconds']);
+        $this->assertSame(45, $s['top_audiobooks'][0]['listening_seconds']);
+        $this->assertSame(45, array_column($s['daily'], 'listening_seconds', 'date')['2026-11-27']);
     }
 
     public function test_the_api_endpoint_records_listening_through_progress_writes(): void

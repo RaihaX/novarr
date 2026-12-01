@@ -149,7 +149,7 @@ class ReaderRequestsTest extends TestCase
         // Every field an old client reads, in the same order; the "Me too" fields after them.
         $this->assertSame(['id', 'title', 'author', 'cover_url', 'description', 'medium', 'note', 'link', 'status', 'decline_reason',
             'requested_by', 'novel_id', 'created_at', 'decided_at', 'available_at', 'candidates', 'candidates_ranked_at', 'can_decide', 'can_cancel',
-            'also_wanted_by', 'mine', 'followers', 'review_url', 'wanted', 'requested_categories'],
+            'also_wanted_by', 'mine', 'followers', 'review_url', 'wanted', 'requested_categories', 'audiobook_id'],
             array_keys($response->json('request')));
         $this->assertFalse($response->json('joined'));
         $this->assertSame(0, $response->json('request.also_wanted_by'));
@@ -564,7 +564,8 @@ class ReaderRequestsTest extends TestCase
         $this->assertSame(['cursor', 'has_more', 'items'], array_keys($reader->json()));
         $this->assertSame(['request_declined'], array_column($reader->json('items'), 'kind'));
         $item = $reader->json('items.0');
-        $this->assertSame(['id', 'kind', 'title', 'body', 'request_id', 'novel_id', 'at'], array_keys($item));
+        $this->assertSame(['id', 'kind', 'title', 'body', 'request_id', 'novel_id', 'audiobook_id', 'at'], array_keys($item));
+        $this->assertNull($item['audiobook_id']);
         $this->assertSame($id, $item['request_id']);
         $this->assertSame('Feed Series was declined: No', $item['body']);
 

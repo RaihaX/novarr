@@ -44,11 +44,17 @@ class WantedSearcher
             // A series' missing comic issues: its own rules (what may be grabbed for it).
             return app(ComicIssueFinder::class)->searchRow($row, $automatic);
         }
-        $byRequest = in_array($row->kind, [DownloadGrab::KIND_EBOOK, DownloadGrab::KIND_COMIC], true);
+        // A request's row (a wanted book, a comic, an audiobook request,
+        // which may carry its library book too), or a book's audiobook.
+        $byRequest = in_array($row->kind, [DownloadGrab::KIND_EBOOK, DownloadGrab::KIND_COMIC], true) || $row->isAudiobookRequest();
         $request = $byRequest ? NovelRequest::find($row->novel_request_id) : null;
-        $novel = $row->kind === DownloadGrab::KIND_AUDIOBOOK ? Novel::find($row->novel_id) : null;
-        if (($byRequest && ($request === null || !$request->isPending() || !$request->isWanted()))
-            || ($row->kind === DownloadGrab::KIND_AUDIOBOOK && ($novel === null || \App\Audiobook::where('novel_id', $novel->id)->exists()))) {
+        $novel = $row->kind === DownloadGrab::KIND_AUDIOBOOK && $row->novel_id ? Novel::find($row->novel_id) : null;
+        if ($byRequest && ($request === null || !$request->isPending() || !$request->isWanted() || Grabber::kindForRequest($request) !== $row->kind)) {
+            $request !== null && $request->isAudiobook() ? WantedList::dropRequest($request) : $row->delete();
+
+            return ['status' => 'gone', 'message' => 'It is no longer wanted.'];
+        }
+        if (!$byRequest && $row->kind === DownloadGrab::KIND_AUDIOBOOK && ($novel === null || \App\Audiobook::where('novel_id', $novel->id)->exists())) {
             $row->delete();
 
             return ['status' => 'gone', 'message' => 'It is no longer wanted.'];

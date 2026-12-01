@@ -25,6 +25,8 @@ import studio.visns.novarr.api.SearchResult
 import studio.visns.novarr.api.rethrowIfCancellation
 import studio.visns.novarr.app.AppModel
 import studio.visns.novarr.domain.Categories
+import studio.visns.novarr.domain.RequestFormats
+import studio.visns.novarr.domain.RequestFormats.Format
 import studio.visns.novarr.domain.Requests
 import studio.visns.novarr.domain.Requests.Medium
 import studio.visns.novarr.domain.Requests.Section
@@ -36,6 +38,8 @@ data class FreeTextDraft(
     val medium: Medium = Medium.DEFAULT,
     val link: String = "",
     val note: String = "",
+    /** Book and/or Audiobook, offered only for Books when the server takes audiobook requests. */
+    val formats: Set<Format> = setOf(Format.EBOOK),
 )
 
 /** A 409 `duplicate` on approve: the server's sentence, and "Add anyway" resends with force. */
@@ -129,6 +133,9 @@ class RequestsViewModel(private val app: AppModel, initial: Section) : ViewModel
     var requestFromShelf by mutableStateOf(false)
         private set
     var requestNote by mutableStateOf("")
+
+    /** The request sheet's "What would you like?" chips (only shown when [requestChoices] isn't empty). */
+    var requestFormats by mutableStateOf(setOf(Format.EBOOK))
     var freeText by mutableStateOf<FreeTextDraft?>(null)
     var declineSheet by mutableStateOf<ReaderRequest?>(null)
     var declineReason by mutableStateOf("")
@@ -139,6 +146,28 @@ class RequestsViewModel(private val app: AppModel, initial: Section) : ViewModel
         private set
     var sheetError by mutableStateOf<String?>(null)
     var errorDialog by mutableStateOf<String?>(null)
+
+    /** Search / shelf results with "Ask for the audiobook" running (their buttons show progress). */
+    var askingAudiobook by mutableStateOf(setOf<String>())
+        private set
+
+    /** `audiobook_requests` of the last GET /requests and of the shelf's page (the search carries its own). */
+    private var listsAudiobooks by mutableStateOf(false)
+    private var browseAudiobooks by mutableStateOf(false)
+
+    /** Whether a result (of the search, or of the shelf) can be asked for as an audiobook: the server said so. */
+    fun audiobookRequests(fromShelf: Boolean): Boolean = if (fromShelf) browseAudiobooks else search?.audiobookRequests == true
+
+    /** The free-text form offers Book / Audiobook when any answer said the server takes audiobook requests. */
+    val freeTextAudiobooks: Boolean get() = listsAudiobooks || browseAudiobooks || search?.audiobookRequests == true
+
+    /** The request sheet's chips for its result; empty: no choice (the sheet as before). */
+    fun requestChoices(result: SearchResult): List<RequestFormats.Choice> =
+        RequestFormats.choices(result, audiobookRequests(requestFromShelf), canJoin)
+
+    /** The free-text form's chips: only for Books on a server that takes audiobook requests. */
+    fun freeTextChoices(draft: FreeTextDraft): List<RequestFormats.Choice> =
+        if (freeTextAudiobooks && draft.medium == Medium.BOOK) RequestFormats.FREE_TEXT_CHOICES else emptyList()
 
     /** A one-off line for the snackbar; the screen clears it once shown. */
     var notice by mutableStateOf<String?>(null)
@@ -235,6 +264,7 @@ class RequestsViewModel(private val app: AppModel, initial: Section) : ViewModel
             browseResults = emptyList()
             browseHasMore = false
             browseSourceName = null
+            browseAudiobooks = false
             browseError = null
             browseFromCache = false
             browseLoading = false
@@ -312,6 +342,7 @@ class RequestsViewModel(private val app: AppModel, initial: Section) : ViewModel
         browseList = page.list ?: browseList ?: page.lists.firstOrNull()?.id
         browseSourceName = page.sourceName?.takeIf { it.isNotBlank() }
         browseHasMore = page.hasMore
+        browseAudiobooks = page.audiobookRequests
         browsePage = page.page.coerceAtLeast(1)
         if (!append) browsePageOf.clear()
         page.results.forEach { browsePageOf.putIfAbsent(it.key, browsePage) }
@@ -419,7 +450,20 @@ class RequestsViewModel(private val app: AppModel, initial: Section) : ViewModel
         requestSheet = result
         requestFromShelf = fromShelf
         requestNote = ""
+        requestFormats = RequestFormats.defaultSelection(requestChoices(result)).ifEmpty { setOf(Format.EBOOK) }
         sheetError = null
+    }
+
+    /** A chip of the request sheet (the last checked one stays checked). */
+    fun toggleRequestFormat(format: Format) {
+        val result = requestSheet ?: return
+        requestFormats = RequestFormats.toggle(requestFormats, format, requestChoices(result))
+    }
+
+    /** A chip of the free-text form. */
+    fun toggleFreeTextFormat(format: Format) {
+        val draft = freeText ?: return
+        freeText = draft.copy(formats = RequestFormats.toggle(draft.formats, format, freeTextChoices(draft)))
     }
 
     fun openFreeText() {
@@ -435,7 +479,7 @@ class RequestsViewModel(private val app: AppModel, initial: Section) : ViewModel
     }
 
     /** POST /requests for a shelf result: its medium, list and page, and the key. */
-    private suspend fun createFromShelf(client: ApiClient, result: SearchResult, note: String?, categories: List<Int>? = null) =
+    private suspend fun createFromShelf(client: ApiClient, result: SearchResult, note: String?, categories: List<Int>? = null, format: String? = null) =
         client.createRequestFromBrowse(
             (browseMedium ?: medium).wire,
             browseList ?: error("no list"),
@@ -443,14 +487,22 @@ class RequestsViewModel(private val app: AppModel, initial: Section) : ViewModel
             result.key,
             note,
             categories,
+            format,
         )
 
     fun sendRequest() {
         val result = requestSheet ?: return
+        if (sending) return
         val shelf = requestFromShelf
         val searchId = search?.id
         if (!shelf && searchId == null) return
         val client = client ?: return
+        val choices = requestChoices(result)
+        val formats = RequestFormats.effective(requestFormats, choices)
+        // The audiobook chosen (alone or with the book): one POST per format. Book only, or no choice offered: as before.
+        if (Format.AUDIOBOOK in formats) return sendFormats(client, result, shelf, searchId, formats)
+        // Choices shown but none can be chosen (the button is disabled then): nothing to send.
+        if (choices.isNotEmpty() && formats.isEmpty()) return
         sending = true
         sheetError = null
         viewModelScope.launch {
@@ -469,6 +521,104 @@ class RequestsViewModel(private val app: AppModel, initial: Section) : ViewModel
                 if (correctCard(error, result)) requestSheet = null else sheetError = Requests.message(error)
             } finally {
                 sending = false
+            }
+        }
+    }
+
+    /**
+     * One POST per chosen format, the book first, each with the sheet's note.
+     * Something worked: the sheet closes and one line says what (and what
+     * didn't, with the server's reason). Nothing worked: the sheet stays
+     * open with the reasons. Cards out of date are corrected either way.
+     */
+    private fun sendFormats(client: ApiClient, result: SearchResult, shelf: Boolean, searchId: String?, formats: List<Format>) {
+        sending = true
+        sheetError = null
+        viewModelScope.launch {
+            try {
+                val note = requestNote.trim().takeIf { it.isNotEmpty() }?.take(Requests.NOTE_MAX)
+                val sent = formats.map { format -> postFormat(client, result, shelf, searchId, format, note) }
+                val message = RequestFormats.outcomeMessage(sent)
+                if (sent.any { it.ok }) {
+                    requestSheet = null
+                    notice = message
+                    loadLists()
+                } else {
+                    sheetError = message
+                }
+            } finally {
+                sending = false
+            }
+        }
+    }
+
+    /**
+     * One format's POST: on success its card shows it requested; a refusal
+     * that means the card was out of date corrects it. Never throws (but a
+     * cancellation).
+     */
+    private suspend fun postFormat(client: ApiClient, result: SearchResult, shelf: Boolean, searchId: String?, format: Format, note: String?): RequestFormats.Sent {
+        // The book is the request as before (no `format`); the audiobook says so.
+        val wire = if (format == Format.AUDIOBOOK) format.wire else null
+        return try {
+            val created = if (shelf) createFromShelf(client, result, note, format = wire) else client.createRequest(searchId!!, result.key, note, format = wire)
+            app.noteSuccess()
+            updateResults {
+                if (format == Format.AUDIOBOOK) RequestFormats.markAudiobookRequested(it, result.key, byMe = true) else Requests.markRequested(it, result.key)
+            }
+            RequestFormats.Sent(format, joined = created.joined)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            val error = ApiError.from(e)
+            app.noteFailure(error)
+            correctFormat(error, result, format)
+            RequestFormats.Sent(format, failure = Requests.message(error))
+        }
+    }
+
+    /** Corrects [result]'s card for [format] after `in_library` / `already_requested` (no dialog: the caller says why). */
+    private fun correctFormat(error: ApiError, result: SearchResult, format: Format) {
+        val body = (error as? ApiError.Http)?.body
+        when (Requests.code(error)) {
+            "in_library" -> if (format == Format.AUDIOBOOK) {
+                val audiobookId = (body?.get("audiobook_id") as? JsonPrimitive)?.intOrNull
+                updateResults { RequestFormats.markAudiobookInLibrary(it, result.key, audiobookId) }
+            } else {
+                val novelId = (body?.get("novel_id") as? JsonPrimitive)?.intOrNull
+                updateResults { list -> list.map { if (it.key == result.key) it.copy(inLibrary = true, novelId = novelId ?: it.novelId) else it } }
+            }
+            "already_requested" -> {
+                val byMe = (body?.get("by_me") as? JsonPrimitive)?.booleanOrNull ?: false
+                updateResults {
+                    if (format == Format.AUDIOBOOK) RequestFormats.markAudiobookRequested(it, result.key, byMe) else Requests.markTaken(it, result.key, byMe)
+                }
+            }
+        }
+    }
+
+    /**
+     * "Ask for the audiobook" on a card whose book is already in the library
+     * or requested: the POST with `format: audiobook`, no note (it joins
+     * someone else's audiobook request when there is one).
+     */
+    fun askAudiobook(result: SearchResult, fromShelf: Boolean = false) {
+        val searchId = search?.id
+        if (!fromShelf && searchId == null) return
+        val client = client ?: return
+        if (result.key in askingAudiobook) return
+        askingAudiobook = askingAudiobook + result.key
+        viewModelScope.launch {
+            try {
+                val sent = postFormat(client, result, fromShelf, searchId, Format.AUDIOBOOK, null)
+                val message = RequestFormats.outcomeMessage(listOf(sent))
+                if (sent.ok) {
+                    notice = message
+                    loadLists()
+                } else {
+                    errorDialog = message
+                }
+            } finally {
+                askingAudiobook = askingAudiobook - result.key
             }
         }
     }
@@ -531,7 +681,10 @@ class RequestsViewModel(private val app: AppModel, initial: Section) : ViewModel
     fun sendFreeText() {
         val draft = freeText ?: return
         val client = client ?: return
-        if (draft.title.isBlank()) return
+        if (draft.title.isBlank() || sending) return
+        val formats = RequestFormats.effective(draft.formats, freeTextChoices(draft))
+        // The audiobook chosen (a book on a server that takes audiobook requests): one POST per format. Otherwise as before.
+        if (Format.AUDIOBOOK in formats) return sendFreeTextFormats(client, draft, formats)
         sending = true
         sheetError = null
         viewModelScope.launch {
@@ -550,6 +703,40 @@ class RequestsViewModel(private val app: AppModel, initial: Section) : ViewModel
                 e.rethrowIfCancellation()
                 app.noteFailure(ApiError.from(e))
                 sheetError = Requests.message(e)
+            } finally {
+                sending = false
+            }
+        }
+    }
+
+    /** The free-text form's Book and/or Audiobook: one POST each (the audiobook as medium `audiobook`), the book first. */
+    private fun sendFreeTextFormats(client: ApiClient, draft: FreeTextDraft, formats: List<Format>) {
+        sending = true
+        sheetError = null
+        viewModelScope.launch {
+            try {
+                val title = draft.title.trim()
+                val link = draft.link.trim().takeIf { it.isNotEmpty() }
+                val note = draft.note.trim().takeIf { it.isNotEmpty() }?.take(Requests.NOTE_MAX)
+                val sent = formats.map { format ->
+                    try {
+                        client.createFreeTextRequest(title, if (format == Format.AUDIOBOOK) RequestFormats.AUDIOBOOK_MEDIUM else draft.medium.wire, link, note)
+                        app.noteSuccess()
+                        RequestFormats.Sent(format)
+                    } catch (e: Exception) {
+                        e.rethrowIfCancellation()
+                        app.noteFailure(ApiError.from(e))
+                        RequestFormats.Sent(format, failure = Requests.message(e))
+                    }
+                }
+                val message = RequestFormats.outcomeMessage(sent)
+                if (sent.any { it.ok }) {
+                    freeText = null
+                    notice = message
+                    loadLists()
+                } else {
+                    sheetError = message
+                }
             } finally {
                 sending = false
             }
@@ -664,6 +851,8 @@ class RequestsViewModel(private val app: AppModel, initial: Section) : ViewModel
     private fun updateResults(transform: (List<SearchResult>) -> List<SearchResult>) {
         search = search?.let { it.copy(results = transform(it.results)) }
         browseResults = transform(browseResults)
+        // The open request sheet shows the same card (its chips follow it).
+        requestSheet = requestSheet?.let { open -> transform(listOf(open)).firstOrNull() ?: open }
         remember()
     }
 
@@ -683,6 +872,7 @@ class RequestsViewModel(private val app: AppModel, initial: Section) : ViewModel
                 }
                 mine = all.distinctBy { it.id }
                 pendingLimit = first.pendingLimit
+                listsAudiobooks = first.audiobookRequests
                 canDecide = first.canDecide
                 review = if (first.canDecide) loadReview(client) else emptyList()
                 listsFailure = null
@@ -770,6 +960,8 @@ class RequestsViewModel(private val app: AppModel, initial: Section) : ViewModel
     /** [force]: "Add anyway" after a 409 duplicate. */
     fun approve(request: ReaderRequest, force: Boolean = false) {
         duplicate = null
+        // An audiobook request is filled by the server once its audiobook arrives (the card offers no Approve).
+        if (!Requests.approvableInApp(request)) return
         val url = urls[request.id]?.trim().orEmpty()
         val needsUrl = Requests.needsUrl(request)
         if (needsUrl && url.isEmpty()) return

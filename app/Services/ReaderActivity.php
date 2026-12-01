@@ -39,7 +39,10 @@ use Illuminate\Support\Facades\DB;
  *    (App\Services\ReaderStats). All-time totals include bulk rows;
  *  - "listening" = listening_activity rows (App\Audiobooks\ListeningTime:
  *    seconds per reader, day, hour and audiobook, in the app timezone like
- *    every other day here) of audiobooks that are not soft-deleted. A day
+ *    every other day here) of audiobooks that are not soft-deleted. Every
+ *    listening duration here is real time (`seconds`: the time spent
+ *    listening, so an hour at 1.8x covers 1.8 hours of the book), as on
+ *    /stats; the book time beside it (audio_seconds) is not shown. A day
  *    with at least ReaderStats::STREAK_LISTEN_SECONDS of listening is an
  *    active day (streaks, "active today"), as on /stats;
  *  - "listening now" = an audiobook_progress row written in the last

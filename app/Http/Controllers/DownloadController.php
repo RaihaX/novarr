@@ -199,7 +199,7 @@ class DownloadController extends Controller
 
         if ($grab->kind === DownloadGrab::KIND_EBOOK) {
             $target = !empty($data['request_id']) ? NovelRequest::find((int) $data['request_id']) : null;
-            if (!empty($data['request_id']) && ($target === null || !$target->isPending() || !$target->isWanted())) {
+            if (!empty($data['request_id']) && ($target === null || !$target->isPending() || !$target->isWantedBook())) {
                 return back()->with('error', 'That request is not a wanted book waiting for its ePub.');
             }
             $grab->forceFill(['novel_request_id' => $target?->id, 'status' => DownloadGrab::STATUS_COMPLETED, 'completed_at' => now(), 'error' => null])->save();

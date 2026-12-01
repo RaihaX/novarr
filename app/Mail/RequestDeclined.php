@@ -18,7 +18,9 @@ class RequestDeclined extends RequestMail
 
     public function subjectLine(): string
     {
-        return "Your request for {$this->seriesTitle} was declined";
+        return $this->mediumLabel === 'audiobook'
+            ? "Your request for the audiobook of {$this->seriesTitle} was declined"
+            : "Your request for {$this->seriesTitle} was declined";
     }
 
     public function heading(): string
@@ -43,6 +45,8 @@ class RequestDeclined extends RequestMail
 
     public function intro(): string
     {
-        return "Your request for {$this->seriesTitle} ({$this->mediumLabel}) was declined.";
+        return $this->mediumLabel === 'audiobook'
+            ? "Your request for the audiobook of \u{201C}{$this->seriesTitle}\u{201D} was declined."
+            : "Your request for {$this->seriesTitle} ({$this->mediumLabel}) was declined.";
     }
 }

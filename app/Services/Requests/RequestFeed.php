@@ -14,6 +14,11 @@ use App\User;
  * ids only grow, so "after the cursor" is stable and never repeats an item.
  * Without a cursor nothing older than BACKLOG_HOURS is returned. Each query
  * walks the (user_id, id) index; no source is ever called.
+ *
+ * An item about an audiobook request whose audiobook is here also carries
+ * audiobook_id (the request's, read with one more statement per page): the
+ * apps open the audiobook from the notification, not the book; null for
+ * every other item.
  */
 class RequestFeed
 {
@@ -57,6 +62,14 @@ class RequestFeed
             $cursor = (int) (RequestNotification::max('id') ?? 0);
         }
 
+        // The audiobooks of the page's audiobook requests (fulfilled ones only).
+        $requestIds = $rows->pluck('novel_request_id')->filter()->unique()->values()->all();
+        $audiobooks = $requestIds === [] ? [] : \App\NovelRequest::whereIn('id', $requestIds)
+            ->where('medium', \App\NovelRequest::MEDIUM_AUDIOBOOK)
+            ->whereNotNull('audiobook_id')
+            ->pluck('audiobook_id', 'id')
+            ->all();
+
         return [
             'cursor' => static::encode($cursor),
             'has_more' => $hasMore,
@@ -67,6 +80,7 @@ class RequestFeed
                 'body' => (string) $n->body,
                 'request_id' => $n->novel_request_id !== null ? (int) $n->novel_request_id : null,
                 'novel_id' => $n->novel_id !== null ? (int) $n->novel_id : null,
+                'audiobook_id' => isset($audiobooks[(int) $n->novel_request_id]) ? (int) $audiobooks[(int) $n->novel_request_id] : null,
                 'at' => \App\Http\Controllers\Api\V1\Presenter::timestamp($n->created_at),
             ])->all(),
         ];

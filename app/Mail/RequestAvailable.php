@@ -2,7 +2,11 @@
 
 namespace App\Mail;
 
-/** To the requester: the series they asked for is in the library and has chapters to read. */
+/**
+ * To the requester: the series they asked for is in the library and has
+ * chapters to read; for an audiobook request (medium label "audiobook"),
+ * the audiobook is here to listen to ($seriesUrl opens it).
+ */
 class RequestAvailable extends RequestMail
 {
     public function __construct(
@@ -12,12 +16,17 @@ class RequestAvailable extends RequestMail
         ?string $coverUrl,
         string $seriesUrl,
     ) {
-        parent::__construct($seriesTitle, $mediumLabel, $coverUrl, null, null, $seriesUrl, 'Start reading');
+        parent::__construct($seriesTitle, $mediumLabel, $coverUrl, null, null, $seriesUrl, $mediumLabel === 'audiobook' ? 'Start listening' : 'Start reading');
+    }
+
+    private function audiobook(): bool
+    {
+        return $this->mediumLabel === 'audiobook';
     }
 
     public function subjectLine(): string
     {
-        return "{$this->seriesTitle} is ready to read";
+        return $this->audiobook() ? "The audiobook {$this->seriesTitle} is ready to listen" : "{$this->seriesTitle} is ready to read";
     }
 
     public function heading(): string
@@ -27,7 +36,7 @@ class RequestAvailable extends RequestMail
 
     public function eyebrow(): ?string
     {
-        return 'Ready to read';
+        return $this->audiobook() ? 'Ready to listen' : 'Ready to read';
     }
 
     public function tone(): string
@@ -42,6 +51,8 @@ class RequestAvailable extends RequestMail
 
     public function intro(): string
     {
-        return "{$this->seriesTitle} ({$this->mediumLabel}), which you requested, is in the library and its first chapters have downloaded.";
+        return $this->audiobook()
+            ? "The audiobook of \u{201C}{$this->seriesTitle}\u{201D}, which you requested, is in the library, ready to listen."
+            : "{$this->seriesTitle} ({$this->mediumLabel}), which you requested, is in the library and its first chapters have downloaded.";
     }
 }

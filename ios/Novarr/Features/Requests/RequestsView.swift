@@ -315,6 +315,7 @@ private struct ShelfCard: View {
             .opacity(mark != nil ? takenOpacity : 1)
             .accessibilityElement(children: .combine)
             CardActionButton(model: model, result: result, fromShelf: true, compact: true)
+            AudiobookActionButton(model: model, result: result, fromShelf: true, compact: true)
         }
         .frame(width: 124)
         .categoryMenu(enabled: app.lists.offered && app.isReachable) { model.openCategorySheet(result, fromShelf: true) }
@@ -353,6 +354,7 @@ private struct ResultCard: View {
                 RequestSynopsis(text: result.description)
                 CardActionButton(model: model, result: result, fromShelf: fromShelf, compact: false)
                     .padding(.top, 2)
+                AudiobookActionButton(model: model, result: result, fromShelf: fromShelf, compact: false)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -408,6 +410,90 @@ private struct CardActionButton: View {
                 Button(label) {}.buttonStyle(.bordered).disabled(true)
             }
         }
+    }
+}
+
+/// A book card whose book is taken (in the library or requested), with
+/// audiobook requests on: "Ask for the audiobook", "Listen", or where its
+/// audiobook request stands. Nothing otherwise.
+private struct AudiobookActionButton: View {
+    @Environment(AppModel.self) private var app
+    @Bindable var model: RequestsModel
+    let result: SearchResult
+    let fromShelf: Bool
+    let compact: Bool
+
+    var body: some View {
+        let action = Requests.audiobookAction(result, audiobookRequests: model.audiobookRequests, canJoin: model.canJoin)
+        let label = Requests.audiobookActionLabel(action)
+        switch action {
+        case .none:
+            EmptyView()
+        case .ask:
+            let asking = model.askingAudiobook.contains(result.key)
+            HStack(spacing: 6) {
+                Button { model.askAudiobook(result, fromShelf: fromShelf) } label: {
+                    if compact { Text(label) } else { Label(label, systemImage: "headphones") }
+                }
+                .font(.ui(compact ? .caption : .footnote, .semibold))
+                .buttonStyle(.borderless)
+                .disabled(!app.isReachable || asking)
+                .accessibilityLabel("Ask for the audiobook of \(result.title)")
+                if asking { ProgressView().controlSize(.small) }
+            }
+        case .listen(let audiobookId):
+            NavigationLink(value: PlayerRoute(id: audiobookId)) {
+                if compact { Text(label) } else { Label(label, systemImage: "headphones") }
+            }
+            .font(.ui(compact ? .caption : .footnote, .semibold))
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Listen to the audiobook of \(result.title)")
+        case .requested:
+            Text(label).font(.ui(.caption, .semibold)).foregroundStyle(.secondary).lineLimit(2)
+        }
+    }
+}
+
+/// "What would you like?": Book and Audiobook as chips that toggle; at least
+/// one stays chosen, and one that can't be asked for says why.
+struct RequestFormatChips: View {
+    let choices: [Requests.FormatChoice]
+    let selection: Set<Requests.Format>
+    let toggle: (Requests.Format) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("What would you like?").font(.ui(.subheadline, .semibold)).accessibilityAddTraits(.isHeader)
+            HStack(spacing: 8) {
+                ForEach(choices, id: \.format) { choice in
+                    let selected = selection.contains(choice.format)
+                    Button { toggle(choice.format) } label: {
+                        Label(choice.format.label,
+                              systemImage: selected ? "checkmark" : (choice.format == .book ? "book" : "headphones"))
+                            .font(.ui(.subheadline, .medium))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .foregroundStyle(selected ? Color.onAccent : Color.primary)
+                            .background(selected ? Color.brandAccent : Color.secondary.opacity(0.15), in: Capsule())
+                            .opacity(choice.enabled ? 1 : 0.45)
+                    }
+                    // Plain: each chip its own tap target inside a form row.
+                    .buttonStyle(.plain)
+                    .disabled(!choice.enabled)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityHint(choice.reason ?? "")
+                }
+            }
+            ForEach(choices, id: \.format) { choice in
+                if let reason = choice.reason {
+                    Text("\(choice.format.label): \(reason)").font(.ui(.footnote)).foregroundStyle(.secondary)
+                } else if choice.joins {
+                    Text("\(choice.format.label): another reader asked for it; you'll join their request")
+                        .font(.ui(.footnote)).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.vertical, 2)
     }
 }
 
@@ -535,10 +621,19 @@ private struct MineRow: View {
                 }
                 .accessibilityElement(children: .combine)
                 HStack(spacing: 8) {
-                    if let novelId = Requests.openableNovel(request) {
-                        NavigationLink(value: NovelRoute(id: novelId, summary: nil)) { Text("Open") }
+                    switch Requests.openTarget(request) {
+                    case .novel(let novelId):
+                        NavigationLink(value: NovelRoute(id: novelId, summary: nil)) { Text(Requests.openLabel(.novel(novelId))) }
                             .buttonStyle(.borderedProminent)
                             .accessibilityLabel("Open \(request.title)")
+                    case .audiobook(let audiobookId):
+                        NavigationLink(value: PlayerRoute(id: audiobookId)) {
+                            Label(Requests.openLabel(.audiobook(audiobookId)), systemImage: "headphones")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityLabel("Listen to \(request.title)")
+                    case nil:
+                        EmptyView()
                     }
                     if action != .none {
                         if model.busy.contains(request.id) {
@@ -624,8 +719,10 @@ private struct ReviewCard: View {
     var body: some View {
         let busy = model.busy.contains(request.id)
         let online = app.isReachable
-        let shortlist = Requests.shortlist(request.candidates)
-        let needsURL = Requests.needsURL(request)
+        // An audiobook request is not approved from a source: no shortlist, URL or Approve.
+        let approvable = Requests.approvableInApp(request)
+        let shortlist = approvable ? Requests.shortlist(request.candidates) : []
+        let needsURL = approvable && Requests.needsURL(request)
         let selected = Requests.selectedCandidate(request.candidates, chosen: model.choices[request.id])
         let url = model.urls[request.id] ?? ""
         VStack(alignment: .leading, spacing: 10) {
@@ -698,11 +795,16 @@ private struct ReviewCard: View {
                     Text("The series' page on a source Novarr can add from.").font(.ui(.caption)).foregroundStyle(.secondary)
                 }
             }
+            if !approvable {
+                Text(Requests.audiobookArrivesNote).font(.ui(.footnote)).foregroundStyle(.secondary)
+            }
             HStack(spacing: 10) {
-                Button("Approve") { model.approve(request) }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!online || busy || (needsURL ? url.isEmpty : selected == nil))
-                    .accessibilityLabel("Approve \(request.title)")
+                if approvable {
+                    Button("Approve") { model.approve(request) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!online || busy || (needsURL ? url.isEmpty : selected == nil))
+                        .accessibilityLabel("Approve \(request.title)")
+                }
                 Button("Decline") { model.openDecline(request) }
                     .buttonStyle(.bordered)
                     .disabled(!online || busy)
@@ -762,11 +864,18 @@ private struct RequestsSheets: ViewModifier {
     func body(content: Content) -> some View {
         content
             .sheet(item: $model.requestSheet) { result in
-                RequestFormSheet(title: "Request \(result.title)", confirm: "Send request",
+                // The Book / Audiobook choice only with audiobook requests on, for a book.
+                let choices = model.formatChoices(result)
+                RequestFormSheet(title: "Request \(result.title)",
+                          confirm: choices.isEmpty ? "Send request" : Requests.confirmLabel(model.requestFormats),
                           canConfirm: app.isReachable && !model.sending, sending: model.sending,
                           error: model.sheetError, onConfirm: model.sendRequest) {
                     let sources = Requests.sourcesLabel(result.sources)
                     if !sources.isEmpty { Text(sources).font(.ui(.footnote)).foregroundStyle(.secondary) }
+                    if !choices.isEmpty {
+                        RequestFormatChips(choices: choices, selection: model.requestFormats,
+                                           toggle: model.toggleRequestFormat)
+                    }
                     RequestNoteField(text: $model.requestNote, label: "Note for the owner (optional)")
                 }
             }
@@ -824,7 +933,9 @@ private struct FreeTextSheet: View {
 
     var body: some View {
         let draft = model.freeText ?? FreeTextDraft()
-        RequestFormSheet(title: "Request it anyway", confirm: "Send request",
+        let offersAudiobook = model.freeTextOffersAudiobook
+        RequestFormSheet(title: "Request it anyway",
+                  confirm: offersAudiobook ? Requests.confirmLabel(draft.formats) : "Send request",
                   canConfirm: app.isReachable && !model.sending && !draft.title.trimmingCharacters(in: .whitespaces).isEmpty,
                   sending: model.sending, error: model.sheetError, onConfirm: model.sendFreeText) {
             Text("The owner will look for it by hand.").font(.ui(.footnote)).foregroundStyle(.secondary)
@@ -833,6 +944,10 @@ private struct FreeTextSheet: View {
                 ForEach(model.mediums) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
+            if offersAudiobook {
+                RequestFormatChips(choices: Requests.Format.allCases.map { Requests.FormatChoice(format: $0, enabled: true) },
+                                   selection: draft.formats, toggle: model.toggleFreeTextFormat)
+            }
             TextField("Link (optional)", text: field(\.link, limit: Requests.linkMax), prompt: Text("https://…"))
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)

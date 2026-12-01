@@ -7,7 +7,9 @@ use App\NovelRequest;
 use App\NovelRequestFollower;
 use App\Services\Discover;
 use App\Services\ReadingLists;
+use App\Audiobooks\AudiobookLibrary;
 use App\Services\Requests\RequestCategories;
+use App\Services\Requests\Requests;
 use App\User;
 use Illuminate\Support\Collection;
 
@@ -40,6 +42,14 @@ class RequestPresenter
      * in_categories (the viewer's lists holding the series, when it is in
      * the library) and requested_categories (those the viewer chose on the
      * open request for it) — list ids, [] for none; two more queries.
+     *
+     * A result of medium book also has `audiobook`: {in_library,
+     * audiobook_id, requested} — the same flags for its audiobook (an
+     * audiobook of the same normalised title, or the matched library book's
+     * audiobook: Requests::audiobookInLibrary()'s rule; the open audiobook
+     * request of the title, from the same requests query). One more
+     * statement per page (Requests::audiobookIndex(); the books' audiobook
+     * map is cached). Other media have no `audiobook` key.
      */
     public static function results(array $groups, User $viewer, Discover $discover): array
     {
@@ -67,8 +77,11 @@ class RequestPresenter
             }
         }
         $chosen = RequestCategories::forReader((int) $viewer->id, array_values($myRequest));
+        $hasBooks = in_array(\App\Novel::MEDIUM_BOOK, array_column($groups, 'medium'), true);
+        $audiobooks = $hasBooks ? Requests::audiobookIndex() : [];
+        $bookAudiobooks = $hasBooks ? AudiobookLibrary::novelMap() : [];
 
-        $shown = array_map(function (array $group) use ($library, $discover, $requested, $myRequest, $chosen) {
+        $shown = array_map(function (array $group) use ($library, $discover, $requested, $myRequest, $chosen, $audiobooks, $bookAudiobooks) {
             $novelId = null;
             foreach ($group['hits'] as $hit) {
                 $novelId = $discover->match(['name' => $hit['title'], 'url' => $hit['url']], $library, $group['medium']);
@@ -103,6 +116,15 @@ class RequestPresenter
             $requestId = $myRequest[$group['medium'] . '|' . $group['normalized_title']] ?? null;
             $result['in_categories'] = [];
             $result['requested_categories'] = $requestId !== null ? ($chosen[$requestId] ?? []) : [];
+            if ($group['medium'] === \App\Novel::MEDIUM_BOOK) {
+                $audiobookId = $audiobooks[(string) $group['normalized_title']]
+                    ?? ($novelId !== null ? ($bookAudiobooks[(int) $novelId]['id'] ?? null) : null);
+                $result['audiobook'] = [
+                    'in_library' => $audiobookId !== null,
+                    'audiobook_id' => $audiobookId !== null ? (int) $audiobookId : null,
+                    'requested' => $requested[NovelRequest::MEDIUM_AUDIOBOOK . '|' . $group['normalized_title']] ?? null,
+                ];
+            }
 
             return $result;
         }, $groups);
@@ -166,7 +188,13 @@ class RequestPresenter
      * (how many joined), mine ("requester" | "follower" | null), followers.
      * Then requested_categories: the viewer's chosen categories (list ids,
      * RequestCategories); $categories from RequestCategories::forReader()
-     * for a page (read here when not given).
+     * for a page (read here when not given). Then audiobook_id: an
+     * audiobook request's audiobook once it is here (null otherwise, and
+     * for every other medium).
+     *
+     * review_url (admin): where the owner deals with it — an uploaded or
+     * wanted book's review page; a pending audiobook request's search on
+     * the audiobooks page (it is added when its audiobook arrives).
      */
     public static function request(NovelRequest $request, User $viewer, bool $admin, array $requesters = [], ?array $followers = null, ?array $categories = null): array
     {
@@ -203,11 +231,17 @@ class RequestPresenter
             'also_wanted_by' => count($joined),
             'mine' => $isRequester ? 'requester' : ($isFollower ? 'follower' : null),
             'followers' => $admin ? $joined : null,
-            // An uploaded book is matched on its own page (admin).
-            'review_url' => $admin && $request->isUpload() ? Presenter::url(route('books.review', $request->id, false)) : null,
+            // An uploaded book is matched on its own page; an audiobook
+            // request is looked for on the audiobooks page (admin).
+            'review_url' => match (true) {
+                $admin && $request->isUpload() => Presenter::url(route('books.review', $request->id, false)),
+                $admin && $request->isAudiobook() && $pending => Presenter::url(route('audiobooks.manage', ['request' => $request->id], false)),
+                default => null,
+            },
             // A book asked for by title: no ePub yet (the owner finds and uploads one).
             'wanted' => $request->isWanted(),
             'requested_categories' => $categories[(int) $request->id] ?? [],
+            'audiobook_id' => $request->audiobook_id !== null ? (int) $request->audiobook_id : null,
         ];
     }
 

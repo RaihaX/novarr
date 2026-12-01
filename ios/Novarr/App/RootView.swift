@@ -71,9 +71,13 @@ struct RootView: View {
                 selection = .home
                 homePath = NavigationPath()
                 switch route {
-                case .requests(let section, let novelId):
+                case .requests(let section, let novelId, let audiobookId):
                     homePath.append(RequestsRoute(section: section))
-                    if let novelId { homePath.append(NovelRoute(id: novelId, summary: nil)) }
+                    if let audiobookId {
+                        homePath.append(PlayerRoute(id: audiobookId))
+                    } else if let novelId {
+                        homePath.append(NovelRoute(id: novelId, summary: nil))
+                    }
                 case .series(let id):
                     homePath.append(NovelRoute(id: id, summary: nil))
                 case .home:

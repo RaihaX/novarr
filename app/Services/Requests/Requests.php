@@ -2,6 +2,8 @@
 
 namespace App\Services\Requests;
 
+use App\Audiobook;
+use App\Audiobooks\AudiobookLibrary;
 use App\Jobs\FindRequestCandidates;
 use App\Jobs\RankRequestCandidates;
 use App\Novel;
@@ -35,6 +37,14 @@ use Illuminate\Support\Facades\Log;
  * Approving adds the series through AddSeries (as POST /api/v1/novels
  * does), then starts the chapter check (NovelCheck) so chapters download.
  *
+ * An audiobook (format audiobook on a book result, or medium audiobook by
+ * title) is its own request of medium audiobook (NovelRequest::
+ * MEDIUM_AUDIOBOOK), alongside any request for the book: it is refused
+ * in_library when the library has that audiobook (audiobookInLibrary()),
+ * goes on the downloads' wanted list, and is approved and made available in
+ * one step when its audiobook arrives (audiobookArrived()) or the owner
+ * approves it with an audiobook of the library (audiobook_id).
+ *
  * "Me too": asking for a work (same normalised title + medium) that someone
  * ELSE has already asked for — pending, or approved and not yet available —
  * makes the caller a follower of that request instead of a second request
@@ -53,6 +63,14 @@ class Requests
     public const BROWSE_EXPIRED = 'This list has changed. Reload it and try again.';
 
     public const BUSY = 'Another request is being made right now. Try again in a moment.';
+
+    /** The `format` of POST /api/v1/requests: the book itself (the default) or its audiobook. */
+    public const FORMAT_EBOOK = 'ebook';
+    public const FORMAT_AUDIOBOOK = 'audiobook';
+    public const FORMATS = [self::FORMAT_EBOOK, self::FORMAT_AUDIOBOOK];
+
+    /** Set while audiobookArrived() runs: a save it causes never fulfils again (no recursion). */
+    private static bool $fulfilling = false;
 
     /** The admin's "N pending" nav badge (pendingCount()); forgotten on every change. */
     public const PENDING_COUNT_CACHE = 'requests_pending_count';
@@ -106,14 +124,49 @@ class Requests
     }
 
     /**
+     * Can readers ask for audiobooks here (`audiobook_requests` of the API)?
+     * Whenever requests are on: audiobooks have no switch of their own (the
+     * Audiobooks pages always exist, and an audiobook can always arrive by
+     * a drop-in to its inbox, even without Prowlarr).
+     */
+    public static function audiobookRequestsEnabled(): bool
+    {
+        return (bool) config('novarr.requests.enabled', true);
+    }
+
+    /**
+     * The medium a request is made in: $medium for the book itself; for its
+     * audiobook (FORMAT_AUDIOBOOK) the audiobook medium, which only a book
+     * has.
+     *
+     * @throws RequestRefused 422 format_not_available (not a book), 422 audiobooks_unavailable
+     */
+    public static function mediumFor(string $medium, string $format): string
+    {
+        if ($medium === NovelRequest::MEDIUM_AUDIOBOOK) {
+            $format = self::FORMAT_AUDIOBOOK;
+        } elseif ($format !== self::FORMAT_AUDIOBOOK) {
+            return $medium;
+        } elseif ($medium !== Novel::MEDIUM_BOOK) {
+            throw new RequestRefused(422, 'Only a book can be asked for as an audiobook.', 'format_not_available');
+        }
+        if (!static::audiobookRequestsEnabled()) {
+            throw new RequestRefused(422, 'Audiobooks cannot be requested on this server.', 'audiobooks_unavailable');
+        }
+
+        return NovelRequest::MEDIUM_AUDIOBOOK;
+    }
+
+    /**
      * A request for one result of the caller's search (or, for a work
-     * someone else asked for, joining theirs).
+     * someone else asked for, joining theirs). $format audiobook: the
+     * audiobook of a book result (mediumFor()).
      *
      * @return array{request: NovelRequest, joined: bool}
      *
      * @throws RequestRefused
      */
-    public function createFromSearch(User $user, string $searchId, string $key, ?string $note): array
+    public function createFromSearch(User $user, string $searchId, string $key, ?string $note, string $format = self::FORMAT_EBOOK): array
     {
         $search = $this->searches->find($searchId);
         if ($search === null) {
@@ -140,7 +193,7 @@ class Requests
             throw new RequestRefused(422, 'That result is not part of this search.', 'unknown_result');
         }
 
-        return $this->create($user, $this->fieldsFromGroup((string) $search['medium'], $group, $note));
+        return $this->create($user, $this->fieldsFromGroup(static::mediumFor((string) $search['medium'], $format), $group, $note));
     }
 
     /**
@@ -152,10 +205,11 @@ class Requests
      *
      * @return array{request: NovelRequest, joined: bool}
      *
-     * @throws RequestRefused 410 browse_expired, 503 busy, or as create()
+     * @throws RequestRefused 410 browse_expired, 503 busy, 422 format_not_available, or as create()
      */
-    public function createFromBrowse(User $user, string $medium, string $list, int $page, string $key, ?string $note): array
+    public function createFromBrowse(User $user, string $medium, string $list, int $page, string $key, ?string $note, string $format = self::FORMAT_EBOOK): array
     {
+        $requested = static::mediumFor($medium, $format);
         try {
             $group = app(RequestBrowse::class)->find($medium, $list, $page, $key);
         } catch (LockTimeoutException) {
@@ -165,7 +219,7 @@ class Requests
             throw new RequestRefused(410, self::BROWSE_EXPIRED, 'browse_expired');
         }
 
-        return $this->create($user, $this->fieldsFromGroup($medium, $group, $note) + [
+        return $this->create($user, $this->fieldsFromGroup($requested, $group, $note) + [
             'from_browse' => true,
             'alt_titles' => array_values(array_filter((array) ($group['alt_titles'] ?? []), 'is_string')),
         ]);
@@ -221,16 +275,17 @@ class Requests
 
     /**
      * A request for something no search found: plain text for the owner (or,
-     * for a work someone else asked for, joining theirs).
+     * for a work someone else asked for, joining theirs). Medium audiobook,
+     * or book with $format audiobook: an audiobook request.
      *
      * @return array{request: NovelRequest, joined: bool}
      *
      * @throws RequestRefused
      */
-    public function createFreeText(User $user, string $title, string $medium, ?string $link, ?string $note): array
+    public function createFreeText(User $user, string $title, string $medium, ?string $link, ?string $note, string $format = self::FORMAT_EBOOK): array
     {
         return $this->create($user, [
-            'medium' => $medium,
+            'medium' => static::mediumFor($medium, $format),
             'title' => $title,
             'author' => null,
             'cover_url' => null,
@@ -331,7 +386,9 @@ class Requests
                 // Approving adds the series at once, but until a chapter is
                 // downloaded the request is the useful thing to join.
                 $downloading = $open->contains(fn(NovelRequest $r) => $r->displayStatus() === NovelRequest::STATUS_APPROVED);
-                if (!$downloading) {
+                if ($fields['medium'] === NovelRequest::MEDIUM_AUDIOBOOK) {
+                    $this->refuseIfAudiobookInLibrary($fields);
+                } elseif (!$downloading) {
                     $this->refuseIfInLibrary($fields);
                 }
                 $joined = $this->joinIfRequested($user, $open);
@@ -375,8 +432,8 @@ class Requests
         static::forgetPendingCount();
         $this->notify(fn() => $this->notifier->created($request), $request);
 
-        if (!empty($fields['from_browse']) && !in_array($request->medium, [Novel::MEDIUM_BOOK, Novel::MEDIUM_COMIC], true)) {
-            // (A book has one source, the catalogue: nothing more to find.)
+        if (!empty($fields['from_browse']) && !in_array($request->medium, [Novel::MEDIUM_BOOK, Novel::MEDIUM_COMIC, NovelRequest::MEDIUM_AUDIOBOOK], true)) {
+            // (A book, or its audiobook, has one source, the catalogue: nothing more to find.)
             // One candidate so far: the other sources first, then the ranking.
             $this->queueFindCandidates($request, (array) ($fields['alt_titles'] ?? []));
         } elseif ($request->medium === Novel::MEDIUM_MANGA && $request->candidateList() !== []) {
@@ -393,19 +450,97 @@ class Requests
     /** @throws RequestRefused 409 in_library */
     private function refuseIfInLibrary(array $fields): void
     {
-        $library = $this->discover->libraryIndex();
-        $match = null;
-        foreach ($fields['candidates'] as $candidate) {
-            $match = $this->discover->libraryMatch(['name' => $candidate['title'], 'url' => $candidate['url']], $library, $fields['medium']);
-            if ($match !== null) {
-                break;
-            }
-        }
-        $match ??= app(DuplicateSeries::class)->match($library, $fields['medium'], [$fields['title']]);
+        $match = $this->libraryMatch($fields, (string) $fields['medium']);
 
         if ($match !== null) {
             $novel = Novel::find($match['id']);
             throw new RequestRefused(409, $novel !== null ? DuplicateSeries::message($novel) : 'This series is already in the library.', 'in_library', ['novel_id' => (int) $match['id']]);
+        }
+    }
+
+    /**
+     * The library series a request's work is, in $medium: one of its
+     * candidates (same source page, else same title), else its title
+     * (DuplicateSeries); null when the library does not have it.
+     *
+     * @return ?array{id: int, by: string}
+     */
+    private function libraryMatch(array $fields, string $medium): ?array
+    {
+        $library = $this->discover->libraryIndex();
+        foreach ((array) ($fields['candidates'] ?? []) as $candidate) {
+            $match = $this->discover->libraryMatch(['name' => $candidate['title'], 'url' => $candidate['url']], $library, $medium);
+            if ($match !== null) {
+                return $match;
+            }
+        }
+
+        return app(DuplicateSeries::class)->match($library, $medium, [(string) $fields['title']]);
+    }
+
+    /**
+     * The book of the library an audiobook request's title is (the matching
+     * a book request uses), or null: its wanted row and its audiobook are
+     * linked to that book (App\Downloads\WantedList).
+     */
+    public function libraryBookFor(NovelRequest $request): ?int
+    {
+        $match = $this->libraryMatch(['title' => (string) $request->title, 'candidates' => $request->candidateList()], Novel::MEDIUM_BOOK);
+
+        return $match !== null ? (int) $match['id'] : null;
+    }
+
+    /**
+     * Every audiobook of the library (not removed) by normalised title
+     * (Discover::normalizeName()): its own title and, when it is matched,
+     * its book's name; the oldest audiobook first. One statement.
+     *
+     * @return array<string, int>  normalised title => audiobook id
+     */
+    public static function audiobookIndex(): array
+    {
+        $index = [];
+        $rows = Audiobook::query()
+            ->leftJoin('novels', 'novels.id', '=', 'audiobooks.novel_id')
+            ->orderBy('audiobooks.id')
+            ->get(['audiobooks.id', 'audiobooks.title', 'novels.name as novel_name']);
+        foreach ($rows as $row) {
+            foreach ([(string) $row->title, (string) $row->novel_name] as $title) {
+                $key = Discover::normalizeName($title);
+                if ($key !== '' && !isset($index[$key])) {
+                    $index[$key] = (int) $row->id;
+                }
+            }
+        }
+
+        return $index;
+    }
+
+    /**
+     * The audiobook of the library an audiobook request's work already is,
+     * or null: one of the same normalised title (its own, or its book's
+     * name), else the audiobook of the library book that matches the title
+     * (as a book request is matched).
+     */
+    public function audiobookInLibrary(array $fields): ?Audiobook
+    {
+        $id = static::audiobookIndex()[Discover::normalizeName((string) $fields['title'])] ?? null;
+        if ($id === null && ($book = $this->libraryMatch($fields, Novel::MEDIUM_BOOK)) !== null) {
+            $id = AudiobookLibrary::novelMap()[(int) $book['id']]['id'] ?? null;
+        }
+
+        return $id !== null ? Audiobook::find($id) : null;
+    }
+
+    /** @throws RequestRefused 409 in_library {audiobook_id, novel_id} */
+    private function refuseIfAudiobookInLibrary(array $fields): void
+    {
+        $audiobook = $this->audiobookInLibrary($fields);
+        if ($audiobook !== null) {
+            throw new RequestRefused(409, "The audiobook of \u{201C}{$fields['title']}\u{201D} is already in the library.", 'in_library', [
+                'audiobook_id' => (int) $audiobook->id,
+                'novel_id' => $audiobook->novel_id !== null ? (int) $audiobook->novel_id : null,
+            ]);
         }
     }
 
@@ -427,6 +562,12 @@ class Requests
         }
 
         $available = $open->first(fn(NovelRequest $r) => $r->displayStatus() === NovelRequest::STATUS_AVAILABLE);
+        if ($available !== null && $available->isAudiobook()) {
+            throw new RequestRefused(409, "The audiobook of \u{201C}{$available->title}\u{201D} is already in the library.", 'in_library', [
+                'audiobook_id' => $available->audiobook_id !== null ? (int) $available->audiobook_id : null,
+                'novel_id' => $available->novel_id !== null ? (int) $available->novel_id : null,
+            ]);
+        }
         if ($available !== null) {
             $novel = $available->novel_id !== null ? Novel::find($available->novel_id) : null;
             throw new RequestRefused(409, $novel !== null ? DuplicateSeries::message($novel) : 'This series is already in the library.', 'in_library', ['novel_id' => $available->novel_id !== null ? (int) $available->novel_id : null]);
@@ -505,9 +646,12 @@ class Requests
     /**
      * Approve a pending request: add the series and start downloading.
      * $data: candidate (index into the shortlist), force, url + title (an
-     * admin-supplied source), novel_id (a series the admin added).
+     * admin-supplied source), novel_id (a series the admin added). An
+     * audiobook request only takes audiobook_id (an audiobook of the
+     * library: it is fulfilled with it, audiobookArrived()); novel is then
+     * its book, or null for a standalone audiobook.
      *
-     * @return array{request: NovelRequest, novel: Novel, created: bool}
+     * @return array{request: NovelRequest, novel: ?Novel, created: bool}
      *
      * @throws RequestRefused
      */
@@ -515,6 +659,29 @@ class Requests
     {
         if (!$request->isPending()) {
             throw new RequestRefused(409, 'Only a pending request can be approved.', 'not_pending', ['status' => $request->displayStatus()]);
+        }
+
+        // An audiobook arrives by itself (a download, the audiobooks inbox, a
+        // reader's upload) and fulfils its request; the owner may also point
+        // it at an audiobook already in the library.
+        if ($request->isAudiobook()) {
+            if (!isset($data['audiobook_id'])) {
+                throw new RequestRefused(422, 'A requested audiobook is added when it is downloaded or dropped into the audiobooks inbox, or approve it with an audiobook already in the library.', 'audiobook_inbox', [
+                    'manage_url' => route('audiobooks.manage', ['request' => $request->id], false),
+                ]);
+            }
+            $audiobook = Audiobook::find((int) $data['audiobook_id']);
+            if ($audiobook === null) {
+                throw new RequestRefused(422, 'That audiobook is not in the library.', 'unknown_audiobook');
+            }
+            $this->audiobookArrived($audiobook, (int) $request->id, $admin);
+            $fresh = $request->fresh() ?? $request;
+            if ($fresh->isPending()) {
+                // audiobookArrived() logged why (it never throws).
+                throw new RequestRefused(503, 'The request could not be approved right now. Try again in a moment.', 'busy');
+            }
+
+            return ['request' => $fresh, 'novel' => $fresh->novel_id !== null ? Novel::find($fresh->novel_id) : null, 'created' => false];
         }
 
         // An uploaded book is added from its file, on its review page (App\Books\BookUploads).
@@ -622,6 +789,10 @@ class Requests
             'decline_reason' => static::clean($reason),
         ])->save();
         static::forgetPendingCount();
+        // A declined audiobook request is no longer looked for.
+        if ($request->isAudiobook()) {
+            \App\Downloads\WantedList::dropRequest($request);
+        }
         // A declined upload's parked file is not kept.
         if ($request->isUpload()) {
             \App\Books\BookUploads::discard($request);
@@ -740,13 +911,16 @@ class Requests
 
     /**
      * Approved requests whose series has a downloaded chapter become
-     * available (once): available_at is set and the requester told.
+     * available (once): available_at is set and the requester told. Not an
+     * audiobook request: it is available the moment it is approved
+     * (audiobookArrived()), whatever its book's chapters.
      * Returns how many became available.
      */
     public function markAvailable(): int
     {
         $count = 0;
         $candidates = NovelRequest::where('status', NovelRequest::STATUS_APPROVED)
+            ->where('medium', '!=', NovelRequest::MEDIUM_AUDIOBOOK)
             ->whereNull('available_at')
             ->whereNotNull('novel_id')
             ->whereExists(fn($q) => $q->selectRaw('1')->from('novel_chapters')
@@ -770,18 +944,116 @@ class Requests
     }
 
     /**
+     * An audiobook is here (imported from the inbox, a grab, a reader's
+     * upload the owner approved, a new match to a book, or the owner's
+     * approve with audiobook_id): every PENDING audiobook request it answers
+     * is approved and available in one step — the one $requestId names (its
+     * grab's, the owner's choice), those of the same normalised title as
+     * the audiobook's own or its book's name, and those whose wanted row is
+     * bound to its book. Each gets audiobook_id, novel_id (its book, or
+     * null), decided_by ($decider, else the owner, as ComicImporter does),
+     * available_at now; its wanted row goes; its readers hear ONE "ready to
+     * listen" (no "approved" first). An approved request of this audiobook
+     * whose book is new gets the book's id (and its readers' categories).
+     *
+     * Idempotent (only pending requests move, one update each) and never
+     * throws: a failure is logged. Not re-entered while it runs (a save it
+     * causes, Audiobook's saved hook, does nothing); a removed audiobook
+     * fulfils nothing. Returns how many requests it fulfilled.
+     */
+    public function audiobookArrived(Audiobook $audiobook, ?int $requestId = null, ?User $decider = null): int
+    {
+        if (self::$fulfilling || !$audiobook->exists || $audiobook->trashed()) {
+            return 0;
+        }
+        self::$fulfilling = true;
+        try {
+            return $this->fulfilAudiobookRequests($audiobook, $requestId, $decider);
+        } catch (\Throwable $e) {
+            Log::warning("Audiobook {$audiobook->id}: its requests were not fulfilled: " . $e->getMessage());
+
+            return 0;
+        } finally {
+            self::$fulfilling = false;
+        }
+    }
+
+    private function fulfilAudiobookRequests(Audiobook $audiobook, ?int $requestId, ?User $decider): int
+    {
+        $book = $audiobook->novel_id !== null ? Novel::find($audiobook->novel_id) : null;
+        $titles = array_values(array_unique(array_filter([
+            Discover::normalizeName((string) $audiobook->title),
+            $book !== null ? Discover::normalizeName((string) $book->name) : '',
+        ])));
+        $bound = $book !== null
+            ? \App\DownloadWanted::where('kind', \App\DownloadGrab::KIND_AUDIOBOOK)->where('novel_id', $book->id)->whereNotNull('novel_request_id')->pluck('novel_request_id')->all()
+            : [];
+        $ids = array_values(array_filter(array_map('intval', array_merge([$requestId], $bound))));
+
+        // Already fulfilled by this audiobook, now matched to a book: the book too.
+        if ($book !== null) {
+            foreach (NovelRequest::where('medium', NovelRequest::MEDIUM_AUDIOBOOK)->where('audiobook_id', $audiobook->id)
+                ->where('status', NovelRequest::STATUS_APPROVED)->whereNull('novel_id')->get() as $done) {
+                if (NovelRequest::whereKey($done->id)->whereNull('novel_id')->update(['novel_id' => (int) $book->id]) === 1) {
+                    $this->applyCategories($done);
+                }
+            }
+        }
+
+        $pending = NovelRequest::where('medium', NovelRequest::MEDIUM_AUDIOBOOK)
+            ->where('status', NovelRequest::STATUS_PENDING)
+            ->where(fn($q) => $q->whereIn('normalized_title', $titles ?: [''])->orWhereIn('id', $ids ?: [0]))
+            ->orderBy('id')
+            ->get();
+        if ($pending->isEmpty()) {
+            return 0;
+        }
+
+        $decider ??= User::find(\App\Support\CurrentReader::ownerId());
+        $count = 0;
+        foreach ($pending as $request) {
+            // Only the run that moves it tells anyone.
+            $updated = NovelRequest::whereKey($request->id)->where('status', NovelRequest::STATUS_PENDING)->update([
+                'status' => NovelRequest::STATUS_APPROVED,
+                'audiobook_id' => (int) $audiobook->id,
+                'novel_id' => $book?->id,
+                'decided_by' => $decider?->id,
+                'decided_at' => now(),
+                'decline_reason' => null,
+                'available_at' => now(),
+            ]);
+            if ($updated !== 1) {
+                continue;
+            }
+            $count++;
+            \App\Downloads\WantedList::dropRequest($request);
+            static::forgetPendingCount();
+            Log::info("Request {$request->id}: its audiobook arrived (#{$audiobook->id}); approved and available");
+            $this->becameAvailable($request);
+        }
+
+        return $count;
+    }
+
+    /** The categories its readers chose, for a request whose series is known now. */
+    private function applyCategories(NovelRequest $request): void
+    {
+        try {
+            RequestCategories::apply($request->fresh() ?? $request);
+        } catch (\Throwable $e) {
+            Log::warning("Request {$request->id}: the chosen categories were not applied: " . $e->getMessage());
+        }
+    }
+
+    /**
      * Once, as a request becomes available (markAvailable(),
-     * markAvailableNow()): the series goes into the categories its readers
+     * markAvailableNow(), audiobookArrived()): the series goes into the categories its readers
      * chose (RequestCategories), then they are told.
      */
     private function becameAvailable(NovelRequest $request): void
     {
         $fresh = $request->fresh() ?? $request;
-        try {
-            RequestCategories::apply($fresh);
-        } catch (\Throwable $e) {
-            Log::warning("Request {$request->id}: the chosen categories were not applied: " . $e->getMessage());
-        }
+        $this->applyCategories($fresh);
         $this->notify(fn() => $this->notifier->available($fresh), $request);
     }
 

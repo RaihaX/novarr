@@ -8,8 +8,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * Something Novarr looks for by itself (App\Downloads\WantedList): a
  * reader's wanted book (kind ebook, novel_request_id), a wanted comic (kind
- * comic, novel_request_id), a book's audiobook (kind audiobook, novel_id) or
- * a comic series' missing issues (kind comic, novel_id, no request:
+ * comic, novel_request_id), a book's audiobook (kind audiobook, novel_id),
+ * a reader's audiobook request (kind audiobook, novel_request_id, and
+ * novel_id too when a library book matches its title: isAudiobookRequest())
+ * or a comic series' missing issues (kind comic, novel_id, no request:
  * App\Downloads\ComicIssueFinder). See the migration for the columns.
  */
 class DownloadWanted extends Model
@@ -55,6 +57,18 @@ class DownloadWanted extends Model
         return $this->kind === DownloadGrab::KIND_COMIC && $this->novel_id && !$this->novel_request_id;
     }
 
+    /** A reader's audiobook request (kind audiobook, bound to the request; maybe to a book too). */
+    public function isAudiobookRequest(): bool
+    {
+        return $this->kind === DownloadGrab::KIND_AUDIOBOOK && $this->novel_request_id;
+    }
+
+    /** A book's own audiobook (kind audiobook, no request). */
+    private function isBookAudiobook(): bool
+    {
+        return $this->kind === DownloadGrab::KIND_AUDIOBOOK && !$this->novel_request_id;
+    }
+
     /** The book's (or the request's) title; a series' name for its missing issues. */
     public function title(): string
     {
@@ -62,17 +76,24 @@ class DownloadWanted extends Model
             return $this->novel ? $this->novel->name . ' (missing issues)' : '(gone)';
         }
 
-        return (string) ($this->kind === DownloadGrab::KIND_AUDIOBOOK ? $this->novel?->name : $this->request?->title) ?: '(gone)';
+        return (string) ($this->isBookAudiobook() ? $this->novel?->name : $this->request?->title) ?: '(gone)';
     }
 
     public function author(): ?string
     {
-        return $this->kind === DownloadGrab::KIND_AUDIOBOOK || $this->isSeriesIssues() ? $this->novel?->author : $this->request?->author;
+        return $this->isBookAudiobook() || $this->isSeriesIssues() ? $this->novel?->author : $this->request?->author;
     }
 
-    /** Where its interactive search is: the wanted book's page, the book's page, the series' "Find more issues". */
+    /**
+     * Where its interactive search is: the wanted book's page, the book's
+     * page, the series' "Find more issues", an audiobook request's search on
+     * the audiobooks page (?request=).
+     */
     public function pageUrl(): ?string
     {
+        if ($this->isAudiobookRequest()) {
+            return route('audiobooks.manage', ['request' => $this->novel_request_id]) . '#audiobookSearch';
+        }
         if ($this->kind === DownloadGrab::KIND_AUDIOBOOK) {
             return $this->novel_id ? route('novels.show', $this->novel_id) . '#findAudiobook' : null;
         }
@@ -96,9 +117,13 @@ class DownloadWanted extends Model
 
         return DownloadGrab::query()
             ->whereIn('status', [...DownloadGrab::ACTIVE, DownloadGrab::STATUS_COMPLETED])
-            ->when($this->kind === DownloadGrab::KIND_AUDIOBOOK,
-                fn($q) => $q->where('kind', DownloadGrab::KIND_AUDIOBOOK)->where('novel_id', $this->novel_id),
-                fn($q) => $q->where('kind', $this->kind === DownloadGrab::KIND_COMIC ? DownloadGrab::KIND_COMIC : DownloadGrab::KIND_EBOOK)->where('novel_request_id', $this->novel_request_id))
+            // An audiobook request's grabs: for the request, or for its book.
+            ->when($this->isAudiobookRequest(),
+                fn($q) => $q->where('kind', DownloadGrab::KIND_AUDIOBOOK)->where(fn($w) => $w->where('novel_request_id', $this->novel_request_id)
+                    ->when($this->novel_id, fn($or) => $or->orWhere('novel_id', $this->novel_id))),
+                fn($q) => $q->when($this->kind === DownloadGrab::KIND_AUDIOBOOK,
+                    fn($q) => $q->where('kind', DownloadGrab::KIND_AUDIOBOOK)->where('novel_id', $this->novel_id),
+                    fn($q) => $q->where('kind', $this->kind === DownloadGrab::KIND_COMIC ? DownloadGrab::KIND_COMIC : DownloadGrab::KIND_EBOOK)->where('novel_request_id', $this->novel_request_id)))
             ->orderByDesc('id')
             ->first();
     }

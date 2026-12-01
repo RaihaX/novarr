@@ -49,6 +49,30 @@ struct ResultRequested: Codable, Hashable, Sendable {
     }
 }
 
+/// `results[].audiobook` (medium book only): the audiobook's own state, with
+/// the same meaning as the result's `in_library` / `requested`. Absent on
+/// other media and on servers without audiobook requests.
+struct ResultAudiobook: Codable, Hashable, Sendable {
+    var inLibrary: Bool
+    var audiobookId: Int?
+    var requested: ResultRequested?
+
+    enum CodingKeys: String, CodingKey { case inLibrary, audiobookId, requested }
+
+    init(inLibrary: Bool = false, audiobookId: Int? = nil, requested: ResultRequested? = nil) {
+        self.inLibrary = inLibrary
+        self.audiobookId = audiobookId
+        self.requested = requested
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        inLibrary = c.lenientBool(.inLibrary) ?? false
+        audiobookId = c.lenientInt(.audiobookId)
+        requested = try? c.decodeIfPresent(ResultRequested.self, forKey: .requested)
+    }
+}
+
 /// One series a search (or a Discover shelf) found, grouped across sources.
 /// `key` is what a request from it sends.
 struct SearchResult: Codable, Hashable, Sendable, Identifiable {
@@ -68,18 +92,20 @@ struct SearchResult: Codable, Hashable, Sendable, Identifiable {
     var inCategories: [Int]
     /// The categories the reader chose on their open request for it.
     var requestedCategories: [Int]
+    /// A book's audiobook state; nil when the server didn't send one.
+    var audiobook: ResultAudiobook?
 
     var id: String { key }
 
     enum CodingKeys: String, CodingKey {
         case key, title, author, coverUrl, description, medium, sources, inLibrary, novelId, requested
-        case series, seriesIndex, inCategories, requestedCategories
+        case series, seriesIndex, inCategories, requestedCategories, audiobook
     }
 
     init(key: String, title: String = "", author: String? = nil, coverUrl: URL? = nil, description: String? = nil,
          medium: String = Medium.novel, sources: [ResultSource] = [], inLibrary: Bool = false, novelId: Int? = nil,
          requested: ResultRequested? = nil, series: String? = nil, seriesIndex: String? = nil,
-         inCategories: [Int] = [], requestedCategories: [Int] = []) {
+         inCategories: [Int] = [], requestedCategories: [Int] = [], audiobook: ResultAudiobook? = nil) {
         self.key = key
         self.title = title
         self.author = author
@@ -94,6 +120,7 @@ struct SearchResult: Codable, Hashable, Sendable, Identifiable {
         self.seriesIndex = seriesIndex
         self.inCategories = inCategories
         self.requestedCategories = requestedCategories
+        self.audiobook = audiobook
     }
 
     init(from decoder: Decoder) throws {
@@ -115,6 +142,7 @@ struct SearchResult: Codable, Hashable, Sendable, Identifiable {
         seriesIndex = c.lenientString(.seriesIndex)
         inCategories = c.lossyArray(Int.self, .inCategories)
         requestedCategories = c.lossyArray(Int.self, .requestedCategories)
+        audiobook = try? c.decodeIfPresent(ResultAudiobook.self, forKey: .audiobook)
     }
 
     var seriesLabel: String? { SeriesLabel.make(series: series, index: seriesIndex) }
@@ -151,11 +179,13 @@ struct BrowsePage: Codable, Hashable, Sendable {
     var page: Int
     var hasMore: Bool
     var results: [SearchResult]
+    /// The reader may ask for a book's audiobook (false: absent, older server, or audiobooks off).
+    var audiobookRequests: Bool
 
-    enum CodingKeys: String, CodingKey { case medium, lists, list, sourceName, page, hasMore, results }
+    enum CodingKeys: String, CodingKey { case medium, lists, list, sourceName, page, hasMore, results, audiobookRequests }
 
     init(medium: String = Medium.manga, lists: [BrowseList] = [], list: String? = nil, sourceName: String? = nil,
-         page: Int = 1, hasMore: Bool = false, results: [SearchResult] = []) {
+         page: Int = 1, hasMore: Bool = false, results: [SearchResult] = [], audiobookRequests: Bool = false) {
         self.medium = medium
         self.lists = lists
         self.list = list
@@ -163,6 +193,7 @@ struct BrowsePage: Codable, Hashable, Sendable {
         self.page = page
         self.hasMore = hasMore
         self.results = results
+        self.audiobookRequests = audiobookRequests
     }
 
     init(from decoder: Decoder) throws {
@@ -174,6 +205,7 @@ struct BrowsePage: Codable, Hashable, Sendable {
         page = c.lenientInt(.page) ?? 1
         hasMore = c.lenientBool(.hasMore) ?? false
         results = c.lossyArray(SearchResult.self, .results)
+        audiobookRequests = c.lenientBool(.audiobookRequests) ?? false
     }
 }
 
@@ -202,11 +234,15 @@ struct RequestSearch: Codable, Hashable, Sendable, Identifiable {
     var medium: String
     var results: [SearchResult]
     var skippedSources: [SkippedSource]
+    /// The reader may ask for a book's audiobook. The server sends it beside
+    /// `search` (`SearchEnvelope` copies it in); read inside too, leniently.
+    var audiobookRequests: Bool
 
-    enum CodingKeys: String, CodingKey { case id, status, message, query, medium, results, skippedSources }
+    enum CodingKeys: String, CodingKey { case id, status, message, query, medium, results, skippedSources, audiobookRequests }
 
     init(id: String, status: String = "running", message: String? = nil, query: String = "",
-         medium: String = Medium.novel, results: [SearchResult] = [], skippedSources: [SkippedSource] = []) {
+         medium: String = Medium.novel, results: [SearchResult] = [], skippedSources: [SkippedSource] = [],
+         audiobookRequests: Bool = false) {
         self.id = id
         self.status = status
         self.message = message
@@ -214,6 +250,7 @@ struct RequestSearch: Codable, Hashable, Sendable, Identifiable {
         self.medium = medium
         self.results = results
         self.skippedSources = skippedSources
+        self.audiobookRequests = audiobookRequests
     }
 
     init(from decoder: Decoder) throws {
@@ -228,6 +265,7 @@ struct RequestSearch: Codable, Hashable, Sendable, Identifiable {
         medium = c.lenientString(.medium) ?? Medium.novel
         results = c.lossyArray(SearchResult.self, .results)
         skippedSources = c.lossyArray(SkippedSource.self, .skippedSources)
+        audiobookRequests = c.lenientBool(.audiobookRequests) ?? false
     }
 
     var isRunning: Bool { status == "running" }
@@ -237,6 +275,15 @@ struct RequestSearch: Codable, Hashable, Sendable, Identifiable {
 
 struct SearchEnvelope: Decodable, Sendable {
     var search: RequestSearch
+
+    enum CodingKeys: String, CodingKey { case search, audiobookRequests }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        search = try c.decode(RequestSearch.self, forKey: .search)
+        // Top-level `audiobook_requests` (beside `search`) wins when sent.
+        if let flag = c.lenientBool(.audiobookRequests) { search.audiobookRequests = flag }
+    }
 }
 
 struct Requester: Codable, Hashable, Sendable {
@@ -361,11 +408,13 @@ struct ReaderRequest: Codable, Hashable, Sendable, Identifiable {
     /// A book asked for by title: no ePub yet, the owner finds one.
     var wanted: Bool
     var requestedCategories: [Int]
+    /// The audiobook to open once it is available (an audiobook request).
+    var audiobookId: Int?
 
     enum CodingKeys: String, CodingKey {
         case id, title, author, coverUrl, description, medium, note, link, status, declineReason, requestedBy
         case novelId, createdAt, decidedAt, availableAt, candidates, candidatesRankedAt, canDecide, canCancel
-        case alsoWantedBy, mine, followers, wanted, requestedCategories
+        case alsoWantedBy, mine, followers, wanted, requestedCategories, audiobookId
     }
 
     init(id: Int, title: String = "", author: String? = nil, coverUrl: URL? = nil, description: String? = nil,
@@ -373,7 +422,8 @@ struct ReaderRequest: Codable, Hashable, Sendable, Identifiable {
          declineReason: String? = nil, requestedBy: Requester? = nil, novelId: Int? = nil, createdAt: String? = nil,
          decidedAt: String? = nil, availableAt: String? = nil, candidates: [RequestCandidate] = [],
          candidatesRankedAt: String? = nil, canDecide: Bool = false, canCancel: Bool? = nil, alsoWantedBy: Int = 0,
-         mine: String? = nil, followers: [Requester] = [], wanted: Bool = false, requestedCategories: [Int] = []) {
+         mine: String? = nil, followers: [Requester] = [], wanted: Bool = false, requestedCategories: [Int] = [],
+         audiobookId: Int? = nil) {
         self.id = id
         self.title = title
         self.author = author
@@ -398,6 +448,7 @@ struct ReaderRequest: Codable, Hashable, Sendable, Identifiable {
         self.followers = followers
         self.wanted = wanted
         self.requestedCategories = requestedCategories
+        self.audiobookId = audiobookId
     }
 
     init(from decoder: Decoder) throws {
@@ -429,9 +480,12 @@ struct ReaderRequest: Codable, Hashable, Sendable, Identifiable {
         followers = c.lossyArray(Requester.self, .followers)
         wanted = c.lenientBool(.wanted) ?? false
         requestedCategories = c.lossyArray(Int.self, .requestedCategories)
+        audiobookId = c.lenientInt(.audiobookId)
     }
 
     var isManga: Bool { medium == Medium.manga }
+    /// A request for a book's audiobook (medium `audiobook`).
+    var isAudiobook: Bool { medium.trimmingCharacters(in: .whitespaces).lowercased() == Requests.audiobookMedium }
     /// This account joined someone else's request ("Me too") rather than making it.
     var isFollower: Bool { mine == "follower" }
 }
@@ -467,16 +521,19 @@ struct RequestsPage: Codable, Hashable, Sendable {
     var hasMore: Bool
     var canDecide: Bool
     var pendingLimit: Int?
+    /// The reader may ask for a book's audiobook (false: absent, older server, or audiobooks off).
+    var audiobookRequests: Bool
 
-    enum CodingKeys: String, CodingKey { case requests, page, hasMore, canDecide, pendingLimit }
+    enum CodingKeys: String, CodingKey { case requests, page, hasMore, canDecide, pendingLimit, audiobookRequests }
 
     init(requests: [ReaderRequest] = [], page: Int = 1, hasMore: Bool = false, canDecide: Bool = false,
-         pendingLimit: Int? = nil) {
+         pendingLimit: Int? = nil, audiobookRequests: Bool = false) {
         self.requests = requests
         self.page = page
         self.hasMore = hasMore
         self.canDecide = canDecide
         self.pendingLimit = pendingLimit
+        self.audiobookRequests = audiobookRequests
     }
 
     init(from decoder: Decoder) throws {
@@ -486,6 +543,7 @@ struct RequestsPage: Codable, Hashable, Sendable {
         hasMore = c.lenientBool(.hasMore) ?? false
         canDecide = c.lenientBool(.canDecide) ?? false
         pendingLimit = c.lenientInt(.pendingLimit)
+        audiobookRequests = c.lenientBool(.audiobookRequests) ?? false
     }
 }
 
@@ -513,8 +571,10 @@ struct FeedItem: Codable, Hashable, Sendable, Identifiable {
     var requestId: Int?
     var novelId: Int?
     var at: String?
+    /// An audiobook request whose audiobook is here: the audiobook to open (nil on older servers).
+    var audiobookId: Int?
 
-    enum CodingKeys: String, CodingKey { case id, kind, title, body, requestId, novelId, at }
+    enum CodingKeys: String, CodingKey { case id, kind, title, body, requestId, novelId, at, audiobookId }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -528,6 +588,7 @@ struct FeedItem: Codable, Hashable, Sendable, Identifiable {
         requestId = c.lenientInt(.requestId)
         novelId = c.lenientInt(.novelId)
         at = c.lenientString(.at)
+        audiobookId = c.lenientInt(.audiobookId)
     }
 }
 

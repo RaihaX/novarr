@@ -25,8 +25,10 @@ use Illuminate\Support\Facades\Log;
  *              magnet or the file; when that fails, the link as it is.
  *
  * Targets: a reader's wanted book (NovelRequest::isWanted(), an ebook), a
- * book of the library (an audiobook for it), or none (a standalone search:
- * an ebook lands in the review queue, an audiobook is matched as usual).
+ * comic request (a comic), an audiobook request (an audiobook; with the
+ * library book its title matches too, when there is one), a book of the
+ * library (an audiobook for it), or none (a standalone search: an ebook
+ * lands in the review queue, an audiobook is matched as usual).
  */
 class Grabber
 {
@@ -43,9 +45,11 @@ class Grabber
             throw new DownloadFailed('Grab an ebook, an audiobook or a comic.');
         }
         if ($request !== null && ($kind !== self::kindForRequest($request) || !$request->isPending() || !$request->isWanted())) {
-            throw new DownloadFailed($request->medium === Novel::MEDIUM_COMIC
-                ? 'This comic request is no longer waiting.'
-                : 'This request already has its ePub, or is no longer waiting.');
+            throw new DownloadFailed(match (true) {
+                $request->isComic() => 'This comic request is no longer waiting.',
+                $request->isAudiobook() => 'This audiobook request is no longer waiting.',
+                default => 'This request already has its ePub, or is no longer waiting.',
+            });
         }
         if ($novel !== null && $kind === DownloadGrab::KIND_COMIC && !$novel->isComic()) {
             throw new DownloadFailed('Only a comic series can have more issues grabbed for it.');
@@ -116,10 +120,14 @@ class Grabber
         return $grab;
     }
 
-    /** The kind a wanted request's download is: a comic for a comic request, else an ebook. */
+    /** The kind a wanted request's download is: a comic for a comic request, an audiobook for an audiobook request, else an ebook. */
     public static function kindForRequest(NovelRequest $request): string
     {
-        return $request->medium === Novel::MEDIUM_COMIC ? DownloadGrab::KIND_COMIC : DownloadGrab::KIND_EBOOK;
+        return match ($request->medium) {
+            Novel::MEDIUM_COMIC => DownloadGrab::KIND_COMIC,
+            NovelRequest::MEDIUM_AUDIOBOOK => DownloadGrab::KIND_AUDIOBOOK,
+            default => DownloadGrab::KIND_EBOOK,
+        };
     }
 
     /**
