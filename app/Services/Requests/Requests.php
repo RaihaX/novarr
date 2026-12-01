@@ -225,7 +225,13 @@ class Requests
         ]);
     }
 
-    /** create()'s fields for a result group: the server's own hits, one per source, in search order. */
+    /**
+     * create()'s fields for a result group: the server's own hits, one per
+     * source, in search order. A book (or its audiobook) also takes the
+     * group's release_date (a full date the catalogue gave, "Y-m-d"; null
+     * otherwise): a day still ahead makes the request a pre-order
+     * (NovelRequest::isUnreleased()).
+     */
     private function fieldsFromGroup(string $medium, array $group, ?string $note): array
     {
         return [
@@ -237,11 +243,17 @@ class Requests
             'note' => $note,
             'link' => null,
             'candidates' => static::candidatesFromHits((array) ($group['hits'] ?? []), static::maxCandidates()),
+            'release_date' => in_array($medium, [Novel::MEDIUM_BOOK, NovelRequest::MEDIUM_AUDIOBOOK], true)
+                ? \App\Books\BookLookup::fullDate(isset($group['release_date']) ? (string) $group['release_date'] : null)
+                : null,
         ];
     }
 
-    /** A book's details a hit may carry (a pasted book link's, RequestSearch::askLink()), kept on its candidate when set. */
-    public const BOOK_DETAIL_FIELDS = ['isbn', 'isbn10', 'series', 'series_index', 'language', 'year'];
+    /**
+     * A book's details a hit may carry (a pasted book link's, RequestSearch::
+     * askLink(); a catalogue hit's release_date), kept on its candidate when set.
+     */
+    public const BOOK_DETAIL_FIELDS = ['isbn', 'isbn10', 'series', 'series_index', 'language', 'year', 'release_date'];
 
     /**
      * Result hits (RequestSearch::group()) → request candidates, at most
@@ -294,6 +306,54 @@ class Requests
             'link' => $link,
             'candidates' => [],
         ]);
+    }
+
+    /**
+     * A reader's "Ask for the audiobook" on a book's page (web and API,
+     * DownloadController): an audiobook request for THAT library book —
+     * title its name, author and cover its own — whose wanted row is bound
+     * to the book explicitly (NovelRequest::$wantedBookId), not matched by
+     * title. Every rule of create() applies: someone else's open request
+     * for the title is joined ("Me too"), the caller's own is refused
+     * (already_requested), the pending cap holds, and the owner hears of a
+     * new one through its "new request" notification. Made on the wanted
+     * list even while Prowlarr is not set up (as the book's own want always
+     * was), so the binding is kept.
+     *
+     * @return array{request: NovelRequest, joined: bool}
+     *
+     * @throws RequestRefused 422 not_a_book, 409 has_audiobook, or as create()
+     */
+    public function createAudiobookForBook(User $user, Novel $novel): array
+    {
+        if (!$novel->isBook()) {
+            throw new RequestRefused(422, 'Only a book can have an audiobook.', 'not_a_book');
+        }
+        if (Audiobook::where('novel_id', $novel->id)->exists()) {
+            throw new RequestRefused(409, 'This book has its audiobook already.', 'has_audiobook');
+        }
+        $novel->loadMissing('file');
+        $made = $this->create($user, [
+            'medium' => static::mediumFor(Novel::MEDIUM_BOOK, self::FORMAT_AUDIOBOOK),
+            'title' => (string) $novel->name,
+            'author' => trim((string) $novel->author) !== '' ? (string) $novel->author : null,
+            'cover_url' => $novel->coverUrl('md'),
+            'description' => null,
+            'note' => null,
+            'link' => null,
+            'candidates' => [],
+            'wanted_book_id' => (int) $novel->id,
+        ]);
+        if (!$made['joined'] && !\App\Downloads\Downloads::enabled()) {
+            // The created hook puts it on the list only when searching is set up.
+            try {
+                app(\App\Downloads\WantedList::class)->addRequest($made['request']);
+            } catch (\Throwable $e) {
+                Log::warning("Request {$made['request']->id}: not put on the wanted list: " . $e->getMessage());
+            }
+        }
+
+        return $made;
     }
 
     /**
@@ -405,7 +465,7 @@ class Requests
                     throw new RequestRefused(429, 'You have ' . $limit . ' requests waiting already. Wait for the owner to decide on one, or cancel one.', 'pending_limit', ['limit' => $limit]);
                 }
 
-                return ['joined' => false, 'request' => NovelRequest::create([
+                $request = new NovelRequest([
                     'user_id' => (int) $user->id,
                     'medium' => $fields['medium'],
                     'title' => mb_substr($fields['title'], 0, 255),
@@ -417,7 +477,13 @@ class Requests
                     'link' => $fields['link'],
                     'status' => NovelRequest::STATUS_PENDING,
                     'candidates' => $fields['candidates'],
-                ])];
+                    'release_date' => $fields['release_date'] ?? null,
+                ]);
+                // A book's "Ask for the audiobook": its wanted row is bound to that book (the created hook).
+                $request->wantedBookId = isset($fields['wanted_book_id']) ? (int) $fields['wanted_book_id'] : null;
+                $request->save();
+
+                return ['joined' => false, 'request' => $request];
             });
         } catch (LockTimeoutException) {
             throw new RequestRefused(503, self::BUSY, 'busy');
@@ -493,9 +559,11 @@ class Requests
     /**
      * Every audiobook of the library (not removed) by normalised title
      * (Discover::normalizeName()): its own title and, when it is matched,
-     * its book's name; the oldest audiobook first. One statement.
+     * its book's name; every audiobook of a title, the oldest first, each
+     * with its author (its book's, else its own: audiobookAuthor(), what
+     * audiobookFor() compares). One statement.
      *
-     * @return array<string, int>  normalised title => audiobook id
+     * @return array<string, list<array{id: int, author: ?string}>>  normalised title => audiobooks
      */
     public static function audiobookIndex(): array
     {
@@ -503,12 +571,12 @@ class Requests
         $rows = Audiobook::query()
             ->leftJoin('novels', 'novels.id', '=', 'audiobooks.novel_id')
             ->orderBy('audiobooks.id')
-            ->get(['audiobooks.id', 'audiobooks.title', 'novels.name as novel_name']);
+            ->get(['audiobooks.id', 'audiobooks.title', 'audiobooks.author', 'novels.name as novel_name', 'novels.author as novel_author']);
         foreach ($rows as $row) {
-            foreach ([(string) $row->title, (string) $row->novel_name] as $title) {
-                $key = Discover::normalizeName($title);
-                if ($key !== '' && !isset($index[$key])) {
-                    $index[$key] = (int) $row->id;
+            $entry = ['id' => (int) $row->id, 'author' => static::audiobookAuthor($row->author, $row->novel_author)];
+            foreach (array_unique([Discover::normalizeName((string) $row->title), Discover::normalizeName((string) $row->novel_name)]) as $key) {
+                if ($key !== '') {
+                    $index[$key][] = $entry;
                 }
             }
         }
@@ -517,16 +585,59 @@ class Requests
     }
 
     /**
+     * The audiobook of $index (audiobookIndex()) a work of this normalised
+     * title by $author is: the oldest of that title whose author does not
+     * contradict $author (App\Books\AuthorNames::compatible(): an unknown
+     * author on either side never does). Null when none.
+     */
+    public static function audiobookFor(array $index, string $normalizedTitle, ?string $author): ?int
+    {
+        foreach ($index[$normalizedTitle] ?? [] as $entry) {
+            if (\App\Books\AuthorNames::compatible($author, $entry['author'])) {
+                return (int) $entry['id'];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * An audiobook's author for matching: its book's when it is matched to
+     * one (the book's is the vetted one; tags often name a narrator or
+     * nothing useful), else its own (tags), as Audiobook::displayAuthor()
+     * shows it; null when neither names one.
+     */
+    public static function audiobookAuthor(?string $own, ?string $book): ?string
+    {
+        foreach ([$book, $own] as $author) {
+            if (trim((string) $author) !== '') {
+                return trim((string) $author);
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * The audiobook of the library an audiobook request's work already is,
      * or null: one of the same normalised title (its own, or its book's
      * name), else the audiobook of the library book that matches the title
-     * (as a book request is matched).
+     * (as a book request is matched). Matched by title, so the audiobook's
+     * author (its book's, else its own) must not contradict the request's
+     * (audiobookFor()): the same title by another author is another book.
      */
     public function audiobookInLibrary(array $fields): ?Audiobook
     {
-        $id = static::audiobookIndex()[Discover::normalizeName((string) $fields['title'])] ?? null;
+        $author = isset($fields['author']) ? (string) $fields['author'] : null;
+        $id = static::audiobookFor(static::audiobookIndex(), Discover::normalizeName((string) $fields['title']), $author);
         if ($id === null && ($book = $this->libraryMatch($fields, Novel::MEDIUM_BOOK)) !== null) {
             $id = AudiobookLibrary::novelMap()[(int) $book['id']]['id'] ?? null;
+            if ($id !== null) {
+                $audiobook = Audiobook::with('novel')->find($id);
+                if ($audiobook === null || !\App\Books\AuthorNames::compatible($author, static::audiobookAuthor($audiobook->author, $audiobook->novel?->author))) {
+                    $id = null;
+                }
+            }
         }
 
         return $id !== null ? Audiobook::find($id) : null;
@@ -949,8 +1060,10 @@ class Requests
      * approve with audiobook_id): every PENDING audiobook request it answers
      * is approved and available in one step — the one $requestId names (its
      * grab's, the owner's choice), those of the same normalised title as
-     * the audiobook's own or its book's name, and those whose wanted row is
-     * bound to its book. Each gets audiobook_id, novel_id (its book, or
+     * the audiobook's own or its book's name whose author does not
+     * contradict the audiobook's (App\Books\AuthorNames::compatible(): its
+     * book's author, else its own), and those whose wanted row is bound to
+     * its book (whatever their author, as $requestId's). Each gets audiobook_id, novel_id (its book, or
      * null), decided_by ($decider, else the owner, as ComicImporter does),
      * available_at now; its wanted row goes; its readers hear ONE "ready to
      * listen" (no "approved" first). An approved request of this audiobook
@@ -1000,11 +1113,18 @@ class Requests
             }
         }
 
+        // Matched by title only: the audiobook's author (its book's, else
+        // its own) must not contradict the request's. The explicit ones
+        // ($ids: its grab's or the owner's choice, bound to its book) are
+        // taken whatever the author.
+        $author = static::audiobookAuthor($audiobook->author, $book?->author);
         $pending = NovelRequest::where('medium', NovelRequest::MEDIUM_AUDIOBOOK)
             ->where('status', NovelRequest::STATUS_PENDING)
             ->where(fn($q) => $q->whereIn('normalized_title', $titles ?: [''])->orWhereIn('id', $ids ?: [0]))
             ->orderBy('id')
-            ->get();
+            ->get()
+            ->filter(fn(NovelRequest $r) => in_array((int) $r->id, $ids, true) || \App\Books\AuthorNames::compatible($r->author, $author))
+            ->values();
         if ($pending->isEmpty()) {
             return 0;
         }

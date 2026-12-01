@@ -28,6 +28,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * in one step; audiobook_id is that audiobook, novel_id its book when it is
  * matched to one (else null).
  *
+ * release_date: the day a book (or its audiobook) comes out, when the
+ * catalogue gives a full date (the search result's, or `requests:
+ * release-dates` looking the title up; release_checked_at is when). A
+ * pending request whose day is still ahead is unreleased (isUnreleased(),
+ * a pre-order): its wanted row is held until that day, not searched
+ * automatically (App\Downloads\WantedSearcher).
+ *
  * followers: readers who joined the request ("Me too",
  * App\NovelRequestFollower); they hear its decisions as the requester does.
  * Deleting a request deletes its followers (Requests::delete() and the
@@ -57,6 +64,15 @@ class NovelRequest extends Model
 
     protected $table = 'novel_requests';
 
+    /**
+     * Not a column: the library book an audiobook request made from that
+     * book's page ("Ask for the audiobook", Requests::createAudiobookForBook())
+     * is for. Set before the first save, so the created hook's wanted row is
+     * bound to THAT book rather than to a book matched by title
+     * (App\Downloads\WantedList::addRequest()).
+     */
+    public ?int $wantedBookId = null;
+
     protected $guarded = ['id'];
 
     protected $casts = [
@@ -67,6 +83,8 @@ class NovelRequest extends Model
         'requester_notified_at' => 'datetime',
         'upload_meta' => 'array',
         'audiobook_id' => 'integer',
+        'release_date' => 'date',
+        'release_checked_at' => 'datetime',
     ];
 
     protected static function booted(): void
@@ -138,6 +156,26 @@ class NovelRequest extends Model
     public function isPending(): bool
     {
         return $this->status === self::STATUS_PENDING;
+    }
+
+    /**
+     * A pre-order: pending, with a release_date after today (the app's
+     * timezone). Its wanted row is searched from that day on
+     * (releaseStartsAt()), not before, unless the owner presses "Search now".
+     */
+    public function isUnreleased(): bool
+    {
+        return $this->isPending()
+            && $this->release_date !== null
+            && $this->release_date->toDateString() > now()->toDateString();
+    }
+
+    /** The start of the release day (the app's timezone), or null without a release_date. */
+    public function releaseStartsAt(): ?\Illuminate\Support\Carbon
+    {
+        return $this->release_date !== null
+            ? \Illuminate\Support\Carbon::parse($this->release_date->toDateString(), config('app.timezone'))->startOfDay()
+            : null;
     }
 
     /** @return array<int, array> */

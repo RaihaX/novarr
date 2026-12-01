@@ -111,6 +111,7 @@ class AppleBooks
             'description' => !empty($result['description']) ? Epub::plainDescription((string) $result['description']) : null,
             'genres' => normalizeGenres($genres),
             'year' => preg_match('/^(\d{4})/', (string) ($result['releaseDate'] ?? ''), $m) ? (int) $m[1] : null,
+            'release_date' => BookLookup::fullDate((string) ($result['releaseDate'] ?? '')),
             'cover_url' => static::bigCover($result['artworkUrl100'] ?? $result['artworkUrl60'] ?? null),
             'url' => !empty($result['trackViewUrl'] ?? $result['collectionViewUrl'] ?? null)
                 ? (string) ($result['trackViewUrl'] ?? $result['collectionViewUrl'])

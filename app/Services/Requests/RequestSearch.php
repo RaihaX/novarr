@@ -679,7 +679,7 @@ class RequestSearch
             $items = static::isIsbnQuery($medium, $query) ? $answer['items'] : SearchRelevance::filter($answer['items'], $query);
             foreach ($items as $item) {
                 if (is_array($item)) {
-                    $hits[] = ['key' => $key, 'name' => $name, 'item' => DiscoverController::item($item, $key)];
+                    $hits[] = ['key' => $key, 'name' => $name, 'item' => static::hitItem($item, $key)];
                 }
             }
         }
@@ -689,6 +689,22 @@ class RequestSearch
             'skipped_sources' => $skipped,
             'sources_asked' => $asked,
         ];
+    }
+
+    /**
+     * A source's item as a hit's: DiscoverController::item(), plus the
+     * release_date a book catalogue gave ("Y-m-d", a full date only) when it
+     * gave one. Pure.
+     */
+    public static function hitItem(array $item, string $key): array
+    {
+        $shaped = DiscoverController::item($item, $key);
+        $date = \App\Books\BookLookup::fullDate(isset($item['release_date']) ? (string) $item['release_date'] : null);
+        if ($date !== null) {
+            $shaped['release_date'] = $date;
+        }
+
+        return $shaped;
     }
 
     /**
@@ -719,8 +735,10 @@ class RequestSearch
      * The outcome of a pasted book link: ONE group, shaped as a catalogue
      * hit's (group()), from source BOOK_LINK_SOURCE named after the site
      * ("Goodreads"), its url the canonical page. The group and its hit also
-     * carry the book's series, series_index, isbn, isbn10, language and year
-     * (Requests::candidatesFromHits() keeps them on the request).
+     * carry the book's series, series_index, isbn, isbn10, language, year and
+     * release_date (Requests::candidatesFromHits() keeps them on the request;
+     * the group's release_date, when the page gives a full date, becomes the
+     * request's).
      *
      * @throws \App\Books\BookLinkFailed  the page could not be read
      */
@@ -744,9 +762,13 @@ class RequestSearch
             'isbn10' => $book['isbn10'],
             'language' => $book['language'],
             'year' => $book['year'],
+            'release_date' => $book['release_date'] ?? null,
         ];
         foreach ($groups as &$group) {
             $group += ['series' => $book['series'], 'series_index' => $book['series_index'], 'isbn' => $book['isbn']];
+            if (!empty($book['release_date'])) {
+                $group['release_date'] = $book['release_date'];
+            }
             foreach ($group['hits'] as &$hit) {
                 $hit += $extra;
             }
@@ -810,8 +832,9 @@ class RequestSearch
 
     /**
      * Hits → works: hits of the same normalised title (Discover::normalizeName)
-     * form one group, its title / author / cover / description from the
-     * first hit that has one (search order), one hit per source. Groups whose
+     * form one group, its title / author / cover / description (and a
+     * book's release_date, only when a hit has one) from the first hit that
+     * has one (search order), one hit per source. Groups whose
      * title is exactly the query come first, then those found on more
      * sources, then those whose title starts with the query, then
      * first-seen order. Pure.
@@ -861,6 +884,12 @@ class RequestSearch
                 'chapters' => $item['chapters'] ?? null,
                 'status' => $item['status'] ?? null,
             ];
+            // A book catalogue's full release date (hitItem()): on the hit,
+            // and the group's from its first hit that has one.
+            if (!empty($item['release_date'])) {
+                $groups[$key]['hits'][$hit['key']]['release_date'] = (string) $item['release_date'];
+                $groups[$key]['release_date'] ??= (string) $item['release_date'];
+            }
         }
 
         $wanted = Discover::normalizeName($query);

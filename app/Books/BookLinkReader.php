@@ -41,7 +41,9 @@ use Illuminate\Support\Facades\Log;
  *
  * read() returns: {title, authors: string[], series, series_index (a
  * number as a string: "1", "2.5"), isbn (13 digits), isbn10, cover_url,
- * description (plain text), year, language (two-letter code), url (the
+ * description (plain text), year, release_date ("Y-m-d" when the page gives
+ * a full date: BookLookup::fullDate(); a bare year gives null), language
+ * (two-letter code), url (the
  * canonical page), site, site_name} — any of them null / [] when unknown,
  * but title and url always set.
  */
@@ -446,6 +448,8 @@ class BookLinkReader
             'year' => $isWork
                 ? (isset($doc['first_publish_year']) ? (int) $doc['first_publish_year'] : static::year((string) ($json['first_publish_date'] ?? '')))
                 : (static::year((string) ($json['publish_date'] ?? '')) ?? (isset($doc['first_publish_year']) ? (int) $doc['first_publish_year'] : null)),
+            // A full date only (an edition's "March 12, 2027"; a work's first publication is usually a year).
+            'release_date' => BookLookup::fullDate((string) ($isWork ? ($json['first_publish_date'] ?? '') : ($json['publish_date'] ?? ''))),
             'language' => $languageKey !== '' ? basename($languageKey) : (($doc['language'][0] ?? null) ?: null),
         ];
     }
@@ -622,7 +626,9 @@ class BookLinkReader
         }
         $book['cover_url'] = static::text($image) ?? static::meta($x, 'og:image');
         $book['description'] = static::text($ld['description'] ?? null) ?? static::meta($x, 'og:description') ?? static::meta($x, 'description');
-        $book['year'] = static::year((string) ($ld['datePublished'] ?? static::meta($x, 'books:release_date') ?? static::meta($x, 'book:release_date') ?? ''));
+        $published = (string) ($ld['datePublished'] ?? static::meta($x, 'books:release_date') ?? static::meta($x, 'book:release_date') ?? '');
+        $book['year'] = static::year($published);
+        $book['release_date'] = BookLookup::fullDate($published);
         $language = $ld['inLanguage'] ?? null;
         $book['language'] = static::text(is_array($language) ? ($language['name'] ?? ($language[0] ?? null)) : $language);
         $part = $ld['isPartOf'] ?? null;
@@ -684,6 +690,7 @@ class BookLinkReader
         $book['isbn10'] = static::isbn10((string) ($details['isbn'] ?? ''));
         if (is_numeric($details['publicationTime'] ?? null)) {
             $book['year'] = (int) gmdate('Y', (int) ((float) $details['publicationTime'] / 1000));
+            $book['release_date'] = gmdate('Y-m-d', (int) ((float) $details['publicationTime'] / 1000));
         }
         $book['language'] = static::text($details['language']['name'] ?? null);
         $book['cover_url'] = static::text($node['imageUrl'] ?? null);
@@ -753,6 +760,7 @@ class BookLinkReader
         $book['isbn10'] = static::isbn10((string) ($details['isbn-10'] ?? ''));
         $book['language'] = $details['language'] ?? null;
         $book['year'] = static::year((string) ($details['publication date'] ?? ''));
+        $book['release_date'] = BookLookup::fullDate((string) ($details['publication date'] ?? ''));
 
         $description = $x->query('//*[@id="bookDescription_feature_div"]//*[contains(@class, "a-expander-content")]')?->item(0);
         if ($description !== null) {
@@ -812,6 +820,7 @@ class BookLinkReader
             'cover_url' => is_string($cover) ? preg_replace('#^http://#', 'https://', $cover) : null,
             'description' => static::text($info['description'] ?? null),
             'year' => static::year((string) ($info['publishedDate'] ?? '')),
+            'release_date' => BookLookup::fullDate((string) ($info['publishedDate'] ?? '')),
             'language' => static::text($info['language'] ?? null),
         ], fn($v) => $v !== null && $v !== '' && $v !== []);
     }
@@ -862,6 +871,7 @@ class BookLinkReader
             'cover_url' => static::upscaleCover(static::text($book['cover_url'] ?? null)),
             'description' => $description,
             'year' => $year,
+            'release_date' => BookLookup::fullDate(isset($book['release_date']) ? (string) $book['release_date'] : null),
             'language' => Epub::languageCode(static::text($book['language'] ?? null)),
             'url' => $link['url'],
             'site' => $link['site'],

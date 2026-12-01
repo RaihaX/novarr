@@ -101,7 +101,7 @@ class BookCatalogueSource extends AbstractSource implements PagedDiscover
         return [];
     }
 
-    /** Discover-shaped items (name, author, cover, description, url), best match first. */
+    /** Discover-shaped items (name, author, cover, description, url, status, release_date), best match first. */
     public function discover(string $type, ?string $query = null): ?array
     {
         if (isset(self::LISTS[$type]) || isset(self::HARDCOVER_LISTS[$type])) {
@@ -138,6 +138,8 @@ class BookCatalogueSource extends AbstractSource implements PagedDiscover
                 'description' => $book['description'] ?? null,
                 'url' => (string) $url,
                 'status' => !empty($book['year']) ? (string) $book['year'] : null,
+                // A full date ("Y-m-d") when a catalogue gives one: a request keeps it (pre-orders).
+                'release_date' => $book['release_date'] ?? null,
             ];
         }
 

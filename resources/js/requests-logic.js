@@ -619,3 +619,89 @@ export function mineEmptyLine(filter, counts) {
         default: return { title: 'No recent requests.', body: null };
     }
 }
+
+// ---- Titles not out yet (pre-orders) ---------------------------------------------
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * A request's release_date ("YYYY-MM-DD") as the page writes a day:
+ * "12 Mar 2027" (as the downloads page's "Held until 12 Mar 2027"). '' for
+ * anything else (no time zone is involved: the day is the server's).
+ */
+export function releaseDateLabel(date) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date || ''));
+    if (!m) return '';
+    const month = Number(m[2]);
+    const day = Number(m[3]);
+    if (month < 1 || month > 12 || day < 1 || day > 31) return '';
+    return `${day} ${MONTHS[month - 1]} ${m[1]}`;
+}
+
+/**
+ * The badge of a request that is not out yet (`unreleased`: pending, its
+ * release day ahead; the server holds its search until then):
+ * "Not out yet · out 12 Mar 2027". '' for every other request.
+ */
+export function unreleasedLine(request) {
+    if (!request || !request.unreleased) return '';
+    const day = releaseDateLabel(request.release_date);
+    return day ? `Not out yet · out ${day}` : 'Not out yet';
+}
+
+// ---- "Use one in the library" (an audiobook request, the owner) -------------------
+
+/** A title compared loosely: case, accents, punctuation and "(Unabridged)"-style brackets set aside. */
+export function looseTitle(title) {
+    return String(title || '')
+        .normalize('NFKD').replace(/[̀-ͯ]/g, '')
+        .toLowerCase()
+        .replace(/[([][^)\]]*[)\]]/g, ' ')
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+}
+
+/**
+ * The audiobooks GET /api/v1/audiobooks?search= answered, as the dialog's
+ * choices: {id, title, author, matched (to a book of the library), detail
+ * ("Ada Wren · matched to a book" / "· not matched to a book"), suggested
+ * (its title is the request's)}. Suggested ones first, then the API's
+ * order (by title).
+ */
+export function audiobookChoices(audiobooks, request) {
+    const wanted = looseTitle(request && request.title);
+    const list = (audiobooks || []).filter((a) => a && a.id != null).map((a, i) => {
+        const matched = a.novel_id != null;
+        return {
+            id: Number(a.id),
+            title: String(a.title || 'Untitled'),
+            author: a.author || null,
+            matched,
+            detail: [a.author || null, matched ? 'matched to a book' : 'not matched to a book'].filter(Boolean).join(' · '),
+            suggested: wanted !== '' && looseTitle(a.title) === wanted,
+            order: i,
+        };
+    });
+    list.sort((a, b) => (Number(b.suggested) - Number(a.suggested)) || (a.order - b.order));
+    return list.map(({ order, ...choice }) => choice);
+}
+
+/** The choice checked when the list arrives: the first suggested one, else none (the owner picks). */
+export function preselectedAudiobook(choices) {
+    const first = (choices || []).find((c) => c.suggested);
+    return first ? first.id : null;
+}
+
+/**
+ * What the dialog says when approving with an audiobook failed: the
+ * server's message, else one for its code (unknown_audiobook: it is no
+ * longer in the library; not_pending: decided meanwhile). reload: the
+ * review list should be loaded again.
+ */
+export function audiobookApproveError(status, data) {
+    const code = data && data.code;
+    const message = data && typeof data.message === 'string' && data.message ? data.message : null;
+    if (code === 'unknown_audiobook') return { text: message || 'That audiobook is not in the library any more. Choose another.', reload: false };
+    if (code === 'not_pending' || status === 404) return { text: message || 'This request has been decided already.', reload: true };
+    return { text: message || 'The request was not approved.', reload: false };
+}

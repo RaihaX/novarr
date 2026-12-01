@@ -46,10 +46,12 @@ class RequestPresenter
      * A result of medium book also has `audiobook`: {in_library,
      * audiobook_id, requested} — the same flags for its audiobook (an
      * audiobook of the same normalised title, or the matched library book's
-     * audiobook: Requests::audiobookInLibrary()'s rule; the open audiobook
-     * request of the title, from the same requests query). One more
-     * statement per page (Requests::audiobookIndex(); the books' audiobook
-     * map is cached). Other media have no `audiobook` key.
+     * audiobook, whose author does not contradict the result's:
+     * Requests::audiobookInLibrary()'s rule; the open audiobook request of
+     * the title, from the same requests query). One more statement per page
+     * (Requests::audiobookIndex(), which carries each audiobook's author;
+     * the books' audiobook map is cached). Other media have no `audiobook`
+     * key.
      */
     public static function results(array $groups, User $viewer, Discover $discover): array
     {
@@ -80,8 +82,14 @@ class RequestPresenter
         $hasBooks = in_array(\App\Novel::MEDIUM_BOOK, array_column($groups, 'medium'), true);
         $audiobooks = $hasBooks ? Requests::audiobookIndex() : [];
         $bookAudiobooks = $hasBooks ? AudiobookLibrary::novelMap() : [];
+        $audiobookAuthors = [];
+        foreach ($audiobooks as $entries) {
+            foreach ($entries as $entry) {
+                $audiobookAuthors[$entry['id']] = $entry['author'];
+            }
+        }
 
-        $shown = array_map(function (array $group) use ($library, $discover, $requested, $myRequest, $chosen, $audiobooks, $bookAudiobooks) {
+        $shown = array_map(function (array $group) use ($library, $discover, $requested, $myRequest, $chosen, $audiobooks, $bookAudiobooks, $audiobookAuthors) {
             $novelId = null;
             foreach ($group['hits'] as $hit) {
                 $novelId = $discover->match(['name' => $hit['title'], 'url' => $hit['url']], $library, $group['medium']);
@@ -117,8 +125,12 @@ class RequestPresenter
             $result['in_categories'] = [];
             $result['requested_categories'] = $requestId !== null ? ($chosen[$requestId] ?? []) : [];
             if ($group['medium'] === \App\Novel::MEDIUM_BOOK) {
-                $audiobookId = $audiobooks[(string) $group['normalized_title']]
-                    ?? ($novelId !== null ? ($bookAudiobooks[(int) $novelId]['id'] ?? null) : null);
+                $author = isset($group['author']) ? (string) $group['author'] : null;
+                $audiobookId = Requests::audiobookFor($audiobooks, (string) $group['normalized_title'], $author);
+                if ($audiobookId === null && $novelId !== null && ($bookAudiobook = $bookAudiobooks[(int) $novelId]['id'] ?? null) !== null) {
+                    // The matched book's audiobook: its author from the index (every audiobook is in it).
+                    $audiobookId = \App\Books\AuthorNames::compatible($author, $audiobookAuthors[(int) $bookAudiobook] ?? null) ? (int) $bookAudiobook : null;
+                }
                 $result['audiobook'] = [
                     'in_library' => $audiobookId !== null,
                     'audiobook_id' => $audiobookId !== null ? (int) $audiobookId : null,
@@ -190,7 +202,10 @@ class RequestPresenter
      * RequestCategories); $categories from RequestCategories::forReader()
      * for a page (read here when not given). Then audiobook_id: an
      * audiobook request's audiobook once it is here (null otherwise, and
-     * for every other medium).
+     * for every other medium). Last, release_date ("YYYY-MM-DD", the day
+     * the book or its audiobook comes out when the catalogue gives a full
+     * date; else null) and unreleased (NovelRequest::isUnreleased(): pending
+     * and that day still ahead, a pre-order not searched before it).
      *
      * review_url (admin): where the owner deals with it — an uploaded or
      * wanted book's review page; a pending audiobook request's search on
@@ -242,6 +257,8 @@ class RequestPresenter
             'wanted' => $request->isWanted(),
             'requested_categories' => $categories[(int) $request->id] ?? [],
             'audiobook_id' => $request->audiobook_id !== null ? (int) $request->audiobook_id : null,
+            'release_date' => $request->release_date?->toDateString(),
+            'unreleased' => $request->isUnreleased(),
         ];
     }
 

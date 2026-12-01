@@ -825,31 +825,61 @@ class DownloadsTest extends TestCase
         $book = $this->book();
         $this->enableSignIn();
 
-        // A reader asks: wanted, and the owner is told once.
+        // A reader asks: an audiobook request for the book (bound to it on
+        // the wanted list); the owner hears through the request's own
+        // "new request" mail, not a separate alert.
         $this->asSignedIn($this->reader)->get(route('novels.show', $book->id))->assertOk()->assertSee('Ask for the audiobook')->assertDontSee('Find the audiobook');
         $this->asSignedIn($this->reader)->post(route('novels.audiobook_ask', $book->id))->assertRedirect()->assertSessionHas('success');
-        $this->asSignedIn($this->reader)->post(route('novels.audiobook_ask', $book->id))->assertRedirect();
+        $request = NovelRequest::sole();
+        $this->assertSame([NovelRequest::MEDIUM_AUDIOBOOK, $this->reader->id], [$request->medium, (int) $request->user_id]);
         $row = WantedList::audiobookFor($book->id);
-        $this->assertSame($this->reader->id, $row->requested_by);
-        Mail::assertSent(AdminAlertMail::class, 1);
-        Mail::assertSent(AdminAlertMail::class, fn($m) => $m->hasTo('owner@example.test') && str_contains($m->body, 'Sam asked for the audiobook of “The Final Empire”'));
+        $this->assertSame([$request->id, null], [$row->novel_request_id, $row->requested_by]);
+        Mail::assertNotSent(AdminAlertMail::class);
+        Mail::assertSent(\App\Mail\RequestCreated::class, fn($m) => $m->hasTo('owner@example.test') && str_contains($m->subjectLine(), 'Sam asked for the audiobook of The Final Empire'));
+        // Asking again: already asked.
+        $this->asSignedIn($this->reader)->post(route('novels.audiobook_ask', $book->id))->assertRedirect()->assertSessionHas('error');
+        $this->assertSame(1, NovelRequest::count());
         $this->asSignedIn($this->reader)->get(route('novels.show', $book->id))->assertSee('Audiobook asked for');
         // The reader cannot reach the owner's switch.
         $this->asSignedIn($this->reader)->post(route('novels.audiobook_monitor', $book->id))->assertForbidden();
-
-        // The owner sees it wanted, and can stop and start looking for it.
+        // The owner sees who asked.
         $owner = $this->owner();
         $this->asSignedIn($owner)->get(route('novels.show', $book->id))->assertOk()->assertSee('Find the audiobook')->assertSee('asked for by Sam')->assertSee('Stop looking for it');
-        $this->asSignedIn($owner)->post(route('novels.audiobook_monitor', $book->id), ['want' => 0])->assertRedirect();
-        $this->assertNull(WantedList::audiobookFor($book->id));
-        $this->asSignedIn($owner)->post(route('novels.audiobook_monitor', $book->id), ['want' => 1])->assertRedirect();
-        $this->assertNotNull(WantedList::audiobookFor($book->id));
 
-        // It arrives (matched by hand): no longer wanted, and no more buttons.
+        // The owner's own switch on another book (no request): stop and start looking for it.
+        $other = $this->book('The Well of Ascension');
+        $this->asSignedIn($owner)->post(route('novels.audiobook_monitor', $other->id), ['want' => 1])->assertRedirect();
+        $this->assertNotNull(WantedList::audiobookFor($other->id));
+        $this->assertNull(WantedList::audiobookFor($other->id)->novel_request_id);
+        $this->asSignedIn($owner)->post(route('novels.audiobook_monitor', $other->id), ['want' => 0])->assertRedirect();
+        $this->assertNull(WantedList::audiobookFor($other->id));
+        $this->asSignedIn($owner)->post(route('novels.audiobook_monitor', $other->id), ['want' => 1])->assertRedirect();
+        $this->assertNotNull(WantedList::audiobookFor($other->id));
+        $this->assertSame(1, NovelRequest::count(), 'the owner\'s switch makes no request');
+
+        // It arrives (matched by hand): no longer wanted, the request fulfilled, and no more buttons.
         $audiobook = Audiobook::create(['title' => 'x', 'fingerprint' => sha1('x'), 'status' => 'unmatched', 'dir' => '1']);
         app(\App\Audiobooks\AudiobookMatcher::class)->match($audiobook, $book->id);
         $this->assertNull(WantedList::audiobookFor($book->id));
+        $this->assertSame([NovelRequest::STATUS_AVAILABLE, $audiobook->id, $book->id], [$request->fresh()->displayStatus(), $request->fresh()->audiobook_id, $request->fresh()->novel_id]);
         $this->asSignedIn($this->reader)->get(route('novels.show', $book->id))->assertDontSee('Ask for the audiobook');
+    }
+
+    public function test_an_older_readers_ask_without_a_request_keeps_working(): void
+    {
+        // A book-bound row with requested_by and no request (asked before
+        // asks became requests): searched and dropped as before, nobody told.
+        $book = $this->book();
+        $row = app(WantedList::class)->monitorAudiobook($book, $this->reader);
+        $this->assertSame([$this->reader->id, null], [$row->requested_by, $row->novel_request_id]);
+        app(WantedList::class)->sync();
+        $this->assertSame($row->id, WantedList::audiobookFor($book->id)->id);
+
+        $audiobook = Audiobook::create(['title' => 'x', 'fingerprint' => sha1('x'), 'status' => 'unmatched', 'dir' => '1']);
+        app(\App\Audiobooks\AudiobookMatcher::class)->match($audiobook, $book->id);
+        $this->assertNull(WantedList::audiobookFor($book->id));
+        $this->assertSame(0, NovelRequest::count());
+        Mail::assertNotSent(RequestAvailable::class);
     }
 
     // --- Pages, access, off ------------------------------------------------------------------------

@@ -305,6 +305,31 @@
 </div>
 
 {{-- Decline (admin): an optional reason, shown to the reader. --}}
+{{-- The owner fulfils an audiobook request with an audiobook already in the
+     library (POST approve {audiobook_id}); those of its title come first. --}}
+<div class="modal fade" id="reqAudiobookDialog" tabindex="-1" aria-hidden="true" aria-labelledby="reqAudiobookTitle">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <form class="modal-content" id="reqAudiobookForm" novalidate>
+            <div class="modal-header">
+                <h5 class="modal-title" id="reqAudiobookTitle">Use an audiobook in the library</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="req-dialog-subject" id="reqAudiobookSubject"></p>
+                <label class="form-label" for="reqAudiobookFind">Audiobook</label>
+                <input type="search" class="form-control" id="reqAudiobookFind" autocomplete="off" maxlength="200" placeholder="Title or author…" aria-describedby="reqAudiobookHelp">
+                <div class="form-text" id="reqAudiobookHelp">The request is approved with it, and its readers are told they can listen.</div>
+                <ul class="req-cands-list req-lib-matches mt-2" id="reqAudiobookList" role="list" aria-live="polite"></ul>
+                <div class="alert alert-danger req-dialog-error mt-3 mb-0" role="alert" hidden></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-primary">Use this audiobook</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <div class="modal fade" id="reqDeclineDialog" tabindex="-1" aria-hidden="true" aria-labelledby="reqDeclineTitle">
     <div class="modal-dialog modal-dialog-centered">
         <form class="modal-content" id="reqDeclineForm" novalidate>

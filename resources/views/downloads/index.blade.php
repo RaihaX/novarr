@@ -306,13 +306,13 @@
 @if($tab === 'wanted')
 <section aria-labelledby="wantedTitle">
     <h2 class="panel-title visually-hidden" id="wantedTitle">Wanted</h2>
-    <p class="form-text">Every book, comic and audiobook a reader asked for by title, and every book whose audiobook is wanted. Novarr searches for each by itself (after 1 h, 6 h, 24 h, then every 3 days) and grabs a clear match; the rest wait for your choice.</p>
+    <p class="form-text">Every book, comic and audiobook a reader asked for by title, and every book whose audiobook is wanted. Novarr searches for each by itself (after 1 h, 6 h, 24 h, then every 3 days) and grabs a clear match; the rest wait for your choice. A book that is not out yet is held until its release day (Search now still searches it).</p>
     @if($wanted->isEmpty())
         <p class="ab-empty">Nothing is wanted.</p>
     @else
         <ul class="ab-list" id="wantedList">
             @foreach($wanted as $row)
-                @php $busy = $row->busyGrab(); @endphp
+                @php $busy = $row->busyGrab(); $unreleased = $row->novel_request_id && $row->request?->isUnreleased(); @endphp
                 <li class="ab-row" data-wanted-id="{{ $row->id }}">
                     <div class="ab-row-body">
                         <span class="ab-row-title">{{ $row->title() }}</span>
@@ -320,7 +320,8 @@
                             {{ \App\Downloads\Downloads::kindLabel($row->kind) }}{{ $row->author() ? ' · ' . $row->author() : '' }}
                             @if($row->requester) · asked for by {{ $row->requester->name }}@endif
                             · {{ $row->last_searched_at ? 'searched ' . $row->last_searched_at->diffForHumans() : 'not searched yet' }}
-                            @if($row->monitored && $row->next_search_at) · next {{ $row->next_search_at->diffForHumans() }}@endif
+                            @if($row->monitored && $unreleased) · <span class="wanted-held">Held until {{ $row->request->release_date->format('j M Y') }} (not out yet)</span>
+                            @elseif($row->monitored && $row->next_search_at) · next {{ $row->next_search_at->diffForHumans() }}@endif
                             @if($row->last_error) · <span class="dl-status-failed">{{ $row->last_error }}</span>@endif
                         </span>
                     </div>

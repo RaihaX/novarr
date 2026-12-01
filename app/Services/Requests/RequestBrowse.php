@@ -2,7 +2,6 @@
 
 namespace App\Services\Requests;
 
-use App\Http\Controllers\Api\V1\DiscoverController;
 use App\Novel;
 use App\Services\Discover;
 use App\Services\SourceHealth;
@@ -339,7 +338,8 @@ class RequestBrowse
             if (!is_array($item)) {
                 continue;
             }
-            $hits[] = ['key' => $key, 'name' => $name, 'item' => DiscoverController::item($item, $key)];
+            // (A book chart's full release date rides along: RequestSearch::hitItem().)
+            $hits[] = ['key' => $key, 'name' => $name, 'item' => RequestSearch::hitItem($item, $key)];
             $groupKey = RequestSearch::groupKey($medium, Discover::normalizeName((string) ($item['name'] ?? '')));
             foreach ((array) ($item['alt_titles'] ?? []) as $alt) {
                 if (is_string($alt) && trim($alt) !== '') {

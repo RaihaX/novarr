@@ -12,7 +12,8 @@ use Illuminate\Queue\InteractsWithQueue;
 /**
  * Search one wanted item now (App\Downloads\WantedSearcher, automatic):
  * when it becomes wanted, or a grab of it failed. The daily cap still
- * applies; an item already downloading is left alone.
+ * applies; an item already downloading is left alone, and one whose
+ * request is not out yet is only held until its release day.
  */
 class SearchWanted implements ShouldQueue
 {

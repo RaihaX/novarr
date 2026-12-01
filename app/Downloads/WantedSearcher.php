@@ -18,7 +18,10 @@ use Illuminate\Support\Facades\Log;
  *
  *   1. skipped when it is gone or no longer wanted, while a grab of it is
  *      still downloading or waiting to be imported, and (automatic only)
- *      once today's search cap is reached (App\Downloads\SearchBudget);
+ *      while its request is not out yet (NovelRequest::isUnreleased(): held
+ *      until the release day, WantedList::heldUntil(); not counted as a
+ *      search, no backoff, no budget) and once today's search cap is
+ *      reached (App\Downloads\SearchBudget);
  *   2. Prowlarr is searched (App\Downloads\DownloadSearch: the results stay
  *      on the server, for the interactive search too);
  *   3. with auto_grab, the first confident result (DownloadProfile::picks():
@@ -31,6 +34,7 @@ use Illuminate\Support\Facades\Log;
  *
  * @return array{status: string, message: string, grab?: DownloadGrab, search_id?: string}
  *   status: grabbed | needs_choice | nothing | error | busy | capped | gone
+ *   | unreleased (automatic only: "Not out yet: searched from <date>.")
  */
 class WantedSearcher
 {
@@ -58,6 +62,11 @@ class WantedSearcher
             $row->delete();
 
             return ['status' => 'gone', 'message' => 'It is no longer wanted.'];
+        }
+        if ($automatic && ($held = WantedList::heldUntil($row)) !== null) {
+            $row->forceFill(['next_search_at' => $held])->save();
+
+            return ['status' => 'unreleased', 'message' => 'Not out yet: searched from ' . $held->format('j M Y') . '.'];
         }
         if (($busy = $row->busyGrab()) !== null) {
             return ['status' => 'busy', 'message' => 'A download of it is under way: ' . Downloads::statusLine($busy) . '.'];

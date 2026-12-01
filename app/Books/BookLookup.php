@@ -156,7 +156,9 @@ class BookLookup
      * A candidate with every key, in one order: what the review page and
      * the request search have always read, then what the newer catalogues
      * add (sources, covers, series, series_index, rating, ratings_count,
-     * users_count, isbns).
+     * users_count, isbns), then release_date (fullDate(): "Y-m-d" when the
+     * catalogue gives a full date — Google Books, Hardcover, Apple Books;
+     * Open Library only gives a year — else null).
      */
     public static function shape(array $c): array
     {
@@ -188,7 +190,39 @@ class BookLookup
             'ratings_count' => $c['ratings_count'] ?? null,
             'users_count' => $c['users_count'] ?? null,
             'isbns' => array_values(array_map('strval', (array) ($c['isbns'] ?? (!empty($c['isbn']) ? [$c['isbn']] : [])))),
+            'release_date' => static::fullDate(isset($c['release_date']) ? (string) $c['release_date'] : null),
         ];
+    }
+
+    /**
+     * A catalogue's publication date as "Y-m-d" when it is a FULL date (a
+     * year, a month and a day: "2027-03-12", "2027-03-12T07:00:00Z",
+     * "March 12, 2027", "12 Mar 2027"); null for a bare year or year-month
+     * ("2027", "2027-03"), an impossible day or anything else. Pure.
+     */
+    public static function fullDate(?string $date): ?string
+    {
+        $date = trim((string) $date);
+        if ($date === '') {
+            return null;
+        }
+        if (preg_match('/^(\d{4})-(\d{1,2})-(\d{1,2})(?:$|[T\s])/', $date, $m)) {
+            return checkdate((int) $m[2], (int) $m[3], (int) $m[1]) ? sprintf('%04d-%02d-%02d', $m[1], $m[2], $m[3]) : null;
+        }
+        $date = preg_replace('/(\d)(?:st|nd|rd|th)\b/i', '$1', $date) ?? $date;
+        // A month name, a day and a four-digit year, in either order ("March 2027" is not a day).
+        if (!preg_match('/^(?:[A-Za-z]+\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+[A-Za-z]+\.?\s+\d{4})$/', $date)) {
+            return null;
+        }
+        foreach (['F j, Y', 'M j, Y', 'F j Y', 'M j Y', 'j F Y', 'j M Y', 'M. j, Y'] as $format) {
+            $parsed = \DateTimeImmutable::createFromFormat('!' . $format, $date);
+            $errors = \DateTimeImmutable::getLastErrors();
+            if ($parsed !== false && ($errors === false || ($errors['warning_count'] === 0 && $errors['error_count'] === 0))) {
+                return $parsed->format('Y-m-d');
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -317,7 +351,7 @@ class BookLookup
             $bySource[$c['source']] ??= $c;
         }
         foreach (array_slice($group, 1) as $c) {
-            foreach (['publisher', 'year', 'isbn', 'url'] as $field) {
+            foreach (['publisher', 'year', 'isbn', 'url', 'release_date'] as $field) {
                 $entry[$field] ??= $c[$field];
             }
             $entry['genres'] = array_values(array_unique(array_merge($entry['genres'], $c['genres'])));
@@ -402,6 +436,7 @@ class BookLookup
                 'genres' => self::genresFromCategories((array) ($info['categories'] ?? [])),
                 'publisher' => !empty($info['publisher']) ? (string) $info['publisher'] : null,
                 'year' => preg_match('/^(\d{4})/', (string) ($info['publishedDate'] ?? ''), $m) ? (int) $m[1] : null,
+                'release_date' => static::fullDate((string) ($info['publishedDate'] ?? '')),
                 'isbn' => $foundIsbn,
                 'cover_url' => $cover ? str_replace(['http://', '&edge=curl'], ['https://', ''], (string) $cover) : null,
                 'url' => !empty($info['infoLink']) ? str_replace('http://', 'https://', (string) $info['infoLink']) : null,

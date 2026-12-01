@@ -25,8 +25,8 @@ use Illuminate\Support\Collection;
  *               kept and searched by App\Downloads\ComicIssueFinder
  *               (`comics:fill-missing`), not by due() / sync() here.
  *   audiobooks  a book is monitored when the owner turns on "Want the
- *               audiobook" on its page, or a reader presses "Ask for the
- *               audiobook" (requested_by; the owner is told). Dropped once
+ *               audiobook" on its page (older rows may carry requested_by:
+ *               a reader's ask before it became a request). Dropped once
  *               the book has an audiobook (Audiobook's saved hook →
  *               audiobookArrived()) or the owner unmonitors it.
  *               Every pending audiobook REQUEST (NovelRequest of medium
@@ -34,14 +34,19 @@ use Illuminate\Support\Collection;
  *               monitored too, added and dropped like a wanted book: its row
  *               carries novel_request_id, and novel_id as well when a book
  *               of the library matches its title (then the grab and the
- *               import link the audiobook to that book); a book's own row
- *               ("Ask for the audiobook") is reused for it rather than a
- *               second one, and handed back to the book when the request
- *               goes (dropRequest()). Found → Requests::audiobookArrived()
- *               approves the request.
+ *               import link the audiobook to that book; a reader's "Ask
+ *               for the audiobook" on a book's page is such a request,
+ *               bound to that book explicitly); a book's own row is reused
+ *               for it rather than a second one, and handed back to the
+ *               book when the request goes (dropRequest()). Found →
+ *               Requests::audiobookArrived() approves the request.
  *
  * A new item is searched at once (the App\Jobs\SearchWanted job), then on
  * the backoff (nextSearch()); `downloads:search-wanted` does the due ones.
+ * A request that is not out yet (NovelRequest::isUnreleased(), a
+ * pre-order) is held instead: its row's next search is the release day
+ * (heldUntil()), nothing is searched before then automatically, and
+ * `requests:release-dates` moves the day when the catalogue's date slips.
  * The owner can unmonitor an item (an ebook, a comic or an audiobook
  * request stays a pending request, its row just not searched by itself; a
  * book's audiobook is dropped) or monitor it again.
@@ -131,13 +136,15 @@ class WantedList
     /**
      * An audiobook request's row: bound to the request and, when a book of
      * the library matches its title and has no audiobook yet, to that book
-     * too (the grab and the import then link the audiobook to it). The
-     * book's own row ("Ask for the audiobook", the owner's switch) is
-     * reused when it has no request yet, rather than a second row.
+     * too (the grab and the import then link the audiobook to it). A
+     * request made from a book's page ("Ask for the audiobook":
+     * NovelRequest::$wantedBookId) is bound to that book, not matched by
+     * title. The book's own row (the owner's switch, an older reader's
+     * ask) is reused when it has no request yet, rather than a second row.
      */
     private function audiobookRequestRow(NovelRequest $request): DownloadWanted
     {
-        $bookId = app(\App\Services\Requests\Requests::class)->libraryBookFor($request);
+        $bookId = $request->wantedBookId ?? app(\App\Services\Requests\Requests::class)->libraryBookFor($request);
         if ($bookId !== null && !Audiobook::where('novel_id', $bookId)->exists()) {
             $existing = self::audiobookFor($bookId);
             if ($existing === null) {
@@ -146,7 +153,7 @@ class WantedList
                     'novel_request_id' => $request->id,
                     'novel_id' => $bookId,
                     'monitored' => true,
-                    'next_search_at' => now(),
+                    'next_search_at' => $request->isUnreleased() ? $request->releaseStartsAt() : now(),
                 ]);
             }
             if ($existing->novel_request_id === null) {
@@ -292,13 +299,34 @@ class WantedList
             ->get();
     }
 
-    /** Search it now (a queued job) when automatic searching is on; else it waits for "Search now". */
+    /**
+     * Search it now (a queued job) when automatic searching is on; else it
+     * waits for "Search now". A row held for a request that is not out yet
+     * (heldUntil()) waits for its release day instead, and no job is queued.
+     */
     public function searchSoon(DownloadWanted $row): void
     {
-        $row->forceFill(['next_search_at' => now()])->save();
-        if (DownloadProfile::autoSearch()) {
+        $held = self::heldUntil($row);
+        $row->forceFill(['next_search_at' => $held ?? now()])->save();
+        if ($held === null && DownloadProfile::autoSearch()) {
             SearchWanted::dispatch((int) $row->id);
         }
+    }
+
+    /**
+     * The start of the release day of the row's request when it is not out
+     * yet (NovelRequest::isUnreleased()): the row is not searched
+     * automatically before then. Null for every other row (a book's own
+     * audiobook has no request).
+     */
+    public static function heldUntil(DownloadWanted $row): ?\Illuminate\Support\Carbon
+    {
+        if (!$row->novel_request_id) {
+            return null;
+        }
+        $request = $row->relationLoaded('request') ? $row->request : NovelRequest::find($row->novel_request_id);
+
+        return $request !== null && $request->isUnreleased() ? $request->releaseStartsAt() : null;
     }
 
     private function row(string $kind, ?NovelRequest $request = null, ?Novel $novel = null, ?User $requestedBy = null): DownloadWanted
@@ -309,7 +337,7 @@ class WantedList
             'novel_id' => $novel?->id,
             'monitored' => true,
             'requested_by' => $requestedBy?->id,
-            'next_search_at' => now(),
+            'next_search_at' => $request !== null && $request->isUnreleased() ? $request->releaseStartsAt() : now(),
         ]);
     }
 }
