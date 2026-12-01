@@ -20,9 +20,10 @@ use Illuminate\Support\Facades\DB;
  *
  * the same clamps, the second in book time, so book ≈ real × speed: at 2x
  * a real minute is two minutes of the book. Stats ("hours listened") and
- * Readers show book time, the hours of audiobook heard whatever the speed,
- * as reading minutes count content (words) rather than the clock; the real
- * seconds are still recorded but shown nowhere.
+ * Readers show real time, the time the reader spent listening (an hour at
+ * 1.8x covers 1.8 hours of the book). Book time is recorded beside it,
+ * shown nowhere; ListeningBackfill measured the uncounted early listening
+ * with it.
  *
  * Either way a pause (long wall-clock gap, no movement) adds nothing, a
  * seek forward adds at most what the time that really passed could play,

@@ -40,10 +40,9 @@ use Illuminate\Support\Facades\DB;
  *  - "listening" = listening_activity rows (App\Audiobooks\ListeningTime:
  *    seconds per reader, day, hour and audiobook, in the app timezone like
  *    every other day here) of audiobooks that are not soft-deleted. Every
- *    listening duration here is book time (audio_seconds, read as
- *    `seconds`: the hours of audiobook heard whatever the speed), as on
- *    /stats, so a reader never sees two "listened" figures; the real
- *    seconds column is not shown. A day
+ *    listening duration here is real time (`seconds`: the time spent
+ *    listening, so an hour at 1.8x covers 1.8 hours of the book), as on
+ *    /stats; the book time beside it (audio_seconds) is not shown. A day
  *    with at least ReaderStats::STREAK_LISTEN_SECONDS of listening is an
  *    active day (streaks, "active today"), as on /stats;
  *  - "listening now" = an audiobook_progress row written in the last
@@ -119,7 +118,7 @@ class ReaderActivity
 
     /** Columns of a listening history row (listenHistoryQuery()), what listeningSessions() reads. */
     private const LISTEN_COLUMNS = [
-        'la.user_id', 'la.audiobook_id', 'la.day', 'la.hour', 'la.audio_seconds as seconds',
+        'la.user_id', 'la.audiobook_id', 'la.day', 'la.hour', 'la.seconds',
         'a.title', 'a.novel_id', 'bn.name as book_name', 'p.updated_at as progress_at',
     ];
 
@@ -530,7 +529,7 @@ class ReaderActivity
         if ($listening && $ids !== []) {
             // 6. Listening per reader and day over the streak window.
             $perDayListen = $this->listenRows($ids, $streakFrom->toDateString())
-                ->selectRaw('la.user_id, la.day as d, SUM(la.audio_seconds) as seconds')
+                ->selectRaw('la.user_id, la.day as d, SUM(la.seconds) as seconds')
                 ->groupBy('la.user_id', 'la.day')
                 ->get();
             foreach ($perDayListen as $row) {
@@ -562,7 +561,7 @@ class ReaderActivity
 
             // 7. All-time listening per reader.
             $listenTotals = $this->listenRows($ids)
-                ->selectRaw('la.user_id, SUM(la.audio_seconds) as seconds')
+                ->selectRaw('la.user_id, SUM(la.seconds) as seconds')
                 ->groupBy('la.user_id')
                 ->pluck('seconds', 'user_id');
             foreach ($listenTotals as $uid => $s) {
@@ -616,7 +615,7 @@ class ReaderActivity
                 ->leftJoin('novels as bn', 'bn.id', '=', 'a.novel_id')
                 ->leftJoin(ListeningProgress::TABLE . ' as p', fn($j) => $j->on('p.user_id', '=', 'la.user_id')->on('p.audiobook_id', '=', 'la.audiobook_id'))
                 ->groupBy('la.audiobook_id', 'a.title', 'a.novel_id', 'bn.name')
-                ->selectRaw('la.audiobook_id, a.title, a.novel_id, bn.name as book_name, COUNT(DISTINCT la.user_id) as listeners, SUM(la.audio_seconds) as seconds, MAX(la.day) as last_day, MAX(p.updated_at) as progress_at')
+                ->selectRaw('la.audiobook_id, a.title, a.novel_id, bn.name as book_name, COUNT(DISTINCT la.user_id) as listeners, SUM(la.seconds) as seconds, MAX(la.day) as last_day, MAX(p.updated_at) as progress_at')
                 ->orderByDesc('listeners')
                 ->orderByDesc('seconds')
                 ->orderBy('a.title')

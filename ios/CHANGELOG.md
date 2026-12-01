@@ -8,7 +8,6 @@ from `project.yml`, then a short list in plain English for readers.
 - Ask for the audiobook of a book from Requests: choose Book, Audiobook or both when you request it. A book that's already in the library or already asked for can still get its audiobook with "Ask for the audiobook", or "Listen" once it's here.
 - Audiobook requests show as Audiobook in My requests, and Listen opens the audiobook once it's ready.
 - A notification that your audiobook is ready opens it.
-- "Hours listened" in Stats now counts hours of the audiobook itself, so it matches the player whatever speed you listen at.
 
 ## 2.0 (2)
 

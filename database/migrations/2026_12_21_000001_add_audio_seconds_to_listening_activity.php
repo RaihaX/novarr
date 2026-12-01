@@ -7,14 +7,15 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * listening_activity.audio_seconds: book time heard per reader, day, hour
- * and audiobook (the audiobook's own seconds, whatever the speed), what
- * Stats counts as "hours listened" from now on; `seconds` stays the real
- * (wall-clock) time (App\Audiobooks\ListeningTime). Unsigned, default 0;
- * guarded.
+ * and audiobook (the audiobook's own seconds, whatever the speed), recorded
+ * beside the real `seconds` and shown nowhere: Stats' "hours listened" stay
+ * the real (wall-clock) time (App\Audiobooks\ListeningTime). Unsigned,
+ * default 0; guarded.
  *
  * Then a one-time backfill (App\Audiobooks\ListeningBackfill): existing rows
  * converted at the reader's current speed, and listening from before the
- * table existed topped up from each unfinished position. down() drops the
+ * table existed topped up from each unfinished position (measured in book
+ * time, credited in both; the real part is what Stats shows). down() drops the
  * column (the backfill goes with it).
  */
 return new class extends Migration

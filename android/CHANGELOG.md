@@ -13,7 +13,6 @@ missing or still says "Notes to come".
 - A book that's already in your library, or already requested, can still be asked for as an audiobook. If the audiobook is here, Listen opens it.
 - Audiobook requests show up in My requests, and open the player once they're ready.
 - A notification that your audiobook is ready opens it.
-- "Hours listened" in Stats now counts hours of the audiobook itself, so it matches the player whatever speed you listen at.
 
 ## 1.20 (21)
 

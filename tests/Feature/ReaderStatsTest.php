@@ -92,10 +92,10 @@ class ReaderStatsTest extends TestCase
         return $book;
     }
 
-    /** $userId heard $seconds of $book (book time) at 2x: real time is half, and Stats shows book time. */
+    /** $userId listened $seconds (real time) to $book at 2x: twice that of the book is recorded, and Stats shows real time. */
     private function listen(int $userId, Audiobook $book, string $day, int $hour, int $seconds): void
     {
-        app(ListeningTime::class)->add($userId, $book->id, CarbonImmutable::parse(sprintf('%s %02d:10:00', $day, $hour), 'Australia/Perth'), intdiv($seconds, 2), $seconds);
+        app(ListeningTime::class)->add($userId, $book->id, CarbonImmutable::parse(sprintf('%s %02d:10:00', $day, $hour), 'Australia/Perth'), $seconds, $seconds * 2);
     }
 
     // ------------------------------------------------------------------
@@ -374,7 +374,7 @@ class ReaderStatsTest extends TestCase
         $this->assertSame((int) floor(32 * ListeningProgress::MAX_SPEED), ListeningTime::audioSeconds(0, $t0, 3_600_000, $t0->addSeconds(30), 10.0));
     }
 
-    public function test_stats_show_book_time_when_listening_faster(): void
+    public function test_stats_show_real_time_when_listening_faster(): void
     {
         $reader = $this->makeReader();
         $book = $this->audiobook('Fast', null, 10 * 3600 * 1000);
@@ -385,13 +385,15 @@ class ReaderStatsTest extends TestCase
             $progress->record($reader->id, $book, $i * 30_000, 2.0, null, $t0->addSeconds($i * 15));
         }
         $this->assertSame(45, (int) DB::table('listening_activity')->sum('seconds'));
+        // Book time is recorded beside it, shown nowhere.
+        $this->assertSame(90, (int) DB::table('listening_activity')->sum('audio_seconds'));
 
         $s = app(ReaderStats::class)->fresh($reader->id, 30);
-        $this->assertSame(90, $s['headline']['listening_seconds']);
-        $this->assertSame(90, $s['headline']['listening_seconds_today']);
-        $this->assertSame(90, $s['range_totals']['listening_seconds']);
-        $this->assertSame(90, $s['top_audiobooks'][0]['listening_seconds']);
-        $this->assertSame(90, array_column($s['daily'], 'listening_seconds', 'date')['2026-11-27']);
+        $this->assertSame(45, $s['headline']['listening_seconds']);
+        $this->assertSame(45, $s['headline']['listening_seconds_today']);
+        $this->assertSame(45, $s['range_totals']['listening_seconds']);
+        $this->assertSame(45, $s['top_audiobooks'][0]['listening_seconds']);
+        $this->assertSame(45, array_column($s['daily'], 'listening_seconds', 'date')['2026-11-27']);
     }
 
     public function test_the_api_endpoint_records_listening_through_progress_writes(): void

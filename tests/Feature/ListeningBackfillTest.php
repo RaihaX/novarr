@@ -202,8 +202,12 @@ class ListeningBackfillTest extends TestCase
         $this->assertSame(9 * 995 + 997, array_sum(array_column($rows, 1)) - $rows['2026-11-27 20'][1]);
         $this->assertSame(['2026-11-27 20' => [100, 100]], $this->rows($other->id, $book));
 
+        // Real time: 5852 logged + round(2612 / 1.8) = 1451 from before the log.
+        $this->assertSame(5852 + 1451, array_sum(array_column($rows, 0)));
+
+        // Stats show real time (about 2.0 h), not the 3.65 h of the book.
         $s = app(ReaderStats::class)->fresh($reader->id, 30);
-        $this->assertSame(13142, $s['headline']['listening_seconds']);
-        $this->assertSame(3.65, round($s['headline']['listening_seconds'] / 3600, 2));
+        $this->assertSame(7303, $s['headline']['listening_seconds']);
+        $this->assertSame(2.03, round($s['headline']['listening_seconds'] / 3600, 2));
     }
 }

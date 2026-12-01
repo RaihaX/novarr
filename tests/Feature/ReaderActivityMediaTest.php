@@ -51,13 +51,13 @@ class ReaderActivityMediaTest extends TestCase
     }
 
     /**
-     * $user heard $seconds of $book (book time) in the hour $hour of $day (a
-     * listening_activity row), at 2x: the real seconds are half, so every
-     * figure below proves the pages show book time (audio_seconds).
+     * $user listened $seconds (real time) to $book in the hour $hour of $day
+     * (a listening_activity row), at 2x: twice that of the book is recorded
+     * (audio_seconds), so every figure below proves the pages show real time.
      */
     private function listen(User $user, Audiobook $book, string $day, int $hour, int $seconds): void
     {
-        DB::table('listening_activity')->insert(['user_id' => $user->id, 'day' => $day, 'hour' => $hour, 'audiobook_id' => $book->id, 'seconds' => intdiv($seconds, 2), 'audio_seconds' => $seconds]);
+        DB::table('listening_activity')->insert(['user_id' => $user->id, 'day' => $day, 'hour' => $hour, 'audiobook_id' => $book->id, 'seconds' => $seconds, 'audio_seconds' => $seconds * 2]);
     }
 
     private function progress(User $user, Audiobook $book, $at, int $positionMs = 3_600_000, ?string $device = 'Pixel 9'): void

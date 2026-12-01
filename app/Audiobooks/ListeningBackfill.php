@@ -6,9 +6,11 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
- * One-time fill of listening_activity.audio_seconds (book time, what Stats
- * shows; App\Audiobooks\ListeningTime), run by the migration that adds the
- * column (2026_12_21_000001). Query builder only: models change later, a
+ * One-time fill of listening_activity.audio_seconds (book time, recorded
+ * beside the real `seconds` and shown nowhere; App\Audiobooks\ListeningTime),
+ * and of the real seconds of listening from before the log existed (the
+ * only part Stats and Readers show, as real time), run by the migration
+ * that adds the column (2026_12_21_000001). Query builder only: models change later, a
  * migration must not.
  *
  *  1. convert(): every row with audio_seconds = 0 and seconds > 0 gets
