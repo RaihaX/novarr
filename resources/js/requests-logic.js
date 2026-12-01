@@ -7,7 +7,8 @@
  * a search result {title, sources, in_library, novel_id, requested, and for
  * a book audiobook: {in_library, audiobook_id, requested}}, a request
  * {status, medium (… | audiobook), decline_reason, novel_id, audiobook_id,
- * candidates, also_wanted_by, mine, followers, …}, an admin-view candidate
+ * candidates, also_wanted_by, mine, followers, release_date, unreleased,
+ * release_date_by_owner, …}, an admin-view candidate
  * {index, source_name, reason, chapters_available, highest_chapter, gaps,
  * updated_at, error}.
  */
@@ -402,10 +403,13 @@ function formatNoun(format) {
 
 /**
  * ONE message for the POSTs of a dialog (book first): each outcome
- * {format, ok, joined, message}. All made: "Requested the book and the
- * audiobook of “X”." (success); some joined: "… joined …"; one refused:
- * the part that worked, then the refusal's own message (warning); all
- * refused: the messages (danger, or warning when one was only "already").
+ * {format, ok, joined, message, request?}. All made: "Requested the book
+ * and the audiobook of “X”." (success); some joined: "… joined …"; one
+ * refused: the part that worked, then the refusal's own message (warning);
+ * all refused: the messages (danger, or warning when one was only
+ * "already"). When a request that worked is not out yet (request.unreleased),
+ * the Coming soon line follows (comingSoonNote(), once: "They aren't out
+ * yet…" when both are).
  *
  * @returns {{text: string, tone: 'success'|'warning'|'danger'}}
  */
@@ -417,6 +421,8 @@ export function formatOutcome(title, outcomes) {
     const parts = [];
     if (made.length) parts.push(`Requested ${made.join(' and ')} of “${title}”.`);
     if (joined.length) parts.push(`You joined the request for ${joined.join(' and ')} of “${title}”.`);
+    const soon = list.filter((o) => o.ok && o.request && o.request.unreleased);
+    if (soon.length) parts.push(comingSoonNote(soon[0].request, { both: soon.length > 1 }));
     const single = list.length === 1;
     for (const f of failed) {
         const msg = String(f.message || 'It was not requested.').trim();
@@ -526,6 +532,7 @@ export const MINE_STALE_DAYS = 30;
 /** The filter buttons, in order. */
 export const MINE_FILTERS = [
     { id: 'active', label: 'In progress' },
+    { id: 'soon', label: 'Coming soon' },
     { id: 'ready', label: 'Ready to read' },
     { id: 'declined', label: 'Declined' },
     { id: 'all', label: 'All' },
@@ -542,35 +549,69 @@ export function mineGroup(request) {
     }
 }
 
-/** Whether a request is in a filter ('active' = waiting + approved). */
+/**
+ * Coming soon: a pending request whose title is not out yet (the server's
+ * `unreleased`: its release day is ahead, nothing is searched for before it).
+ */
+export function isComingSoon(request) {
+    return Boolean(request) && request.status === 'pending' && request.unreleased === true;
+}
+
+/**
+ * Whether a request is in a filter ('active' = waiting + approved, those not
+ * out yet aside; 'soon' = isComingSoon()).
+ */
 export function inMineFilter(request, filter) {
     const g = mineGroup(request);
     switch (filter) {
-        case 'active': return g === 'waiting' || g === 'approved';
+        case 'active': return (g === 'waiting' || g === 'approved') && !isComingSoon(request);
+        case 'soon': return isComingSoon(request);
         case 'ready': return g === 'ready';
         case 'declined': return g === 'declined';
         default: return true;
     }
 }
 
-/** How many loaded requests each filter holds: {active, waiting, approved, ready, declined, all}. */
+/**
+ * How many loaded requests each filter holds: {active, soon, waiting,
+ * approved, ready, declined, all}. waiting counts every pending request
+ * (its group); active leaves out those not out yet (soon).
+ */
 export function mineCounts(requests) {
-    const counts = { active: 0, waiting: 0, approved: 0, ready: 0, declined: 0, all: 0 };
+    const counts = { active: 0, soon: 0, waiting: 0, approved: 0, ready: 0, declined: 0, all: 0 };
     for (const r of requests || []) {
         if (!r) continue;
         counts.all++;
         const g = mineGroup(r);
         if (g in counts) counts[g]++;
-        if (g === 'waiting' || g === 'approved') counts.active++;
+        if (isComingSoon(r)) counts.soon++;
+        else if (g === 'waiting' || g === 'approved') counts.active++;
     }
     return counts;
 }
 
-/** The filter to open on: in progress when anything is, else ready to read, else all. */
+/** The filter to open on: in progress when anything is, else ready to read, else coming soon, else all. */
 export function defaultMineFilter(counts) {
     if (counts && counts.active > 0) return 'active';
     if (counts && counts.ready > 0) return 'ready';
+    if (counts && counts.soon > 0) return 'soon';
     return 'all';
+}
+
+/** The filter buttons shown: every one, but Coming soon only while it holds something (or is the one chosen). */
+export function visibleMineFilters(counts, selected = null) {
+    return MINE_FILTERS.filter((f) => f.id !== 'soon' || selected === 'soon' || (counts && Number(counts.soon) > 0));
+}
+
+/**
+ * Requests soonest release first (release_date "YYYY-MM-DD"; one without a
+ * readable date last); otherwise the given order. A copy.
+ */
+export function soonestFirst(requests) {
+    const key = (r) => (/^\d{4}-\d{2}-\d{2}$/.test(String((r && r.release_date) || '')) ? r.release_date : '9999-99-99');
+    return (requests || []).map((r, i) => ({ r, i, k: key(r) }))
+        .sort((a, b) => (a.k < b.k ? -1 : (a.k > b.k ? 1 : a.i - b.i)))
+        .map((x) => x.r);
 }
 
 /** A filter button's text: "In progress (3)", "All (50+)" while more pages wait on the server; no count at 0. */
@@ -592,7 +633,8 @@ export function isStale(request, now = Date.now(), days = MINE_STALE_DAYS) {
 
 /**
  * What the list shows for a filter: the first `limit` matching requests
- * (the API's order, newest first). In All, older ready / declined requests
+ * (the API's order, newest first; Coming soon: soonestFirst()). In All,
+ * older ready / declined requests
  * are left out unless showOld (`older` counts them). `more`: matching rows
  * beyond the limit (already loaded).
  *
@@ -600,6 +642,8 @@ export function isStale(request, now = Date.now(), days = MINE_STALE_DAYS) {
  */
 export function mineView(requests, filter, { limit = MINE_PAGE, showOld = false, now = Date.now() } = {}) {
     let matching = (requests || []).filter((r) => r && inMineFilter(r, filter));
+    // Coming soon: the soonest release first (the API's order between equals).
+    if (filter === 'soon') matching = soonestFirst(matching);
     let older = 0;
     if (filter === 'all' && !showOld) {
         const fresh = matching.filter((r) => !isStale(r, now));
@@ -613,7 +657,13 @@ export function mineView(requests, filter, { limit = MINE_PAGE, showOld = false,
 export function mineEmptyLine(filter, counts) {
     if (!counts || counts.all === 0) return { title: 'No requests yet.', body: 'Search above for something to read, or request it by title.' };
     switch (filter) {
-        case 'active': return { title: 'Nothing in progress.', body: counts.ready > 0 ? 'See Ready to read for what has arrived.' : 'Search above to request something new.' };
+        case 'active': {
+            let body = 'Search above to request something new.';
+            if (counts.ready > 0) body = 'See Ready to read for what has arrived.';
+            else if (counts.soon > 0) body = 'See Coming soon for what isn’t out yet.';
+            return { title: 'Nothing in progress.', body };
+        }
+        case 'soon': return { title: 'Nothing coming soon.', body: 'A request for something that isn’t out yet waits here until its release day.' };
         case 'ready': return { title: 'Nothing ready yet.', body: 'Requests the owner adds appear here.' };
         case 'declined': return { title: 'Nothing declined.', body: null };
         default: return { title: 'No recent requests.', body: null };
@@ -647,6 +697,87 @@ export function unreleasedLine(request) {
     if (!request || !request.unreleased) return '';
     const day = releaseDateLabel(request.release_date);
     return day ? `Not out yet · out ${day}` : 'Not out yet';
+}
+
+/**
+ * What a reader is told when a request they just made (or joined) is not
+ * out yet: "It isn't out yet (out 12 Mar 2027), so it's under Coming soon
+ * and will be looked for from that day." both: the book and its audiobook
+ * ("They aren't …"). '' for a request that is out.
+ */
+export function comingSoonNote(request, { both = false } = {}) {
+    if (!request || !request.unreleased) return '';
+    const day = releaseDateLabel(request.release_date);
+    const [it, isnt, its] = both ? ['They', 'aren’t', 'they’re'] : ['It', 'isn’t', 'it’s'];
+    return day
+        ? `${it} ${isnt} out yet (out ${day}), so ${its} under Coming soon and will be looked for from that day.`
+        : `${it} ${isnt} out yet, so ${its} under Coming soon and will be looked for from its release day.`;
+}
+
+/** A request's success message with the Coming soon line after it when the request is not out yet. */
+export function withComingSoon(text, request) {
+    const note = comingSoonNote(request);
+    return note ? `${text} ${note}` : text;
+}
+
+// ---- Coming soon in the owner's review list --------------------------------------
+
+/**
+ * The pending review list in two parts: queue (out, or no day known: the
+ * given order, oldest first) and soon (not out yet: soonest release first).
+ */
+export function reviewGroups(pending) {
+    const list = (pending || []).filter(Boolean);
+    return { queue: list.filter((r) => !isComingSoon(r)), soon: soonestFirst(list.filter(isComingSoon)) };
+}
+
+/** A "YYYY-MM-DD" day the page can read (a day gone by is allowed: the owner may date a title that is out). */
+function isoDay(date) {
+    return /^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) && releaseDateLabel(date) !== '';
+}
+
+/**
+ * The release date dialog's line about the request now: "Out 12 Mar 2027,
+ * set by you." / "Out 12 Mar 2027, from the catalogue." / "You said it's
+ * out." / "No release date known: it's treated as out."
+ */
+export function releaseDateSummary(request) {
+    if (!request) return '';
+    const day = releaseDateLabel(request.release_date);
+    const byOwner = request.release_date_by_owner === true;
+    if (day) return `Out ${day}, ${byOwner ? 'set by you' : 'from the catalogue'}.`;
+    return byOwner ? 'You said it’s out.' : 'No release date known: it’s treated as out.';
+}
+
+/** Whether the dialog offers "Use the catalogue's date": only when the owner set the date. */
+export function canUseCatalogueDate(request) {
+    return Boolean(request) && request.release_date_by_owner === true;
+}
+
+/**
+ * The PUT /api/v1/requests/{id}/release-date body for a dialog action:
+ * 'save' (the date field's "YYYY-MM-DD"), 'out' or 'automatic'.
+ * {body} or {error} (no valid date to save).
+ */
+export function releaseDateBody(action, value = '') {
+    if (action === 'out') return { body: { release_date: null } };
+    if (action === 'automatic') return { body: { automatic: true } };
+    const day = String(value || '').trim();
+    if (!isoDay(day)) return { error: 'Choose the day it comes out.' };
+    return { body: { release_date: day } };
+}
+
+/** The toast after the dialog's change, from the request the API answered. */
+export function releaseDateSaved(action, request) {
+    const title = `“${(request && request.title) || 'It'}”`;
+    if (action === 'out') return `${title} is marked as out.`;
+    if (action === 'automatic') {
+        return isComingSoon(request)
+            ? `${title} goes by the catalogue’s date again: under Coming soon until ${releaseDateLabel(request.release_date) || 'its release day'}.`
+            : `${title} goes by the catalogue’s date again.`;
+    }
+    const day = releaseDateLabel(request && request.release_date);
+    return isComingSoon(request) ? `${title} is under Coming soon until ${day}.` : `${title} came out on ${day}: it’s in the queue.`;
 }
 
 // ---- "Use one in the library" (an audiobook request, the owner) -------------------

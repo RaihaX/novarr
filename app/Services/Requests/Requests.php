@@ -967,7 +967,9 @@ class Requests
      * (App\Comics\SuwayomiComicFinder): the matches not yet on it are added
      * to its candidates, and with novarr.suwayomi.comic_auto_add a clear
      * match is approved on the owner's behalf: the series is added as a
-     * comic and its issues start downloading (approve()). Returns the
+     * comic and its issues start downloading (approve()), never while the
+     * request is not out yet (NovelRequest::isUnreleased(), its release day
+     * looked up first when it never was: ReleaseDates). Returns the
      * approval's outcome, or null when nothing was added. Nothing it meets
      * is thrown: a failure is logged and the request stays pending (the
      * Usenet / torrent wanted list keeps looking).
@@ -999,6 +1001,16 @@ class Requests
             return null;
         }
         if (!config('novarr.suwayomi.comic_auto_add', true)) {
+            return null;
+        }
+        // Not out yet ("Coming soon"): never added, so nothing downloads
+        // before its release day (looked up first when it never was).
+        if (ReleaseDates::needsFirstLookup($request)) {
+            app(ReleaseDates::class)->check($request);
+        }
+        if ($request->isUnreleased()) {
+            Log::info("Request {$request->id}: comic found on {$pick['source_name']} but not out until {$request->release_date->toDateString()}; left to the owner");
+
             return null;
         }
         $owner = User::where('role', User::ROLE_ADMIN)->orderBy('id')->first();

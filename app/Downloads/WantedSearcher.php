@@ -7,6 +7,7 @@ use App\DownloadGrab;
 use App\DownloadWanted;
 use App\Novel;
 use App\NovelRequest;
+use App\Services\Requests\ReleaseDates;
 use App\Support\CurrentReader;
 use App\User;
 use Illuminate\Support\Facades\Log;
@@ -21,7 +22,11 @@ use Illuminate\Support\Facades\Log;
  *      while its request is not out yet (NovelRequest::isUnreleased(): held
  *      until the release day, WantedList::heldUntil(); not counted as a
  *      search, no backoff, no budget) and once today's search cap is
- *      reached (App\Downloads\SearchBudget);
+ *      reached (App\Downloads\SearchBudget). Before the held check, an
+ *      automatic search of a request whose release day was never looked up
+ *      (no date, never checked, not dated by the owner) looks it up once
+ *      (App\Services\Requests\ReleaseDates::check(); a failure is logged
+ *      and the search goes on);
  *   2. Prowlarr is searched (App\Downloads\DownloadSearch: the results stay
  *      on the server, for the interactive search too);
  *   3. with auto_grab, the first confident result (DownloadProfile::picks():
@@ -62,6 +67,14 @@ class WantedSearcher
             $row->delete();
 
             return ['status' => 'gone', 'message' => 'It is no longer wanted.'];
+        }
+        if ($automatic && $request !== null && ReleaseDates::needsFirstLookup($request)) {
+            // Its release day was never looked up (made without a date):
+            // once, now, so a title not out yet is held below rather than
+            // searched. Never throws: a failed lookup is logged, the request
+            // marked checked, and the search goes ahead.
+            app(ReleaseDates::class)->check($request);
+            $row->setRelation('request', $request);
         }
         if ($automatic && ($held = WantedList::heldUntil($row)) !== null) {
             $row->forceFill(['next_search_at' => $held])->save();

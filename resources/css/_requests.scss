@@ -583,6 +583,31 @@
 
 .req-tab-count { font-family: $font-mono; font-size: $fs-mono; }
 
+// The review list's "Coming soon" group: requests not out yet, below the queue.
+.req-group-head {
+    padding: $s-5 $s-6 $s-3;
+    background-color: $surface-alt;
+    border-top: $hairline solid $border;
+
+    &:first-child { border-top: 0; }
+
+    @media (max-width: 575.98px) { padding: $s-4 $s-4 $s-3; }
+}
+
+.req-group-title {
+    margin: 0;
+    font-size: $fs-section-header;
+    font-weight: $fw-section;
+    letter-spacing: $ls-section;
+}
+
+.req-group-body {
+    margin: $s-1 0 0;
+    color: $text-muted;
+}
+
+.req-group-head + .req-row { border-top: $hairline solid $border; }
+
 .req-away { margin: 0; }
 
 // Dialogs

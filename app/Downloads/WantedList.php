@@ -43,10 +43,16 @@ use Illuminate\Support\Collection;
  *
  * A new item is searched at once (the App\Jobs\SearchWanted job), then on
  * the backoff (nextSearch()); `downloads:search-wanted` does the due ones.
- * A request that is not out yet (NovelRequest::isUnreleased(), a
- * pre-order) is held instead: its row's next search is the release day
- * (heldUntil()), nothing is searched before then automatically, and
- * `requests:release-dates` moves the day when the catalogue's date slips.
+ * A request that is not out yet (NovelRequest::isUnreleased(), "Coming
+ * soon": a book, an audiobook or a comic) is held instead: its row's next
+ * search is the release day (heldUntil()), and nothing is searched for or
+ * grabbed before then automatically (every automatic search goes through
+ * App\Downloads\WantedSearcher, which checks heldUntil(); a comic request's
+ * Suwayomi match is not added either, Requests::findComic()). A request made
+ * without a date is looked up once before its first automatic search, and
+ * `requests:release-dates` moves the day daily when the catalogue's date
+ * slips; the owner can set the day by hand (App\Services\Requests\
+ * ReleaseDates). Only the owner's "Search now" searches a held row.
  * The owner can unmonitor an item (an ebook, a comic or an audiobook
  * request stays a pending request, its row just not searched by itself; a
  * book's audiobook is dropped) or monitor it again.
@@ -157,7 +163,9 @@ class WantedList
                 ]);
             }
             if ($existing->novel_request_id === null) {
-                $existing->forceFill(['novel_request_id' => $request->id, 'monitored' => true])->save();
+                // Held from now on when the request is not out yet.
+                $existing->forceFill(['novel_request_id' => $request->id, 'monitored' => true]
+                    + ($request->isUnreleased() ? ['next_search_at' => $request->releaseStartsAt()] : []))->save();
 
                 return $existing;
             }

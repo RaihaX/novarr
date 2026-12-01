@@ -306,46 +306,33 @@
 @if($tab === 'wanted')
 <section aria-labelledby="wantedTitle">
     <h2 class="panel-title visually-hidden" id="wantedTitle">Wanted</h2>
-    <p class="form-text">Every book, comic and audiobook a reader asked for by title, and every book whose audiobook is wanted. Novarr searches for each by itself (after 1 h, 6 h, 24 h, then every 3 days) and grabs a clear match; the rest wait for your choice. A book that is not out yet is held until its release day (Search now still searches it).</p>
+    <p class="form-text">Every book, comic and audiobook a reader asked for by title, and every book whose audiobook is wanted. Novarr searches for each by itself (after 1 h, 6 h, 24 h, then every 3 days) and grabs a clear match; the rest wait for your choice. A title that is not out yet waits under Coming soon until its release day (Search now still searches it).</p>
     @if($wanted->isEmpty())
         <p class="ab-empty">Nothing is wanted.</p>
     @else
+        @php
+            // Held for a release day ("Coming soon": the request is not out
+            // yet) below the others, soonest first; the rest keep their order.
+            $isSoon = fn($row) => $row->novel_request_id && $row->request?->isUnreleased();
+            $soon = $wanted->filter($isSoon)->sortBy(fn($row) => $row->request->release_date->toDateString() . sprintf('|%010d', $row->id))->values();
+            $current = $wanted->reject($isSoon)->values();
+        @endphp
+        @if($current->isNotEmpty())
         <ul class="ab-list" id="wantedList">
-            @foreach($wanted as $row)
-                @php $busy = $row->busyGrab(); $unreleased = $row->novel_request_id && $row->request?->isUnreleased(); @endphp
-                <li class="ab-row" data-wanted-id="{{ $row->id }}">
-                    <div class="ab-row-body">
-                        <span class="ab-row-title">{{ $row->title() }}</span>
-                        <span class="ab-row-meta">
-                            {{ \App\Downloads\Downloads::kindLabel($row->kind) }}{{ $row->author() ? ' · ' . $row->author() : '' }}
-                            @if($row->requester) · asked for by {{ $row->requester->name }}@endif
-                            · {{ $row->last_searched_at ? 'searched ' . $row->last_searched_at->diffForHumans() : 'not searched yet' }}
-                            @if($row->monitored && $unreleased) · <span class="wanted-held">Held until {{ $row->request->release_date->format('j M Y') }} (not out yet)</span>
-                            @elseif($row->monitored && $row->next_search_at) · next {{ $row->next_search_at->diffForHumans() }}@endif
-                            @if($row->last_error) · <span class="dl-status-failed">{{ $row->last_error }}</span>@endif
-                        </span>
-                    </div>
-                    <span class="chip-mono {{ $busy ? 'chip-mono-success' : ($row->needs_choice ? 'chip-mono-danger' : 'chip-mono-pending') }}">
-                        @if(!$row->monitored) Unmonitored
-                        @elseif($busy) {{ \App\Downloads\Downloads::statusLine($busy) }}
-                        @elseif($row->needs_choice) Needs your choice: {{ $row->results_count }} {{ \Illuminate\Support\Str::plural('result', $row->results_count) }}
-                        @else Wanted
-                        @endif
-                    </span>
-                    <div class="ab-row-actions">
-                        <form method="POST" action="{{ route('downloads.wanted.search', $row->id) }}">
-                            @csrf
-                            <button type="submit" class="btn btn-sm btn-primary">Search now</button>
-                        </form>
-                        @if($row->pageUrl())<a href="{{ $row->pageUrl() }}" class="btn btn-sm btn-secondary">Interactive search</a>@endif
-                        <form method="POST" action="{{ route($row->monitored ? 'downloads.wanted.unmonitor' : 'downloads.wanted.monitor', $row->id) }}">
-                            @csrf
-                            <button type="submit" class="btn btn-sm btn-ghost">{{ $row->monitored ? 'Unmonitor' : 'Monitor' }}</button>
-                        </form>
-                    </div>
-                </li>
+            @foreach($current as $row)
+                @include('downloads._wanted_row', ['row' => $row])
             @endforeach
         </ul>
+        @endif
+        @if($soon->isNotEmpty())
+        <h3 class="dl-attention-head mt-3" id="wantedSoonTitle">Coming soon <span class="count-chip">{{ $soon->count() }}</span></h3>
+        <p class="form-text">Not out yet: each is searched for from its release day (Search now still searches it).</p>
+        <ul class="ab-list" id="wantedSoonList" aria-labelledby="wantedSoonTitle">
+            @foreach($soon as $row)
+                @include('downloads._wanted_row', ['row' => $row])
+            @endforeach
+        </ul>
+        @endif
     @endif
 </section>
 @endif

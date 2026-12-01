@@ -352,5 +352,30 @@
     </div>
 </div>
 
+{{-- The owner dates a pending request by hand ("Coming soon"): PUT /api/v1/requests/{id}/release-date. --}}
+<div class="modal fade" id="reqReleaseDialog" tabindex="-1" aria-hidden="true" aria-labelledby="reqReleaseTitle">
+    <div class="modal-dialog modal-dialog-centered">
+        <form class="modal-content" id="reqReleaseForm" novalidate>
+            <div class="modal-header">
+                <h5 class="modal-title" id="reqReleaseTitle">Release date</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="req-dialog-subject" id="reqReleaseSubject"></p>
+                <p class="form-text mt-0" id="reqReleaseNow"></p>
+                <label class="form-label" for="reqReleaseDate">Comes out on</label>
+                <input type="date" class="form-control" id="reqReleaseDate" name="release_date" aria-describedby="reqReleaseHelp">
+                <div class="form-text" id="reqReleaseHelp">Until that day it waits under Coming soon, and Novarr doesn’t search for it or download it.</div>
+                <div class="alert alert-danger req-dialog-error mt-3 mb-0" role="alert" hidden></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-ghost me-auto" id="reqReleaseAuto" hidden>Use the catalogue’s date</button>
+                <button type="button" class="btn btn-outline-secondary" id="reqReleaseOut">It’s out</button>
+                <button type="submit" class="btn btn-primary">Save</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 </div>
 @endsection

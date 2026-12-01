@@ -202,10 +202,13 @@ class RequestPresenter
      * RequestCategories); $categories from RequestCategories::forReader()
      * for a page (read here when not given). Then audiobook_id: an
      * audiobook request's audiobook once it is here (null otherwise, and
-     * for every other medium). Last, release_date ("YYYY-MM-DD", the day
-     * the book or its audiobook comes out when the catalogue gives a full
-     * date; else null) and unreleased (NovelRequest::isUnreleased(): pending
-     * and that day still ahead, a pre-order not searched before it).
+     * for every other medium). Then release_date ("YYYY-MM-DD", the day the
+     * title comes out: a full date a catalogue gave for a book, audiobook
+     * or comic, or the one the owner set for any medium; else null) and
+     * unreleased (NovelRequest::isUnreleased(): pending and that day still
+     * ahead, "Coming soon": nothing is searched for or downloaded before
+     * it). Last, release_date_by_owner (bool): the owner set (or cleared)
+     * the date by hand, and no lookup changes it.
      *
      * review_url (admin): where the owner deals with it — an uploaded or
      * wanted book's review page; a pending audiobook request's search on
@@ -259,6 +262,7 @@ class RequestPresenter
             'audiobook_id' => $request->audiobook_id !== null ? (int) $request->audiobook_id : null,
             'release_date' => $request->release_date?->toDateString(),
             'unreleased' => $request->isUnreleased(),
+            'release_date_by_owner' => (bool) $request->release_date_by_owner,
         ];
     }
 
