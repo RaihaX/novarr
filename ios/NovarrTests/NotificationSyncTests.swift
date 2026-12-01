@@ -137,6 +137,11 @@ struct NotificationSyncTests {
         hub.handleResponse(payload: [NotificationIds.kindKey: "requests", NotificationIds.sectionKey: "mine", NotificationIds.novelKey: "42"],
                            identifier: "request-2", dismissed: false)
         #expect(hub.route == .requests(.mine, novelId: 42))
+        // An audiobook request's notification: the player (the book id kept too).
+        hub.handleResponse(payload: [NotificationIds.kindKey: "requests", NotificationIds.sectionKey: "mine",
+                                     NotificationIds.novelKey: "42", NotificationIds.audiobookKey: "9"],
+                           identifier: "request-3", dismissed: false)
+        #expect(hub.route == .requests(.mine, novelId: 42, audiobookId: 9))
         hub.handleResponse(payload: [NotificationIds.kindKey: "series", NotificationIds.novelKey: "7"],
                            identifier: NotificationIds.newChapters, dismissed: false)
         #expect(hub.route == .series(7))

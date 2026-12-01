@@ -29,11 +29,22 @@ use Illuminate\Support\Collection;
  *               audiobook" (requested_by; the owner is told). Dropped once
  *               the book has an audiobook (Audiobook's saved hook →
  *               audiobookArrived()) or the owner unmonitors it.
+ *               Every pending audiobook REQUEST (NovelRequest of medium
+ *               audiobook, a title that may not be in the library) is
+ *               monitored too, added and dropped like a wanted book: its row
+ *               carries novel_request_id, and novel_id as well when a book
+ *               of the library matches its title (then the grab and the
+ *               import link the audiobook to that book); a book's own row
+ *               ("Ask for the audiobook") is reused for it rather than a
+ *               second one, and handed back to the book when the request
+ *               goes (dropRequest()). Found → Requests::audiobookArrived()
+ *               approves the request.
  *
  * A new item is searched at once (the App\Jobs\SearchWanted job), then on
  * the backoff (nextSearch()); `downloads:search-wanted` does the due ones.
- * The owner can unmonitor an item (an ebook stays a pending request, just
- * not searched by itself; an audiobook is dropped) or monitor it again.
+ * The owner can unmonitor an item (an ebook, a comic or an audiobook
+ * request stays a pending request, its row just not searched by itself; a
+ * book's audiobook is dropped) or monitor it again.
  */
 class WantedList
 {
@@ -72,8 +83,32 @@ class WantedList
                 ->delete();
         }
 
+        // Audiobook requests: a row each while pending; a row whose request
+        // is gone or decided is dropped (a book's own want handed back).
+        $wanted = NovelRequest::where('medium', NovelRequest::MEDIUM_AUDIOBOOK)->where('status', NovelRequest::STATUS_PENDING)->get();
+        $have = DownloadWanted::where('kind', DownloadGrab::KIND_AUDIOBOOK)->whereNotNull('novel_request_id')->pluck('novel_request_id')->map(fn($id) => (int) $id)->all();
+        foreach ($wanted as $request) {
+            if (!in_array((int) $request->id, $have, true)) {
+                $this->audiobookRequestRow($request);
+            }
+        }
+        foreach (DownloadWanted::where('kind', DownloadGrab::KIND_AUDIOBOOK)->whereNotNull('novel_request_id')
+            ->whereNotIn('novel_request_id', $wanted->pluck('id')->all() ?: [0])->get() as $row) {
+            self::release($row, null);
+        }
+
+        // A book's audiobook (no request): dropped once the book is gone or
+        // has its audiobook. A request's row whose book went loses the book.
         foreach (DownloadWanted::where('kind', DownloadGrab::KIND_AUDIOBOOK)->get() as $row) {
-            if (!Novel::whereKey($row->novel_id)->exists() || Audiobook::where('novel_id', $row->novel_id)->exists()) {
+            $bookGone = $row->novel_id !== null && !Novel::whereKey($row->novel_id)->exists();
+            if ($row->novel_request_id !== null) {
+                if ($bookGone) {
+                    $row->forceFill(['novel_id' => null])->save();
+                }
+
+                continue;
+            }
+            if ($row->novel_id === null || $bookGone || Audiobook::where('novel_id', $row->novel_id)->exists()) {
                 $row->delete();
             }
         }
@@ -87,10 +122,72 @@ class WantedList
         }
         $kind = Grabber::kindForRequest($request);
         $row = DownloadWanted::where('kind', $kind)->where('novel_request_id', $request->id)->first()
-            ?? $this->row($kind, request: $request);
+            ?? ($kind === DownloadGrab::KIND_AUDIOBOOK ? $this->audiobookRequestRow($request) : $this->row($kind, request: $request));
         $this->searchSoon($row);
 
         return $row;
+    }
+
+    /**
+     * An audiobook request's row: bound to the request and, when a book of
+     * the library matches its title and has no audiobook yet, to that book
+     * too (the grab and the import then link the audiobook to it). The
+     * book's own row ("Ask for the audiobook", the owner's switch) is
+     * reused when it has no request yet, rather than a second row.
+     */
+    private function audiobookRequestRow(NovelRequest $request): DownloadWanted
+    {
+        $bookId = app(\App\Services\Requests\Requests::class)->libraryBookFor($request);
+        if ($bookId !== null && !Audiobook::where('novel_id', $bookId)->exists()) {
+            $existing = self::audiobookFor($bookId);
+            if ($existing === null) {
+                return DownloadWanted::create([
+                    'kind' => DownloadGrab::KIND_AUDIOBOOK,
+                    'novel_request_id' => $request->id,
+                    'novel_id' => $bookId,
+                    'monitored' => true,
+                    'next_search_at' => now(),
+                ]);
+            }
+            if ($existing->novel_request_id === null) {
+                $existing->forceFill(['novel_request_id' => $request->id, 'monitored' => true])->save();
+
+                return $existing;
+            }
+        }
+
+        return $this->row(DownloadGrab::KIND_AUDIOBOOK, request: $request);
+    }
+
+    /**
+     * An audiobook request was decided, cancelled or fulfilled: its row goes
+     * (release()). Called by the request's deleted hook and by Requests.
+     */
+    public static function dropRequest(NovelRequest $request): void
+    {
+        foreach (DownloadWanted::where('kind', DownloadGrab::KIND_AUDIOBOOK)->where('novel_request_id', $request->id)->get() as $row) {
+            self::release($row, $request);
+        }
+    }
+
+    /**
+     * A request's audiobook row without its request: deleted, unless it was
+     * the book's own want before the request came (a reader's "Ask for the
+     * audiobook", requested_by, or a row older than the request): then it
+     * stays the book's (novel_request_id cleared). Once the book has its
+     * audiobook it goes either way.
+     */
+    private static function release(DownloadWanted $row, ?NovelRequest $request): void
+    {
+        $bookWanted = $row->novel_id !== null
+            && ($row->requested_by !== null || ($request !== null && $row->created_at !== null && $request->created_at !== null && $row->created_at->lt($request->created_at)))
+            && !Audiobook::where('novel_id', $row->novel_id)->exists();
+        if ($bookWanted) {
+            $row->forceFill(['novel_request_id' => null])->save();
+
+            return;
+        }
+        $row->delete();
     }
 
     /**
@@ -126,7 +223,9 @@ class WantedList
 
     public function unmonitor(DownloadWanted $row): void
     {
-        if ($row->kind === DownloadGrab::KIND_AUDIOBOOK) {
+        // A book's audiobook is dropped; a request's row stays (unmonitored)
+        // while its request does.
+        if ($row->kind === DownloadGrab::KIND_AUDIOBOOK && $row->novel_request_id === null) {
             $row->delete();
 
             return;
@@ -140,7 +239,11 @@ class WantedList
         $this->searchSoon($row);
     }
 
-    /** The book has its audiobook now: no longer wanted. */
+    /**
+     * The book has its audiobook now: no longer wanted. A request's row for
+     * that book goes too (Requests::audiobookArrived() fulfils its request
+     * first: the Audiobook saved hook calls it before this).
+     */
     public static function audiobookArrived(int $novelId): void
     {
         DownloadWanted::where('kind', DownloadGrab::KIND_AUDIOBOOK)->where('novel_id', $novelId)->delete();
@@ -155,6 +258,10 @@ class WantedList
     public static function forGrab(DownloadGrab $grab): ?DownloadWanted
     {
         if ($grab->wanted_id && ($row = DownloadWanted::find($grab->wanted_id)) !== null) {
+            return $row;
+        }
+        // An audiobook grab for a request: that request's row first (it may carry the book too).
+        if ($grab->novel_request_id && ($row = DownloadWanted::where('kind', $grab->kind)->where('novel_request_id', $grab->novel_request_id)->first()) !== null) {
             return $row;
         }
         if (in_array($grab->kind, [DownloadGrab::KIND_EBOOK, DownloadGrab::KIND_COMIC], true) && $grab->novel_request_id) {

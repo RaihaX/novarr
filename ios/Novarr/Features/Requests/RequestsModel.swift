@@ -7,6 +7,8 @@ struct FreeTextDraft: Equatable {
     var medium: RequestMedium = .defaultMedium
     var link = ""
     var note = ""
+    /// Book and/or its audiobook (offered for Book with audiobook requests on).
+    var formats: Set<Requests.Format> = [.book]
 }
 
 /// A 409 `duplicate` on approve: the server's sentence, and "Add anyway" resends with force.
@@ -44,6 +46,11 @@ final class RequestsModel {
     private(set) var joining: Set<String> = []
     /// False once the server answered a "Me too" with 409 `already_requested` (an older server).
     private(set) var canJoin = true
+    /// Results with "Ask for the audiobook" running.
+    private(set) var askingAudiobook: Set<String> = []
+    /// The server takes audiobook requests (`audiobook_requests` on the last
+    /// search poll, Discover page or requests list). False: no audiobook choice anywhere.
+    private(set) var audiobookRequests = false
     /// The search button waits until then (system uptime) after a 429.
     private(set) var blockedUntil: TimeInterval?
     @ObservationIgnored private var startedAt: TimeInterval = 0
@@ -74,6 +81,8 @@ final class RequestsModel {
     var requestSheet: SearchResult?
     private(set) var requestFromShelf = false
     var requestNote = ""
+    /// What the request sheet asks for (Book / Audiobook), when it offers the choice.
+    var requestFormats: Set<Requests.Format> = [.book]
     var freeText: FreeTextDraft?
     var declineSheet: ReaderRequest?
     var declineReason = ""
@@ -122,6 +131,7 @@ final class RequestsModel {
             query = memory.query
             medium = memory.medium
             search = memory.search
+            audiobookRequests = memory.search?.audiobookRequests ?? false
             startedAt = memory.startedAt
             if let until = memory.blockedUntil, until > Self.now {
                 blockedUntil = until
@@ -239,6 +249,7 @@ final class RequestsModel {
                     await store.save(page, as: .custom(Requests.browseCachePath(target.wire, id)))
                 }
                 self.showBrowse(page, append: false)
+                self.audiobookRequests = page.audiobookRequests
                 self.browseFromCache = loaded.fromCache
                 self.browseError = loaded.fromCache ? loaded.error.map(Requests.message) : nil
             } else if loaded.error?.status == 404 {
@@ -357,6 +368,7 @@ final class RequestsModel {
                     let next = try await client.requestSearch(id: id)
                     self.app?.noteSuccess()
                     self.search = next
+                    self.audiobookRequests = next.audiobookRequests
                     id = next.id
                     if !next.isRunning { break }
                 } catch {
@@ -380,7 +392,32 @@ final class RequestsModel {
         requestSheet = result
         requestFromShelf = fromShelf
         requestNote = ""
+        requestFormats = Requests.offersAudiobook(result, audiobookRequests: audiobookRequests)
+            ? Requests.defaultFormats(Requests.formatChoices(result, canJoin: canJoin))
+            : [.book]
         sheetError = nil
+    }
+
+    /// The request sheet's Book / Audiobook choice for `result`; empty when it offers none.
+    func formatChoices(_ result: SearchResult) -> [Requests.FormatChoice] {
+        Requests.offersAudiobook(result, audiobookRequests: audiobookRequests)
+            ? Requests.formatChoices(result, canJoin: canJoin)
+            : []
+    }
+
+    func toggleRequestFormat(_ format: Requests.Format) {
+        guard let result = requestSheet, !sending else { return }
+        requestFormats = Requests.toggle(requestFormats, format, choices: formatChoices(result))
+    }
+
+    /// The free-text form's Book / Audiobook choice (Book picked, audiobook requests on).
+    var freeTextOffersAudiobook: Bool {
+        freeText.map { Requests.offersAudiobook(freeText: $0.medium, audiobookRequests: audiobookRequests) } ?? false
+    }
+
+    func toggleFreeTextFormat(_ format: Requests.Format) {
+        guard let draft = freeText, !sending else { return }
+        freeText?.formats = Requests.toggle(draft.formats, format, choices: [])
     }
 
     func openFreeText() {
@@ -394,11 +431,19 @@ final class RequestsModel {
     }
 
     private func createFromShelf(_ client: APIClient, _ result: SearchResult, note: String?,
-                                 categories: [Int]? = nil) async throws -> CreatedRequest {
+                                 categories: [Int]? = nil, format: String? = nil) async throws -> CreatedRequest {
         guard let list = browseList else { throw APIError.decoding("no list") }
         return try await client.createRequestFromBrowse(medium: (browseMedium ?? medium).wire, list: list,
                                                         page: browsePageOf[result.key] ?? 1, key: result.key,
-                                                        note: note, categories: categories)
+                                                        note: note, categories: categories, format: format)
+    }
+
+    /// One POST for `format` of a search or shelf result.
+    private func create(_ client: APIClient, _ result: SearchResult, fromShelf: Bool, searchId: String?,
+                        note: String?, format: Requests.Format) async throws -> CreatedRequest {
+        if fromShelf { return try await createFromShelf(client, result, note: note, format: format.wire) }
+        guard let searchId else { throw APIError.decoding("no search") }
+        return try await client.createRequest(searchId: searchId, key: result.key, note: note, format: format.wire)
     }
 
     private func cleanNote(_ text: String) -> String? {
@@ -407,10 +452,17 @@ final class RequestsModel {
     }
 
     func sendRequest() {
-        guard let result = requestSheet, let client else { return }
+        guard let result = requestSheet, let client, !sending else { return }
         let shelf = requestFromShelf
         let searchId = search?.id
         if !shelf, searchId == nil { return }
+        let enabled = Set(formatChoices(result).filter(\.enabled).map(\.format))
+        let formats = Requests.ordered(requestFormats).filter(enabled.contains)
+        if !formats.isEmpty, formats != [.book] {
+            sendFormats(formats, result: result, fromShelf: shelf, searchId: searchId, client: client)
+            return
+        }
+        // The book alone: as before audiobook requests.
         sending = true
         sheetError = nil
         let note = cleanNote(requestNote)
@@ -431,6 +483,75 @@ final class RequestsModel {
                 let api = APIError.from(error)
                 app?.noteFailure(api)
                 if correctCard(api, result) { requestSheet = nil } else { sheetError = Requests.message(api) }
+            }
+        }
+    }
+
+    /// The sheet's chosen formats, one POST each, book first, the note on each;
+    /// then one line for them all.
+    private func sendFormats(_ formats: [Requests.Format], result: SearchResult, fromShelf: Bool, searchId: String?,
+                             client: APIClient) {
+        sending = true
+        sheetError = nil
+        let note = cleanNote(requestNote)
+        Task {
+            defer { sending = false }
+            var outcomes: [Requests.FormatOutcome] = []
+            var corrected = false
+            for format in formats {
+                do {
+                    let created = try await create(client, result, fromShelf: fromShelf, searchId: searchId,
+                                                   note: note, format: format)
+                    app?.noteSuccess()
+                    updateResults { list in
+                        format == .book
+                            ? Requests.markRequested(list, key: result.key)
+                            : Requests.markAudiobookTaken(list, key: result.key, byMe: true)
+                    }
+                    outcomes.append(.init(format: format, result: .created(joined: created.joined)))
+                } catch {
+                    let api = APIError.from(error)
+                    app?.noteFailure(api)
+                    if applyRefusal(api, result, format: format) { corrected = true }
+                    outcomes.append(.init(format: format, result: .refused(message: Requests.message(api))))
+                }
+            }
+            let message = Requests.outcomeMessage(outcomes)
+            let anySucceeded = outcomes.contains(where: \.succeeded)
+            if outcomes.allSatisfy(\.succeeded) {
+                requestSheet = nil
+                notice = message
+            } else if anySucceeded || corrected {
+                requestSheet = nil
+                errorDialog = message
+            } else {
+                sheetError = message
+            }
+            if anySucceeded { loadLists() }
+        }
+    }
+
+    /// "Ask for the audiobook" on a book card whose book is taken: one POST
+    /// with `format: "audiobook"`, without a note.
+    func askAudiobook(_ result: SearchResult, fromShelf: Bool = false) {
+        let searchId = search?.id
+        let key = result.key
+        guard let client, fromShelf || searchId != nil, !askingAudiobook.contains(key) else { return }
+        askingAudiobook.insert(key)
+        Task {
+            defer { askingAudiobook.remove(key) }
+            do {
+                let created = try await create(client, result, fromShelf: fromShelf, searchId: searchId,
+                                               note: nil, format: .audiobook)
+                app?.noteSuccess()
+                updateResults { Requests.markAudiobookTaken($0, key: key, byMe: true) }
+                notice = Requests.outcomeMessage([.init(format: .audiobook, result: .created(joined: created.joined))])
+                loadLists()
+            } catch {
+                let api = APIError.from(error)
+                app?.noteFailure(api)
+                _ = applyRefusal(api, result, format: .audiobook)
+                errorDialog = Requests.message(api)
             }
         }
     }
@@ -462,6 +583,7 @@ final class RequestsModel {
     /// Fields some refusals carry (409 in_library / already_requested).
     private struct RefusalBody: Decodable {
         var novelId: Int?
+        var audiobookId: Int?
         var byMe: Bool?
         var addedToCategories: [Int]?
         var requestedCategories: [Int]?
@@ -474,7 +596,30 @@ final class RequestsModel {
 
     /// A refusal that means the card was out of date: corrects it and says why. False for anything else.
     private func correctCard(_ error: APIError, _ result: SearchResult) -> Bool {
+        guard applyRefusal(error, result, format: .book) else { return false }
+        errorDialog = Requests.message(error)
+        return true
+    }
+
+    /// Corrects the card after 409 `in_library` / `already_requested` for
+    /// `format` (the audiobook's own state for the audiobook). False for any other refusal.
+    private func applyRefusal(_ error: APIError, _ result: SearchResult, format: Requests.Format) -> Bool {
         let body = refusalBody(error)
+        if format == .audiobook {
+            switch error.code {
+            case "in_library":
+                updateResults { Requests.markAudiobookInLibrary($0, key: result.key, audiobookId: body?.audiobookId) }
+                return true
+            case "already_requested":
+                // `by_me` absent: someone else's, and (refused) not joinable.
+                updateResults {
+                    Requests.markAudiobookTaken($0, key: result.key, byMe: body?.byMe ?? false, joinable: false)
+                }
+                return true
+            default:
+                return false
+            }
+        }
         switch error.code {
         case "in_library":
             updateResults { list in
@@ -486,11 +631,9 @@ final class RequestsModel {
                     return copy
                 }
             }
-            errorDialog = Requests.message(error)
             return true
         case "already_requested":
             updateResults { Requests.markTaken($0, key: result.key, byMe: body?.byMe ?? false) }
-            errorDialog = Requests.message(error)
             return true
         default:
             return false
@@ -498,13 +641,45 @@ final class RequestsModel {
     }
 
     func sendFreeText() {
-        guard let draft = freeText, let client else { return }
+        guard let draft = freeText, let client, !sending else { return }
         let title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return }
         sending = true
         sheetError = nil
         let link = draft.link.trimmingCharacters(in: .whitespacesAndNewlines)
         let note = cleanNote(draft.note)
+        let formats = Requests.offersAudiobook(freeText: draft.medium, audiobookRequests: audiobookRequests)
+            ? Requests.ordered(draft.formats) : []
+        if !formats.isEmpty, formats != [.book] {
+            // Book and/or audiobook: one POST each (medium book, then audiobook).
+            Task {
+                defer { sending = false }
+                var outcomes: [Requests.FormatOutcome] = []
+                for format in formats {
+                    do {
+                        let created = try await client.createFreeTextRequest(
+                            title: title, medium: format.freeTextMedium, link: link.isEmpty ? nil : link, note: note)
+                        app?.noteSuccess()
+                        outcomes.append(.init(format: format, result: .created(joined: created.joined)))
+                    } catch {
+                        app?.noteFailure(APIError.from(error))
+                        outcomes.append(.init(format: format, result: .refused(message: Requests.message(error))))
+                    }
+                }
+                let message = Requests.outcomeMessage(outcomes)
+                if outcomes.allSatisfy(\.succeeded) {
+                    freeText = nil
+                    notice = message
+                } else if outcomes.contains(where: \.succeeded) {
+                    freeText = nil
+                    errorDialog = message
+                } else {
+                    sheetError = message
+                }
+                if outcomes.contains(where: \.succeeded) { loadLists() }
+            }
+            return
+        }
         Task {
             defer { sending = false }
             do {
@@ -648,6 +823,7 @@ final class RequestsModel {
             mine = all.filter { seen.insert($0.id).inserted }
             pendingLimit = first.pendingLimit
             canDecide = first.canDecide
+            audiobookRequests = first.audiobookRequests
             review = first.canDecide ? try await loadReview(client) : []
             listsFailure = nil
             app?.noteSuccess()
@@ -731,6 +907,7 @@ final class RequestsModel {
     func approve(_ request: ReaderRequest, force: Bool = false) {
         duplicate = nil
         let url = (urls[request.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard Requests.approvableInApp(request) else { return }
         let needsURL = Requests.needsURL(request)
         if needsURL, url.isEmpty { return }
         let candidate = Requests.selectedCandidate(request.candidates, chosen: choices[request.id])

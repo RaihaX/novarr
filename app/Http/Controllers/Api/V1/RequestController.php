@@ -49,7 +49,10 @@ class RequestController extends Controller
      * GET /api/v1/requests?scope=mine|all&status=&page= — newest first. The
      * caller's own and those they joined ("Me too"); the admin view may ask
      * for everyone's (scope=all). status: pending | approved | declined |
-     * available.
+     * available. → 200 {requests, page, has_more, can_decide, pending_limit,
+     * audiobook_requests}: audiobook_requests true when readers can ask for
+     * audiobooks here (Requests::audiobookRequestsEnabled(); clients offer
+     * the audiobook choice only then).
      */
     public function index(Request $request): JsonResponse
     {
@@ -96,6 +99,7 @@ class RequestController extends Controller
             'has_more' => $rows->count() > self::PER_PAGE,
             'can_decide' => $admin,
             'pending_limit' => $admin ? null : Requests::maxPending(),
+            'audiobook_requests' => Requests::audiobookRequestsEnabled(),
         ]);
     }
 
@@ -123,16 +127,41 @@ class RequestController extends Controller
      *     list (GET /api/v1/requests/browse), the shortlist is then filled
      *     from the other sources in the background; 410 browse_expired when
      *     the result is no longer on the list;
-     *   - free text {title, medium, link?, note?}.
+     *   - free text {title, medium, link?, note?} (medium: novel | manga |
+     *     book | comic | audiobook).
+     * Any body may add format: "ebook" (the default: the work itself, as
+     * before) | "audiobook" (the AUDIOBOOK of a book: a request of medium
+     * audiobook, its own request beside any for the book). For a search or
+     * shelf result it is allowed only when the result's medium is book (the
+     * title, author, cover and description still come from the server's
+     * record); free text medium book + format audiobook is medium
+     * audiobook (medium audiobook is an audiobook request whatever the
+     * format). Otherwise 422 {code: format_not_available}; 422 {code:
+     * audiobooks_unavailable} when audiobooks cannot be requested here
+     * (audiobook_requests false).
      * 201 {request, joined: false} — a new request;
      * 200 {request, joined: true}  — someone else already asked for this
      *     work (pending, or approved and not yet available): the caller now
-     *     follows their request ("Me too"; note and link are ignored).
+     *     follows their request ("Me too"; note and link are ignored). Per
+     *     medium: the book and its audiobook are two requests.
+     *
+     * Refusals: 409 in_library {novel_id} (an audiobook request: {audiobook_id,
+     * novel_id}, novel_id the audiobook's book or null: the audiobook is in
+     * the library already, by its title or as the audiobook of the matching
+     * library book); 409 already_requested {by_me, status, request_id};
+     * 429 pending_limit {limit} (audiobook requests count with the other
+     * title requests).
+     *
+     * Every request object (here and everywhere) carries audiobook_id: the
+     * audiobook to open once an audiobook request is available (null
+     * otherwise, and for every other medium); novel_id is then its book, or
+     * null for a standalone audiobook.
      *
      * Any body may add categories: [list ids] (the caller's own; 404
      * otherwise, before anything is made): remembered on the request for
      * the caller (request.requested_categories) and applied when it becomes
-     * available. When the series is already in the library (409 in_library
+     * available (an audiobook request's: only when its audiobook is matched to
+     * a book; else nothing). When the series is already in the library (409 in_library
      * with novel_id) it is put in them at once (added_to_categories); when
      * the caller already asked for it (409 already_requested) their choice
      * on that request is replaced (requested_categories).
@@ -159,11 +188,12 @@ class RequestController extends Controller
             ],
             default => [
                 'title' => 'required|string|max:255',
-                'medium' => 'required|in:novel,manga,book,comic',
+                'medium' => 'required|in:novel,manga,book,comic,audiobook',
                 'link' => 'nullable|url:http,https|max:2048',
                 'note' => 'nullable|string|max:500',
             ],
         });
+        $format = (string) ($request->validate(['format' => ['nullable', Rule::in(Requests::FORMATS)]])['format'] ?? Requests::FORMAT_EBOOK);
         $user = app(CurrentReader::class)->user();
         $extra = $request->validate([
             'categories' => 'nullable|array|max:' . RequestCategories::MAX,
@@ -175,9 +205,9 @@ class RequestController extends Controller
 
         try {
             $made = match (true) {
-                $fromSearch => $requests->createFromSearch($user, $data['search_id'], $data['key'], $data['note'] ?? null),
-                $fromBrowse => $requests->createFromBrowse($user, (string) ($data['medium'] ?? Novel::MEDIUM_MANGA), $data['list'], (int) ($data['page'] ?? 1), $data['key'], $data['note'] ?? null),
-                default => $requests->createFreeText($user, $data['title'], $data['medium'], $data['link'] ?? null, $data['note'] ?? null),
+                $fromSearch => $requests->createFromSearch($user, $data['search_id'], $data['key'], $data['note'] ?? null, $format),
+                $fromBrowse => $requests->createFromBrowse($user, (string) ($data['medium'] ?? Novel::MEDIUM_MANGA), $data['list'], (int) ($data['page'] ?? 1), $data['key'], $data['note'] ?? null, $format),
+                default => $requests->createFreeText($user, $data['title'], $data['medium'], $data['link'] ?? null, $data['note'] ?? null, $format),
             };
         } catch (RequestRefused $refused) {
             return ($categories !== null ? static::withCategories($refused, (int) $user->id, $categories) : $refused)->toResponse();
@@ -296,7 +326,12 @@ class RequestController extends Controller
 
     /**
      * POST /api/v1/requests/{id}/approve {candidate?, force?} | {url, title?, force?} | {novel_id}
-     * (admin). 200 {request, novel_id, created}.
+     * (admin). 200 {request, novel_id, created}. An audiobook request takes
+     * only {audiobook_id} (an audiobook of the library: approved and
+     * available at once; novel_id is its book, or null for a standalone
+     * one; created false); anything else is 422 {code: audiobook_inbox,
+     * manage_url}: it is added when its audiobook is downloaded or dropped
+     * into the audiobooks inbox. 422 unknown_audiobook: no such audiobook.
      */
     public function approve(Request $http, int $id, Requests $requests): JsonResponse
     {
@@ -313,6 +348,7 @@ class RequestController extends Controller
             'url' => 'nullable|url|max:2048',
             'title' => 'nullable|string|max:255',
             'novel_id' => 'nullable|integer|min:1',
+            'audiobook_id' => 'nullable|integer|min:1',
         ]);
         $data = array_filter($data, fn($v) => $v !== null);
         $data['force'] = $http->boolean('force');
@@ -325,7 +361,7 @@ class RequestController extends Controller
 
         return response()->json([
             'request' => $this->present($result['request']->fresh()),
-            'novel_id' => (int) $result['novel']->id,
+            'novel_id' => $result['novel'] !== null ? (int) $result['novel']->id : null,
             'created' => $result['created'],
         ]);
     }

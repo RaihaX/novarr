@@ -84,7 +84,7 @@ class BookDownloads
         }
 
         $request = $grab->novel_request_id ? NovelRequest::find($grab->novel_request_id) : null;
-        $wanted = $request !== null && $request->isPending() && $request->isWanted();
+        $wanted = $request !== null && $request->isPending() && $request->isWantedBook();
         $owner = $this->owner($grab);
 
         try {

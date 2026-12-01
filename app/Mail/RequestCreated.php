@@ -2,7 +2,11 @@
 
 namespace App\Mail;
 
-/** To the owner: a reader requested a series (link to the web Requests page). */
+/**
+ * To the owner: a reader requested a series (link to the web Requests page),
+ * a book (its review page) or an audiobook (medium label "audiobook": its
+ * search on the audiobooks page).
+ */
 class RequestCreated extends RequestMail
 {
     public function __construct(
@@ -15,11 +19,16 @@ class RequestCreated extends RequestMail
         /** A book asked for by title: the owner finds its ePub and uploads it. */
         public bool $wantedBook = false,
     ) {
-        parent::__construct($seriesTitle, $mediumLabel, $coverUrl, $note, $note !== null ? "{$requesterName}'s note" : null, $requestsUrl, $wantedBook ? 'Upload the ePub' : 'Review the request');
+        parent::__construct($seriesTitle, $mediumLabel, $coverUrl, $note, $note !== null ? "{$requesterName}'s note" : null, $requestsUrl,
+            $mediumLabel === 'audiobook' ? 'Find the audiobook' : ($wantedBook ? 'Upload the ePub' : 'Review the request'));
     }
 
     public function subjectLine(): string
     {
+        if ($this->mediumLabel === 'audiobook') {
+            return "{$this->requesterName} asked for the audiobook of {$this->seriesTitle}";
+        }
+
         return $this->mediumLabel === 'book' && !$this->wantedBook
             ? "{$this->requesterName} uploaded {$this->seriesTitle}"
             : "{$this->requesterName} requested {$this->seriesTitle}";
@@ -32,6 +41,9 @@ class RequestCreated extends RequestMail
 
     public function intro(): string
     {
+        if ($this->mediumLabel === 'audiobook') {
+            return "{$this->requesterName} asked for the audiobook of \u{201C}{$this->seriesTitle}\u{201D}. It is on the downloads' wanted list, and it is added (and the request approved) when it is downloaded or dropped into the audiobooks inbox; or decline it on the Requests page, from your home network.";
+        }
         if ($this->wantedBook) {
             return "{$this->requesterName} would like the book “{$this->seriesTitle}” in the library. Find its ePub, then upload it on the book's page to add it (from your home network), or decline the request.";
         }
@@ -44,7 +56,11 @@ class RequestCreated extends RequestMail
 
     public function eyebrow(): ?string
     {
-        return $this->mediumLabel === 'book' ? 'Books' : 'Requests';
+        return match ($this->mediumLabel) {
+            'book' => 'Books',
+            'audiobook' => 'Audiobooks',
+            default => 'Requests',
+        };
     }
 
     public function homeUrl(): string

@@ -24,7 +24,13 @@ use Illuminate\Support\Facades\Mail;
  *               an email (the owner's address, else the summary address),
  *               and a request_new feed item for the admins.
  *   approved  → the requester and every follower: a request_approved feed
- *               item each (no email; "available" follows).
+ *               item each (no email; "available" follows). Not for an
+ *               audiobook request: it is approved and available in one
+ *               step (Requests::audiobookArrived()), so only "available".
+ *
+ * An audiobook request reads as one: "asked for the audiobook of “X”",
+ * "The audiobook “X” is ready to listen", and links open the audiobook (the
+ * owner's: its search on the audiobooks page).
  *   declined  → the requester and every follower: a request_declined feed
  *               item and an email each.
  *   available → the requester and every follower: a request_available feed
@@ -46,11 +52,14 @@ class RequestNotifier
             return;
         }
         $name = static::nameOf($requester);
-        $what = "{$request->title} ({$request->mediumLabel()})";
-
-        $verb = $request->isUpload() && !$request->isWanted() ? 'uploaded' : 'requested';
-        $this->feed(null, RequestNotification::KIND_NEW, 'New request', "{$name} {$verb} {$what}.", $request);
-        $this->webhook("{$name} {$verb} {$what}");
+        if ($request->isAudiobook()) {
+            $line = "{$name} asked for the audiobook of \u{201C}{$request->title}\u{201D}";
+        } else {
+            $verb = $request->isUpload() && !$request->isWanted() ? 'uploaded' : 'requested';
+            $line = "{$name} {$verb} {$request->title} ({$request->mediumLabel()})";
+        }
+        $this->feed(null, RequestNotification::KIND_NEW, 'New request', "{$line}.", $request);
+        $this->webhook($line);
 
         $to = static::ownerEmail();
         if ($to !== null) {
@@ -61,17 +70,24 @@ class RequestNotifier
                 $request->mediumLabel(),
                 RequestCoverController::url($request->cover_url, $ownerId, static::adminBase()),
                 $request->note ?: null,
-                // A book (uploaded, or asked for to be found) is matched on its own review page.
-                $request->isUpload()
-                    ? static::adminBase() . route('books.review', $request->id, false)
-                    : static::requestsPageUrl(),
-                $request->isWanted(),
+                // A book (uploaded, or asked for to be found) is matched on its
+                // own review page; an audiobook is looked for on the audiobooks page.
+                match (true) {
+                    $request->isUpload() => static::adminBase() . route('books.review', $request->id, false),
+                    $request->isAudiobook() => static::adminBase() . route('audiobooks.manage', ['request' => $request->id], false),
+                    default => static::requestsPageUrl(),
+                },
+                // (A comic is "wanted" too and has always been passed as such.)
+                $request->isWanted() && !$request->isAudiobook(),
             ));
         }
     }
 
     public function approved(NovelRequest $request): void
     {
+        if ($request->isAudiobook()) {
+            return; // approved and available at once: available() says it
+        }
         foreach ($this->recipients($request) as $user) {
             $this->feed((int) $user->id, RequestNotification::KIND_APPROVED, 'Request approved',
                 "{$request->title} was approved and is being added to the library.", $request);
@@ -81,9 +97,10 @@ class RequestNotifier
     public function declined(NovelRequest $request): void
     {
         $reason = $request->decline_reason ?: null;
+        $what = $request->isAudiobook() ? "The audiobook of \u{201C}{$request->title}\u{201D}" : (string) $request->title;
         foreach ($this->recipients($request) as $user) {
             $this->feed((int) $user->id, RequestNotification::KIND_DECLINED, 'Request declined',
-                "{$request->title} was declined" . ($reason !== null ? ": {$reason}" : '.'), $request);
+                "{$what} was declined" . ($reason !== null ? ": {$reason}" : '.'), $request);
 
             if (static::hasEmail($user)) {
                 $this->mail((string) $user->email, new RequestDeclined(
@@ -100,9 +117,16 @@ class RequestNotifier
 
     public function available(NovelRequest $request): void
     {
+        $audiobook = $request->isAudiobook();
+        // Where it opens: the audiobook's page, the series', else the requests.
+        $path = match (true) {
+            $audiobook && $request->audiobook_id !== null => route('audiobooks.show', (int) $request->audiobook_id, false),
+            $request->novel_id !== null => '/novels/' . (int) $request->novel_id,
+            default => '/requests',
+        };
         foreach ($this->recipients($request, false) as $user) {
-            $this->feed((int) $user->id, RequestNotification::KIND_AVAILABLE, 'Ready to read',
-                "{$request->title} is in the library and ready to read.", $request);
+            $this->feed((int) $user->id, RequestNotification::KIND_AVAILABLE, $audiobook ? 'Ready to listen' : 'Ready to read',
+                $audiobook ? "The audiobook \u{201C}{$request->title}\u{201D} is ready to listen." : "{$request->title} is in the library and ready to read.", $request);
 
             if (static::hasEmail($user)) {
                 $this->mail((string) $user->email, new RequestAvailable(
@@ -110,7 +134,7 @@ class RequestNotifier
                     (string) $request->title,
                     $request->mediumLabel(),
                     RequestCoverController::url($request->cover_url, (int) $user->id, static::readerBase()),
-                    static::readerBase() . ($request->novel_id ? '/novels/' . (int) $request->novel_id : '/requests'),
+                    static::readerBase() . $path,
                 ));
             }
         }

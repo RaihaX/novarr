@@ -23,7 +23,9 @@ use Illuminate\Http\Request;
  *                         player.js); it saves through /api/v1/audiobooks…
  *   /audiobooks/manage    the owner: the inbox (waiting, failed + Retry),
  *                         the unmatched ones with a book search to match
- *                         them (or leave them standalone), "Scan now", totals
+ *                         them (or leave them standalone), "Scan now", totals,
+ *                         the audiobook requests waiting to arrive, and
+ *                         (?request=) the download search for one of them
  */
 class AudiobookController extends Controller
 {
@@ -93,6 +95,12 @@ class AudiobookController extends Controller
         $results = $searchFor !== null ? AudiobookMatcher::searchBooks($q) : collect();
         $linked = $results->isEmpty() ? [] : Audiobook::whereIn('novel_id', $results->pluck('id'))->pluck('id', 'novel_id')->all();
 
+        // Audiobook requests waiting to arrive; ?request= points the download search at one.
+        $waiting = \App\NovelRequest::where('medium', \App\NovelRequest::MEDIUM_AUDIOBOOK)->where('status', \App\NovelRequest::STATUS_PENDING)->orderBy('id')->limit(50)->get();
+        $wanted = (int) $request->query('request', 0);
+        $requestFor = $wanted > 0 ? \App\NovelRequest::where('medium', \App\NovelRequest::MEDIUM_AUDIOBOOK)->where('status', \App\NovelRequest::STATUS_PENDING)->find($wanted) : null;
+        $requestRow = $requestFor !== null ? \App\DownloadWanted::where('kind', \App\DownloadGrab::KIND_AUDIOBOOK)->where('novel_request_id', $requestFor->id)->first() : null;
+
         return view('audiobooks.manage', [
             'status' => $status,
             'unmatched' => $unmatched,
@@ -108,6 +116,9 @@ class AudiobookController extends Controller
                 'size_bytes' => (int) Audiobook::sum('size_bytes'),
             ],
             'root' => AudiobookLibrary::root(),
+            'waiting' => $waiting,
+            'requestFor' => $requestFor,
+            'requestBookId' => $requestRow?->novel_id,
         ]);
     }
 

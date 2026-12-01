@@ -37,6 +37,18 @@ data class ResultRequested(
     @SerialName("by_me") val byMe: Boolean = false,
 )
 
+/**
+ * `results[].audiobook` (book results only): the audiobook's own state, read
+ * like the result's [SearchResult.inLibrary] / [SearchResult.requested].
+ * Absent on other media and on older servers.
+ */
+@Serializable
+data class ResultAudiobook(
+    @SerialName("in_library") @Serializable(with = LooseFlag::class) val inLibrary: Boolean = false,
+    @SerialName("audiobook_id") val audiobookId: Int? = null,
+    @Serializable(with = ResultRequestedOrNull::class) val requested: ResultRequested? = null,
+)
+
 /** One series a search found, grouped across sources. [key] is what a request from it sends. */
 @Serializable
 data class SearchResult(
@@ -58,6 +70,8 @@ data class SearchResult(
     @SerialName("in_categories") @Serializable(with = IdList::class) val inCategories: List<Int> = emptyList(),
     /** The categories the reader chose on their open request for it; empty otherwise (or on an older server). */
     @SerialName("requested_categories") @Serializable(with = IdList::class) val requestedCategories: List<Int> = emptyList(),
+    /** A book's audiobook (in the library, requested); null on other media and on older servers. */
+    @Serializable(with = ResultAudiobookOrNull::class) val audiobook: ResultAudiobook? = null,
 )
 
 /** One list of the Discover shelf: `id` is what browse and a browse request send. */
@@ -78,6 +92,8 @@ data class BrowsePage(
     val page: Int = 1,
     @SerialName("has_more") val hasMore: Boolean = false,
     @Serializable(with = SearchResultList::class) val results: List<SearchResult> = emptyList(),
+    /** The server takes audiobook requests (a book result can be asked for as an audiobook); false on older servers. */
+    @SerialName("audiobook_requests") @Serializable(with = LooseFlag::class) val audiobookRequests: Boolean = false,
 )
 
 /** A source the search couldn't ask ("Couldn't reach: X, Y."). */
@@ -99,6 +115,12 @@ data class RequestSearch(
     /** Null on the wire until done; empty here. */
     @Serializable(with = SearchResultList::class) val results: List<SearchResult> = emptyList(),
     @SerialName("skipped_sources") @Serializable(with = SkippedSourceList::class) val skippedSources: List<SkippedSource> = emptyList(),
+    /**
+     * The server takes audiobook requests. The server sends it next to
+     * `search` ([SearchEnvelope.audiobookRequests]); the client copies it in
+     * here ([SearchEnvelope.flagged]) so the search, kept per session, carries it.
+     */
+    @SerialName("audiobook_requests") @Serializable(with = LooseFlag::class) val audiobookRequests: Boolean = false,
 ) {
     val isRunning: Boolean get() = status == "running"
     val isDone: Boolean get() = status == "done"
@@ -106,7 +128,13 @@ data class RequestSearch(
 }
 
 @Serializable
-data class SearchEnvelope(val search: RequestSearch)
+data class SearchEnvelope(
+    val search: RequestSearch,
+    @SerialName("audiobook_requests") @Serializable(with = LooseFlag::class) val audiobookRequests: Boolean = false,
+) {
+    /** The search with the top-level `audiobook_requests` folded in (either place counts). */
+    val flagged: RequestSearch get() = if (audiobookRequests && !search.audiobookRequests) search.copy(audiobookRequests = true) else search
+}
 
 @Serializable
 data class Requester(val id: Int = 0, val name: String? = null)
@@ -175,8 +203,13 @@ data class ReaderRequest(
     @Serializable(with = LooseFlag::class) val wanted: Boolean = false,
     /** The categories this account chose for it (it is added there once available); empty on an older server. */
     @SerialName("requested_categories") @Serializable(with = IdList::class) val requestedCategories: List<Int> = emptyList(),
+    /** The audiobook to open once it is available (an audiobook request); null otherwise or on an older server. */
+    @SerialName("audiobook_id") val audiobookId: Int? = null,
 ) {
     val isManga: Boolean get() = medium == "manga"
+
+    /** A request for a book's audiobook (medium `audiobook`). */
+    val isAudiobook: Boolean get() = medium.trim().lowercase() == "audiobook"
 
     /** This account joined someone else's request ("Me too") rather than making it. */
     val isFollower: Boolean get() = mine == "follower"
@@ -204,6 +237,8 @@ data class RequestsPage(
     @SerialName("has_more") val hasMore: Boolean = false,
     @SerialName("can_decide") val canDecide: Boolean = false,
     @SerialName("pending_limit") val pendingLimit: Int? = null,
+    /** The server takes audiobook requests; false on older servers (or with audiobooks off). */
+    @SerialName("audiobook_requests") @Serializable(with = LooseFlag::class) val audiobookRequests: Boolean = false,
 )
 
 @Serializable
@@ -223,6 +258,8 @@ data class FeedItem(
     @SerialName("request_id") val requestId: Int? = null,
     @SerialName("novel_id") val novelId: Int? = null,
     val at: String? = null,
+    /** The audiobook to open (an item about an audiobook request whose audiobook is here); null otherwise or on an older server. */
+    @SerialName("audiobook_id") val audiobookId: Int? = null,
 )
 
 /** GET /notifications?since=: always store [cursor] for the next call. */
@@ -252,6 +289,7 @@ object SkippedSourceList : LossyListSerializer<SkippedSource>(SkippedSource.seri
 object ReaderRequestList : LossyListSerializer<ReaderRequest>(ReaderRequest.serializer())
 object RequesterList : LossyListSerializer<Requester>(Requester.serializer())
 object FeedItemList : LossyListSerializer<FeedItem>(FeedItem.serializer())
+object ResultAudiobookOrNull : OrNullSerializer<ResultAudiobook>(ResultAudiobook.serializer())
 object ResultRequestedOrNull : OrNullSerializer<ResultRequested>(ResultRequested.serializer())
 object RequesterOrNull : OrNullSerializer<Requester>(Requester.serializer())
 object ReaderRequestOrNull : OrNullSerializer<ReaderRequest>(ReaderRequest.serializer())

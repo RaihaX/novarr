@@ -79,6 +79,7 @@ final class RequestFeedSync {
             var info = [NotificationIds.kindKey: NotificationIds.kindRequests,
                         NotificationIds.sectionKey: target.section.rawValue]
             if let novelId = target.novelId { info[NotificationIds.novelKey] = String(novelId) }
+            if let audiobookId = target.audiobookId { info[NotificationIds.audiobookKey] = String(audiobookId) }
             let note = LocalNote(id: RequestFeed.notificationId(item.id),
                                  title: item.title.trimmingCharacters(in: .whitespaces).isEmpty ? "Requests" : item.title,
                                  body: item.body, thread: NotificationIds.requestsThread, userInfo: info)

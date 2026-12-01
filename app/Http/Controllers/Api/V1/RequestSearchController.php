@@ -26,7 +26,9 @@ use Illuminate\Http\Request;
  *        → 429 {message, code: search_running | search_rate_limited | search_busy} + Retry-After
  *   GET  /api/v1/requests/searches/{id}
  *        → 200 {search: {id, status: running|done|failed, message, query,
- *               medium, results|null, skipped_sources}}
+ *               medium, results|null, skipped_sources}, audiobook_requests}
+ *          (a result of medium book also has `audiobook`: RequestPresenter::results();
+ *          audiobook_requests: readers can ask for audiobooks here)
  *        → 404 unknown, expired, or someone else's search
  */
 class RequestSearchController extends Controller
@@ -87,6 +89,9 @@ class RequestSearchController extends Controller
             return response()->json(['message' => 'This search has expired. Search again.', 'code' => 'search_expired'], 404);
         }
 
-        return response()->json(['search' => RequestPresenter::search($record, $user, $discover)]);
+        return response()->json([
+            'search' => RequestPresenter::search($record, $user, $discover),
+            'audiobook_requests' => \App\Services\Requests\Requests::audiobookRequestsEnabled(),
+        ]);
     }
 }

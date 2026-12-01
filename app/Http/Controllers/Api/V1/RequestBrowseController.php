@@ -19,7 +19,9 @@ use Illuminate\Validation\Rule;
  *
  *   GET /api/v1/requests/browse?medium=book|novel|manga (default manga)&list=&page=
  *       → 200 {medium, lists: [{id, name}], list, source_name, page,
- *              has_more, results: [...request-search results...]}
+ *              has_more, results: [...request-search results...],
+ *              audiobook_requests} (audiobook_requests: readers can ask for
+ *              audiobooks here; a book result's `audiobook` says its state)
  *         (lists [] and list null when the shelf has nothing to show);
  *         `list` omitted = the first list; a series already in the
  *         library is left out, so a page can hold fewer results than the
@@ -58,6 +60,7 @@ class RequestBrowseController extends Controller
                 'page' => 1,
                 'has_more' => false,
                 'results' => [],
+                'audiobook_requests' => \App\Services\Requests\Requests::audiobookRequestsEnabled(),
             ]);
         }
         $ids = array_column($lists, 'id');
@@ -89,6 +92,7 @@ class RequestBrowseController extends Controller
             'page' => $page,
             'has_more' => (bool) $result['has_more'],
             'results' => $results,
+            'audiobook_requests' => \App\Services\Requests\Requests::audiobookRequestsEnabled(),
         ]);
     }
 }

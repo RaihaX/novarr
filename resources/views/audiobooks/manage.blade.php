@@ -62,20 +62,43 @@
     </span>
 </div>
 
-{{-- Search Usenet & torrents for an audiobook (App\Downloads), and the recent audiobook downloads --}}
+{{-- Search Usenet & torrents for an audiobook (App\Downloads), and the recent audiobook downloads;
+     ?request= searches for a reader's audiobook request (a grab is bound to it, and to its book when one matched). --}}
 @if(\App\Downloads\Downloads::enabled())
 <div class="mb-4" id="audiobookSearch">
     @include('downloads._finder', [
         'kind' => 'audiobook',
-        'query' => '',
-        'requestId' => null,
-        'novelId' => null,
-        'grabs' => \App\DownloadGrab::where('kind', 'audiobook')->orderByDesc('id')->limit(15)->get(),
-        'heading' => 'Search for an audiobook',
+        'query' => $requestFor ? \App\Downloads\DownloadSearch::defaultQuery($requestFor, null, 'audiobook') : '',
+        'requestId' => $requestFor?->id,
+        'novelId' => $requestFor ? $requestBookId : null,
+        'grabs' => $requestFor
+            ? \App\DownloadGrab::where('kind', 'audiobook')->where('novel_request_id', $requestFor->id)->orderByDesc('id')->limit(15)->get()
+            : \App\DownloadGrab::where('kind', 'audiobook')->orderByDesc('id')->limit(15)->get(),
+        'heading' => $requestFor ? "Search for the audiobook of \u{201C}{$requestFor->title}\u{201D}" : 'Search for an audiobook',
         'finderId' => 'audiobookManageFinder',
     ])
     <p class="form-text"><a href="{{ route('downloads.index') }}">All downloads</a> · <a href="{{ route('downloads.index', ['tab' => 'wanted']) }}">Wanted audiobooks</a></p>
 </div>
+@endif
+
+@if($waiting->isNotEmpty())
+<section aria-labelledby="audiobookRequestsTitle" class="mb-4">
+    <h2 class="panel-title" id="audiobookRequestsTitle">Asked for by readers <span class="count-chip">{{ $waiting->count() }}</span></h2>
+    <p class="ab-empty">Approved by themselves when an audiobook of the same title arrives (downloaded, dropped into the inbox, or matched to their book).</p>
+    <ul class="ab-list" id="audiobookRequests">
+        @foreach($waiting as $req)
+            <li class="ab-row">
+                <div class="ab-row-body">
+                    <span class="ab-row-title">{{ $req->title }}</span>
+                    <span class="ab-row-meta">{{ $req->author ?: 'Audiobook' }} · asked {{ $req->created_at?->diffForHumans() }}</span>
+                </div>
+                @if(\App\Downloads\Downloads::enabled())
+                    <a class="btn btn-sm btn-secondary" href="{{ route('audiobooks.manage', ['request' => $req->id]) }}#audiobookSearch">Find it</a>
+                @endif
+            </li>
+        @endforeach
+    </ul>
+</section>
 @endif
 
 {{-- Waiting in the inbox --}}

@@ -194,19 +194,23 @@ extension APIClient {
     }
 
     /// Requests a search result: 201 {request, joined: false}, or 200 joined ("Me too").
-    func createRequest(searchId: String, key: String, note: String?, categories: [Int]? = nil) async throws -> CreatedRequest {
+    /// `format` "audiobook" asks for a book's audiobook; nil (the ePub) sends none.
+    func createRequest(searchId: String, key: String, note: String?, categories: [Int]? = nil,
+                       format: String? = nil) async throws -> CreatedRequest {
         var body: [String: JSONValue] = ["search_id": .string(searchId), "key": .string(key)]
         if let note { body["note"] = .string(note) }
         if let categories { body["categories"] = .ids(categories) }
+        if let format { body["format"] = .string(format) }
         return try await call("POST", "requests", json: .object(body), as: CreatedRequest.self)
     }
 
-    /// A request typed in by hand ("Request it anyway"): 201 {request}.
-    func createFreeTextRequest(title: String, medium: String, link: String?, note: String?) async throws -> ReaderRequest {
+    /// A request typed in by hand ("Request it anyway"): 201 {request} (200 with
+    /// `joined: true` when it joined someone else's). `medium` may be "audiobook".
+    func createFreeTextRequest(title: String, medium: String, link: String?, note: String?) async throws -> CreatedRequest {
         var body: [String: JSONValue] = ["title": .string(title), "medium": .string(medium)]
         if let link { body["link"] = .string(link) }
         if let note { body["note"] = .string(note) }
-        return try await call("POST", "requests", json: .object(body), as: RequestEnvelope.self).request
+        return try await call("POST", "requests", json: .object(body), as: CreatedRequest.self)
     }
 
     /// A page of the Discover shelf (`list` nil: the medium's first list). 502
@@ -220,11 +224,12 @@ extension APIClient {
 
     /// Requests a shelf result: the same answers as `createRequest`.
     func createRequestFromBrowse(medium: String, list: String, page: Int, key: String, note: String?,
-                                 categories: [Int]? = nil) async throws -> CreatedRequest {
+                                 categories: [Int]? = nil, format: String? = nil) async throws -> CreatedRequest {
         var body: [String: JSONValue] = ["list": .string(list), "page": .int(page), "key": .string(key),
                                          "medium": .string(medium)]
         if let note { body["note"] = .string(note) }
         if let categories { body["categories"] = .ids(categories) }
+        if let format { body["format"] = .string(format) }
         return try await call("POST", "requests", json: .object(body), as: CreatedRequest.self)
     }
 

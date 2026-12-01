@@ -4,8 +4,9 @@ import UIKit
 
 /// Where a tapped notification goes (android MainActivity's intents).
 enum NotificationRoute: Equatable, Sendable {
-    /// The Requests screen on `section` (over Home), then the series for an available request.
-    case requests(RequestsRoute.Section, novelId: Int?)
+    /// The Requests screen on `section` (over Home), then the series for an
+    /// available request, or the audiobook player for an audiobook request.
+    case requests(RequestsRoute.Section, novelId: Int?, audiobookId: Int? = nil)
     /// One series (the new-chapters notification with one series), over Home.
     case series(Int)
     /// Home (the new-chapters notification with several series).
@@ -148,7 +149,8 @@ final class NotificationHub {
         switch payload[NotificationIds.kindKey] {
         case NotificationIds.kindRequests:
             route = .requests(.from(payload[NotificationIds.sectionKey]),
-                              novelId: payload[NotificationIds.novelKey].flatMap(Int.init))
+                              novelId: payload[NotificationIds.novelKey].flatMap(Int.init),
+                              audiobookId: payload[NotificationIds.audiobookKey].flatMap(Int.init))
         case NotificationIds.kindSeries:
             route = payload[NotificationIds.novelKey].flatMap(Int.init).map(NotificationRoute.series) ?? .home
         case NotificationIds.kindHome:

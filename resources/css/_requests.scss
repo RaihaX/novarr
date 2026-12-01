@@ -150,6 +150,18 @@
     }
 }
 
+// A book already in the library / requested: "Ask for the audiobook", quietly under its action.
+.req-card-action .req-action-alt {
+    width: 100%;
+    min-height: 28px;
+    height: auto;
+    margin-top: 2px;
+    padding: 2px $s-2;
+    font-size: $fs-caption;
+    white-space: normal;
+    line-height: 1.25;
+}
+
 .req-muted-line {
     margin: 0;
     font-size: 13px;
@@ -507,6 +519,14 @@
     input { accent-color: $accent; }
 }
 
+// The request dialog's Book / Audiobook choice: a box that cannot be asked for says why.
+.req-format.is-disabled { color: $text-muted; cursor: default; }
+.req-format-why {
+    font-size: $fs-caption;
+    color: $text-muted;
+    &::before { content: '· '; }
+}
+
 .req-more { display: flex; flex-wrap: wrap; justify-content: center; gap: $s-2; }
 
 // My requests: the state filter. One row that scrolls sideways on a phone
@@ -611,6 +631,7 @@
     .req-search .req-query { height: 44px; }
     .req-cand-label { padding: $s-3; }
     .req-card-action .req-action { min-height: 44px; }
+    .req-card-action .req-action-alt { min-height: 44px; }
     .req-discover-tabs .btn { height: 44px; }
     .req-mine-filters .btn { height: 44px; }
     .req-shelf-card.req-card .req-card-action .req-action { min-height: max(44px, calc(2.5em + 10px)); }

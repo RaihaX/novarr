@@ -153,12 +153,12 @@ class ApiClient(
     /** Starts a search: 202 {search}. 429 (busy, running, rate limited) carries Retry-After. */
     suspend fun startRequestSearch(query: String, medium: String): RequestSearch {
         val body = buildJsonObject { put("q", query); put("medium", medium) }
-        return decode(SearchEnvelope.serializer(), execute(prepare("POST", "requests/searches", body = body))).search
+        return decode(SearchEnvelope.serializer(), execute(prepare("POST", "requests/searches", body = body))).flagged
     }
 
     /** One poll of a running search; 404 `search_expired` once it is gone. Never from the HTTP cache. */
     suspend fun requestSearch(id: String): RequestSearch =
-        get("requests/searches/$id", SearchEnvelope.serializer(), fresh = true).search
+        get("requests/searches/$id", SearchEnvelope.serializer(), fresh = true).flagged
 
     /** `scope` mine | all (the admin view); `status` pending | approved | declined | available. */
     suspend fun requests(scope: String = "mine", status: String? = null, page: Int = 1): RequestsPage {
@@ -176,13 +176,15 @@ class ApiClient(
      * their request instead: 200 {request, joined: true}; an older server
      * refuses with 409 `already_requested`.
      */
-    suspend fun createRequest(searchId: String, key: String, note: String?, categories: List<Int>? = null): CreatedRequest {
+    suspend fun createRequest(searchId: String, key: String, note: String?, categories: List<Int>? = null, format: String? = null): CreatedRequest {
         val body = buildJsonObject {
             put("search_id", searchId)
             put("key", key)
             note?.let { put("note", it) }
             // The categories to add it to once it is in the library (sent only when chosen, so older servers see nothing new).
             categories?.let { put("categories", it.toJsonArray()) }
+            // "audiobook" asks for a book's audiobook; absent is the ePub (as before).
+            format?.let { put("format", it) }
         }
         return decode(CreatedRequest.serializer(), execute(prepare("POST", "requests", body = body)))
     }
@@ -213,7 +215,7 @@ class ApiClient(
     }
 
     /** Requests a shelf result: the same answers as [createRequest] (201 new, 200 joined). */
-    suspend fun createRequestFromBrowse(medium: String, list: String, page: Int, key: String, note: String?, categories: List<Int>? = null): CreatedRequest {
+    suspend fun createRequestFromBrowse(medium: String, list: String, page: Int, key: String, note: String?, categories: List<Int>? = null, format: String? = null): CreatedRequest {
         val body = buildJsonObject {
             put("list", list)
             put("page", page)
@@ -221,6 +223,7 @@ class ApiClient(
             put("medium", medium)
             note?.let { put("note", it) }
             categories?.let { put("categories", it.toJsonArray()) }
+            format?.let { put("format", it) }
         }
         return decode(CreatedRequest.serializer(), execute(prepare("POST", "requests", body = body)))
     }

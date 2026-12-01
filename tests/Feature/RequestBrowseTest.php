@@ -98,7 +98,7 @@ class RequestBrowseTest extends TestCase
         NovelRequest::create(['user_id' => $this->owner->id, 'medium' => 'manga', 'title' => 'Omniscient Reader', 'normalized_title' => 'omniscient reader', 'status' => 'pending']);
 
         $response = $this->browse()->assertOk();
-        $this->assertSame(['medium', 'lists', 'list', 'source_name', 'page', 'has_more', 'results'], array_keys($response->json()));
+        $this->assertSame(['medium', 'lists', 'list', 'source_name', 'page', 'has_more', 'results', 'audiobook_requests'], array_keys($response->json()));
         $this->assertSame('manga', $response->json('medium'));
         $this->assertSame([['id' => 'popular', 'name' => 'Popular'], ['id' => 'top', 'name' => 'Top rated']], $response->json('lists'));
         $this->assertSame('popular', $response->json('list'));
@@ -235,7 +235,7 @@ class RequestBrowseTest extends TestCase
 
     public function test_the_shelf_is_empty_when_browse_is_off_or_no_source_has_lists_and_404_when_requests_are_off(): void
     {
-        $empty = ['medium' => 'manga', 'lists' => [], 'list' => null, 'source_name' => null, 'page' => 1, 'has_more' => false, 'results' => []];
+        $empty = ['medium' => 'manga', 'lists' => [], 'list' => null, 'source_name' => null, 'page' => 1, 'has_more' => false, 'results' => [], 'audiobook_requests' => true];
         // No source offers a list.
         $this->browse()->assertOk()->assertExactJson($empty);
 

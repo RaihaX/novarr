@@ -20,7 +20,9 @@ use App\DownloadGrab;
  *               owner grabbed it for ("expected book for this inbox entry",
  *               App\Audiobooks\AudiobookMatcher::expected()) and copy (a
  *               torrent's files are copied, never moved: it keeps seeding).
- *   imported()  the grab is done: imported, with the audiobook.
+ *   imported()  the grab is done: imported, with the audiobook; the
+ *               audiobook request it was grabbed for (novel_request_id) is
+ *               fulfilled (App\Services\Requests\Requests::audiobookArrived()).
  *   failed()    the import failed: the grab says why; answers true when the
  *               entry must stay where it is (a torrent: still seeding)
  *               instead of going to _failed.
@@ -89,6 +91,9 @@ final class AudiobookGrabs
             'imported_at' => now(),
             'error' => null,
         ])->save();
+        if ($grab->novel_request_id) {
+            app(\App\Services\Requests\Requests::class)->audiobookArrived($audiobook, (int) $grab->novel_request_id);
+        }
     }
 
     /** @return bool  true: leave the entry in the inbox (a torrent, still seeding) */

@@ -73,7 +73,7 @@ object Notifications {
     /** MainActivity's action for a tapped notification: show Home. */
     const val ACTION_OPEN_HOME = "studio.visns.novarr.action.OPEN_HOME"
 
-    /** MainActivity's action for a tapped request notification: the Requests screen ([EXTRA_SECTION], maybe [EXTRA_NOVEL_ID]). */
+    /** MainActivity's action for a tapped request notification: the Requests screen ([EXTRA_SECTION], maybe [EXTRA_NOVEL_ID] or [EXTRA_AUDIOBOOK_ID]). */
     const val ACTION_OPEN_REQUESTS = "studio.visns.novarr.action.OPEN_REQUESTS"
     /** MainActivity's action for the tapped new-chapters notification with one series: that series ([EXTRA_NOVEL_ID]). */
     const val ACTION_OPEN_SERIES = "studio.visns.novarr.action.OPEN_SERIES"
@@ -82,6 +82,7 @@ object Notifications {
     const val EXTRA_FROM_NEW_CHAPTERS = "fromNewChapters"
     const val EXTRA_SECTION = "section"
     const val EXTRA_NOVEL_ID = "novelId"
+    const val EXTRA_AUDIOBOOK_ID = "audiobookId"
 
     fun ensureChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -231,6 +232,7 @@ object Notifications {
             .putExtra(EXTRA_SECTION, target.section.name)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         target.novelId?.let { intent.putExtra(EXTRA_NOVEL_ID, it) }
+        target.audiobookId?.let { intent.putExtra(EXTRA_AUDIOBOOK_ID, it) }
         return PendingIntent.getActivity(context, requestCode, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 

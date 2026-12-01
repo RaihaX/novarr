@@ -7,6 +7,14 @@ with the APK (the update prompt in the app, the download page and the
 "new version" email show it) and refuses to release while the section is
 missing or still says "Notes to come".
 
+## 1.21 (22)
+
+- Ask for the audiobook of a book from Requests: choose Book, Audiobook or both before you send.
+- A book that's already in your library, or already requested, can still be asked for as an audiobook. If the audiobook is here, Listen opens it.
+- Audiobook requests show up in My requests, and open the player once they're ready.
+- A notification that your audiobook is ready opens it.
+- "Hours listened" in Stats now counts hours of the audiobook itself, so it matches the player whatever speed you listen at.
+
 ## 1.20 (21)
 
 - Built for Android 16, with newer versions of the libraries behind audiobook playback, images and connections.

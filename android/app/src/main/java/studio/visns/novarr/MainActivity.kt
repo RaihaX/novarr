@@ -73,6 +73,7 @@ class MainActivity : ComponentActivity() {
                 RequestFeed.Target(
                     Requests.Section.from(intent.getStringExtra(Notifications.EXTRA_SECTION)),
                     intent.getIntExtra(Notifications.EXTRA_NOVEL_ID, 0).takeIf { it > 0 },
+                    intent.getIntExtra(Notifications.EXTRA_AUDIOBOOK_ID, 0).takeIf { it > 0 },
                 ),
             )
         }

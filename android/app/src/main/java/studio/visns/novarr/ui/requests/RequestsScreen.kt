@@ -37,12 +37,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -115,11 +117,14 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import studio.visns.novarr.domain.Requests.CardAction
+import studio.visns.novarr.domain.RequestFormats
+import studio.visns.novarr.domain.RequestFormats.Format
 import studio.visns.novarr.domain.Requests.Medium
 import studio.visns.novarr.domain.Requests.Section
 import studio.visns.novarr.domain.Requests.Status
 import studio.visns.novarr.domain.RetryAfter
 import studio.visns.novarr.ui.NovelRoute
+import studio.visns.novarr.ui.PlayerRoute
 import studio.visns.novarr.ui.RequestsRoute
 import studio.visns.novarr.ui.components.CenteredProgress
 import studio.visns.novarr.ui.components.Cover
@@ -364,17 +369,22 @@ private fun SearchPart(model: RequestsViewModel, online: Boolean, nav: NavContro
                 }
             } else {
                 items(search.results, key = { "result-${it.key}" }) { result ->
+                    val action = Requests.cardAction(result, model.canJoin)
                     ResultCard(
                         result,
-                        action = Requests.cardAction(result, model.canJoin),
+                        action = action,
+                        secondary = RequestFormats.secondary(action, RequestFormats.audiobookAction(result, model.audiobookRequests(fromShelf = false), model.canJoin)),
                         online = online,
                         joining = result.key in model.joining,
+                        asking = result.key in model.askingAudiobook,
                         mark = if (categories.offered) Categories.mark(result, categories.lists) else null,
                         onLongPress = if (categories.offered && online) ({ categories.longPress { model.openCategorySheet(result, fromShelf = false) } }) else null,
                         modifier = Modifier.readableWidth(),
                         onRequest = { model.openRequestSheet(result) },
                         onMeToo = { model.meToo(result) },
                         onOpen = { id -> nav.navigate(NovelRoute(id)) },
+                        onAskAudiobook = { model.askAudiobook(result) },
+                        onListen = { id -> nav.navigate(PlayerRoute(id)) },
                     )
                 }
                 item(key = "anyway") {
@@ -438,16 +448,21 @@ private fun DiscoverShelf(model: RequestsViewModel, online: Boolean, nav: NavCon
             )
             else -> LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(end = 8.dp)) {
                 items(model.browseResults, key = { "browse-${it.key}" }) { result ->
+                    val action = Requests.cardAction(result, model.canJoin)
                     ShelfCard(
                         result,
-                        action = Requests.cardAction(result, model.canJoin),
+                        action = action,
+                        secondary = RequestFormats.secondary(action, RequestFormats.audiobookAction(result, model.audiobookRequests(fromShelf = true), model.canJoin)),
                         online = online,
                         joining = result.key in model.joining,
+                        asking = result.key in model.askingAudiobook,
                         mark = if (categories.offered) Categories.mark(result, categories.lists) else null,
                         onLongPress = if (categories.offered && online) ({ categories.longPress { model.openCategorySheet(result, fromShelf = true) } }) else null,
                         onRequest = { model.openRequestSheet(result, fromShelf = true) },
                         onMeToo = { model.meToo(result, fromShelf = true) },
                         onOpen = { id -> nav.navigate(NovelRoute(id)) },
+                        onAskAudiobook = { model.askAudiobook(result, fromShelf = true) },
+                        onListen = { id -> nav.navigate(PlayerRoute(id)) },
                     )
                 }
                 if (model.browseHasMore) {
@@ -467,13 +482,17 @@ private fun DiscoverShelf(model: RequestsViewModel, online: Boolean, nav: NavCon
 private fun ShelfCard(
     result: SearchResult,
     action: CardAction,
+    secondary: RequestFormats.Secondary?,
     online: Boolean,
     joining: Boolean,
+    asking: Boolean,
     mark: Categories.Mark?,
     onLongPress: (() -> Unit)?,
     onRequest: () -> Unit,
     onMeToo: () -> Unit,
     onOpen: (Int) -> Unit,
+    onAskAudiobook: () -> Unit,
+    onListen: (Int) -> Unit,
 ) {
     Column(Modifier.width(124.dp).categoryLongPress(onLongPress), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // Put somewhere already (a category, or a request carrying one): greyed, so scrolling shows what's taken.
@@ -519,6 +538,47 @@ private fun ShelfCard(
                 maxLines = 2,
             )
         }
+        secondary?.let { AudiobookSecondary(it, result.title, online, asking, compact = true, onAsk = onAskAudiobook, onListen = onListen) }
+    }
+}
+
+/**
+ * Under a card whose book is in the library or requested: "Ask for the
+ * audiobook", "Listen" (it is in the library), or where the audiobook stands.
+ */
+@Composable
+private fun AudiobookSecondary(
+    secondary: RequestFormats.Secondary,
+    title: String,
+    online: Boolean,
+    asking: Boolean,
+    compact: Boolean,
+    onAsk: () -> Unit,
+    onListen: (Int) -> Unit,
+) {
+    val padding = if (compact) PaddingValues(horizontal = 4.dp, vertical = 0.dp) else ButtonDefaults.TextButtonContentPadding
+    val style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge
+    when (secondary) {
+        RequestFormats.Secondary.Ask -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TextButton(
+                onClick = onAsk,
+                enabled = online && !asking,
+                contentPadding = padding,
+                modifier = Modifier.semantics { contentDescription = "Ask for the audiobook of $title" },
+            ) { Text(RequestFormats.ASK_LABEL, style = style, maxLines = 2) }
+            if (asking) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+        }
+        is RequestFormats.Secondary.Listen -> TextButton(
+            onClick = { onListen(secondary.audiobookId) },
+            contentPadding = padding,
+            modifier = Modifier.semantics { contentDescription = "Listen to the audiobook of $title" },
+        ) { Text(RequestFormats.LISTEN_LABEL, style = style, maxLines = 1) }
+        is RequestFormats.Secondary.Note -> Text(
+            secondary.text,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+        )
     }
 }
 
@@ -543,14 +603,18 @@ private fun MediumSwitch(selected: Medium, options: List<Medium>, modifier: Modi
 private fun ResultCard(
     result: SearchResult,
     action: CardAction,
+    secondary: RequestFormats.Secondary?,
     online: Boolean,
     joining: Boolean,
+    asking: Boolean,
     mark: Categories.Mark?,
     onLongPress: (() -> Unit)?,
     modifier: Modifier,
     onRequest: () -> Unit,
     onMeToo: () -> Unit,
     onOpen: (Int) -> Unit,
+    onAskAudiobook: () -> Unit,
+    onListen: (Int) -> Unit,
 ) {
     Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = modifier.categoryLongPress(onLongPress)) {
         Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -592,6 +656,7 @@ private fun ResultCard(
                     ) { Text(Requests.cardActionLabel(action)) }
                     is CardAction.Requested -> OutlinedButton(onClick = {}, enabled = false) { Text(Requests.cardActionLabel(action)) }
                 }
+                secondary?.let { AudiobookSecondary(it, result.title, online, asking, compact = false, onAsk = onAskAudiobook, onListen = onListen) }
             }
         }
     }
@@ -689,7 +754,12 @@ private fun MinePart(model: RequestsViewModel, online: Boolean, nav: NavControll
                             busy = request.id in model.busy,
                             online = online,
                             modifier = Modifier.readableWidth(),
-                            onOpen = { id -> nav.navigate(NovelRoute(id)) },
+                            onOpen = { target ->
+                                when (target) {
+                                    is RequestFormats.OpenTarget.Audiobook -> nav.navigate(PlayerRoute(target.id))
+                                    is RequestFormats.OpenTarget.Novel -> nav.navigate(NovelRoute(target.id))
+                                }
+                            },
                             onCancel = { model.confirmCancel = request },
                             onLeave = { model.confirmLeave = request },
                         )
@@ -707,7 +777,7 @@ private fun MineRow(
     busy: Boolean,
     online: Boolean,
     modifier: Modifier,
-    onOpen: (Int) -> Unit,
+    onOpen: (RequestFormats.OpenTarget) -> Unit,
     onCancel: () -> Unit,
     onLeave: () -> Unit,
 ) {
@@ -741,8 +811,9 @@ private fun MineRow(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Requests.openableNovel(request)?.let { id ->
-                    Button(onClick = { onOpen(id) }, modifier = Modifier.semantics { contentDescription = "Open ${request.title}" }) { Text("Open") }
+                RequestFormats.openTarget(request)?.let { target ->
+                    val label = RequestFormats.openLabel(target)
+                    Button(onClick = { onOpen(target) }, modifier = Modifier.semantics { contentDescription = "$label ${request.title}" }) { Text(label) }
                 }
                 if (action != Requests.MineAction.NONE) {
                     if (busy) {
@@ -823,6 +894,8 @@ private fun ReviewCard(request: ReaderRequest, model: RequestsViewModel, online:
     val needsUrl = Requests.needsUrl(request)
     val selected = Requests.selectedCandidate(request.candidates, model.choices[request.id])
     val url = model.urls[request.id].orEmpty()
+    // An audiobook request: no series approve (no shortlist, URL or Approve), just why, and Decline.
+    val approvable = Requests.approvableInApp(request)
 
     Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = modifier) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -865,7 +938,10 @@ private fun ReviewCard(request: ReaderRequest, model: RequestsViewModel, online:
                 }
             }
 
-            if (shortlist.isNotEmpty()) {
+            if (!approvable) {
+                Text(Requests.AUDIOBOOK_REVIEW_NOTE, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (approvable && shortlist.isNotEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Add from", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f).semantics { heading() })
                     if (request.isManga) {
@@ -886,7 +962,7 @@ private fun ReviewCard(request: ReaderRequest, model: RequestsViewModel, online:
                     }
                 }
             }
-            if (needsUrl) {
+            if (approvable && needsUrl) {
                 OutlinedTextField(
                     value = url,
                     onValueChange = { model.urls[request.id] = it.trim() },
@@ -899,11 +975,13 @@ private fun ReviewCard(request: ReaderRequest, model: RequestsViewModel, online:
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(
-                    onClick = { model.approve(request) },
-                    enabled = online && !busy && (if (needsUrl) url.isNotBlank() else selected != null),
-                    modifier = Modifier.semantics { contentDescription = "Approve ${request.title}" },
-                ) { Text("Approve") }
+                if (approvable) {
+                    Button(
+                        onClick = { model.approve(request) },
+                        enabled = online && !busy && (if (needsUrl) url.isNotBlank() else selected != null),
+                        modifier = Modifier.semantics { contentDescription = "Approve ${request.title}" },
+                    ) { Text("Approve") }
+                }
                 OutlinedButton(
                     onClick = { model.openDecline(request) },
                     enabled = online && !busy,
@@ -951,10 +1029,13 @@ private fun Sheets(model: RequestsViewModel, online: Boolean) {
     }
 
     model.requestSheet?.let { result ->
+        val choices = model.requestChoices(result)
+        val formats = RequestFormats.effective(model.requestFormats, choices)
         FormSheet(
             title = "Request ${result.title}",
-            confirm = "Send request",
-            canConfirm = online && !model.sending,
+            // No choice (not a book, or a server without audiobook requests): as before.
+            confirm = if (choices.isEmpty()) "Send request" else RequestFormats.confirmLabel(formats),
+            canConfirm = online && !model.sending && (choices.isEmpty() || formats.isNotEmpty()),
             sending = model.sending,
             error = model.sheetError,
             onConfirm = model::sendRequest,
@@ -963,15 +1044,18 @@ private fun Sheets(model: RequestsViewModel, online: Boolean) {
             Requests.sourcesLabel(result.sources).takeIf { it.isNotEmpty() }?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            if (choices.isNotEmpty()) FormatPicker(choices, model.requestFormats, enabled = !model.sending, onToggle = model::toggleRequestFormat)
             NoteField(model.requestNote, "Note for the owner (optional)") { model.requestNote = it }
         }
     }
 
     model.freeText?.let { draft ->
+        val choices = model.freeTextChoices(draft)
+        val formats = RequestFormats.effective(draft.formats, choices)
         FormSheet(
             title = "Request it anyway",
-            confirm = "Send request",
-            canConfirm = online && !model.sending && draft.title.isNotBlank(),
+            confirm = if (choices.isEmpty()) "Send request" else RequestFormats.confirmLabel(formats),
+            canConfirm = online && !model.sending && draft.title.isNotBlank() && (choices.isEmpty() || formats.isNotEmpty()),
             sending = model.sending,
             error = model.sheetError,
             onConfirm = model::sendFreeText,
@@ -990,6 +1074,7 @@ private fun Sheets(model: RequestsViewModel, online: Boolean) {
                 modifier = Modifier.fillMaxWidth(),
             )
             MediumSwitch(draft.medium, model.mediums, Modifier.fillMaxWidth()) { model.freeText = draft.copy(medium = it) }
+            if (choices.isNotEmpty()) FormatPicker(choices, draft.formats, enabled = !model.sending, onToggle = model::toggleFreeTextFormat)
             OutlinedTextField(
                 value = draft.link,
                 onValueChange = { model.freeText = draft.copy(link = it.trim().take(2048)) },
@@ -1017,6 +1102,39 @@ private fun Sheets(model: RequestsViewModel, online: Boolean) {
             val who = request.requestedBy?.name?.takeIf { it.isNotBlank() } ?: "The reader"
             Text("$who will see the reason.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             NoteField(model.declineReason, "Reason (optional)") { model.declineReason = it }
+        }
+    }
+}
+
+/**
+ * "What would you like?": Book and Audiobook as checkable chips (at least one
+ * stays checked); one that can't be asked for is disabled and says why.
+ */
+@Composable
+private fun FormatPicker(choices: List<RequestFormats.Choice>, selected: Set<Format>, enabled: Boolean, onToggle: (Format) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(RequestFormats.QUESTION, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            choices.forEach { choice ->
+                val checked = choice.enabled && choice.format in selected
+                FilterChip(
+                    selected = checked,
+                    onClick = { onToggle(choice.format) },
+                    enabled = enabled && choice.enabled,
+                    label = { Text(choice.format.chip) },
+                    leadingIcon = if (checked) ({ Icon(Icons.Outlined.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }) else null,
+                    modifier = Modifier.semantics {
+                        choice.reason?.let { stateDescription = it }
+                    },
+                )
+            }
+        }
+        choices.filter { !it.enabled && it.reason != null }.forEach { choice ->
+            Text(
+                "${choice.format.chip}: ${choice.reason}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
