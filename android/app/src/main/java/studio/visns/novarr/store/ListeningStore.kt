@@ -10,6 +10,7 @@ import kotlinx.serialization.Serializable
 import studio.visns.novarr.api.ApiError
 import studio.visns.novarr.api.NovarrJson
 import studio.visns.novarr.api.rethrowIfCancellation
+import studio.visns.novarr.domain.AudiobookMarks
 import studio.visns.novarr.domain.ListeningRecord
 import studio.visns.novarr.domain.ListeningSync
 import studio.visns.novarr.domain.PlayedTime
@@ -59,7 +60,25 @@ class ListeningStore(private val file: File) {
      * replaced). False when a newer one was already recorded (it is kept; the
      * played time is still added, and goes with the next write).
      */
-    suspend fun record(record: ListeningRecord, played: Map<Int, Long> = emptyMap()): Boolean = lock.withLock {
+    suspend fun record(record: ListeningRecord, played: Map<Int, Long> = emptyMap()): Boolean = lock.withLock { recordLocked(record, played) }
+
+    /**
+     * Records a mark (unread, finished, or Undo's way back): [audiobookId]
+     * at [target], recorded at [nowMs] or just after this device's newest
+     * record of it ([AudiobookMarks.record]), so it replaces any unsent one
+     * and nothing recorded before it can win. [played] is added to the
+     * ledger as for [record]; the mark carries only what was really played
+     * and not acknowledged yet. Answers the record as stored.
+     */
+    suspend fun mark(audiobookId: Int, target: AudiobookMarks.State, nowMs: Long, played: Map<Int, Long> = emptyMap()): ListeningRecord =
+        lock.withLock {
+            val latest = state.entries.firstOrNull { it.record.audiobookId == audiobookId }?.record
+            recordLocked(AudiobookMarks.record(audiobookId, target, nowMs, latest), played)
+            // Always stored: it is newer than [latest] by construction.
+            state.entries.first { it.record.audiobookId == audiobookId }.record
+        }
+
+    private fun recordLocked(record: ListeningRecord, played: Map<Int, Long>): Boolean {
         val ledger = PlayedTime.add(state.played, played)
         val stamped = record.copy(playedMs = PlayedTime.unacknowledged(ledger, record.audiobookId))
         val current = state.entries.firstOrNull { it.record.audiobookId == record.audiobookId }
@@ -68,14 +87,14 @@ class ListeningStore(private val file: File) {
                 state = state.copy(played = ledger)
                 persist()
             }
-            return@withLock false
+            return false
         }
         state = state.copy(
             entries = state.entries.filter { it.record.audiobookId != record.audiobookId } + Entry(stamped, pending = true),
             played = ledger,
         )
         persist()
-        true
+        return true
     }
 
     /** Played ms of [audiobookId] not acknowledged by the server yet. */

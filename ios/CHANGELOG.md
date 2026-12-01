@@ -7,7 +7,9 @@ from `project.yml`, then a short list in plain English for readers.
 
 - Requests for things that aren't out yet now sit together under "Coming soon" at the top of My requests, soonest first. Novarr starts looking for each one on the day it comes out.
 - When you request something that isn't out yet, Novarr tells you straight away, with the day it's due.
+- Requests that aren't out yet don't count towards your limit of pending requests.
 - For the owner: requests that aren't out yet are listed under "Coming soon" below the ones waiting for your decision.
+- Mark an audiobook as unread or finished from the player's menu, or by holding it in a list. Marking it unread takes it out of Continue listening and Listening now; Undo puts it back.
 
 ## 2.2 (4)
 

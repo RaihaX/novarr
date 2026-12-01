@@ -11,7 +11,9 @@ missing or still says "Notes to come".
 
 - Requests that aren't out yet sit under "Coming soon" at the top of My requests, soonest first. Novarr starts looking for each one on the day it comes out.
 - Request something that isn't out yet and you're told so, with the day it's due.
+- Requests that aren't out yet don't count towards your limit of pending requests.
 - For the owner: requests that aren't out yet wait under "Coming soon" below the ones to review.
+- Mark an audiobook as unread or finished from the player's menu, or by holding it in Continue listening or Stats' Listening now (or selecting it on the Listen tab). Marking it unread takes it out of Listening now and starts it again from the beginning; Undo puts it back.
 
 ## 1.22 (23)
 

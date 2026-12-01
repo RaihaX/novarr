@@ -31,6 +31,7 @@ struct StatsView: View {
         .background(Color.appBackground.ignoresSafeArea())
         .navigationTitle("Your stats")
         .navigationBarTitleDisplayMode(.inline)
+        .audiobookMarkToast()
         .refreshable { await model.load(app: app) }
         .task {
             #if DEBUG
@@ -83,10 +84,13 @@ struct StatsView: View {
 }
 
 private struct StatsContent: View {
+    @Environment(AppModel.self) private var app
     let stats: ReadingStats
 
     var body: some View {
-        if !stats.listeningNow.isEmpty { ListeningNowCard(items: stats.listeningNow) }
+        // An audiobook marked unread or finished on this device leaves at once.
+        let listeningNow = app.listening.marks.listeningNow(stats.listeningNow)
+        if !listeningNow.isEmpty { ListeningNowCard(items: listeningNow) }
         HeadlineTiles(stats: stats)
         if !stats.heatmap.days.isEmpty { HeatmapCard(stats: stats) }
         ChaptersCard(stats: stats).id("chapters")
@@ -230,6 +234,11 @@ private struct ListeningNowCard: View {
                     NavigationLink(value: PlayerRoute(id: item.audiobookId)) { ListeningNowRow(item: item) }
                         .buttonStyle(.plain)
                         .accessibilityHint("Opens the player")
+                        .contextMenu {
+                            AudiobookMarkButtons(audiobookId: item.audiobookId,
+                                                 progress: AudiobookProgress(positionMs: item.positionMs, finished: false,
+                                                                             updatedAt: item.updatedAt, speed: item.speed))
+                        }
                 }
             }
         }

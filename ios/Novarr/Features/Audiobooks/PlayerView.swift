@@ -52,6 +52,7 @@ struct PlayerView: View {
                     .accessibilityAddTraits(.updatesFrequently)
             }
         }
+        .audiobookMarkToast()
         .sheet(item: $sheet) { which in
             if let now = listening.nowPlaying, now.id == audiobookId {
                 Group {
@@ -98,16 +99,18 @@ struct PlayerView: View {
                                start: { app.listening.downloads.start(audiobookId, title: now.detail.summary.title) },
                                cancel: { app.listening.downloads.cancel(audiobookId) },
                                remove: { confirmRemove = true })
-                if let novelId = now.detail.summary.novelId {
-                    Menu {
+                Menu {
+                    if let novelId = now.detail.summary.novelId {
                         NavigationLink(value: NovelRoute(id: novelId, summary: nil)) {
                             Label("Open the book", systemImage: "book")
                         }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
+                        Divider()
                     }
-                    .accessibilityLabel("More")
+                    AudiobookMarkButtons(audiobookId: audiobookId, progress: now.detail.summary.progress)
+                } label: {
+                    Image(systemName: "ellipsis.circle")
                 }
+                .accessibilityLabel("More")
             }
         }
     }

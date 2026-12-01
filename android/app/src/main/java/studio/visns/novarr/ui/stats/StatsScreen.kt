@@ -1,5 +1,21 @@
 package studio.visns.novarr.ui.stats
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import studio.visns.novarr.domain.AudiobookMarks
+import studio.visns.novarr.ui.audiobooks.AudiobookMarkItems
+import studio.visns.novarr.ui.audiobooks.AudiobookMarker
+import studio.visns.novarr.ui.audiobooks.MARK_OPTIONS
+import studio.visns.novarr.ui.audiobooks.rememberAudiobookMarker
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -74,8 +90,13 @@ fun StatsScreen(nav: NavController) {
     val app = LocalApp.current
     val model = viewModel { StatsViewModel(app) }
     LaunchedEffect(Unit) { model.load() }
+    val snackbar = remember { SnackbarHostState() }
+    // Marked unread or finished on this device: out of Listening now at once (Undo brings it back).
+    val marks by app.listening.marks.collectAsStateWithLifecycle()
+    val marker = rememberAudiobookMarker(snackbar)
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text("Your stats") },
@@ -110,7 +131,7 @@ fun StatsScreen(nav: NavController) {
                     stats.isEmpty -> item(key = "empty") {
                         EmptyState("Nothing yet", "Read or listen to something and your stats will show up here.", Icons.Outlined.Insights, Modifier.padding(top = 40.dp))
                     }
-                    else -> statsContent(stats, nav)
+                    else -> statsContent(stats, nav, AudiobookMarks.listeningNow(stats.listeningNow, marks), marker)
                 }
                 item(key = "bottom") { Spacer(Modifier.heightIn(min = 16.dp)) }
             }
@@ -133,10 +154,15 @@ private fun RangePicker(range: Int, onSelect: (Int) -> Unit, modifier: Modifier 
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.statsContent(stats: ReadingStats, nav: NavController) {
+private fun androidx.compose.foundation.lazy.LazyListScope.statsContent(
+    stats: ReadingStats,
+    nav: NavController,
+    listening: List<StatsListeningNow>,
+    marker: AudiobookMarker,
+) {
     val width = Modifier.readableWidth()
-    val listeningNow = stats.listeningNow.filter { it.audiobookId > 0 }
-    if (listeningNow.isNotEmpty()) item(key = "listening-now") { ListeningNowCard(listeningNow, nav, width) }
+    val listeningNow = listening.filter { it.audiobookId > 0 }
+    if (listeningNow.isNotEmpty()) item(key = "listening-now") { ListeningNowCard(listeningNow, nav, marker, width) }
     item(key = "tiles") { HeadlineTiles(stats, width) }
     if (stats.heatmap.days.isNotEmpty()) item(key = "heatmap") { HeatmapCard(stats, width) }
     item(key = "chapters") { ChaptersCard(stats, width) }
@@ -397,44 +423,65 @@ private fun TopSeriesCard(stats: ReadingStats, nav: NavController, modifier: Mod
     }
 }
 
-/** The audiobooks being listened to: how far through each, and what is left at the reader's speed. */
+/**
+ * The audiobooks being listened to: how far through each, and what is left
+ * at the reader's speed. Holding one offers "Mark as unread" / "Mark as
+ * finished".
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ListeningNowCard(items: List<StatsListeningNow>, nav: NavController, modifier: Modifier) {
+private fun ListeningNowCard(items: List<StatsListeningNow>, nav: NavController, marker: AudiobookMarker, modifier: Modifier) {
+    val haptics = LocalHapticFeedback.current
     StatCard("Listening now", modifier) {
         items.forEach { book ->
             val rest = StatsFormat.listeningRest(book.positionMs, book.durationMs, book.speed)
-            Column(
-                Modifier.fillMaxWidth()
-                    .clickable(onClickLabel = "Listen", role = Role.Button) { nav.navigate(PlayerRoute(book.audiobookId)) }
-                    .heightIn(min = 48.dp)
-                    .padding(vertical = 8.dp)
-                    .semantics(mergeDescendants = true) {},
-            ) {
-                Text(
-                    book.title.ifBlank { "Audiobook ${book.audiobookId}" },
-                    style = MaterialTheme.typography.bodyLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                book.author?.takeIf { it.isNotBlank() }?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Text(
-                    StatsFormat.listeningProgress(book.positionMs, book.durationMs, book.percent),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-                LinearProgressIndicator(
-                    progress = { StatsFormat.listeningFraction(book.positionMs, book.durationMs, book.percent) },
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                )
-                rest?.let {
+            var menu by remember(book.audiobookId) { mutableStateOf(false) }
+            val progress = AudiobookMarks.progressOf(book)
+            Box {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .combinedClickable(
+                            onClickLabel = "Listen",
+                            role = Role.Button,
+                            onLongClickLabel = MARK_OPTIONS,
+                            onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menu = true },
+                        ) { nav.navigate(PlayerRoute(book.audiobookId)) }
+                        .heightIn(min = 48.dp)
+                        .padding(vertical = 8.dp)
+                        .semantics(mergeDescendants = true) {},
+                ) {
                     Text(
-                        it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        book.title.ifBlank { "Audiobook ${book.audiobookId}" },
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    book.author?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(
+                        StatsFormat.listeningProgress(book.positionMs, book.durationMs, book.percent),
+                        style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(top = 4.dp),
                     )
+                    LinearProgressIndicator(
+                        progress = { StatsFormat.listeningFraction(book.positionMs, book.durationMs, book.percent) },
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    )
+                    rest?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    AudiobookMarkItems(AudiobookMarks.offer(progress)) { mark ->
+                        menu = false
+                        marker.mark(book.audiobookId, progress, mark)
+                    }
                 }
             }
         }

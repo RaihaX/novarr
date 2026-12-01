@@ -87,6 +87,8 @@ struct AudiobooksView: View {
     var body: some View {
         @Bindable var model = model
         let wide = sizeClass == .regular
+        // This device's marks over the server's lists (shown at once, before any reload).
+        let continueItems = app.listening.marks.continuing(model.continueItems)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 20) {
                 if model.fromCache {
@@ -94,19 +96,20 @@ struct AudiobooksView: View {
                 }
                 if model.search.isEmpty {
                     AudiobookUploadsList(inset: 0)
-                    if !model.continueItems.isEmpty {
+                    if !continueItems.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("Continue listening")
                                 .font(.ui(.title3, .semibold))
                                 .accessibilityAddTraits(.isHeader)
                             ScrollView(.horizontal, showsIndicators: false) {
                                 LazyHStack(alignment: .top, spacing: 14) {
-                                    ForEach(model.continueItems) { item in
+                                    ForEach(continueItems) { item in
                                         NavigationLink(value: PlayerRoute(id: item.id)) {
                                             AudiobookTile(item: item)
                                         }
                                         .buttonStyle(.plain)
                                         .frame(width: wide ? 130 : 108)
+                                        .contextMenu { AudiobookTileMenu(item: item) }
                                     }
                                 }
                             }
@@ -134,6 +137,7 @@ struct AudiobooksView: View {
                 .accessibilityLabel("Upload an audiobook")
             }
         }
+        .audiobookMarkToast()
         .refreshable {
             await model.load(app: app)
             await app.listening.uploads.refresh()
@@ -157,7 +161,7 @@ struct AudiobooksView: View {
         } else {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: wide ? 150 : 104), spacing: wide ? 22 : 14, alignment: .top)],
                       alignment: .leading, spacing: 20) {
-                ForEach(model.items) { item in
+                ForEach(app.listening.marks.applied(model.items)) { item in
                     NavigationLink(value: PlayerRoute(id: item.id)) {
                         AudiobookTile(item: item)
                     }
@@ -180,7 +184,8 @@ struct AudiobooksView: View {
     }
 }
 
-/// A long press on an audiobook: download it (or remove the download), or open its book.
+/// A long press on an audiobook: download it (or remove the download), open
+/// its book, or mark it unread / finished.
 private struct AudiobookTileMenu: View {
     @Environment(AppModel.self) private var app
     let item: AudiobookSummary
@@ -200,6 +205,8 @@ private struct AudiobookTileMenu: View {
                 Label("Open the book", systemImage: "book")
             }
         }
+        Divider()
+        AudiobookMarkButtons(audiobookId: item.id, progress: item.progress)
     }
 }
 

@@ -11,6 +11,9 @@ struct NowPlaying: Equatable, Sendable {
     var timeline: AudiobookTimeline
     /// Whole-book position.
     var positionMs: Int64
+    /// Listened to (as last recorded on this device or by the server): a
+    /// finished book opens at the start but stays finished until played.
+    var finished = false
     var playing = false
     var buffering = false
     var speed: Double = 1
@@ -53,6 +56,11 @@ final class ListeningModel {
     }
     /// How many full players are on screen (the mini-player hides meanwhile).
     private(set) var playerScreens = 0
+    /// Audiobooks marked unread or finished on this device (and their records
+    /// since), laid over the screens' server data so a mark shows at once.
+    private(set) var marks = AudiobookMarkOverlay()
+    /// The last mark, for its toast with Undo (cleared by the toast).
+    var markNotice: MarkNotice?
 
     let network: NetworkConditions
     let downloads: AudiobookDownloads
@@ -80,6 +88,11 @@ final class ListeningModel {
     /// Paused by an interruption (a call): resumed when it ends, if the system says so.
     @ObservationIgnored private var interrupted = false
     @ObservationIgnored private var sessionObservers: [NSObjectProtocol] = []
+    /// The loaded audiobook whose position is not recorded again until the
+    /// reader plays or seeks: just marked (the periodic, pause and background
+    /// saves must not send the old position over the mark), or opened finished
+    /// (shown at the start, it stays finished until played).
+    @ObservationIgnored private var holdPosition: Int?
     @ObservationIgnored private let log = Logger(subsystem: "au.com.atomicinsights.novarr", category: "Listening")
 
     /// Signed part URLs last 24 h; a cached detail older than this gets fresh ones before streaming.
@@ -125,6 +138,9 @@ final class ListeningModel {
         // What was measured belongs to the last session (already saved with it above).
         playedSample = nil
         unrecordedPlayed = [:]
+        marks.removeAll()
+        markNotice = nil
+        holdPosition = nil
         if let active {
             let (_, client, offline) = active
             let storage = AudioStorage(storeRoot: offline.root)
@@ -204,12 +220,14 @@ final class ListeningModel {
     private func load(_ detail: AudiobookDetail, session: String, play: Bool) async {
         let timeline = AudiobookTimeline.of(detail)
         let local = await store?.latest(detail.id)
-        let start = ListeningSync.startPosition(ListeningSync.resolve(local, detail.summary.progress), totalMs: timeline.totalMs)
+        let resolved = ListeningSync.resolve(local, detail.summary.progress)
+        let start = ListeningSync.startPosition(resolved, totalMs: timeline.totalMs)
         preparedFor = nil
         if playerMade { player.clear() }
         playedSample = nil
+        holdPosition = resolved.finished ? detail.id : nil
         nowPlaying = NowPlaying(sessionId: session, detail: detail, timeline: timeline, positionMs: start,
-                                speed: prefs.speed, bookmarks: detail.bookmarks,
+                                finished: resolved.finished, speed: prefs.speed, bookmarks: detail.bookmarks,
                                 local: downloads.localFiles(detail.id, partCount: detail.parts.count) != nil)
         await store?.setLastAudiobookId(detail.id)
         if play { self.play() }
@@ -235,6 +253,7 @@ final class ListeningModel {
     func play() {
         guard let now = nowPlaying else { return }
         interrupted = false
+        holdPosition = nil
         activateAudioSession()
         if preparedFor != now.id || !player.hasItems {
             Task { await prepare(play: true) }
@@ -259,6 +278,7 @@ final class ListeningModel {
         // What played up to the seek counts; the jump itself doesn't.
         refreshFromPlayer()
         guard var now = nowPlaying else { return }
+        holdPosition = nil
         let target = min(max(positionMs, 0), now.timeline.totalMs)
         if preparedFor == now.id, player.hasItems {
             let part = now.timeline.toPart(target)
@@ -407,15 +427,122 @@ final class ListeningModel {
     /// while nothing played carries whatever is still owed, possibly 0).
     private func record(finished: Bool = false) {
         guard let now = nowPlaying, let target = store, now.sessionId == storeSession else { return }
+        // Marked (or opened finished) and not played or moved since: nothing new to record.
+        guard holdPosition != now.id else { return }
         let position = finished ? now.timeline.totalMs : now.positionMs
         let record = ListeningRecord(audiobookId: now.id, positionMs: position, speed: now.speed, finished: finished,
                                      recordedAt: ListeningSync.nowMs())
         let played = unrecordedPlayed.removeValue(forKey: now.id) ?? 0
         lastSyncAt = SleepTimer.monotonicNow()
+        if nowPlaying?.finished != finished { nowPlaying?.finished = finished }
+        // A marked audiobook played again: the screens follow this device's position.
+        if marks.contains(now.id) { marks.set(record) }
         Task {
             await target.record(record, played: played)
             await flush()
         }
+    }
+
+    // MARK: Marks (unread / finished)
+
+    /// Where an audiobook stands for its menus: the player's when it is the
+    /// loaded one, else the server's `progress` with this device's marks over it.
+    func markState(_ audiobookId: Int, server progress: AudiobookProgress?) -> AudiobookState {
+        if let now = nowPlaying, now.id == audiobookId {
+            return AudiobookState(positionMs: now.positionMs, finished: now.finished, speed: now.speed)
+        }
+        let shown = marks.progress(audiobookId, server: progress)
+        return AudiobookState(positionMs: shown?.positionMs ?? 0, finished: shown?.finished ?? false,
+                              speed: AudiobookMarks.validSpeed(shown?.speed))
+    }
+
+    /// Marks an audiobook unread or finished: recorded and sent like any
+    /// position (kept offline, sent later), shown everywhere at once, with a
+    /// toast offering Undo. `progress` is the server's, as the screen has it.
+    func mark(_ mark: AudiobookMark, audiobookId: Int, server progress: AudiobookProgress?) {
+        guard let session = storeSession, store != nil else { return }
+        // Every screen shows it at once (the stored record follows, the same or newer).
+        marks.set(AudiobookMarks.record(mark, audiobookId: audiobookId, from: markState(audiobookId, server: progress),
+                                        now: ListeningSync.nowMs()))
+        var played: Int64 = 0
+        var loaded: NowPlaying?
+        if var now = nowPlaying, now.id == audiobookId, now.sessionId == session {
+            // The loaded one: paused first (what played up to here still counts),
+            // and nothing of the old position is recorded after the mark.
+            refreshFromPlayer()
+            now = nowPlaying ?? now
+            holdPosition = audiobookId
+            interrupted = false
+            if playerMade { player.pause() }
+            now.playing = false
+            now.buffering = false
+            played = unrecordedPlayed.removeValue(forKey: audiobookId) ?? 0
+            playedSample = nil
+            loaded = now
+            // Shown on the player at once.
+            if mark == .unread {
+                now.sleep = .off
+                moveLoaded(to: 0, &now)
+            }
+            now.finished = mark == .finished
+            nowPlaying = now
+            showRemote()
+        }
+        Task {
+            guard let store = self.store, self.storeSession == session else { return }
+            let latest = await store.latest(audiobookId)
+            var previous = AudiobookMarks.state(local: latest, server: progress)
+            if let loaded {
+                // The player's own place (a finished one shows the start: keep the recorded position).
+                previous = AudiobookState(positionMs: loaded.finished ? previous.positionMs : loaded.positionMs,
+                                          finished: loaded.finished, speed: loaded.speed)
+            }
+            let record = AudiobookMarks.record(mark, audiobookId: audiobookId, from: previous, now: ListeningSync.nowMs())
+            let stored = await store.recordMark(record, played: played)
+            guard self.storeSession == session else { return }
+            self.marks.set(stored)
+            self.markNotice = MarkNotice(audiobookId: audiobookId, mark: mark, previous: previous)
+            await self.flush()
+        }
+    }
+
+    /// Undo on a mark's toast: a new record puts the previous state back
+    /// (newer than the mark, so it wins on this device and on the server).
+    /// False when it is too late: the loaded audiobook was played or moved since.
+    @discardableResult
+    func undoMark(_ notice: MarkNotice) -> Bool {
+        if markNotice?.id == notice.id { markNotice = nil }
+        guard let session = storeSession, store != nil else { return false }
+        let id = notice.audiobookId
+        if var now = nowPlaying, now.id == id {
+            guard holdPosition == id else { return false }
+            // Back where it was on the player (a finished one opens at the start).
+            if !notice.previous.finished { moveLoaded(to: notice.previous.positionMs, &now) }
+            now.finished = notice.previous.finished
+            nowPlaying = now
+            showRemote()
+        }
+        let record = AudiobookMarks.restore(notice.previous, audiobookId: id, now: ListeningSync.nowMs())
+        marks.set(record)
+        Task {
+            guard let store = self.store, self.storeSession == session else { return }
+            let stored = await store.recordMark(record)
+            guard self.storeSession == session else { return }
+            self.marks.set(stored)
+            await self.flush()
+        }
+        return true
+    }
+
+    /// Moves the loaded audiobook (and its player, when its parts are on it) without recording.
+    private func moveLoaded(to positionMs: Int64, _ now: inout NowPlaying) {
+        let target = min(max(positionMs, 0), now.timeline.totalMs)
+        if playerMade, preparedFor == now.id, player.hasItems {
+            let part = now.timeline.toPart(target)
+            player.seek(part: part.partIndex, offsetMs: part.offsetMs)
+        }
+        now.positionMs = target
+        playedSample = nil
     }
 
     /// Sends unsent positions (also when the app returns and the network comes back).

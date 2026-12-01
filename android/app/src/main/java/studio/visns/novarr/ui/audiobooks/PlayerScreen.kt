@@ -1,5 +1,6 @@
 package studio.visns.novarr.ui.audiobooks
 
+import studio.visns.novarr.domain.AudiobookMarks
 import android.os.SystemClock
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -115,6 +116,7 @@ fun PlayerScreen(nav: NavController, audiobookId: Int) {
     val prefs by app.prefs.listening.collectAsStateWithLifecycle(ListeningPrefs())
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    val marker = rememberAudiobookMarker(snackbar)
     var sheet by remember { mutableStateOf<PlayerSheet?>(null) }
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -171,6 +173,12 @@ fun PlayerScreen(nav: NavController, audiobookId: Int) {
                                     trailingIcon = { Switch(checked = prefs.boost, onCheckedChange = null) },
                                     onClick = { listening.setBoost(!prefs.boost) },
                                 )
+                                // The listening progress by hand (pauses this book first; unread goes back to the start).
+                                HorizontalDivider()
+                                AudiobookMarkItems(AudiobookMarks.offer(now.positionMs, now.finished)) { mark ->
+                                    menu = false
+                                    marker.mark(audiobookId, now.detail.summary.progress, mark)
+                                }
                                 now.detail.summary.novelId?.let { novelId ->
                                     HorizontalDivider()
                                     DropdownMenuItem(text = { Text("Open the book") }, onClick = { menu = false; nav.navigate(NovelRoute(novelId)) })

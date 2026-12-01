@@ -68,9 +68,11 @@ struct ComingSoonTests {
         #expect(Requests.unreleasedLine(approved, locale: gb) == nil)
     }
 
-    @Test func thePendingCountStillCountsComingSoon() {
-        // My requests' "2 of 5 pending" keeps its meaning: not out yet is still pending.
-        #expect(Requests.pendingLabel([soon(1, "2027-03-12"), out(2)], limit: 5) == "2 of 5 pending")
+    @Test func thePendingCountLeavesOutComingSoon() {
+        // Coming soon requests are outside the limit: only the pending one that is out counts.
+        #expect(Requests.pendingLabel([soon(1, "2027-03-12"), out(2)], limit: 5) == "1 of 5 pending")
+        // Nothing but Coming soon: no label, as with nothing pending.
+        #expect(Requests.pendingLabel([soon(1, "2027-03-12")], limit: 5) == nil)
     }
 
     @Test func theHeaders() {

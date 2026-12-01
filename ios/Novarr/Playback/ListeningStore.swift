@@ -74,6 +74,22 @@ actor ListeningStore {
         return true
     }
 
+    /// Records a mark (`AudiobookMarks`: unread, finished, or Undo putting the
+    /// state back) as the audiobook's position: it replaces any unsent record
+    /// of that audiobook, and its time is moved past the one held (a clock set
+    /// back) so nothing older can win over it. `playedMs` is real playback
+    /// measured up to the mark (the player's, when it is the loaded one): it
+    /// joins what is owed as with any record. The mark adds none of its own,
+    /// so it carries only time already owed (none when everything was sent).
+    /// Returns the record as stored.
+    @discardableResult
+    func recordMark(_ mark: ListeningRecord, played playedMs: Int64 = 0) -> ListeningRecord {
+        var mark = mark
+        mark.recordedAt = AudiobookMarks.markTime(now: mark.recordedAt, latest: latest(mark.audiobookId))
+        record(mark, played: playedMs)
+        return latest(mark.audiobookId) ?? mark
+    }
+
     /// Played time not yet acknowledged for `audiobookId`.
     func unacknowledgedPlayed(_ audiobookId: Int) -> Int64 { state.played.unacknowledged(audiobookId) }
 

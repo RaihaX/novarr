@@ -247,10 +247,11 @@ enum Requests {
     }
 
     /// "2 of 5 pending": this account's own pending requests against the
-    /// limit (joined ones don't count). Nil without a limit and while none is pending.
+    /// limit (joined ones don't count, nor do those not out yet: Coming soon
+    /// requests are outside the limit). Nil without a limit and while none is pending.
     static func pendingLabel(_ mine: [ReaderRequest], limit: Int?) -> String? {
         guard let limit, limit > 0 else { return nil }
-        let pending = mine.filter { !$0.isFollower && status($0) == .pending }.count
+        let pending = mine.filter { !$0.isFollower && status($0) == .pending && !isComingSoon($0) }.count
         return pending == 0 ? nil : "\(pending) of \(limit) pending"
     }
 

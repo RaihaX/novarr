@@ -92,6 +92,7 @@ struct HomeView: View {
             }
         }
         .sheet(isPresented: $newCategory) { CategoryNameSheet(mode: .create) }
+        .audiobookMarkToast()
     }
 
     // MARK: Sections
@@ -103,7 +104,8 @@ struct HomeView: View {
             if requestsOffered && !wide {
                 RequestsEntry().padding(.bottom, 12)
             }
-            let listening = audiobooksOffered ? model.listening : []
+            // This device's marks over the server's Continue listening (a book marked unread or finished leaves at once).
+            let listening = audiobooksOffered ? app.listening.marks.continuing(model.listening) : []
             let stats = model.stats.flatMap { $0.isEmpty ? nil : $0 }
             let sections = HomeShelves.sections(
                 lists: app.lists.lists,
@@ -257,7 +259,7 @@ struct HomeView: View {
     @ViewBuilder
     private var searchResults: some View {
         let series = model.seriesResults
-        let audiobooks = model.audiobookResults
+        let audiobooks = app.listening.marks.applied(model.audiobookResults)
         if series.isEmpty && audiobooks.isEmpty {
             Text(model.searchingAudiobooks ? "Searching…" : "Nothing matches “\(model.query.trimmingCharacters(in: .whitespaces))”.")
                 .foregroundStyle(.secondary)
@@ -281,6 +283,7 @@ struct HomeView: View {
                                   subtitle: [book.authorOrNil, listeningCaption(book)].compactMap { $0 }.joined(separator: " · "))
                     }
                     .buttonStyle(.plain)
+                    .contextMenu { AudiobookMarkButtons(audiobookId: book.id, progress: book.progress) }
                 }
             }
         }
@@ -443,7 +446,8 @@ private struct WantToReadShelf: View {
     }
 }
 
-/// Opens an in-progress item: the reader, or the audiobook player.
+/// Opens an in-progress item: the reader, or the audiobook player (held:
+/// mark the audiobook unread or finished).
 private struct InProgressLink<Label: View>: View {
     let item: HomeShelves.InProgress
     @ViewBuilder let label: Label
@@ -455,6 +459,7 @@ private struct InProgressLink<Label: View>: View {
                                               manga: reading.novel.isPaged)) { label }
         case .listening(let book):
             NavigationLink(value: PlayerRoute(id: book.id)) { label }
+                .contextMenu { AudiobookMarkButtons(audiobookId: book.id, progress: book.progress) }
         }
     }
 }

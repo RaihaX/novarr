@@ -2,6 +2,7 @@ package studio.visns.novarr
 
 import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -72,9 +73,11 @@ class ComingSoonTest {
     }
 
     @Test
-    fun pendingLimitStillCountsComingSoon() {
-        // The pending-limit label keeps its meaning: a Coming soon request is still pending.
-        assertEquals("2 of 5 pending", Requests.pendingLabel(listOf(soon(1, "2027-01-01"), req(2), req(3, status = "approved")), 5))
+    fun pendingLimitLeavesOutComingSoon() {
+        // Coming soon requests are outside the limit: only the pending one that is out counts.
+        assertEquals("1 of 5 pending", Requests.pendingLabel(listOf(soon(1, "2027-01-01"), req(2), req(3, status = "approved")), 5))
+        // Nothing but Coming soon: no label, as with nothing pending.
+        assertNull(Requests.pendingLabel(listOf(soon(1, "2027-01-01")), 5))
     }
 
     @Test

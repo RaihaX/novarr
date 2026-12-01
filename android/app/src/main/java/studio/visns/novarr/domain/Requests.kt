@@ -294,12 +294,13 @@ object Requests {
 
     /**
      * "2 of 5 pending": this account's own pending requests against the
-     * limit (joined ones don't count). Null without a limit (the admin) and
+     * limit (joined ones don't count, nor do those not out yet: Coming soon
+     * requests are outside the limit). Null without a limit (the admin) and
      * while none is pending.
      */
     fun pendingLabel(mine: List<ReaderRequest>, limit: Int?): String? {
         if (limit == null || limit <= 0) return null
-        val pending = mine.count { !it.isFollower && status(it) == Status.PENDING }
+        val pending = mine.count { !it.isFollower && status(it) == Status.PENDING && !isUnreleased(it) }
         return if (pending == 0) null else "$pending of $limit pending"
     }
 
