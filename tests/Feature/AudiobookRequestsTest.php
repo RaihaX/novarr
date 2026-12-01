@@ -503,4 +503,171 @@ class AudiobookRequestsTest extends TestCase
         $this->expectException(\App\Services\Requests\RequestRefused::class);
         app(\App\Books\BookUploads::class)->attach($request, '/nonexistent.epub', 'x.epub');
     }
+
+    // --- "Ask for the audiobook" on a book's page: an audiobook request ------------------------
+
+    public function test_a_readers_ask_on_a_book_page_is_an_audiobook_request_bound_to_that_book(): void
+    {
+        // Two books of the title: the ask is bound to the one asked on, not matched by title.
+        $other = $this->book('Mistborn', 'Someone Else');
+        $book = $this->book('Mistborn');
+
+        $this->asToken($this->readerToken)->postJson("/api/v1/novels/{$book->id}/audiobook/ask")->assertOk()
+            ->assertExactJson(['asked' => true, 'message' => 'Asked for. The audiobook shows up on this book once it is here.']);
+
+        $request = NovelRequest::sole();
+        $this->assertSame([NovelRequest::MEDIUM_AUDIOBOOK, 'Mistborn', 'Brandon Sanderson', $this->reader->id, NovelRequest::STATUS_PENDING],
+            [$request->medium, $request->title, $request->author, (int) $request->user_id, $request->status]);
+        $row = DownloadWanted::sole();
+        $this->assertSame([$request->id, $book->id, null], [$row->novel_request_id, $row->novel_id, $row->requested_by], 'bound to that book');
+        // The owner hears through the request's own "new request", not a second alert.
+        Mail::assertSent(RequestCreated::class, 1);
+        Mail::assertSent(RequestCreated::class, fn($m) => $m->buttonText === 'Find the audiobook' && str_contains($m->subjectLine(), 'Sam asked for the audiobook of Mistborn'));
+        Mail::assertNotSent(\App\Mail\AdminAlertMail::class);
+        // It is in My requests.
+        $this->asToken($this->readerToken)->getJson('/api/v1/requests')->assertOk()
+            ->assertJsonPath('requests.0.id', $request->id)->assertJsonPath('requests.0.medium', 'audiobook')->assertJsonPath('requests.0.mine', 'requester');
+
+        // Kim asks on the web page: joins it ("Me too").
+        $this->asSignedIn($this->kim)->post(route('novels.audiobook_ask', $book->id))->assertRedirect()
+            ->assertSessionHas('success', fn($m) => str_contains($m, 'you joined their request'));
+        $this->assertSame(1, NovelRequest::count());
+        $this->assertTrue($request->isFollowedBy($this->kim->id));
+        // Kim on the API: joined again, said so.
+        $this->asToken($this->kimToken)->postJson("/api/v1/novels/{$book->id}/audiobook/ask")->assertOk()
+            ->assertJsonPath('asked', true)->assertJsonPath('message', fn($m) => str_contains($m, 'you joined their request'));
+        Mail::assertSent(RequestCreated::class, 1);
+
+        // Sam again: the usual refusal, as the 422 it always was.
+        $this->asToken($this->readerToken)->postJson("/api/v1/novels/{$book->id}/audiobook/ask")->assertStatus(422)
+            ->assertExactJson(['message' => 'You have already requested this (waiting for a decision).', 'code' => 'cannot_ask']);
+        $this->asSignedIn($this->reader)->post(route('novels.audiobook_ask', $book->id))->assertRedirect()->assertSessionHas('error');
+
+        // Its audiobook arrives matched to the book: one "ready to listen" each.
+        $audiobook = $this->standaloneAudiobook('Mistborn Unabridged', $book->id);
+        $this->assertFulfilledOnce($request, $audiobook, $book->id);
+        $this->asToken($this->readerToken)->getJson("/api/v1/requests/{$request->id}")->assertOk()
+            ->assertJsonPath('request.status', 'available')->assertJsonPath('request.audiobook_id', $audiobook->id)->assertJsonPath('request.novel_id', $book->id);
+        $this->assertNull(WantedList::audiobookFor($other->id), 'the other book was never wanted');
+    }
+
+    public function test_a_readers_ask_is_refused_as_before(): void
+    {
+        $book = $this->book('Mistborn');
+        $this->standaloneAudiobook('Mistborn', $book->id);
+        $this->asToken($this->readerToken)->postJson("/api/v1/novels/{$book->id}/audiobook/ask")->assertStatus(422)
+            ->assertExactJson(['message' => 'This book has its audiobook already.', 'code' => 'cannot_ask']);
+        $this->asSignedIn($this->reader)->post(route('novels.audiobook_ask', $book->id))->assertRedirect()
+            ->assertSessionHas('error', 'This book has its audiobook already.');
+
+        $manga = Novel::create(['name' => 'Solo', 'status' => 1, 'group_id' => 1, 'medium' => Novel::MEDIUM_MANGA, 'translator_url' => 'https://manga-a.test/solo']);
+        $this->asToken($this->readerToken)->postJson("/api/v1/novels/{$manga->id}/audiobook/ask")->assertStatus(422)
+            ->assertJsonPath('message', 'Only a book can have an audiobook.')->assertJsonPath('code', 'cannot_ask');
+        $this->asToken($this->readerToken)->postJson('/api/v1/novels/999999/audiobook/ask')->assertNotFound();
+
+        // The pending cap holds.
+        config(['novarr.requests.max_pending_per_reader' => 1]);
+        $this->freeText($this->readerToken, 'Dune')->assertCreated();
+        $this->asToken($this->readerToken)->postJson("/api/v1/novels/{$this->book('Elantris')->id}/audiobook/ask")->assertStatus(422)
+            ->assertJsonPath('code', 'cannot_ask')->assertJsonPath('message', fn($m) => str_contains($m, 'requests waiting already'));
+        $this->assertSame(1, NovelRequest::count());
+        Mail::assertNotSent(\App\Mail\AdminAlertMail::class);
+    }
+
+    public function test_the_owners_ask_stays_the_books_own_want(): void
+    {
+        $book = $this->book('Mistborn');
+        $this->asToken($this->ownerToken)->postJson("/api/v1/novels/{$book->id}/audiobook/ask")->assertOk()->assertJsonPath('asked', true);
+        $this->assertSame(0, NovelRequest::count(), 'no request');
+        $row = WantedList::audiobookFor($book->id);
+        $this->assertSame([null, $this->owner->id], [$row->novel_request_id, $row->requested_by]);
+        Mail::assertNothingSent();
+    }
+
+    public function test_with_requests_off_a_readers_ask_is_the_books_want_as_before(): void
+    {
+        config(['novarr.requests.enabled' => false]);
+        $book = $this->book('Mistborn');
+        $this->asToken($this->readerToken)->postJson("/api/v1/novels/{$book->id}/audiobook/ask")->assertOk()->assertJsonPath('asked', true);
+        $this->assertSame(0, NovelRequest::count());
+        $this->assertSame($this->reader->id, WantedList::audiobookFor($book->id)->requested_by);
+        Mail::assertSent(\App\Mail\AdminAlertMail::class, 1);
+    }
+
+    // --- The author must not contradict a match by title ----------------------------------
+
+    public function test_the_same_title_by_another_author_is_not_in_the_library(): void
+    {
+        $other = Audiobook::create(['title' => 'The Quiet Orchard', 'author' => 'Bo Lark', 'fingerprint' => sha1('bo'), 'status' => Audiobook::STATUS_READY, 'dir' => 'b', 'duration_ms' => 1, 'size_bytes' => 1, 'added_at' => now()]);
+
+        $result = $this->search($this->readerToken)['results'][0];
+        $this->assertSame(['in_library' => false, 'audiobook_id' => null, 'requested' => null], $result['audiobook'], 'Bo Lark’s is another book');
+        $request = NovelRequest::findOrFail($this->askFromSearch($this->readerToken, ['format' => 'audiobook'])->assertCreated()->json('request.id'));
+        $this->assertTrue($request->fresh()->isPending(), 'not fulfilled by Bo Lark’s on creation');
+
+        // A compatible author: in the library (both kept per title, the oldest compatible one answers).
+        $mine = Audiobook::create(['title' => 'The Quiet Orchard', 'author' => 'A. Wren', 'fingerprint' => sha1('ada'), 'status' => Audiobook::STATUS_READY, 'dir' => 'a', 'duration_ms' => 1, 'size_bytes' => 1, 'added_at' => now()]);
+        $this->assertSame(NovelRequest::STATUS_AVAILABLE, $request->fresh()->displayStatus(), 'its own author: fulfilled');
+        $this->assertSame($mine->id, $request->fresh()->audiobook_id);
+        $result = $this->search($this->kimToken)['results'][0];
+        $this->assertSame([true, $mine->id], [$result['audiobook']['in_library'], $result['audiobook']['audiobook_id']]);
+        $index = Requests::audiobookIndex();
+        $this->assertSame([[$other->id, 'Bo Lark'], [$mine->id, 'A. Wren']], array_map(fn($e) => [$e['id'], $e['author']], $index['the quiet orchard']));
+
+        // A library book of the title by another author: its audiobook is not this one either.
+        $book = $this->book('Mistborn', 'Brandon Sanderson');
+        $tape = $this->standaloneAudiobook('TFE Unabr', $book->id);
+        $requests = app(Requests::class);
+        $this->assertNull($requests->audiobookInLibrary(['title' => 'Mistborn', 'author' => 'Someone Else', 'candidates' => []]));
+        $this->assertSame($tape->id, $requests->audiobookInLibrary(['title' => 'Mistborn', 'author' => 'B. Sanderson', 'candidates' => []])?->id);
+        $this->assertSame($tape->id, $requests->audiobookInLibrary(['title' => 'Mistborn', 'author' => null, 'candidates' => []])?->id, 'an unknown author: as before');
+    }
+
+    public function test_an_audiobook_of_the_title_by_another_author_fulfils_only_explicitly(): void
+    {
+        $request = NovelRequest::findOrFail($this->askFromSearch($this->readerToken, ['format' => 'audiobook'])->json('request.id'));
+
+        // Same title, another author: not this request.
+        $this->drop('The Quiet Orchard.m4b', ['title' => 'The Quiet Orchard', 'artist' => 'Bo Lark']);
+        $this->assertSame(1, app(AudiobookInbox::class)->scan()['imported']);
+        $lark = Audiobook::sole();
+        $this->assertSame('Bo Lark', $lark->author);
+        $this->assertTrue($request->fresh()->isPending());
+        $this->assertSame(0, RequestNotification::where('kind', 'request_available')->count());
+
+        // The owner's explicit choice is taken whatever the author.
+        $this->asToken($this->ownerToken)->postJson("/api/v1/requests/{$request->id}/approve", ['audiobook_id' => $lark->id])->assertOk()
+            ->assertJsonPath('request.audiobook_id', $lark->id);
+
+        // A request whose wanted row is bound to a book: that book's audiobook fulfils it, whatever its author.
+        $orchard = $this->book('Orchard', 'Bo Lark');
+        $bound = NovelRequest::findOrFail($this->freeText($this->kimToken, 'Orchard')->assertCreated()->json('request.id'));
+        $bound->forceFill(['author' => 'Ada Wren'])->save();
+        $this->assertSame($orchard->id, DownloadWanted::where('novel_request_id', $bound->id)->sole()->novel_id);
+        $this->standaloneAudiobook('Orchard', $orchard->id);
+        $this->assertSame(NovelRequest::STATUS_AVAILABLE, $bound->fresh()->displayStatus());
+    }
+
+    // --- The owner's mail for a new comic request -------------------------------------------
+
+    public function test_a_comic_requests_mail_reads_for_a_comic(): void
+    {
+        $id = $this->freeText($this->readerToken, 'Saga', 'comic')->assertCreated()->json('request.id');
+
+        Mail::assertSent(RequestCreated::class, function (RequestCreated $m) {
+            $html = $m->render();
+
+            return $m->hasTo('owner@example.test')
+                && !$m->wantedBook
+                && $m->buttonText === 'Open Manage comics'
+                && str_ends_with($m->buttonUrl, '/comics/manage')
+                && $m->subjectLine() === 'Sam requested Saga'
+                && str_contains($m->intro(), 'comics inbox')
+                && !str_contains($html, 'ePub') && !str_contains($m->intro(), 'ePub');
+        });
+        $this->assertSame('Sam requested Saga (comic).', RequestNotification::where('novel_request_id', $id)->where('kind', 'request_new')->value('body'), 'the feed says requested, not uploaded');
+        // A book asked for by title still asks for its ePub.
+        $this->freeText($this->readerToken, 'Elantris', 'book')->assertCreated();
+        Mail::assertSent(RequestCreated::class, fn(RequestCreated $m) => $m->seriesTitle === 'Elantris' && $m->wantedBook && $m->buttonText === 'Upload the ePub');
+    }
 }

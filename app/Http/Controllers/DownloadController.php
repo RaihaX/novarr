@@ -20,6 +20,8 @@ use App\Novel;
 use App\NovelRequest;
 use App\Services\AdminAlert;
 use App\Services\Requests\RequestNotifier;
+use App\Services\Requests\RequestRefused;
+use App\Services\Requests\Requests;
 use App\Setting;
 use App\Support\CurrentReader;
 use Illuminate\Http\JsonResponse;
@@ -48,6 +50,7 @@ use Illuminate\Support\Facades\Gate;
  *   POST /downloads/settings    the automation switches
  *   POST /novels/{id}/audiobook/monitor  the owner's "Want the audiobook"
  *   POST /novels/{id}/audiobook/ask      a reader's "Ask for the audiobook"
+ *                               (an audiobook request for that book)
  */
 class DownloadController extends Controller
 {
@@ -249,7 +252,8 @@ class DownloadController extends Controller
     {
         $result = $searcher->search(DownloadWanted::findOrFail($id), false);
 
-        return back()->with(in_array($result['status'], ['grabbed', 'needs_choice', 'nothing'], true) ? 'success' : 'error', $result['message']);
+        // (A manual search is never held as 'unreleased': the owner searches a pre-order when they like.)
+        return back()->with(in_array($result['status'], ['grabbed', 'needs_choice', 'nothing', 'unreleased'], true) ? 'success' : 'error', $result['message']);
     }
 
     public function wantedUnmonitor(int $id, WantedList $list): RedirectResponse
@@ -325,20 +329,28 @@ class DownloadController extends Controller
             : 'Wanted. Novarr will look for it once Prowlarr is set up.');
     }
 
-    /** A reader's "Ask for the audiobook": the book's audiobook is wanted (monitored), and the owner is told once. */
+    /**
+     * A reader's "Ask for the audiobook" (askForAudiobook()): back with
+     * success (asked, or joined the request already made) or the error.
+     */
     public function audiobookAsk(int $id, CurrentReader $reader, WantedList $list, AdminAlert $alert): RedirectResponse
     {
-        $error = self::askForAudiobook(Novel::findOrFail($id), $reader, $list, $alert);
+        $asked = self::askForAudiobook(Novel::findOrFail($id), $reader, $list, $alert);
 
-        return $error !== null
-            ? back()->with('error', $error)
-            : back()->with('success', 'Asked for. You will find the audiobook on this page once it is here.');
+        return $asked['error'] !== null
+            ? back()->with('error', $asked['error'])
+            : back()->with('success', $asked['joined']
+                ? 'Someone has asked for this audiobook already: you joined their request, and you will be told when it is here.'
+                : 'Asked for. You will find the audiobook on this page once it is here, and you will be told.');
     }
 
     /**
      * POST /api/v1/novels/{id}/audiobook/ask — the apps' "Ask for the
-     * audiobook": the same as the web button. 200 {asked: true, message},
-     * 422 {message} when it cannot be asked for (not a book, already has one).
+     * audiobook": the same as the web button. 200 {asked: true, message}
+     * (also when the reader joined a request already made: the message says
+     * so), 422 {message, code: "cannot_ask"} when it cannot be asked for
+     * (not a book, already has one, already asked for by the reader, too
+     * many pending requests…: the message says which).
      */
     public function audiobookAskApi(int $id, CurrentReader $reader, WantedList $list, AdminAlert $alert): \Illuminate\Http\JsonResponse
     {
@@ -346,21 +358,45 @@ class DownloadController extends Controller
         if ($novel === null) {
             return response()->json(['message' => 'This series is not in the library.'], 404);
         }
-        $error = self::askForAudiobook($novel, $reader, $list, $alert);
+        $asked = self::askForAudiobook($novel, $reader, $list, $alert);
 
-        return $error !== null
-            ? response()->json(['message' => $error, 'code' => 'cannot_ask'], 422)
-            : response()->json(['asked' => true, 'message' => 'Asked for. The audiobook shows up on this book once it is here.']);
+        return $asked['error'] !== null
+            ? response()->json(['message' => $asked['error'], 'code' => 'cannot_ask'], 422)
+            : response()->json(['asked' => true, 'message' => $asked['joined']
+                ? 'Someone has asked for this audiobook already: you joined their request. You will be told when it is here.'
+                : 'Asked for. The audiobook shows up on this book once it is here.']);
     }
 
-    /** Put the book's audiobook on the wanted list; the owner is told when a reader asks. Null, or why it cannot be. */
-    private static function askForAudiobook(Novel $novel, CurrentReader $reader, WantedList $list, AdminAlert $alert): ?string
+    /**
+     * "Ask for the audiobook" on a book's page. A reader (not the admin):
+     * an audiobook request for that book (Requests::createAudiobookForBook():
+     * bound to the book on the wanted list, joined when someone else asked
+     * already, refused as any request is); the owner hears of it through the
+     * request's own "new request" notification and the reader is told once
+     * the audiobook is here, as for any audiobook request. With requests
+     * switched off (novarr.requests.enabled), the book's own want as before:
+     * a wanted row with requested_by and an alert to the owner. The admin:
+     * the book's own want (as "Want the audiobook").
+     *
+     * @return array{error: ?string, joined: bool}  error: why it cannot be asked for, else null
+     */
+    private static function askForAudiobook(Novel $novel, CurrentReader $reader, WantedList $list, AdminAlert $alert): array
     {
+        if (Gate::denies('admin') && Requests::audiobookRequestsEnabled()) {
+            try {
+                $made = app(Requests::class)->createAudiobookForBook($reader->user(), $novel);
+            } catch (RequestRefused $e) {
+                return ['error' => $e->getMessage(), 'joined' => false];
+            }
+
+            return ['error' => null, 'joined' => $made['joined']];
+        }
+
         $before = WantedList::audiobookFor((int) $novel->id);
         try {
             $list->monitorAudiobook($novel, $reader->user());
         } catch (DownloadFailed $e) {
-            return $e->getMessage();
+            return ['error' => $e->getMessage(), 'joined' => false];
         }
         if (Gate::denies('admin') && ($before === null || $before->requested_by === null)) {
             $who = RequestNotifier::nameOf($reader->user());
@@ -384,7 +420,7 @@ class DownloadController extends Controller
             );
         }
 
-        return null;
+        return ['error' => null, 'joined' => false];
     }
 
     /** @return array{0: ?NovelRequest, 1: ?Novel} */

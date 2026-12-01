@@ -10,6 +10,13 @@
  * this browser also keeps its last position locally, and resume starts from
  * whichever of the two is newer. Bookmarks: POST / DELETE …/bookmarks.
  *
+ * Each save also carries played_ms: how long the audio actually played
+ * (not paused, buffering or seeking; isActuallyPlaying()) and is not yet
+ * acknowledged. A 2xx answer drops what that save carried; a failed one
+ * leaves it for the next save. The leave-the-page save (keepalive) carries
+ * it too, and drops it if its answer still arrives. Kept in memory only:
+ * a page closed while the last save fails loses that much.
+ *
  * Media Session API (lock screen / OS media keys, artwork, chapters as
  * previous / next track), sleep timer (minutes or end of chapter), speed
  * (remembered per browser), keyboard: space, ←/→ (shift: 30 s).
@@ -23,6 +30,7 @@ import {
     SPEEDS, SLEEP_END_OF_CHAPTER, totalDuration, clampPosition, partAt, positionOf, chapterAt,
     previousChapterTarget, nextChapterTarget, skip, normalizeSpeed, startSleepTimer, sleepTimerDue,
     sleepRemaining, formatTime, resumePosition, progressBody, saveDue, sortBookmarks, bookmarkLabel, keyAction,
+    playedClock, isActuallyPlaying, playedUpdate, playedTake, playedSettled,
 } from './audiobook-player-logic';
 
 const toast = (msg, type = 'info') => window.Novarr?.showToast?.(msg, type);
@@ -89,6 +97,8 @@ function createPlayer(root, book) {
     // Nothing is saved until the reader has played or moved: opening the
     // page and leaving it must never overwrite the place saved elsewhere.
     let touched = false;
+    // Time actually played and not yet acknowledged (played_ms).
+    let played = playedClock();
     const listeners = [];
 
     const on = (target, type, fn, opts) => {
@@ -107,7 +117,14 @@ function createPlayer(root, book) {
     // (currentTime still reads 0 then: saving that would lose the place).
     const position = () => (partIndex < 0 ? 0 : positionOf(parts, partIndex, pendingSeek !== null ? pendingSeek : (audio.currentTime || 0) * 1000));
 
+    // Start or stop the played clock from the element's state (stop: end the stretch whatever the state).
+    function syncPlayed(stop = false) {
+        played = playedUpdate(played, !stop && isActuallyPlaying(audio), Date.now(), position(), speed);
+    }
+
     function loadPart(index, offsetMs, play) {
+        // A jump or a new part: what played until now ends here.
+        syncPlayed(true);
         wantPlay = play;
         if (index === partIndex && audio.readyState >= 1) {
             audio.currentTime = offsetMs / 1000;
@@ -195,7 +212,10 @@ function createPlayer(root, book) {
     async function save({ keepalive = false, markFinished } = {}) {
         if (partIndex < 0 || !touched) return;
         const pos = position();
-        const body = progressBody(pos, speed, markFinished ?? (finished ? true : undefined), Date.now());
+        const taken = playedTake(played, Date.now(), pos);
+        played = taken.clock;
+        const sent = taken.sent;
+        const body = progressBody(pos, speed, markFinished ?? (finished ? true : undefined), Date.now(), sent);
         if (markFinished === undefined && finished && pos < duration - 5000) {
             // Listening again after finishing: no longer finished.
             finished = false;
@@ -217,13 +237,15 @@ function createPlayer(root, book) {
                         ...deviceHeaders(),
                     },
                     body: JSON.stringify(body),
-                }).catch(() => {});
+                }).then((res) => { played = playedSettled(played, sent, res.ok); }, () => { played = playedSettled(played, sent, false); });
                 return;
             }
             const r = await apiWithDevice('PUT', `/api/v1/audiobooks/${book.id}/progress`, body);
+            played = playedSettled(played, sent, r.ok);
             if (!r.ok && r.status !== 422) say(messageOf(r, 'Your place could not be saved'));
         } catch {
-            // Offline: the local save keeps the place; the next save catches up.
+            // Offline: the local save keeps the place; the next save catches up (played_ms too).
+            played = playedSettled(played, sent, false);
         }
     }
 
@@ -325,10 +347,12 @@ function createPlayer(root, book) {
     }
 
     function setSpeed(value) {
+        syncPlayed(true);
         speed = normalizeSpeed(value);
         audio.playbackRate = speed;
         storageSet(SPEED_KEY, String(speed));
         if (speedSelect) speedSelect.value = String(speed);
+        syncPlayed();
     }
 
     function setSleep(choice) {
@@ -413,10 +437,15 @@ function createPlayer(root, book) {
         if (wantPlay) audio.play().catch(() => {});
     });
     on(audio, 'play', renderPlaying);
-    on(audio, 'pause', () => { renderPlaying(); save(); });
+    on(audio, 'pause', () => { renderPlaying(); syncPlayed(); save(); });
+    // The played clock runs only while the audio really plays.
+    for (const type of ['playing', 'waiting', 'stalled', 'seeking', 'seeked', 'ended', 'emptied', 'canplay']) {
+        on(audio, type, () => syncPlayed());
+    }
     on(audio, 'ratechange', () => { if (Math.abs(audio.playbackRate - speed) > 0.001) audio.playbackRate = speed; });
     on(audio, 'timeupdate', () => {
         const pos = position();
+        syncPlayed();
         render(pos);
         if (sleepTimerDue(sleepTimer, Date.now(), pos)) {
             sleepTimer = null;
@@ -467,6 +496,7 @@ function createPlayer(root, book) {
 
     return {
         destroy() {
+            syncPlayed(true);
             save({ keepalive: true });
             audio.pause();
             unbindMediaSession();

@@ -24,6 +24,12 @@ use Illuminate\Http\Request;
  * spent listening (an hour at 1.8x covers 1.8 hours of the book), as
  * recorded by App\Audiobooks\ListeningTime.
  *
+ * listening_now (the last key; [] when none): the reader's started,
+ * unfinished audiobooks, at most 3, most recently listened first, whatever
+ * the range. title is the matched book's name, else the audiobook's;
+ * percent = floor(position / duration × 100), 0..99 (0 when the duration
+ * is unknown). Cached with the rest, so up to 5 minutes behind the player.
+ *
  *   {
  *     "generated_at": "2026-11-27T09:40:00Z",
  *     "timezone": "Australia/Perth",
@@ -57,7 +63,10 @@ use Illuminate\Http\Request;
  *              "top_genre": "Fantasy"|null, "top_series": {"id": 12, "name": "…"}|null,
  *              "busiest_month": {"month": "2026-11", "label": "November", "chapters": 140}|null},
  *     "milestones": [{"key": "chapters_100", "title": "Century", "detail": "Read 100 chapters",
- *                     "earned": true, "progress": 1.0, "current": 1234, "target": 100}, ...]
+ *                     "earned": true, "progress": 1.0, "current": 1234, "target": 100}, ...],
+ *     "listening_now": [{"audiobook_id": 3, "title": "The Final Empire", "author": "Brandon Sanderson"|null,
+ *                        "novel_id": 55|null, "position_ms": 16080000, "duration_ms": 21060000, "percent": 76,
+ *                        "speed": 1.8, "updated_at": "2026-11-27T09:30:00Z"}, ...]                 // up to 3, newest first
  *   }
  */
 class StatsController extends Controller
@@ -66,7 +75,7 @@ class StatsController extends Controller
     public const KEYS = [
         'generated_at', 'timezone', 'today', 'range', 'headline', 'range_totals', 'daily', 'weekly',
         'heatmap', 'by_medium', 'top_genres', 'top_series', 'top_audiobooks', 'hours', 'weekdays',
-        'year', 'milestones',
+        'year', 'milestones', 'listening_now',
     ];
 
     public function index(Request $request, ReaderStats $stats, CurrentReader $reader): JsonResponse

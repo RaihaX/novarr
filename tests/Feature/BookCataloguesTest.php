@@ -348,7 +348,7 @@ class BookCataloguesTest extends TestCase
 
         // The keys the review page and the request search always read, in order, then the new ones.
         $this->assertSame(['source', 'source_name', 'key', 'title', 'authors', 'description', 'genres', 'publisher', 'year', 'isbn', 'cover_url', 'url',
-            'language', 'languages', 'sources', 'covers', 'series', 'series_index', 'rating', 'ratings_count', 'users_count', 'isbns'], array_keys($dune));
+            'language', 'languages', 'sources', 'covers', 'series', 'series_index', 'rating', 'ratings_count', 'users_count', 'isbns', 'release_date'], array_keys($dune));
     }
 
     public function test_the_description_falls_back_through_hardcover_then_itunes(): void

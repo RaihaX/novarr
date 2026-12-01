@@ -23,6 +23,11 @@
  *                  rows at a time; cancel / leave: DELETE …/{id}
  *   C. review      (only when the list answers can_decide) GET ?scope=all&status=pending;
  *                  POST …/{id}/approve | decline | rerank; decided: GET ?scope=all
+ *                  an audiobook request: "Use one in the library" (a dialog
+ *                  listing GET /api/v1/audiobooks?search=, those of its title
+ *                  first) → POST …/{id}/approve {audiobook_id}
+ *   Every list: a request not out yet (unreleased) has a "Not out yet · out
+ *   12 Mar 2027" badge (its search waits for that day).
  *   D. categories  right-click / long-press a search or shelf card → "Add to
  *                  category" (./categories.js): in the library → PUT
  *                  /api/v1/lists/memberships; otherwise the request is made (or
@@ -42,6 +47,7 @@ import {
     formatChoices, chosenFormats, audiobookAction, formatOutcome, openLink, reviewLabel,
     MEDIUM_STORAGE_KEY, initialMedium, mediumNoun, searchBox, seriesLine,
     MINE_PAGE, MINE_FILTERS, mineCounts, defaultMineFilter, mineFilterLabel, mineView, mineEmptyLine,
+    unreleasedLine, audiobookChoices, preselectedAudiobook, audiobookApproveError,
 } from './requests-logic';
 import { rowsForResult, membershipDiff, chosenIds, isTaken, badgeText } from './categories-logic';
 import { openCategorySheet, loadCategories } from './categories';
@@ -249,6 +255,7 @@ export function initRequestsPage() {
     const noteDlg = dialog('reqNoteDialog');
     const freeDlg = dialog('reqFreeDialog');
     const declineDlg = dialog('reqDeclineDialog');
+    const audiobookDlg = dialog('reqAudiobookDialog');
     const noteCount = bindCounter($('reqNoteText'), $('reqNoteCount'), signal);
     const freeCount = bindCounter($('reqFreeNote'), $('reqFreeCount'), signal);
     const declineCount = bindCounter($('reqDeclineReason'), $('reqDeclineCount'), signal);
@@ -1339,6 +1346,9 @@ export function initRequestsPage() {
         const badge = row.querySelector('.req-status-badge');
         badge.textContent = status.label;
         badge.classList.add(`badge-${status.tone}`);
+        // A pre-order: searched from its release day on.
+        const notOut = unreleasedLine(req);
+        if (notOut) badge.after(' ', el('span', 'badge badge-muted req-unreleased', notOut));
 
         const meta = row.querySelector('.req-row-meta');
         const parts = [];
@@ -1798,7 +1808,16 @@ export function initRequestsPage() {
             decline.type = 'button';
             decline.setAttribute('aria-label', `Decline ${req.title}`);
             decline.addEventListener('click', () => openDecline(req, decline), { signal });
-            actions.append(review, decline);
+            actions.append(review);
+            // An audiobook request: or fulfil it with an audiobook already here.
+            if (req.medium === 'audiobook') {
+                const use = el('button', 'btn btn-sm btn-secondary', 'Use one in the library');
+                use.type = 'button';
+                use.setAttribute('aria-label', `Use an audiobook in the library for ${req.title}`);
+                use.addEventListener('click', () => openAudiobookPicker(req, use), { signal });
+                actions.append(use);
+            }
+            actions.append(decline);
             actions.after(errorBox);
             return row;
         }
@@ -2086,6 +2105,102 @@ export function initRequestsPage() {
             if (!signal.aborted) declineDlg.error(networkMessage(err, 'The request was not declined'));
         } finally {
             if (!signal.aborted) declineDlg.busy(false);
+        }
+    }, { signal });
+
+    // ---- "Use one in the library" (an audiobook request) -----------------------------
+    let fulfilling = null;
+    let pickerTimer = null;
+    let pickerLooked = null;
+    const pickerFind = $('reqAudiobookFind');
+    const pickerList = $('reqAudiobookList');
+
+    function openAudiobookPicker(req, opener) {
+        fulfilling = req;
+        $('reqAudiobookSubject').textContent = `${req.title} — asked by ${(req.requested_by && req.requested_by.name) || 'a reader'}`;
+        pickerFind.value = req.title;
+        pickerLooked = null;
+        pickerList.innerHTML = '';
+        audiobookDlg.open('#reqAudiobookFind');
+        audiobookDlg.setOpener(opener);
+        lookupAudiobooks();
+    }
+
+    async function lookupAudiobooks() {
+        const req = fulfilling;
+        const q = pickerFind.value.trim();
+        if (!req || q === pickerLooked) return;
+        pickerLooked = q;
+        pickerList.innerHTML = '';
+        pickerList.append(el('li', 'req-muted-line', 'Looking…'));
+        try {
+            const r = await api('GET', `/api/v1/audiobooks?search=${encodeURIComponent(q)}`, undefined, signal);
+            if (pickerFind.value.trim() !== q || fulfilling !== req) return;
+            pickerList.innerHTML = '';
+            const choices = audiobookChoices(r.ok && Array.isArray(r.data.audiobooks) ? r.data.audiobooks : [], req);
+            if (!r.ok) {
+                pickerList.append(el('li', 'req-muted-line', messageOf(r, 'The audiobooks could not be listed')));
+                return;
+            }
+            if (!choices.length) {
+                pickerList.append(el('li', 'req-muted-line', 'No audiobook in the library matches.'));
+                return;
+            }
+            const preselected = preselectedAudiobook(choices);
+            choices.forEach((c) => {
+                const li = el('li', 'req-cand');
+                const label = el('label', 'req-cand-label');
+                const input = document.createElement('input');
+                input.type = 'radio'; input.name = 'reqAudiobookPick'; input.value = String(c.id); input.checked = c.id === preselected;
+                const text = el('span', 'req-cand-text');
+                text.append(el('span', 'req-cand-name', c.title));
+                if (c.suggested) text.append(' ', el('span', 'badge badge-success', 'Same title'));
+                text.append(el('span', 'req-cand-detail', c.detail));
+                label.append(input, text);
+                li.append(label);
+                pickerList.append(li);
+            });
+        } catch (_) {
+            if (!signal.aborted && fulfilling === req) {
+                pickerList.innerHTML = '';
+                pickerList.append(el('li', 'req-muted-line', 'The audiobooks could not be listed.'));
+            }
+        }
+    }
+
+    pickerFind.addEventListener('input', () => { clearTimeout(pickerTimer); pickerTimer = setTimeout(lookupAudiobooks, 250); }, { signal });
+    signal.addEventListener('abort', () => clearTimeout(pickerTimer), { once: true });
+
+    audiobookDlg.form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const req = fulfilling;
+        if (!req) return;
+        const picked = pickerList.querySelector('input:checked');
+        if (!picked) {
+            audiobookDlg.error('Choose the audiobook to fulfil it with.');
+            return;
+        }
+        audiobookDlg.busy(true);
+        audiobookDlg.error('');
+        try {
+            const r = await api('POST', `/api/v1/requests/${req.id}/approve`, { audiobook_id: Number(picked.value) }, signal);
+            if (!r.ok) {
+                const problem = audiobookApproveError(r.status, r.data);
+                audiobookDlg.error(problem.text);
+                if (problem.reload) loadReview();
+                return;
+            }
+            audiobookDlg.setOpener(null);
+            audiobookDlg.close();
+            fulfilling = null;
+            toast(`Approved “${req.title}”: its readers can listen now.`, 'success');
+            const row = reviewEl.querySelector(`[data-request-id="${req.id}"]`);
+            if (row) removePending(req.id, row);
+            if (mine.some((m) => m.id === req.id)) loadMine(1);
+        } catch (err) {
+            if (!signal.aborted) audiobookDlg.error(networkMessage(err, 'The request was not approved'));
+        } finally {
+            if (!signal.aborted) audiobookDlg.busy(false);
         }
     }, { signal });
 

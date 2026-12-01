@@ -4,7 +4,12 @@ import java.time.Instant
 import kotlinx.serialization.Serializable
 import studio.visns.novarr.api.AudiobookProgress
 
-/** A whole-book position as recorded on this device. [recordedAt] is epoch ms (sent as recorded_at). */
+/**
+ * A whole-book position as recorded on this device. [recordedAt] is epoch ms
+ * (sent as recorded_at). [playedMs] is the real time the audio played of this
+ * audiobook and not yet acknowledged by the server when it was recorded (sent
+ * as played_ms; see [PlayedTime]); 0 in files written before it existed.
+ */
 @Serializable
 data class ListeningRecord(
     val audiobookId: Int,
@@ -12,6 +17,7 @@ data class ListeningRecord(
     val speed: Float = 1f,
     val finished: Boolean = false,
     val recordedAt: Long,
+    val playedMs: Long = 0,
 )
 
 /**

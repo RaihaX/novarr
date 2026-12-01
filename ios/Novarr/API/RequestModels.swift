@@ -410,11 +410,15 @@ struct ReaderRequest: Codable, Hashable, Sendable, Identifiable {
     var requestedCategories: [Int]
     /// The audiobook to open once it is available (an audiobook request).
     var audiobookId: Int?
+    /// When the title comes out, `YYYY-MM-DD`; nil when unknown (or an older server).
+    var releaseDate: String?
+    /// Not released yet: the server holds its automatic searching until then.
+    var unreleased: Bool
 
     enum CodingKeys: String, CodingKey {
         case id, title, author, coverUrl, description, medium, note, link, status, declineReason, requestedBy
         case novelId, createdAt, decidedAt, availableAt, candidates, candidatesRankedAt, canDecide, canCancel
-        case alsoWantedBy, mine, followers, wanted, requestedCategories, audiobookId
+        case alsoWantedBy, mine, followers, wanted, requestedCategories, audiobookId, releaseDate, unreleased
     }
 
     init(id: Int, title: String = "", author: String? = nil, coverUrl: URL? = nil, description: String? = nil,
@@ -423,7 +427,7 @@ struct ReaderRequest: Codable, Hashable, Sendable, Identifiable {
          decidedAt: String? = nil, availableAt: String? = nil, candidates: [RequestCandidate] = [],
          candidatesRankedAt: String? = nil, canDecide: Bool = false, canCancel: Bool? = nil, alsoWantedBy: Int = 0,
          mine: String? = nil, followers: [Requester] = [], wanted: Bool = false, requestedCategories: [Int] = [],
-         audiobookId: Int? = nil) {
+         audiobookId: Int? = nil, releaseDate: String? = nil, unreleased: Bool = false) {
         self.id = id
         self.title = title
         self.author = author
@@ -449,6 +453,8 @@ struct ReaderRequest: Codable, Hashable, Sendable, Identifiable {
         self.wanted = wanted
         self.requestedCategories = requestedCategories
         self.audiobookId = audiobookId
+        self.releaseDate = releaseDate
+        self.unreleased = unreleased
     }
 
     init(from decoder: Decoder) throws {
@@ -481,6 +487,8 @@ struct ReaderRequest: Codable, Hashable, Sendable, Identifiable {
         wanted = c.lenientBool(.wanted) ?? false
         requestedCategories = c.lossyArray(Int.self, .requestedCategories)
         audiobookId = c.lenientInt(.audiobookId)
+        releaseDate = c.lenientString(.releaseDate).flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
+        unreleased = c.lenientBool(.unreleased) ?? false
     }
 
     var isManga: Bool { medium == Medium.manga }

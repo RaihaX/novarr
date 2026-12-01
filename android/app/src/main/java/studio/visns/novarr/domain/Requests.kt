@@ -1,6 +1,7 @@
 package studio.visns.novarr.domain
 
 import java.time.Instant
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -419,6 +420,22 @@ object Requests {
     /** "3 Nov 2026" in [zone]; null for none or an unreadable value. */
     fun date(raw: String?, zone: ZoneId = ZoneId.systemDefault()): String? =
         instant(raw)?.atZone(zone)?.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH))
+
+    /**
+     * A pending request for a title that is not out yet: "Not out yet · out
+     * 12 Mar 2027" (the release date in [locale]), or just "Not out yet"
+     * without a readable date. Null otherwise (released, not pending, or an
+     * older server that doesn't say).
+     */
+    fun unreleasedLine(request: ReaderRequest, locale: Locale = Locale.getDefault()): String? {
+        if (!request.unreleased || status(request) != Status.PENDING) return null
+        val day = request.releaseDate?.trim()?.takeIf { it.length >= 10 }
+            ?.let { runCatching { LocalDate.parse(it.substring(0, 10)) }.getOrNull() }
+            ?: return UNRELEASED
+        return "$UNRELEASED · out ${day.format(DateTimeFormatter.ofPattern("d MMM yyyy", locale))}"
+    }
+
+    const val UNRELEASED = "Not out yet"
 
     private fun trimNumber(raw: String): String = raw.trim().removeSuffix(".0")
 }

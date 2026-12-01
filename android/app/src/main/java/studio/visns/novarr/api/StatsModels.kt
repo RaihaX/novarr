@@ -31,10 +31,18 @@ data class ReadingStats(
     val weekdays: List<StatsWeekday> = emptyList(),
     val year: StatsYear? = null,
     val milestones: List<StatsMilestone> = emptyList(),
+    /**
+     * Audiobooks being listened to (at most 3, most recently listened first);
+     * empty when none, or from a server that predates it. A malformed item is
+     * dropped, not fatal.
+     */
+    @SerialName("listening_now")
+    @Serializable(with = StatsListeningNowList::class)
+    val listeningNow: List<StatsListeningNow> = emptyList(),
 ) {
     /** Nothing read or listened to at all (in the range and ever). */
     val isEmpty: Boolean
-        get() = headline.chaptersRead == 0 && headline.listeningSeconds == 0L && headline.wordsRead == 0L &&
+        get() = listeningNow.isEmpty() && headline.chaptersRead == 0 && headline.listeningSeconds == 0L && headline.wordsRead == 0L &&
             rangeTotals.chapters == 0 && rangeTotals.listeningSeconds == 0L &&
             daily.all { it.chapters == 0 && it.listeningSeconds == 0L } &&
             heatmap.days.all { it.level == 0 && it.chapters == 0 && it.minutes == 0 }
@@ -199,3 +207,20 @@ data class StatsMilestone(
     val current: Long = 0,
     val target: Long = 0,
 )
+
+/** An audiobook in "Listening now": where the reader is in it. */
+@Serializable
+data class StatsListeningNow(
+    @SerialName("audiobook_id") val audiobookId: Int,
+    val title: String = "",
+    val author: String? = null,
+    @SerialName("novel_id") val novelId: Int? = null,
+    @SerialName("position_ms") val positionMs: Long = 0,
+    @SerialName("duration_ms") val durationMs: Long = 0,
+    /** 0..99. */
+    val percent: Int = 0,
+    val speed: Float = 1f,
+    @SerialName("updated_at") val updatedAt: String? = null,
+)
+
+object StatsListeningNowList : LossyListSerializer<StatsListeningNow>(StatsListeningNow.serializer())

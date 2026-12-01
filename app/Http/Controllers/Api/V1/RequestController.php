@@ -155,7 +155,19 @@ class RequestController extends Controller
      * Every request object (here and everywhere) carries audiobook_id: the
      * audiobook to open once an audiobook request is available (null
      * otherwise, and for every other medium); novel_id is then its book, or
-     * null for a standalone audiobook.
+     * null for a standalone audiobook. Then, last, release_date
+     * ("YYYY-MM-DD" or null) and unreleased (bool): the day a book (or its
+     * audiobook) comes out, when the catalogue result gave a full date (a
+     * year alone gives null; `requests:release-dates` looks titles up
+     * daily), and whether the request is pending with that day still ahead
+     * (a pre-order: its search on the wanted list is held until that day,
+     * the owner's "Search now" aside). A book result's audiobook request
+     * takes the book's date.
+     *
+     * The audiobook in_library refusal (and a book result's audiobook
+     * flags) match an audiobook by title only when its author (its book's,
+     * else its own) does not contradict the result's (App\Books\
+     * AuthorNames): the same title by another author is another book.
      *
      * Any body may add categories: [list ids] (the caller's own; 404
      * otherwise, before anything is made): remembered on the request for
@@ -332,6 +344,9 @@ class RequestController extends Controller
      * one; created false); anything else is 422 {code: audiobook_inbox,
      * manage_url}: it is added when its audiobook is downloaded or dropped
      * into the audiobooks inbox. 422 unknown_audiobook: no such audiobook.
+     * (The web Requests page's "Use one in the library" sends this too.)
+     * 409 not_pending: decided already. The request object as everywhere
+     * (release_date, unreleased last).
      */
     public function approve(Request $http, int $id, Requests $requests): JsonResponse
     {

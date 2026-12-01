@@ -373,7 +373,11 @@ class BookLinkRequestTest extends TestCase
             'series_index' => '1',
             'language' => 'en',
             'year' => 2026,
+            // The page's full publication date (Goodreads' publicationTime): the request's release_date too.
+            'release_date' => '2026-09-01',
         ], $candidate);
+        $this->assertSame('2026-09-01', $request->release_date->toDateString());
+        $this->assertFalse($request->isUnreleased(), 'out already');
 
         // The downloads rank releases against book 1 of the series, in English.
         $wanted = DownloadSearch::wanted($request, null);

@@ -97,6 +97,32 @@ enum StatsFormat {
     /// "5 days" / "1 day".
     static func days(_ count: Int) -> String { count == 1 ? "1 day" : "\(count) days" }
 
+    // MARK: Listening now
+
+    /// "4 h 28 min of 5 h 51 min · 76%" (the audiobook lengths of the Listen tab);
+    /// without a known length "4 h 28 min · 76%".
+    static func listeningProgress(_ item: StatsListeningNow) -> String {
+        let at = ListeningSync.length(item.positionMs)
+        let where_ = item.durationMs > 0 ? "\(at) of \(ListeningSync.length(item.durationMs))" : at
+        return "\(where_) · \(item.percent)%"
+    }
+
+    /// "At 1.8× the rest takes about 46 min." (the book time left, divided by
+    /// the speed); nil at 1×, without a known length, or with nothing left.
+    static func listeningRest(_ item: StatsListeningNow) -> String? {
+        guard item.speed.isFinite, item.speed > 0, abs(item.speed - 1) >= 0.005, item.durationMs > 0 else { return nil }
+        let left = item.durationMs - item.positionMs
+        guard left > 0 else { return nil }
+        let real = Int64((Double(left) / item.speed).rounded())
+        return "At \(ListeningSync.speedLabel(item.speed)) the rest takes about \(ListeningSync.length(real))."
+    }
+
+    /// The progress bar's fill, 0...1 (from the position when the length is known, else the percent).
+    static func listeningFraction(_ item: StatsListeningNow) -> Double {
+        if item.durationMs > 0 { return min(max(Double(item.positionMs) / Double(item.durationMs), 0), 1) }
+        return Double(min(max(item.percent, 0), 99)) / 100
+    }
+
     // MARK: Dates
 
     /// The calendar dates are read in: Gregorian, UTC (they are plain days).

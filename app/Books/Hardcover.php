@@ -42,7 +42,7 @@ class Hardcover
     public const DURATIONS = ['week', 'month', 'three_month', 'one_year', 'all'];
 
     /** The fields read of a book in the `books` table (the Discover lists). */
-    private const BOOK_FIELDS = 'id title subtitle slug release_year description users_count rating image { url } contributions { author { name } }';
+    private const BOOK_FIELDS = 'id title subtitle slug release_year release_date description users_count rating image { url } contributions { author { name } }';
 
     public static function token(): string
     {
@@ -177,6 +177,7 @@ class Hardcover
             'description' => !empty($doc['description']) ? Epub::plainDescription((string) $doc['description']) : null,
             'genres' => normalizeGenres($genres),
             'year' => is_numeric($year) && (int) $year > 0 ? (int) $year : null,
+            'release_date' => BookLookup::fullDate(is_string($doc['release_date'] ?? null) ? $doc['release_date'] : null),
             // The searched ISBN when it is one of the book's, else its first.
             'isbn' => $isbn !== null && in_array($isbn, $isbns, true) ? $isbn : ($isbns[0] ?? ($isbn !== null && strlen($isbn) === 13 ? $isbn : null)),
             'isbns' => $isbns,
@@ -277,6 +278,7 @@ class Hardcover
             'description' => !empty($book['description']) ? Epub::plainDescription((string) $book['description']) : null,
             'url' => self::BOOK_URL . $slug,
             'status' => is_numeric($year) && (int) $year > 0 ? (string) (int) $year : null,
+            'release_date' => BookLookup::fullDate(is_string($book['release_date'] ?? null) ? $book['release_date'] : null),
         ];
     }
 

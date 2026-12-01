@@ -20,7 +20,8 @@ use Illuminate\Console\Command;
  *   2. the monitored items whose next search is due, soonest first, at most
  *      novarr.downloads.searches_per_run (10), and none once today's
  *      searches_per_day (60) is reached; an item already downloading is
- *      skipped;
+ *      skipped, and one whose request is not out yet is held until its
+ *      release day (not counted);
  *   3. one email to the owner for the items that newly need a choice
  *      (results, none a clear match), each item at most once.
  *
@@ -54,7 +55,8 @@ class SearchWantedCommand extends Command
                 break;
             }
             $result = $searcher->search($row, true);
-            if (!in_array($result['status'], ['busy', 'gone'], true)) {
+            // (A request not out yet is held, not searched: WantedSearcher's 'unreleased'.)
+            if (!in_array($result['status'], ['busy', 'gone', 'unreleased'], true)) {
                 $searched++;
             }
             $this->line(sprintf('%-13s %s — %s', $result['status'], $row->title(), $result['message']));

@@ -7,6 +7,12 @@ with the APK (the update prompt in the app, the download page and the
 "new version" email show it) and refuses to release while the section is
 missing or still says "Notes to come".
 
+## 1.22 (23)
+
+- Listening without a connection now counts in full in your stats once you're back online, however long you listened.
+- "Listening now" on Stats shows how far through each audiobook you are, and how long the rest takes at your speed. Tap one to carry on.
+- A request for a book that isn't out yet says so, and when it's due.
+
 ## 1.21 (22)
 
 - Ask for the audiobook of a book from Requests: choose Book, Audiobook or both before you send.

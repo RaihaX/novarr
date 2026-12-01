@@ -173,6 +173,14 @@ $oneServer(Schedule::command('requests:availability')
     ->name('request_availability')
     ->withoutOverlapping(10));
 
+// Reader requests: the release day of pending book and audiobook requests
+// (pre-orders), looked up on the book catalogues; a pre-order's wanted row is
+// held until that day, and a slipped date is checked again weekly.
+$oneServer(Schedule::command('requests:release-dates')
+    ->dailyAt('05:20')
+    ->name('request_release_dates')
+    ->withoutOverlapping(30));
+
 // Reader requests: page 1 of each Discover shelf list (the Requests page's
 // popular / new & popular / top-rated manga) is refreshed before its cache
 // runs out, so no reader waits for a cold page.

@@ -605,6 +605,9 @@ private struct MineRow: View {
                     let caption = [Requests.mediumLabel(request.medium), Requests.date(request.createdAt).map { "requested \($0)" }]
                         .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
                     Text(caption).font(.ui(.footnote)).foregroundStyle(.secondary)
+                    if let unreleased = Requests.unreleasedLine(request) {
+                        Text(unreleased).font(.ui(.footnote)).foregroundStyle(.secondary)
+                    }
                     if Requests.showsWanted(request) {
                         Text(Requests.wantedLine).font(.ui(.footnote)).foregroundStyle(Color.brandAmber)
                     }
@@ -737,6 +740,9 @@ private struct ReviewCard: View {
                     let byline = [request.author, Requests.mediumLabel(request.medium)]
                         .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
                     Text(byline).font(.ui(.footnote)).foregroundStyle(.secondary)
+                    if let unreleased = Requests.unreleasedLine(request) {
+                        Text(unreleased).font(.ui(.footnote)).foregroundStyle(.secondary)
+                    }
                     if let also = Requests.alsoWantedLabel(request) {
                         Text(also).font(.ui(.footnote)).foregroundStyle(Color.brandAccent)
                     }

@@ -71,14 +71,16 @@ class RequestNotifier
                 RequestCoverController::url($request->cover_url, $ownerId, static::adminBase()),
                 $request->note ?: null,
                 // A book (uploaded, or asked for to be found) is matched on its
-                // own review page; an audiobook is looked for on the audiobooks page.
+                // own review page; an audiobook is looked for on the audiobooks
+                // page; a comic arrives through Manage comics (its inbox).
                 match (true) {
                     $request->isUpload() => static::adminBase() . route('books.review', $request->id, false),
                     $request->isAudiobook() => static::adminBase() . route('audiobooks.manage', ['request' => $request->id], false),
+                    $request->isComic() => static::adminBase() . route('comics.manage', [], false),
                     default => static::requestsPageUrl(),
                 },
-                // (A comic is "wanted" too and has always been passed as such.)
-                $request->isWanted() && !$request->isAudiobook(),
+                // Only a book asked for by title waits for an ePub (not a comic or an audiobook).
+                $request->isWantedBook(),
             ));
         }
     }

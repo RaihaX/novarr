@@ -41,6 +41,7 @@ import studio.visns.novarr.app.Session
 import studio.visns.novarr.domain.AudiobookTimeline
 import studio.visns.novarr.domain.ListeningRecord
 import studio.visns.novarr.domain.ListeningSync
+import studio.visns.novarr.domain.PlayMeter
 import studio.visns.novarr.domain.SleepTimer
 import studio.visns.novarr.store.ListeningPrefs
 import studio.visns.novarr.store.ListeningStore
@@ -74,7 +75,8 @@ data class NowPlaying(
  * here, and this drives it in whole-book positions ([AudiobookTimeline]),
  * keeps [nowPlaying] for the UI, runs the sleep timer and saves progress
  * ([ListeningStore]: every 15 s while playing, on pause, stop and when the
- * app goes to the background; queued offline, last write wins).
+ * app goes to the background; queued offline, last write wins), with the
+ * real time the audio played ([PlayMeter], sent as played_ms).
  *
  * Everything runs on the main thread (AppModel's scope; ExoPlayer's looper).
  */
@@ -102,6 +104,9 @@ class ListeningModel(private val context: Context, private val app: AppModel) {
     private var lastUrlRefresh = 0L
     private var enhancer: LoudnessEnhancer? = null
 
+    /** Real time played (not position): fed by the ticker and play/pause changes, taken at each record. */
+    private val meter = PlayMeter()
+
     /** When the loaded detail was fetched from the server (0: from the offline cache). */
     private var detailFetchedAt = 0L
 
@@ -117,6 +122,8 @@ class ListeningModel(private val context: Context, private val app: AppModel) {
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            // First, so a pause's record (saveNow) carries the time played up to it.
+            measure(isPlaying, changed = true)
             refreshFromPlayer()
             if (!isPlaying) saveNow()
             if (isPlaying) startTicker()
@@ -420,10 +427,27 @@ class ListeningModel(private val context: Context, private val app: AppModel) {
         val position = if (finished) now.timeline.totalMs else now.positionMs
         val record = ListeningRecord(now.id, position, now.speed, finished, System.currentTimeMillis())
         lastSyncAt = SystemClock.elapsedRealtime()
+        // Up to this moment; the store adds it to the unacknowledged totals and stamps the record with its book's.
+        measure()
+        val played = meter.take()
         scope.launch {
-            target.record(record)
+            target.record(record, played)
             flush()
         }
+    }
+
+    /**
+     * Feeds the play meter: the player is [playing] (or not) now. The player's
+     * own change to not playing ([changed]) credits the time up to it (it was
+     * playing until then); a tick or a record counts a gap only when playing
+     * at both ends. Credited to the audiobook on the player.
+     */
+    private fun measure(playing: Boolean = player?.isPlaying == true, changed: Boolean = false) {
+        val nowMs = SystemClock.elapsedRealtime()
+        if (!playing && changed) return meter.stopped(nowMs)
+        val id = preparedFor ?: _nowPlaying.value?.id
+        if (id == null) return meter.stopped(nowMs)
+        meter.tick(id, nowMs, playing)
     }
 
     /** Sends unsent positions (also called when the network comes back and when the app returns). */
@@ -437,6 +461,7 @@ class ListeningModel(private val context: Context, private val app: AppModel) {
                 record.speed,
                 record.finished,
                 ListeningSync.isoOf(record.recordedAt),
+                record.playedMs,
             )
         }
     }
@@ -457,6 +482,8 @@ class ListeningModel(private val context: Context, private val app: AppModel) {
             preparedFor = null
             _nowPlaying.value = null
         }
+        // Time played under the last session was recorded to its store just above; none of it carries over.
+        meter.reset()
         storeSession = id
         store = (session as? Session.Active)?.let { ListeningStore.open(it.store.listeningFile) }
         if (session is Session.Active) {
@@ -557,6 +584,7 @@ class ListeningModel(private val context: Context, private val app: AppModel) {
         if (ticker?.isActive == true) return
         ticker = scope.launch {
             while (isActive) {
+                measure()
                 refreshFromPlayer()
                 val now = _nowPlaying.value ?: break
                 tickSleep(now)

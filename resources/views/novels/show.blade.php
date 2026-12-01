@@ -238,11 +238,15 @@
     {{-- No audiobook yet (App\Downloads): the owner finds it or has Novarr look
          for it ("Want the audiobook"); a reader asks for it. --}}
     @if($isBook && empty($audiobook) && \App\Downloads\Downloads::enabled())
-        @php $abWanted = \App\Downloads\WantedList::audiobookFor((int) $data->id); @endphp
+        @php
+            $abWanted = \App\Downloads\WantedList::audiobookFor((int) $data->id);
+            // Who asked: a reader's audiobook request bound to this book, else an older ask (requested_by).
+            $abAsker = $abWanted ? ($abWanted->request?->requester ?? $abWanted->requester) : null;
+        @endphp
         @if($isAdmin)
             <details class="nv-find-audiobook" id="findAudiobook">
                 <summary><x-icon name="headphones" :size="14" /> Find the audiobook
-                    @if($abWanted)<span class="chip-mono chip-mono-pending">{{ $abWanted->needs_choice ? 'Needs your choice' : 'Wanted' }}{{ $abWanted->requester && !$abWanted->requester->isAdmin() ? ' · asked for by ' . $abWanted->requester->name : '' }}</span>@endif
+                    @if($abWanted)<span class="chip-mono chip-mono-pending">{{ $abWanted->needs_choice ? 'Needs your choice' : 'Wanted' }}{{ $abAsker && !$abAsker->isAdmin() ? ' · asked for by ' . $abAsker->name : '' }}</span>@endif
                 </summary>
                 <form method="POST" action="{{ route('novels.audiobook_monitor', $data->id) }}" class="nv-audiobook-monitor">
                     @csrf

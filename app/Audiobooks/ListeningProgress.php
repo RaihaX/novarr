@@ -23,9 +23,18 @@ use Illuminate\Support\Facades\DB;
  * two devices). The row also keeps the device, client and address of the
  * write (App\Support\ReadingClient), as chapter progress does.
  *
- * An applied write also adds the time listened since the reader's previous
- * position in the book, real and book time (App\Audiobooks\ListeningTime),
- * to their stats.
+ * An applied write also adds the time listened, real and book time
+ * (App\Audiobooks\ListeningTime), to the reader's stats, in one of two
+ * modes. With `played_ms` (how long the audio actually played on the
+ * device since its last acknowledged write; newer clients): that, clamped
+ * by the wall clock since the previous row (or a day for the first write),
+ * whatever the position did, spread back over the hours it covers. Without
+ * it (older clients): from the movement since the reader's previous
+ * position, capped per write. Why: the phone apps queue only the latest
+ * unsent position per audiobook, so hours listened offline arrive as one
+ * write, which the position rule can only credit up to its cap; and a
+ * rewind listened again moves the position back, which it cannot credit
+ * at all. A stale write adds nothing either way.
  */
 class ListeningProgress
 {
@@ -60,11 +69,12 @@ class ListeningProgress
     /**
      * Record a position. $finished: true marks it finished (at $at), false
      * clears that, null leaves it as it is. The position is kept within the
-     * book.
+     * book. $playedMs: the client's played_ms (null: the client did not
+     * send one, the position rule applies).
      *
      * @return array{row: object, stale: bool}
      */
-    public function record(int $userId, Audiobook $audiobook, int $positionMs, float $speed, ?bool $finished, ?CarbonInterface $at = null, ?ReadingClient $client = null): array
+    public function record(int $userId, Audiobook $audiobook, int $positionMs, float $speed, ?bool $finished, ?CarbonInterface $at = null, ?ReadingClient $client = null, ?int $playedMs = null): array
     {
         $now = Carbon::now();
         $at = $at === null ? $now : Carbon::instance($at)->setTimezone($now->getTimezone());
@@ -99,10 +109,15 @@ class ListeningProgress
             }
         }
 
-        if ($applied && $previous !== null && $previous->updated_at !== null) {
+        $previousAt = $previous !== null && $previous->updated_at !== null ? Carbon::parse($previous->updated_at, $now->getTimezone()) : null;
+        if ($applied && $playedMs !== null) {
+            // What the device says it played, clamped by the wall clock since the previous row.
+            $real = ListeningTime::playedSeconds($playedMs, $previousAt, $at);
+            app(ListeningTime::class)->addPlayed($userId, (int) $audiobook->id, $at, $real, ListeningTime::playedAudioSeconds($real, (float) $values['speed']));
+        } elseif ($applied && $previousAt !== null) {
             $delta = [
                 (int) $previous->position_ms,
-                Carbon::parse($previous->updated_at, $now->getTimezone()),
+                $previousAt,
                 (int) $values['position_ms'],
                 $at,
                 (float) $values['speed'],

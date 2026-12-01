@@ -18,6 +18,20 @@ actor ListeningStore {
     struct Snapshot: Codable, Sendable, Equatable {
         var entries: [Entry] = []
         var lastAudiobookId: Int?
+        /// Played time the server hasn't acknowledged yet (`PlayedTime`).
+        var played = PlayedLedger()
+
+        enum CodingKeys: String, CodingKey { case entries, lastAudiobookId, played }
+
+        init() {}
+
+        /// A file from an earlier version has no `played`: nothing owed.
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            entries = try c.decodeIfPresent([Entry].self, forKey: .entries) ?? []
+            lastAudiobookId = try c.decodeIfPresent(Int.self, forKey: .lastAudiobookId)
+            played = (try? c.decodeIfPresent(PlayedLedger.self, forKey: .played)) ?? PlayedLedger()
+        }
     }
 
     enum FlushOutcome: Sendable, Equatable {
@@ -39,16 +53,29 @@ actor ListeningStore {
         state = (try? Data(contentsOf: fileURL)).flatMap { try? JSONDecoder().decode(Snapshot.self, from: $0) } ?? Snapshot()
     }
 
-    /// Records a position to send. False when a newer one was already recorded (it is kept).
+    /// Records a position to send, adding `playedMs` of real playback to what
+    /// the server is owed for that audiobook; the record carries the whole
+    /// amount owed (so a newer record replacing an unsent one loses nothing).
+    /// False when a newer one was already recorded (it is kept; the played
+    /// time is still added and goes with the next record).
     @discardableResult
-    func record(_ record: ListeningRecord) -> Bool {
+    func record(_ record: ListeningRecord, played playedMs: Int64 = 0) -> Bool {
+        state.played.add(playedMs, to: record.audiobookId)
+        var record = record
+        record.playedMs = state.played.unacknowledged(record.audiobookId)
         let current = state.entries.first { $0.record.audiobookId == record.audiobookId }
-        guard ListeningSync.supersedes(record, current?.record) else { return false }
+        guard ListeningSync.supersedes(record, current?.record) else {
+            if playedMs > 0 { persist() }
+            return false
+        }
         state.entries.removeAll { $0.record.audiobookId == record.audiobookId }
         state.entries.append(Entry(record: record, pending: true))
         persist()
         return true
     }
+
+    /// Played time not yet acknowledged for `audiobookId`.
+    func unacknowledgedPlayed(_ audiobookId: Int) -> Int64 { state.played.unacknowledged(audiobookId) }
 
     /// This device's latest position for `audiobookId` (sent or not).
     func latest(_ audiobookId: Int) -> ListeningRecord? {
@@ -83,7 +110,7 @@ actor ListeningStore {
         for record in pending() {
             do {
                 try await send(record)
-                markSent(record)
+                acknowledged(record)
                 sent += 1
             } catch {
                 let apiError = APIError.from(error)
@@ -97,9 +124,27 @@ actor ListeningStore {
         return .drained(sent: sent, dropped: dropped)
     }
 
-    private func markSent(_ record: ListeningRecord) {
+    private func markSent(_ record: ListeningRecord, persisting: Bool = true) {
         for i in state.entries.indices where state.entries[i].record == record {
             state.entries[i].pending = false
+        }
+        if persisting { persist() }
+    }
+
+    /// The server answered (2xx, stale or not): the record is done and the
+    /// played time it carried (as sent, at most 24 h) is no longer owed. A
+    /// newer record of the same audiobook, recorded while this one was on the
+    /// wire, carried that time too: it comes off that one as well, so it is
+    /// never sent twice. Time played since stays owed.
+    private func acknowledged(_ record: ListeningRecord) {
+        markSent(record, persisting: false)
+        let sentMs = PlayedTime.sendable(record.playedMs)
+        if sentMs > 0 {
+            state.played.acknowledge(sentMs, for: record.audiobookId)
+            for i in state.entries.indices
+            where state.entries[i].pending && state.entries[i].record.audiobookId == record.audiobookId {
+                state.entries[i].record.playedMs = max(state.entries[i].record.playedMs - sentMs, 0)
+            }
         }
         persist()
     }

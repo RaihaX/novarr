@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Audiobook;
+use App\Audiobooks\ListeningProgress;
 use App\Audiobooks\ListeningTime;
 use App\Http\Controllers\Api\V1\Presenter;
 use App\Novel;
@@ -40,8 +41,16 @@ use Illuminate\Support\Facades\DB;
  *    book; it was finished when its last chapter was read.
  *  - A streak day has a non-bulk read or at least STREAK_LISTEN_SECONDS of
  *    listening (real time).
+ *  - listening_now (the last key): up to LISTENING_NOW_LIMIT audiobooks the
+ *    reader has started and not finished, most recently listened first
+ *    (App\Audiobooks\ListeningProgress::continueIds(): not soft-deleted,
+ *    position past 0), each with its place: position and duration (ms),
+ *    percent (floor, at most 99, 0 for an unknown duration), speed and the
+ *    progress write's time. The title is the matched book's name, else the
+ *    audiobook's own (as Readers shows it). Not limited to the range.
  *
- * Cached per reader and range for CACHE_SECONDS (expires only).
+ * Cached per reader and range for CACHE_SECONDS (expires only; listening
+ * now included, so it can be up to 5 minutes behind the player).
  */
 class ReaderStats
 {
@@ -58,6 +67,8 @@ class ReaderStats
 
     public const STREAK_LISTEN_SECONDS = 60;
 
+    public const LISTENING_NOW_LIMIT = 3;
+
     private const AVG_WORD_LEN = 6;
 
     private const WORDS_SQL = 'COALESCE(chapter_texts.word_count, LENGTH(chapter_texts.content) / ' . self::AVG_WORD_LEN . ', 0)';
@@ -71,7 +82,7 @@ class ReaderStats
         Novel::MEDIUM_COMIC => 'Comics',
     ];
 
-    public function __construct(private readonly ReadState $readState)
+    public function __construct(private readonly ReadState $readState, private readonly ListeningProgress $listeningProgress)
     {
     }
 
@@ -84,7 +95,7 @@ class ReaderStats
 
     public static function cacheKey(int $userId, int $range): string
     {
-        return "reader_stats_v2_u{$userId}_r{$range}";
+        return "reader_stats_v3_u{$userId}_r{$range}";
     }
 
     public function for(int $userId, int $range = 30): array
@@ -474,7 +485,54 @@ class ReaderStats
             ], array_keys($weekdays), $weekdays),
             'year' => $yearSummary,
             'milestones' => self::milestones($headline),
+            // Appended last: clients that list the keys in order keep theirs.
+            'listening_now' => $this->listeningNow($userId),
         ];
+    }
+
+    /**
+     * The reader's started, unfinished audiobooks, most recently listened
+     * first (at most LISTENING_NOW_LIMIT), with where they are in each.
+     *
+     * @return list<array{audiobook_id: int, title: string, author: ?string, novel_id: ?int, position_ms: int, duration_ms: int, percent: int, speed: float, updated_at: ?string}>
+     */
+    private function listeningNow(int $userId): array
+    {
+        $ids = $this->listeningProgress->continueIds($userId, self::LISTENING_NOW_LIMIT);
+        if ($ids === []) {
+            return [];
+        }
+        $rows = DB::table(ListeningProgress::TABLE . ' as p')
+            ->join('audiobooks as a', 'a.id', '=', 'p.audiobook_id')
+            ->leftJoin('novels as bn', 'bn.id', '=', 'a.novel_id')
+            ->where('p.user_id', $userId)
+            ->whereIn('p.audiobook_id', $ids)
+            ->get(['p.audiobook_id', 'p.position_ms', 'p.speed', 'p.updated_at', 'a.title', 'a.author', 'a.novel_id', 'a.duration_ms', 'bn.name as book_name'])
+            ->keyBy(fn($r) => (int) $r->audiobook_id);
+
+        $out = [];
+        foreach ($ids as $id) {
+            $r = $rows->get($id);
+            if ($r === null) {
+                continue;
+            }
+            $position = (int) $r->position_ms;
+            $duration = max(0, (int) $r->duration_ms);
+            $name = trim((string) ($r->book_name ?? ''));
+            $out[] = [
+                'audiobook_id' => $id,
+                'title' => $name !== '' ? $name : (string) $r->title,
+                'author' => $r->author === null ? null : (string) $r->author,
+                'novel_id' => $r->novel_id === null ? null : (int) $r->novel_id,
+                'position_ms' => $position,
+                'duration_ms' => $duration,
+                'percent' => $duration > 0 ? max(0, min(99, intdiv($position * 100, $duration))) : 0,
+                'speed' => (float) $r->speed,
+                'updated_at' => Presenter::timestamp($r->updated_at),
+            ];
+        }
+
+        return $out;
     }
 
     /**

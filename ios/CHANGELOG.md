@@ -3,6 +3,12 @@
 Newest first. Each section is `## <MARKETING_VERSION> (<CURRENT_PROJECT_VERSION>)`
 from `project.yml`, then a short list in plain English for readers.
 
+## 2.2 (4)
+
+- Listening without a connection now counts in full in your stats once you're back online, and so does going back and listening to part of a book again.
+- "Listening now" at the top of your stats shows how far through each audiobook you are, and how long the rest takes at your speed. Tap one to carry on listening.
+- A request for a book that isn't out yet says so, and when it's due.
+
 ## 2.1 (3)
 
 - Ask for the audiobook of a book from Requests: choose Book, Audiobook or both when you request it. A book that's already in the library or already asked for can still get its audiobook with "Ask for the audiobook", or "Listen" once it's here.

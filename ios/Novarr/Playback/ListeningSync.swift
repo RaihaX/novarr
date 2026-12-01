@@ -7,6 +7,24 @@ struct ListeningRecord: Codable, Sendable, Equatable, Hashable {
     var speed: Double = 1
     var finished = false
     var recordedAt: Int64
+    /// Real time played on this device and not yet acknowledged by the server
+    /// when this was recorded (sent as played_ms; `PlayedTime`). Set by the store.
+    var playedMs: Int64 = 0
+}
+
+extension ListeningRecord {
+    enum CodingKeys: String, CodingKey { case audiobookId, positionMs, speed, finished, recordedAt, playedMs }
+
+    /// Records saved by an earlier version have no `playedMs`: 0.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        audiobookId = try c.decode(Int.self, forKey: .audiobookId)
+        positionMs = try c.decode(Int64.self, forKey: .positionMs)
+        speed = try c.decodeIfPresent(Double.self, forKey: .speed) ?? 1
+        finished = try c.decodeIfPresent(Bool.self, forKey: .finished) ?? false
+        recordedAt = try c.decode(Int64.self, forKey: .recordedAt)
+        playedMs = max((try? c.decodeIfPresent(Int64.self, forKey: .playedMs)) ?? 0, 0)
+    }
 }
 
 /// The rules for listening progress, pure: last write wins by when a position

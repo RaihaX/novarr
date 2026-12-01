@@ -31,7 +31,9 @@ struct NowPlaying: Equatable, Sendable {
 /// sleep timer and saves progress (`ListeningStore`: every 15 s while playing,
 /// on pause, stop, seek and when the app goes to the background; kept offline
 /// and sent later, last write wins by when it was recorded on this device).
-/// The server turns those positions into the reader's listening activity.
+/// The server turns those positions into the reader's listening activity;
+/// each also carries the real time played and not yet acknowledged
+/// (`PlayedTime`), measured from the player's samples here.
 @MainActor
 @Observable
 final class ListeningModel {
@@ -68,6 +70,10 @@ final class ListeningModel {
     @ObservationIgnored private var preparedFor: Int?
     @ObservationIgnored private var ticker: Task<Void, Never>?
     @ObservationIgnored private var lastSyncAt: Int64 = 0
+    /// The last sample of real playback (`PlayedTime`); nil: no baseline.
+    @ObservationIgnored private var playedSample: PlayedTime.Sample?
+    /// Played time measured since each audiobook's last record (handed to the store by `record()`).
+    @ObservationIgnored private var unrecordedPlayed: [Int: Int64] = [:]
     @ObservationIgnored private var lastUrlRefresh: Int64 = -.max / 2
     /// When the loaded detail was fetched from the server (nil: from the offline cache).
     @ObservationIgnored private var detailFetchedAt: Date?
@@ -116,6 +122,9 @@ final class ListeningModel {
             remote.clear()
         }
         storeSession = id
+        // What was measured belongs to the last session (already saved with it above).
+        playedSample = nil
+        unrecordedPlayed = [:]
         if let active {
             let (_, client, offline) = active
             let storage = AudioStorage(storeRoot: offline.root)
@@ -198,6 +207,7 @@ final class ListeningModel {
         let start = ListeningSync.startPosition(ListeningSync.resolve(local, detail.summary.progress), totalMs: timeline.totalMs)
         preparedFor = nil
         if playerMade { player.clear() }
+        playedSample = nil
         nowPlaying = NowPlaying(sessionId: session, detail: detail, timeline: timeline, positionMs: start,
                                 speed: prefs.speed, bookmarks: detail.bookmarks,
                                 local: downloads.localFiles(detail.id, partCount: detail.parts.count) != nil)
@@ -246,12 +256,15 @@ final class ListeningModel {
 
     /// Seeks to a whole-book position (scrubber, chapter, bookmark).
     func seekTo(_ positionMs: Int64) {
+        // What played up to the seek counts; the jump itself doesn't.
+        refreshFromPlayer()
         guard var now = nowPlaying else { return }
         let target = min(max(positionMs, 0), now.timeline.totalMs)
         if preparedFor == now.id, player.hasItems {
             let part = now.timeline.toPart(target)
             player.seek(part: part.partIndex, offsetMs: part.offsetMs)
         }
+        rebasePlayed(at: target)
         now.positionMs = target
         now.sleep = SleepTimer.retarget(now.sleep, now.timeline, positionMs: target)
         nowPlaying = now
@@ -356,6 +369,7 @@ final class ListeningModel {
         saveNow()
         if playerMade { player.clear() }
         preparedFor = nil
+        playedSample = nil
         ticker?.cancel()
         ticker = nil
         nowPlaying = nil
@@ -388,14 +402,18 @@ final class ListeningModel {
 
     // MARK: Progress
 
+    /// Saves the current position with the played time measured since the
+    /// last record (the store adds it to what the server is owed; a record made
+    /// while nothing played carries whatever is still owed, possibly 0).
     private func record(finished: Bool = false) {
         guard let now = nowPlaying, let target = store, now.sessionId == storeSession else { return }
         let position = finished ? now.timeline.totalMs : now.positionMs
         let record = ListeningRecord(audiobookId: now.id, positionMs: position, speed: now.speed, finished: finished,
                                      recordedAt: ListeningSync.nowMs())
+        let played = unrecordedPlayed.removeValue(forKey: now.id) ?? 0
         lastSyncAt = SleepTimer.monotonicNow()
         Task {
-            await target.record(record)
+            await target.record(record, played: played)
             await flush()
         }
     }
@@ -406,7 +424,8 @@ final class ListeningModel {
         let outcome = await store.flush { record in
             _ = try await client.saveAudiobookProgress(id: record.audiobookId, positionMs: record.positionMs,
                                                        speed: record.speed, finished: record.finished,
-                                                       recordedAt: ListeningSync.isoOf(record.recordedAt))
+                                                       recordedAt: ListeningSync.isoOf(record.recordedAt),
+                                                       playedMs: record.playedMs)
         }
         if case .stalled = outcome { app?.noteFailure(.unreachable("Listening progress is waiting to be sent.")) }
     }
@@ -441,6 +460,8 @@ final class ListeningModel {
             showRemote()
         case .ended:
             guard var now = nowPlaying else { return }
+            // Played to the end: the last stretch counts.
+            samplePlayed(positionMs: now.timeline.totalMs, playing: false)
             now.positionMs = now.timeline.totalMs
             now.playing = false
             now.buffering = false
@@ -489,6 +510,8 @@ final class ListeningModel {
             return
         }
         let part = now.timeline.toPart(now.positionMs)
+        // New parts on the player: a new baseline (anything before was counted when it was read).
+        playedSample = nil
         player.load(urls, part: part.partIndex, offsetMs: part.offsetMs, speed: prefs.speed, play: play)
         preparedFor = now.id
         nowPlaying?.local = files != nil
@@ -522,6 +545,7 @@ final class ListeningModel {
         if moved, preparedFor == id, player.hasItems {
             let part = timeline.toPart(position)
             player.seek(part: part.partIndex, offsetMs: part.offsetMs)
+            rebasePlayed(at: position)
         }
     }
 
@@ -540,6 +564,29 @@ final class ListeningModel {
         now.playing = player.isPlaying
         now.buffering = player.isBuffering
         if now != nowPlaying { nowPlaying = now }
+        samplePlayed(positionMs: now.positionMs, playing: now.playing)
+    }
+
+    /// Counts the real playback since the last sample (`PlayedTime.credit`:
+    /// only while the player was really playing, bounded by how far the
+    /// position moved, so a long gap between ticks or a suspended app counts
+    /// only what was heard) toward the loaded audiobook, and makes this the
+    /// new baseline.
+    private func samplePlayed(positionMs: Int64, playing: Bool) {
+        guard let now = nowPlaying else { return }
+        let sample = PlayedTime.Sample(audiobookId: now.id, clockMs: SleepTimer.monotonicNow(), positionMs: positionMs,
+                                       playing: playing, speed: now.speed)
+        let credit = PlayedTime.credit(from: playedSample, to: sample)
+        if credit > 0 { unrecordedPlayed[now.id, default: 0] += credit }
+        playedSample = sample
+    }
+
+    /// After a seek: the baseline moves to the target (the jump isn't listening).
+    private func rebasePlayed(at positionMs: Int64) {
+        guard var sample = playedSample, sample.audiobookId == nowPlaying?.id else { return }
+        sample.clockMs = SleepTimer.monotonicNow()
+        sample.positionMs = positionMs
+        playedSample = sample
     }
 
     /// While something is playing: the position for the UI, the sleep timer and the 15-second sync.

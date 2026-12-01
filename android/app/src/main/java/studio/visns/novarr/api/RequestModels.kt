@@ -205,6 +205,10 @@ data class ReaderRequest(
     @SerialName("requested_categories") @Serializable(with = IdList::class) val requestedCategories: List<Int> = emptyList(),
     /** The audiobook to open once it is available (an audiobook request); null otherwise or on an older server. */
     @SerialName("audiobook_id") val audiobookId: Int? = null,
+    /** When the title comes out, `YYYY-MM-DD`; null when unknown or on an older server. */
+    @SerialName("release_date") @Serializable(with = LooseString::class) val releaseDate: String? = null,
+    /** Not released yet (the server holds its automatic searching until then); false on an older server. */
+    @Serializable(with = LooseFlag::class) val unreleased: Boolean = false,
 ) {
     val isManga: Boolean get() = medium == "manga"
 
