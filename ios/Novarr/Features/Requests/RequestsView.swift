@@ -574,10 +574,15 @@ private struct RequestsMinePart: View {
                         ContentUnavailableView("No requests yet", systemImage: "tray",
                                                description: Text("Search for a book, web novel or manga and request it. You'll hear when the owner decides."))
                     }
-                    ForEach(model.mine) { request in
-                        MineRow(model: model, request: request)
-                        Divider().padding(.leading, 70)
+                    // Not out yet: its own group at the top, soonest first;
+                    // headers only when there is one (else the list as ever).
+                    let split = Requests.splitComingSoon(model.mine)
+                    if split.hasComingSoon {
+                        RequestsGroupHeader(title: Requests.comingSoonHeader)
+                        rows(split.comingSoon)
+                        if !split.rest.isEmpty { RequestsGroupHeader(title: Requests.otherRequestsHeader) }
                     }
+                    rows(split.rest)
                 }
             }
             .frame(maxWidth: 720)
@@ -585,6 +590,26 @@ private struct RequestsMinePart: View {
             .frame(maxWidth: .infinity)
         }
         .refreshable { await model.reloadLists() }
+    }
+
+    private func rows(_ requests: [ReaderRequest]) -> some View {
+        ForEach(requests) { request in
+            MineRow(model: model, request: request)
+            Divider().padding(.leading, 70)
+        }
+    }
+}
+
+/// A group's header in My requests and the review ("Coming soon").
+private struct RequestsGroupHeader: View {
+    let title: String
+
+    var body: some View {
+        Text(title)
+            .font(.ui(.headline, .semibold))
+            .padding(.top, 14)
+            .padding(.bottom, 2)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -702,15 +727,30 @@ private struct RequestsReviewPart: View {
                                        description: Text("New requests from your readers show up here, oldest first."))
                     .listRowBackground(Color.clear)
             } else {
-                ForEach(model.review) { request in
-                    ReviewCard(model: model, request: request)
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
+                // What needs a decision first; titles not out yet below it.
+                let split = Requests.splitComingSoon(model.review)
+                if split.hasComingSoon {
+                    if !split.rest.isEmpty {
+                        Section { cards(split.rest) } header: { RequestsGroupHeader(title: Requests.reviewQueueHeader) }
+                    }
+                    Section { cards(split.comingSoon) } header: {
+                        RequestsGroupHeader(title: Requests.comingSoonHeader(count: split.comingSoon.count))
+                    }
+                } else {
+                    cards(split.rest)
                 }
             }
         }
         .listStyle(.plain)
         .refreshable { await model.reloadLists() }
+    }
+
+    private func cards(_ requests: [ReaderRequest]) -> some View {
+        ForEach(requests) { request in
+            ReviewCard(model: model, request: request)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+        }
     }
 }
 

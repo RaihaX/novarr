@@ -126,18 +126,27 @@ extension Requests {
     struct FormatOutcome: Equatable, Sendable {
         var format: Format
         var result: FormatResult
+        /// The request the server answered with, when it did: one that isn't
+        /// out yet adds the Coming soon sentence.
+        var request: ReaderRequest? = nil
 
         var succeeded: Bool { if case .created = result { true } else { false } }
     }
 
     /// One line for every POST sent: what worked, then the refusal of what did
     /// not. A book alone reads as before ("Requested. You'll hear…"); a single
-    /// refusal is the server's message as it is.
-    static func outcomeMessage(_ outcomes: [FormatOutcome]) -> String {
+    /// refusal is the server's message as it is. A request that isn't out yet
+    /// says so and that it is under Coming soon (`comingSoonNote`), in place
+    /// of the wait for the owner when every request made is.
+    static func outcomeMessage(_ outcomes: [FormatOutcome], locale: Locale = .current) -> String {
         if outcomes.count == 1, let only = outcomes.first {
             switch only.result {
             case .refused(let message): return message
-            case .created(let joined) where only.format == .book: return joined ? joinedNotice : requestedNotice
+            case .created(let joined) where only.format == .book:
+                guard let note = comingSoonNote(only.request, locale: locale) else {
+                    return joined ? joinedNotice : requestedNotice
+                }
+                return (joined ? joinedNotice : "Requested.") + " " + note
             case .created: break
             }
         }
@@ -161,7 +170,18 @@ extension Requests {
         if let first = clauses.joined(separator: " and ").first {
             let worked = clauses.joined(separator: " and ")
             sentences.append(first.uppercased() + worked.dropFirst() + ".")
-            sentences.append(requested.isEmpty ? "You'll be told when it's ready." : "You'll hear when the owner decides.")
+            let made = outcomes.filter(\.succeeded)
+            let soon = made.filter { $0.request.map(isComingSoon) ?? false }
+            if soon.count < made.count {
+                sentences.append(requested.isEmpty ? "You'll be told when it's ready." : "You'll hear when the owner decides.")
+            }
+            if made.count == 1, let note = comingSoonNote(soon.first?.request, locale: locale) {
+                sentences.append(note)
+            } else if soon.count == made.count, let note = comingSoonNote(together: soon.compactMap(\.request), locale: locale) {
+                sentences.append(note)
+            } else {
+                sentences += soon.compactMap { comingSoonNote($0.request, subject: "the \($0.format.noun)", locale: locale) }
+            }
         }
         return (sentences + refusals).joined(separator: " ")
     }

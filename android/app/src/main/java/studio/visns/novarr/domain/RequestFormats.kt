@@ -1,5 +1,6 @@
 package studio.visns.novarr.domain
 
+import java.util.Locale
 import studio.visns.novarr.api.ReaderRequest
 import studio.visns.novarr.api.ResultAudiobook
 import studio.visns.novarr.api.ResultRequested
@@ -114,8 +115,12 @@ object RequestFormats {
 
     // Outcome
 
-    /** How one format's POST went: [failure] is the refusal's message (null when it worked); [joined]: it joined someone's request. */
-    data class Sent(val format: Format, val joined: Boolean = false, val failure: String? = null) {
+    /**
+     * How one format's POST went: [failure] is the refusal's message (null
+     * when it worked); [joined]: it joined someone's request; [request]: the
+     * request the server sent back (null on failure or when it sent none).
+     */
+    data class Sent(val format: Format, val joined: Boolean = false, val failure: String? = null, val request: ReaderRequest? = null) {
         val ok: Boolean get() = failure == null
     }
 
@@ -125,21 +130,42 @@ object RequestFormats {
      * request for the audiobook. You'll be told when it's ready."), then the
      * refusal for each part that did not ("The audiobook wasn't requested:
      * <message>"). A lone refusal is just its message.
+     *
+     * A new request that came back not out yet says so instead of "You'll
+     * hear…" ([ComingSoon.notOutYet]): "It isn't out yet…" when it is the
+     * only thing done, "They aren't…" when every part is new, not out yet
+     * and due the same day, else one sentence per part naming it ("The
+     * audiobook isn't out yet…"), after "You'll hear…" for any part that is
+     * out. A joined request keeps its own line.
      */
-    fun outcomeMessage(results: List<Sent>): String {
+    fun outcomeMessage(results: List<Sent>, locale: Locale = Locale.getDefault()): String {
         val done = results.filter { it.ok }
         val failed = results.filterNot { it.ok }
         if (done.isEmpty() && failed.size == 1) return failed.single().failure.orEmpty()
         val sentences = mutableListOf<String>()
         if (done.isNotEmpty()) {
-            val created = done.filterNot { it.joined }.map { "the ${it.format.noun}" }
+            val createdSent = done.filterNot { it.joined }
+            val created = createdSent.map { "the ${it.format.noun}" }
             val joined = done.filter { it.joined }.map { "the ${it.format.noun}" }
             val parts = listOfNotNull(
                 created.takeIf { it.isNotEmpty() }?.let { "requested " + it.joinToString(" and ") },
                 joined.takeIf { it.isNotEmpty() }?.let { (if (it.size > 1) "joined the requests for " else "joined the request for ") + it.joinToString(" and ") },
             )
             sentences += parts.joinToString(" and ").replaceFirstChar { it.uppercase() } + "."
-            sentences += if (created.isNotEmpty()) "You'll hear when the owner decides." else Requests.JOINED_NOTICE
+            val soon = createdSent.filter { s -> s.request?.let(Requests::isUnreleased) == true }
+            val days = soon.map { s -> s.request?.let { Requests.releaseDayLabel(it, locale) } }
+            when {
+                created.isEmpty() -> sentences += Requests.JOINED_NOTICE
+                soon.isEmpty() -> sentences += ComingSoon.OWNER_DECIDES
+                // The one thing done, and it isn't out: "It isn't out yet…".
+                done.size == 1 -> sentences += ComingSoon.notOutYet(days.single())
+                // Every part new, none out, the same day: "They aren't out yet…".
+                soon.size == done.size && days.distinct().size == 1 -> sentences += ComingSoon.notOutYet(days.first(), plural = true)
+                else -> {
+                    if (soon.size < createdSent.size) sentences += ComingSoon.OWNER_DECIDES
+                    soon.forEachIndexed { i, s -> sentences += ComingSoon.notOutYet(days[i], noun = s.format.noun) }
+                }
+            }
         }
         failed.forEach { sentences += "The ${it.format.noun} wasn't requested: ${it.failure}" }
         return sentences.joinToString(" ")

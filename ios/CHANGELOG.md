@@ -3,6 +3,12 @@
 Newest first. Each section is `## <MARKETING_VERSION> (<CURRENT_PROJECT_VERSION>)`
 from `project.yml`, then a short list in plain English for readers.
 
+## 2.3 (5)
+
+- Requests for things that aren't out yet now sit together under "Coming soon" at the top of My requests, soonest first. Novarr starts looking for each one on the day it comes out.
+- When you request something that isn't out yet, Novarr tells you straight away, with the day it's due.
+- For the owner: requests that aren't out yet are listed under "Coming soon" below the ones waiting for your decision.
+
 ## 2.2 (4)
 
 - Listening without a connection now counts in full in your stats once you're back online, and so does going back and listening to part of a book again.

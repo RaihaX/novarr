@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.lazy.items
@@ -105,6 +106,7 @@ import studio.visns.novarr.api.ReaderRequest
 import studio.visns.novarr.api.RequestCandidate
 import studio.visns.novarr.api.SearchResult
 import studio.visns.novarr.domain.Categories
+import studio.visns.novarr.domain.ComingSoon
 import studio.visns.novarr.domain.Requests
 import studio.visns.novarr.ui.lists.AddToCategorySheet
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -748,27 +750,47 @@ private fun MinePart(model: RequestsViewModel, online: Boolean, nav: NavControll
                             )
                         }
                     }
-                    items(model.mine, key = { "mine-${it.id}" }) { request ->
-                        MineRow(
-                            request,
-                            busy = request.id in model.busy,
-                            online = online,
-                            modifier = Modifier.readableWidth(),
-                            onOpen = { target ->
-                                when (target) {
-                                    is RequestFormats.OpenTarget.Audiobook -> nav.navigate(PlayerRoute(target.id))
-                                    is RequestFormats.OpenTarget.Novel -> nav.navigate(NovelRoute(target.id))
-                                }
-                            },
-                            onCancel = { model.confirmCancel = request },
-                            onLeave = { model.confirmLeave = request },
-                        )
-                        HorizontalDivider(Modifier.readableWidth().padding(horizontal = 16.dp))
+                    // Not out yet: its own group at the top, soonest first; the rest under a header of its own then.
+                    val split = ComingSoon.split(model.mine)
+                    if (split.hasComingSoon) {
+                        item(key = "coming-soon-header") { GroupHeader(ComingSoon.header(), Modifier.readableWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp)) }
+                        mineRows(split.comingSoon, model, online, nav)
+                        if (split.rest.isNotEmpty()) {
+                            item(key = "rest-header") { GroupHeader(ComingSoon.MINE_REST_HEADER, Modifier.readableWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp)) }
+                        }
                     }
+                    mineRows(split.rest, model, online, nav)
                 }
             }
         }
     }
+}
+
+/** My requests' rows for [requests], each with a divider under it. */
+private fun LazyListScope.mineRows(requests: List<ReaderRequest>, model: RequestsViewModel, online: Boolean, nav: NavController) {
+    items(requests, key = { "mine-${it.id}" }) { request ->
+        MineRow(
+            request,
+            busy = request.id in model.busy,
+            online = online,
+            modifier = Modifier.readableWidth(),
+            onOpen = { target ->
+                when (target) {
+                    is RequestFormats.OpenTarget.Audiobook -> nav.navigate(PlayerRoute(target.id))
+                    is RequestFormats.OpenTarget.Novel -> nav.navigate(NovelRoute(target.id))
+                }
+            },
+            onCancel = { model.confirmCancel = request },
+            onLeave = { model.confirmLeave = request },
+        )
+        HorizontalDivider(Modifier.readableWidth().padding(horizontal = 16.dp))
+    }
+}
+
+/** A group's header in a list ("Coming soon"). */
+@Composable
+private fun GroupHeader(text: String, modifier: Modifier) {
+    Text(text, style = MaterialTheme.typography.titleMedium, modifier = modifier.semantics { heading() })
 }
 
 @Composable
@@ -881,8 +903,26 @@ private fun ReviewPart(model: RequestsViewModel, online: Boolean, decidesElsewhe
                 model.review.isEmpty() -> item {
                     EmptyState("Nothing to review", "New requests from your readers show up here, oldest first.", Icons.Outlined.TaskAlt)
                 }
-                else -> items(model.review, key = { "review-${it.id}" }) { request ->
-                    ReviewCard(request, model, online, Modifier.readableWidth())
+                else -> {
+                    // Not out yet: below the queue (what needs a decision comes first), soonest first.
+                    val split = ComingSoon.split(model.review)
+                    if (split.hasComingSoon) {
+                        item(key = "review-queue-header") { GroupHeader(ComingSoon.REVIEW_QUEUE_HEADER, Modifier.readableWidth()) }
+                        if (split.rest.isEmpty()) item(key = "review-queue-empty") {
+                            Text("Nothing waiting for a decision.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.readableWidth())
+                        }
+                    }
+                    items(split.rest, key = { "review-${it.id}" }) { request ->
+                        ReviewCard(request, model, online, Modifier.readableWidth())
+                    }
+                    if (split.hasComingSoon) {
+                        item(key = "coming-soon-header") {
+                            GroupHeader(ComingSoon.header(split.comingSoon.size), Modifier.readableWidth().padding(top = 8.dp))
+                        }
+                        items(split.comingSoon, key = { "review-${it.id}" }) { request ->
+                            ReviewCard(request, model, online, Modifier.readableWidth())
+                        }
+                    }
                 }
             }
         }

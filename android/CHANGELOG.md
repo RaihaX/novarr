@@ -7,6 +7,12 @@ with the APK (the update prompt in the app, the download page and the
 "new version" email show it) and refuses to release while the section is
 missing or still says "Notes to come".
 
+## 1.23 (24)
+
+- Requests that aren't out yet sit under "Coming soon" at the top of My requests, soonest first. Novarr starts looking for each one on the day it comes out.
+- Request something that isn't out yet and you're told so, with the day it's due.
+- For the owner: requests that aren't out yet wait under "Coming soon" below the ones to review.
+
 ## 1.22 (23)
 
 - Listening without a connection now counts in full in your stats once you're back online, however long you listened.
