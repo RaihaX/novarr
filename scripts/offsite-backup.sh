@@ -72,15 +72,35 @@ mv "$DUMP_DIR/$DB.sql.tmp" "$DUMP_DIR/$DB.sql"
 log "database dumped ($(du -h "$DUMP_DIR/$DB.sql" | cut -f1))"
 
 # ---- files ------------------------------------------------------------------
+# restic exits 3 when it saved the snapshot but could not read some source files. A file
+# removed while the backup ran (a cover replaced by the nightly cover jobs) is that and is
+# no failed backup: it is logged and the run goes on. Any other unreadable file (a
+# permission, a disk error) still fails the run, as does every other exit code.
+RESTIC_OUT=$(mktemp)
 restic backup --host novarr --tag novarr --compression auto -q \
   --exclude /mnt/manga/mysql --exclude /mnt/manga/backups \
   --exclude "$APP/storage/backups" --exclude "$APP/storage/framework" --exclude "$APP/storage/logs" \
   --exclude "$APP/storage/app/backup-temp" --exclude "$APP/storage/app/cbz-cache" \
   --exclude "$APP/storage/app/private/Novarr" \
   --exclude "$APP/storage/backup-webp-*" --exclude '.DS_Store' \
-  /mnt/manga "$APP/storage" "$APP/.env" >>"$LOG" 2>&1 \
-  || fail "restic backup failed"
-log "backed up"
+  /mnt/manga "$APP/storage" "$APP/.env" >"$RESTIC_OUT" 2>&1
+RC=$?
+cat "$RESTIC_OUT" >>"$LOG"
+if [ "$RC" -eq 3 ]; then
+  UNREADABLE=$(grep -c '^error: ' "$RESTIC_OUT" || true)
+  VANISHED=$(grep '^error: ' "$RESTIC_OUT" | grep -c 'no such file or directory' || true)
+  rm -f "$RESTIC_OUT"
+  if [ "$UNREADABLE" -eq 0 ] || [ "$UNREADABLE" -ne "$VANISHED" ]; then
+    fail "restic could not read some files (the snapshot was saved without them)"
+  fi
+  log "backed up; skipped $VANISHED file(s) removed while the backup ran"
+elif [ "$RC" -ne 0 ]; then
+  rm -f "$RESTIC_OUT"
+  fail "restic backup failed (exit $RC)"
+else
+  rm -f "$RESTIC_OUT"
+  log "backed up"
+fi
 
 # ---- retention: 7 daily, 4 weekly, 6 monthly; prune on Sundays ------------------
 restic forget --host novarr --keep-daily 7 --keep-weekly 4 --keep-monthly 6 >>"$LOG" 2>&1 || log "forget failed"
