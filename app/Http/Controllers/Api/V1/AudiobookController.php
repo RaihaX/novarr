@@ -165,6 +165,10 @@ class AudiobookController extends Controller
      * itself), spread back over the hours before the write. Absent or null:
      * credited from the position's movement, at most 10 min a write
      * (App\Audiobooks\ListeningTime has both rules).
+     *
+     * Mark as unread: {position_ms: 0, speed: <stored, else 1>, finished: false, played_ms: 0}.
+     * Mark as finished: {position_ms: <stored, unchanged; 0 if none>, speed: <stored, else 1>, finished: true, played_ms: 0}.
+     * (played_ms 0: no listening time either way; no recorded_at: the server's time.)
      */
     public function saveProgress(Request $request, int $id): JsonResponse
     {

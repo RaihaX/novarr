@@ -94,6 +94,30 @@ class Requests
         return $limit <= 0 ? null : $limit;
     }
 
+    /**
+     * The requests of $query that count towards a reader's pending limit
+     * (maxPending()), in SQL: pending title requests (every medium, and
+     * books asked for by title: an uploaded book has its own limit,
+     * maxPendingUploads()), less those not out yet (Coming soon,
+     * NovelRequest::isUnreleased(): a release_date after today, the app's
+     * timezone). A request whose day has come counts again.
+     *
+     * @param  \Illuminate\Database\Eloquent\Builder<NovelRequest>  $query
+     * @return \Illuminate\Database\Eloquent\Builder<NovelRequest>
+     */
+    public static function countsTowardsLimit(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    {
+        return $query->where('status', NovelRequest::STATUS_PENDING)
+            ->where(fn($q) => $q->where('medium', '!=', Novel::MEDIUM_BOOK)->orWhereNull('upload_path'))
+            ->where(fn($q) => $q->whereNull('release_date')->orWhereDate('release_date', '<=', now()->toDateString()));
+    }
+
+    /** Is $date ("Y-m-d", a new request's release day) after today, so the title is not out yet? */
+    private static function comesOutLater(?string $date): bool
+    {
+        return $date !== null && $date !== '' && substr($date, 0, 10) > now()->toDateString();
+    }
+
     /** A reader's uploaded books waiting for the owner (their own limit: a whole shelf can arrive at once). */
     public static function maxPendingUploads(): int
     {
@@ -456,12 +480,13 @@ class Requests
                     return ['request' => $joined, 'joined' => true];
                 }
 
+                // A title not out yet (Coming soon) never counts towards the
+                // limit: a new one is never refused for it (its day known
+                // now and ahead), and the reader's own count leaves out the
+                // pending ones whose day is still ahead (countsTowardsLimit()).
                 $limit = static::maxPending();
-                if (!$user->isAdmin() && $limit !== null
-                    && NovelRequest::where('user_id', $user->id)->where('status', NovelRequest::STATUS_PENDING)
-                        // Title requests: every medium, and books asked for by title (no file).
-                        ->where(fn($q) => $q->where('medium', '!=', Novel::MEDIUM_BOOK)->orWhereNull('upload_path'))
-                        ->count() >= $limit) {
+                if (!$user->isAdmin() && $limit !== null && !static::comesOutLater($fields['release_date'] ?? null)
+                    && static::countsTowardsLimit(NovelRequest::where('user_id', $user->id))->count() >= $limit) {
                     throw new RequestRefused(429, 'You have ' . $limit . ' requests waiting already. Wait for the owner to decide on one, or cancel one.', 'pending_limit', ['limit' => $limit]);
                 }
 

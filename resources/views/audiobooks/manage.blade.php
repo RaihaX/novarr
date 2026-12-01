@@ -66,6 +66,11 @@
      ?request= searches for a reader's audiobook request (a grab is bound to it, and to its book when one matched). --}}
 @if(\App\Downloads\Downloads::enabled())
 <div class="mb-4" id="audiobookSearch">
+    @if($requestFor && $requestFor->isUnreleased())
+        {{-- Coming soon: nothing to search for before its day (the server refuses it too). --}}
+        <p class="alert alert-info" role="status" id="audiobookNotOutYet">{{ \App\Downloads\WantedList::notOutYetMessage($requestFor) }}</p>
+        <p class="form-text"><a href="{{ route('audiobooks.manage') }}#audiobookSearch">Search for another audiobook</a></p>
+    @else
     @include('downloads._finder', [
         'kind' => 'audiobook',
         'query' => $requestFor ? \App\Downloads\DownloadSearch::defaultQuery($requestFor, null, 'audiobook') : '',
@@ -77,6 +82,7 @@
         'heading' => $requestFor ? "Search for the audiobook of \u{201C}{$requestFor->title}\u{201D}" : 'Search for an audiobook',
         'finderId' => 'audiobookManageFinder',
     ])
+    @endif
     <p class="form-text"><a href="{{ route('downloads.index') }}">All downloads</a> · <a href="{{ route('downloads.index', ['tab' => 'wanted']) }}">Wanted audiobooks</a></p>
 </div>
 @endif
@@ -90,9 +96,10 @@
             <li class="ab-row">
                 <div class="ab-row-body">
                     <span class="ab-row-title">{{ $req->title }}</span>
-                    <span class="ab-row-meta">{{ $req->author ?: 'Audiobook' }} · asked {{ $req->created_at?->diffForHumans() }}</span>
+                    <span class="ab-row-meta">{{ $req->author ?: 'Audiobook' }} · asked {{ $req->created_at?->diffForHumans() }}@if($req->isUnreleased()) · <span class="wanted-held">not out yet: out {{ $req->release_date->format('j M Y') }}</span>@endif</span>
                 </div>
-                @if(\App\Downloads\Downloads::enabled())
+                {{-- Not out yet (Coming soon): nothing to search for before its day. --}}
+                @if(\App\Downloads\Downloads::enabled() && !$req->isUnreleased())
                     <a class="btn btn-sm btn-secondary" href="{{ route('audiobooks.manage', ['request' => $req->id]) }}#audiobookSearch">Find it</a>
                 @endif
             </li>

@@ -5,7 +5,7 @@ import {
     releaseDateLabel, unreleasedLine, looseTitle, audiobookChoices, preselectedAudiobook, audiobookApproveError,
     MINE_FILTERS, isComingSoon, inMineFilter, mineCounts, mineFilterLabel, mineView, soonestFirst, visibleMineFilters,
     defaultMineFilter, mineEmptyLine, comingSoonNote, withComingSoon, formatOutcome, reviewGroups,
-    releaseDateSummary, canUseCatalogueDate, releaseDateBody, releaseDateSaved,
+    releaseDateSummary, canUseCatalogueDate, releaseDateBody, releaseDateSaved, pendingUsedLine, showsReviewLink,
 } from '../../resources/js/requests-logic.js';
 
 test('a release day reads as the page writes a day', () => {
@@ -176,4 +176,31 @@ test('the toast after a release date change', () => {
     assert.equal(releaseDateSaved('out', req({ unreleased: false, release_date: null })), '“Dune” is marked as out.');
     assert.equal(releaseDateSaved('automatic', req({ unreleased: true, release_date: '2027-03-12' })), '“Dune” goes by the catalogue’s date again: under Coming soon until 12 Mar 2027.');
     assert.equal(releaseDateSaved('automatic', req({ unreleased: false, release_date: null })), '“Dune” goes by the catalogue’s date again.');
+});
+
+test('Coming soon requests are left out of the pending limit line', () => {
+    const mine = [
+        { status: 'pending', medium: 'novel', mine: 'requester', unreleased: false },
+        { status: 'pending', medium: 'audiobook', mine: 'requester', unreleased: true, release_date: '2027-03-12' },
+        { status: 'pending', medium: 'comic', mine: 'requester', unreleased: true, release_date: '2027-04-01' },
+        { status: 'pending', medium: 'manga', mine: 'requester' }, // an older server: no unreleased key
+        { status: 'pending', medium: 'novel', mine: 'follower', unreleased: false },
+        { status: 'approved', medium: 'novel', mine: 'requester', unreleased: false },
+    ];
+    assert.equal(pendingUsedLine(mine, 2), '2 of 2 pending requests used', 'the two Coming soon do not count');
+    // Its day comes: the server answers unreleased false, and it counts again.
+    const out = mine.map((r) => (r.medium === 'audiobook' ? { ...r, unreleased: false } : r));
+    assert.equal(pendingUsedLine(out, 5), '3 of 5 pending requests used');
+    assert.equal(pendingUsedLine(mine.filter((r) => r.unreleased), 1), '0 of 1 pending request used', 'only Coming soon: none used');
+    assert.equal(pendingUsedLine(mine, null), '', 'the admin has no limit');
+});
+
+test('the owner has no "Find the audiobook" for a Coming soon audiobook request, but keeps the ePub upload', () => {
+    const audiobook = { status: 'pending', medium: 'audiobook', review_url: '/audiobooks/manage?request=7', unreleased: false };
+    assert.equal(showsReviewLink(audiobook), true);
+    assert.equal(showsReviewLink({ ...audiobook, unreleased: true, release_date: '2027-03-12' }), false);
+    const book = { status: 'pending', medium: 'book', wanted: true, review_url: '/books/review/8', unreleased: true };
+    assert.equal(showsReviewLink(book), true, 'fulfilling it by hand is never held');
+    assert.equal(showsReviewLink({ ...book, review_url: null }), false);
+    assert.equal(showsReviewLink(null), false);
 });

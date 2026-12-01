@@ -306,7 +306,7 @@
 @if($tab === 'wanted')
 <section aria-labelledby="wantedTitle">
     <h2 class="panel-title visually-hidden" id="wantedTitle">Wanted</h2>
-    <p class="form-text">Every book, comic and audiobook a reader asked for by title, and every book whose audiobook is wanted. Novarr searches for each by itself (after 1 h, 6 h, 24 h, then every 3 days) and grabs a clear match; the rest wait for your choice. A title that is not out yet waits under Coming soon until its release day (Search now still searches it).</p>
+    <p class="form-text">Every book, comic and audiobook a reader asked for by title, and every book whose audiobook is wanted. Novarr searches for each by itself (after 1 h, 6 h, 24 h, then every 3 days) and grabs a clear match; the rest wait for your choice. A title that is not out yet waits under Coming soon: nothing is searched for it before its release day. If that day is wrong, change it with Release date on the Requests page.</p>
     @if($wanted->isEmpty())
         <p class="ab-empty">Nothing is wanted.</p>
     @else
@@ -326,7 +326,7 @@
         @endif
         @if($soon->isNotEmpty())
         <h3 class="dl-attention-head mt-3" id="wantedSoonTitle">Coming soon <span class="count-chip">{{ $soon->count() }}</span></h3>
-        <p class="form-text">Not out yet: each is searched for from its release day (Search now still searches it).</p>
+        <p class="form-text">Not out yet: nothing is searched for or grabbed before each one's release day. To change a day, use Release date on the <a href="{{ route('requests.index') }}">Requests</a> page.</p>
         <ul class="ab-list" id="wantedSoonList" aria-labelledby="wantedSoonTitle">
             @foreach($soon as $row)
                 @include('downloads._wanted_row', ['row' => $row])

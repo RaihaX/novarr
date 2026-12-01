@@ -167,8 +167,10 @@ class NovelRequest extends Model
      * Coming soon: pending, with a release_date after today (the app's
      * timezone), whatever the medium (a novel or manga has one only when the
      * owner set it). Its wanted row, when it has one, is searched from that
-     * day on (releaseStartsAt()), not before, unless the owner presses
-     * "Search now".
+     * day on (releaseStartsAt()), not before, by Novarr or by the owner
+     * (App\Downloads\WantedList::heldRequestFor()). It does not count
+     * towards the reader's pending limit while its day is ahead
+     * (App\Services\Requests\Requests::countsTowardsLimit()).
      */
     public function isUnreleased(): bool
     {

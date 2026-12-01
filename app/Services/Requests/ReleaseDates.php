@@ -17,7 +17,8 @@ use Illuminate\Support\Facades\Log;
 /**
  * The release day of a request ("Coming soon": NovelRequest::isUnreleased()),
  * in one place for `requests:release-dates` (daily), the lookup before a
- * request's first automatic search (App\Downloads\WantedSearcher) and the
+ * request's first search (automatic or the owner's: App\Downloads\
+ * WantedSearcher, the interactive search of DownloadController) and the
  * owner's hand-set date (PUT /api/v1/requests/{id}/release-date).
  *
  * Looked up (lookUp()) for a pending request the owner has not dated by
@@ -73,7 +74,8 @@ class ReleaseDates
     }
 
     /**
-     * Should it be looked up before its first automatic search? Looked up
+     * Should it be looked up before its first search (automatic, or the
+     * owner's "Search now" / interactive search)? Looked up
      * at all, no date yet and never checked (config
      * novarr.requests.release_lookup_before_search, on by default).
      */
@@ -268,7 +270,9 @@ class ReleaseDates
         foreach (DownloadWanted::where('novel_request_id', $request->id)->get() as $row) {
             $row->setRelation('request', $request);
             if ($request->isUnreleased()) {
-                $row->forceFill(['next_search_at' => $request->releaseStartsAt()])->save();
+                // Held: nothing is searched or grabbed before its day, so
+                // results found earlier are not the owner's to choose now.
+                $row->forceFill(['next_search_at' => $request->releaseStartsAt(), 'needs_choice' => false])->save();
             } elseif ($wasHeld) {
                 if ($now && $row->monitored) {
                     app(WantedList::class)->searchSoon($row);

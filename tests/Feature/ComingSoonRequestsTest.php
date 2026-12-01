@@ -26,9 +26,10 @@ use Tests\TestCase;
 
 /**
  * "Coming soon": a request not out yet is not searched for or grabbed by
- * itself. The release day looked up once before a request's first
- * automatic search (never on the owner's "Search now", never when the
- * owner dated it); comics dated by Comic Vine's store_date, or the book
+ * itself, nor by the owner (Search now, the interactive search and its
+ * Grab: 409 not_out_yet). The release day looked up once before a
+ * request's first search (automatic or the owner's; never when the owner
+ * dated it); comics dated by Comic Vine's store_date, or the book
  * catalogues; the owner's PUT /api/v1/requests/{id}/release-date; every
  * automatic search path held for book, audiobook and comic rows; the
  * Downloads page's Coming soon group. Every service is faked.
@@ -202,17 +203,20 @@ class ComingSoonRequestsTest extends TestCase
         Log::shouldHaveReceived('warning')->withArgs(fn($m) => str_contains($m, "Request {$down->id}: its release date could not be looked up"))->once();
     }
 
-    public function test_no_lookup_on_the_owners_search_or_for_an_owner_dated_or_checked_request(): void
+    public function test_the_owners_first_search_looks_up_too_but_not_an_owner_dated_or_checked_request(): void
     {
         $fake = $this->fakeLookup($this->dated('The Quiet Orchard', '2027-03-12'));
 
-        // The owner's "Search now": searched, nothing looked up.
+        // The owner's first "Search now": looked up once, then held (nothing searched).
         $manual = $this->pending('The Quiet Orchard');
-        $this->asSignedIn($this->owner)->post(route('downloads.wanted.search', $this->rowOf($manual)->id))->assertRedirect();
-        $this->assertSame([], $fake->asked);
-        $this->assertNull($manual->fresh()->release_checked_at);
-        $this->assertSame(1, $this->rowOf($manual)->searches);
+        $this->asSignedIn($this->owner)->post(route('downloads.wanted.search', $this->rowOf($manual)->id))->assertRedirect()
+            ->assertSessionHas('info', '“The Quiet Orchard” isn\'t out yet: it is searched from 12 Mar 2027. If that day is wrong, change it with Release date on the Requests page.');
+        $this->assertSame(['The Quiet Orchard'], $fake->asked);
+        $this->assertNotNull($manual->fresh()->release_checked_at);
+        $this->assertSame(0, $this->rowOf($manual)->searches);
+        $this->assertFalse($this->prowlarrAsked());
         $manual->delete();
+        $fake->asked = [];
 
         // The owner said it is out (no date, by the owner): never looked up.
         $out = $this->pending('The Quiet Orchard', ['release_date_by_owner' => true]);
@@ -477,16 +481,154 @@ class ComingSoonRequestsTest extends TestCase
         $this->assertTrue($row->next_search_at->equalTo($this->day('2027-03-12')), 'held from the start');
     }
 
+    // --- The owner's searches ------------------------------------------------------------
+
+    private function notOutYet(string $title): string
+    {
+        return "“{$title}” isn't out yet: it is searched from 12 Mar 2027. If that day is wrong, change it with Release date on the Requests page.";
+    }
+
+    public function test_the_owners_search_now_holds_book_audiobook_and_comic_rows_until_it_is_out(): void
+    {
+        $book = $this->pending('Ember Tide', ['release_date' => '2027-03-12']);
+        $audiobook = $this->pending('Ember Tide', ['medium' => NovelRequest::MEDIUM_AUDIOBOOK, 'release_date' => '2027-03-12']);
+        $comic = $this->comic('Ember Harbour', null, ['release_date' => '2027-03-12']);
+        // Results found before it was dated: nothing to choose while it is held.
+        $this->rowOf($book)->forceFill(['needs_choice' => true, 'results_count' => 3])->save();
+
+        foreach ([$book, $audiobook, $comic] as $request) {
+            $row = $this->rowOf($request);
+            $this->asSignedIn($this->owner)->post(route('downloads.wanted.search', $row->id))->assertRedirect()
+                ->assertSessionHas('info', $this->notOutYet($request->title))
+                ->assertSessionMissing('error')->assertSessionMissing('success');
+            $row->refresh();
+            $this->assertSame([0, null, false], [$row->searches, $row->last_searched_at, (bool) $row->needs_choice], $request->medium);
+            $this->assertTrue($row->next_search_at->equalTo($this->day('2027-03-12')), $request->medium);
+        }
+        $this->assertFalse($this->prowlarrAsked());
+        $this->assertSame(0, SearchBudget::used(), 'no search spent');
+
+        // "It's out" (Release date): the owner's search searches again.
+        foreach ([$book, $audiobook, $comic] as $request) {
+            $this->asToken($this->ownerToken)->putJson("/api/v1/requests/{$request->id}/release-date", ['release_date' => null])->assertOk();
+            $this->asSignedIn($this->owner)->post(route('downloads.wanted.search', $this->rowOf($request)->id))->assertRedirect()
+                ->assertSessionHas('success')->assertSessionMissing('info');
+            $this->assertSame(1, $this->rowOf($request)->searches, $request->medium);
+        }
+        $this->assertTrue($this->prowlarrAsked());
+        $this->assertSame(3, SearchBudget::used());
+    }
+
+    public function test_the_interactive_search_and_grab_are_refused_for_a_target_not_out_yet(): void
+    {
+        $book = $this->pending('Ember Tide', ['release_date' => '2027-03-12']);
+        $this->asSignedIn($this->owner);
+
+        // The wanted book's search (its request).
+        $this->postJson('/downloads/search', ['kind' => 'ebook', 'request_id' => $book->id])->assertStatus(409)
+            ->assertExactJson(['message' => $this->notOutYet('Ember Tide'), 'code' => 'not_out_yet', 'request_id' => (int) $book->id, 'release_date' => '2027-03-12']);
+
+        // A book's "Find the audiobook" (novel_id) when a reader's audiobook request not out yet is bound to it,
+        // and the audiobook request's own search (Manage audiobooks).
+        $library = Novel::create([
+            'name' => 'Ember Tide', 'author' => 'Ada Wren', 'status' => 1, 'group_id' => 1,
+            'medium' => Novel::MEDIUM_BOOK, 'translator_url' => 'book://library/' . sha1('Ember Tide'),
+        ]);
+        $audio = $this->pending('Ember Tide', ['medium' => NovelRequest::MEDIUM_AUDIOBOOK, 'release_date' => '2027-03-12']);
+        $row = WantedList::audiobookFor((int) $library->id) ?? app(WantedList::class)->monitorAudiobook($library);
+        $row->forceFill(['novel_request_id' => $audio->id])->save();
+        $this->postJson('/downloads/search', ['kind' => 'audiobook', 'novel_id' => $library->id])->assertStatus(409)
+            ->assertJsonPath('code', 'not_out_yet')->assertJsonPath('request_id', (int) $audio->id);
+        $this->postJson('/downloads/search', ['kind' => 'audiobook', 'request_id' => $audio->id, 'novel_id' => $library->id])->assertStatus(409)
+            ->assertJsonPath('code', 'not_out_yet');
+        $this->assertFalse($this->prowlarrAsked());
+        $this->assertSame(0, SearchBudget::used());
+
+        // A Grab from a search made before the request was dated.
+        $searchId = (string) \Illuminate\Support\Str::uuid();
+        Cache::put('downloads.search.' . $searchId, [
+            'id' => $searchId, 'kind' => 'ebook', 'query' => 'Ember Tide Ada Wren', 'request_id' => $book->id, 'novel_id' => null,
+            'results' => [['guid' => 'g1', 'title' => 'Ember Tide - Ada Wren (epub)', 'protocol' => 'usenet', 'download_url' => 'http://indexer.test/1.nzb']],
+        ], 3600);
+        $this->postJson('/downloads/grab', ['search_id' => $searchId, 'guid' => 'g1'])->assertStatus(409)
+            ->assertJsonPath('code', 'not_out_yet')->assertJsonPath('message', $this->notOutYet('Ember Tide'));
+        $this->assertSame(0, \App\DownloadGrab::count());
+
+        // Once it is out, neither is refused for its day (no download client here: the grab's own 422).
+        $this->asToken($this->ownerToken)->putJson("/api/v1/requests/{$book->id}/release-date", ['release_date' => null])->assertOk();
+        $this->asSignedIn($this->owner);
+        $this->postJson('/downloads/grab', ['search_id' => $searchId, 'guid' => 'g1'])->assertStatus(422)->assertJsonMissingPath('code');
+        $this->postJson('/downloads/search', ['kind' => 'ebook', 'request_id' => $book->id])->assertOk();
+        // A free-text search is never refused (it is for no request).
+        $this->postJson('/downloads/search', ['kind' => 'audiobook', 'q' => 'Ember Tide'])->assertOk();
+        $this->assertTrue($this->prowlarrAsked());
+    }
+
+    public function test_the_interactive_search_looks_up_a_never_checked_request_first(): void
+    {
+        $fake = $this->fakeLookup($this->dated('The Quiet Orchard', '2027-03-12'));
+        $request = $this->pending('The Quiet Orchard');
+
+        $this->asSignedIn($this->owner)->postJson('/downloads/search', ['kind' => 'ebook', 'request_id' => $request->id])->assertStatus(409)
+            ->assertJsonPath('code', 'not_out_yet')->assertJsonPath('release_date', '2027-03-12');
+        $this->assertSame(['The Quiet Orchard'], $fake->asked);
+        $this->assertTrue($request->fresh()->isUnreleased());
+        $this->assertFalse($this->prowlarrAsked());
+    }
+
+    public function test_the_owners_pages_offer_no_search_for_a_title_not_out_yet_but_still_the_upload(): void
+    {
+        $book = $this->pending('Ember Tide', ['release_date' => '2027-03-12']);
+        $audio = $this->pending('Ember Tide', ['medium' => NovelRequest::MEDIUM_AUDIOBOOK, 'release_date' => '2027-03-12']);
+        $out = $this->pending('Out Already', ['medium' => NovelRequest::MEDIUM_AUDIOBOOK]);
+
+        // The wanted book's page: the upload, not the search.
+        $this->asSignedIn($this->owner)->get(route('books.review', $book->id))->assertOk()
+            ->assertSee('Upload and match')->assertSee('wantedNotOutYet')->assertDontSee('data-download-finder', false)
+            ->assertSee($this->notOutYet('Ember Tide'));
+
+        // Manage audiobooks: no "Find it" for it, and its ?request= search is a note.
+        $this->get(route('audiobooks.manage'))->assertOk()
+            ->assertDontSee(route('audiobooks.manage', ['request' => $audio->id]), false)
+            ->assertSee(route('audiobooks.manage', ['request' => $out->id]), false)
+            ->assertSee('not out yet: out 12 Mar 2027');
+        $this->get(route('audiobooks.manage', ['request' => $audio->id]))->assertOk()
+            ->assertSee('audiobookNotOutYet')->assertDontSee('audiobookManageFinder');
+
+        // A book's "Find the audiobook" when the reader's request bound to it is not out yet:
+        // a note, not the search (the switch stays).
+        $library = Novel::create([
+            'name' => 'Ember Tide', 'author' => 'Ada Wren', 'status' => 1, 'group_id' => 1,
+            'medium' => Novel::MEDIUM_BOOK, 'translator_url' => 'book://library/' . sha1('Ember Tide'),
+        ]);
+        $this->get(route('novels.show', $library->id))->assertOk()->assertSee('audiobookFinder')->assertDontSee('audiobookNotOutYet');
+        $row = WantedList::audiobookFor((int) $library->id) ?? app(WantedList::class)->monitorAudiobook($library);
+        DownloadWanted::where('novel_request_id', $audio->id)->delete(); // its own row (made before the book was in the library)
+        $row->forceFill(['novel_request_id' => $audio->id])->save();
+        $this->get(route('novels.show', $library->id))->assertOk()
+            ->assertSee('audiobookNotOutYet')->assertDontSee('id="audiobookFinder"', false)->assertSee('audiobookMonitorBtn');
+    }
+
     // --- The Downloads page -------------------------------------------------------------
 
     public function test_the_downloads_page_lists_held_rows_under_coming_soon_soonest_first(): void
     {
-        $this->pending('Wanted Now');
-        $this->pending('Later Book', ['release_date' => '2027-06-01']);
+        $now = $this->pending('Wanted Now');
+        $later = $this->pending('Later Book', ['release_date' => '2027-06-01']);
         $this->pending('Sooner Comic', ['medium' => Novel::MEDIUM_COMIC, 'release_date' => '2027-02-01']);
 
-        $this->asSignedIn($this->owner)->get(route('downloads.index', ['tab' => 'wanted']))->assertOk()
-            ->assertSeeInOrder(['Wanted Now', 'Coming soon', 'Sooner Comic', 'Held until 1 Feb 2027 (not out yet)', 'Later Book', 'Held until 1 Jun 2027 (not out yet)']);
+        $page = $this->asSignedIn($this->owner)->get(route('downloads.index', ['tab' => 'wanted']))->assertOk()
+            ->assertSeeInOrder(['Wanted Now', 'Coming soon', 'Sooner Comic', 'Held until 1 Feb 2027 (not out yet)', 'Later Book', 'Held until 1 Jun 2027 (not out yet)'])
+            ->assertDontSee('Search now still searches it')
+            ->assertSee('nothing is searched for or grabbed before each one');
+        // Search now / Interactive search for the current row only; Unmonitor for every row.
+        $page->assertSee(route('downloads.wanted.search', $this->rowOf($now)->id), false)
+            ->assertDontSee(route('downloads.wanted.search', $this->rowOf($later)->id), false)
+            ->assertSee(route('downloads.wanted.unmonitor', $this->rowOf($later)->id), false);
+        $soon = substr($page->getContent(), strpos($page->getContent(), 'id="wantedSoonList"'));
+        $this->assertStringNotContainsString('Search now', $soon);
+        $this->assertStringNotContainsString('Interactive search', $soon);
+        $this->assertSame(2, substr_count($soon, '>Unmonitor<'));
 
         // Nothing held: no group.
         NovelRequest::where('title', '!=', 'Wanted Now')->get()->each->delete();

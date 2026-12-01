@@ -52,7 +52,11 @@ use Illuminate\Support\Collection;
  * without a date is looked up once before its first automatic search, and
  * `requests:release-dates` moves the day daily when the catalogue's date
  * slips; the owner can set the day by hand (App\Services\Requests\
- * ReleaseDates). Only the owner's "Search now" searches a held row.
+ * ReleaseDates). The owner's searches are refused for it too ("Search now",
+ * the interactive search and its Grab: heldRequestFor(), notOutYetMessage());
+ * the owner changes the day with Release date on the Requests page, or
+ * fulfils the request by hand (an ePub upload, an audiobook of the library,
+ * the inboxes). A held row has nothing to choose (needs_choice cleared).
  * The owner can unmonitor an item (an ebook, a comic or an audiobook
  * request stays a pending request, its row just not searched by itself; a
  * book's audiobook is dropped) or monitor it again.
@@ -165,7 +169,7 @@ class WantedList
             if ($existing->novel_request_id === null) {
                 // Held from now on when the request is not out yet.
                 $existing->forceFill(['novel_request_id' => $request->id, 'monitored' => true]
-                    + ($request->isUnreleased() ? ['next_search_at' => $request->releaseStartsAt()] : []))->save();
+                    + ($request->isUnreleased() ? ['next_search_at' => $request->releaseStartsAt(), 'needs_choice' => false] : []))->save();
 
                 return $existing;
             }
@@ -335,6 +339,40 @@ class WantedList
         $request = $row->relationLoaded('request') ? $row->request : NovelRequest::find($row->novel_request_id);
 
         return $request !== null && $request->isUnreleased() ? $request->releaseStartsAt() : null;
+    }
+
+    /**
+     * The request not out yet that an owner's search or grab for this target
+     * is for (the interactive search's request_id / novel_id, a search's
+     * stored target before its Grab): $request itself when it is unreleased;
+     * for a book's audiobook ($novel, kind audiobook, no request), the
+     * request its wanted row is bound to when that one is unreleased. Null
+     * when nothing held is targeted (a free-text search, a comic series'
+     * missing issues, a book's own audiobook).
+     */
+    public static function heldRequestFor(?NovelRequest $request, ?Novel $novel, string $kind): ?NovelRequest
+    {
+        if ($request !== null) {
+            return $request->isUnreleased() ? $request : null;
+        }
+        if ($novel !== null && $kind === DownloadGrab::KIND_AUDIOBOOK) {
+            $row = self::audiobookFor((int) $novel->id);
+            $bound = $row?->novel_request_id ? NovelRequest::find($row->novel_request_id) : null;
+
+            return $bound !== null && $bound->isUnreleased() ? $bound : null;
+        }
+
+        return null;
+    }
+
+    /**
+     * What the owner is told when they search for (or grab) a title that is
+     * not out yet: when it is searched, and how to change that day.
+     */
+    public static function notOutYetMessage(NovelRequest $request): string
+    {
+        return "\u{201C}{$request->title}\u{201D} isn't out yet: it is searched from " . $request->release_date->format('j M Y')
+            . '. If that day is wrong, change it with Release date on the Requests page.';
     }
 
     private function row(string $kind, ?NovelRequest $request = null, ?Novel $novel = null, ?User $requestedBy = null): DownloadWanted

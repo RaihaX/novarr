@@ -52,9 +52,13 @@ class RequestController extends Controller
      * caller's own and those they joined ("Me too"); the admin view may ask
      * for everyone's (scope=all). status: pending | approved | declined |
      * available. → 200 {requests, page, has_more, can_decide, pending_limit,
-     * audiobook_requests}: audiobook_requests true when readers can ask for
-     * audiobooks here (Requests::audiobookRequestsEnabled(); clients offer
-     * the audiobook choice only then).
+     * audiobook_requests}: pending_limit is how many pending title requests
+     * the reader may have (null for the admin, or no limit); requests not
+     * out yet (unreleased, Coming soon) and those the reader only joined do
+     * not count towards it (Requests::countsTowardsLimit()).
+     * audiobook_requests true when readers can ask for audiobooks here
+     * (Requests::audiobookRequestsEnabled(); clients offer the audiobook
+     * choice only then).
      */
     public function index(Request $request): JsonResponse
     {
@@ -152,7 +156,9 @@ class RequestController extends Controller
      * the library already, by its title or as the audiobook of the matching
      * library book); 409 already_requested {by_me, status, request_id};
      * 429 pending_limit {limit} (audiobook requests count with the other
-     * title requests).
+     * title requests; a request not out yet, Coming soon, does not count
+     * while its day is ahead, and a new one whose release day is known and
+     * ahead is never refused for the limit).
      *
      * Every request object (here and everywhere) carries audiobook_id: the
      * audiobook to open once an audiobook request is available (null
@@ -161,11 +167,11 @@ class RequestController extends Controller
      * null) and unreleased (bool): the day the title comes out, when the
      * catalogue result gave a full date (a year alone gives null; a book,
      * audiobook or comic request without one is looked up before its first
-     * automatic search and by `requests:release-dates` daily; the owner can
-     * set it for any medium), and whether the request is pending with that
-     * day still ahead ("Coming soon": its search on the wanted list is held
-     * until that day, the owner's "Search now" aside; nothing is grabbed for
-     * it). A book result's audiobook request takes the book's date. Last,
+     * search and by `requests:release-dates` daily; the owner can set it for
+     * any medium), and whether the request is pending with that day still
+     * ahead ("Coming soon": nothing is searched for or grabbed for it before
+     * that day, automatically or by the owner, who changes the day with
+     * Release date; it does not count towards pending_limit). A book result's audiobook request takes the book's date. Last,
      * release_date_by_owner (bool): the owner set the date by hand.
      *
      * The audiobook in_library refusal (and a book result's audiobook

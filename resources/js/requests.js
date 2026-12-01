@@ -48,7 +48,7 @@
 import { Modal } from 'bootstrap';
 import {
     POLL_MS, resultAction, sourceLine, skippedLine, searchingLine, statusLabel,
-    pendingUsedLine, orderCandidates, defaultCandidate, selectable, candidateDetail,
+    pendingUsedLine, showsReviewLink, orderCandidates, defaultCandidate, selectable, candidateDetail,
     rankingInProgress, retryAfterSeconds, relativeTime, oldestFirst, decidedOnly,
     isFollower, mineAction, alsoWantedLine, requestedAfterLeaving,
     browseUrl, browseState, browseLoadingLine, shelfMetaLine, newResults, requestBody,
@@ -1530,7 +1530,7 @@ export function initRequestsPage() {
         const actions = row.querySelector('.req-row-actions');
         // The owner's own book request: its review page (upload / match), as
         // in the review list; an audiobook request: its search.
-        if (req.review_url && req.status === 'pending') {
+        if (showsReviewLink(req) && req.status === 'pending') {
             const label = reviewLabel(req);
             const review = el('a', 'btn btn-sm btn-secondary', label);
             review.href = req.review_url;
@@ -1840,7 +1840,8 @@ export function initRequestsPage() {
             decline.type = 'button';
             decline.setAttribute('aria-label', `Decline ${req.title}`);
             decline.addEventListener('click', () => openDecline(req, decline), { signal });
-            actions.append(review);
+            // (Not "Find the audiobook" under Coming soon: nothing is searched before its day.)
+            if (showsReviewLink(req)) actions.append(review);
             // An audiobook request: or fulfil it with an audiobook already here.
             if (req.medium === 'audiobook') {
                 const use = el('button', 'btn btn-sm btn-secondary', 'Use one in the library');

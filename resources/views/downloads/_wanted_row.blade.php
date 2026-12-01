@@ -20,11 +20,14 @@
         @endif
     </span>
     <div class="ab-row-actions">
+        {{-- Not out yet (Coming soon): nothing to search for before its day (the server refuses it too). --}}
+        @unless($unreleased)
         <form method="POST" action="{{ route('downloads.wanted.search', $row->id) }}">
             @csrf
             <button type="submit" class="btn btn-sm btn-primary">Search now</button>
         </form>
         @if($row->pageUrl())<a href="{{ $row->pageUrl() }}" class="btn btn-sm btn-secondary">Interactive search</a>@endif
+        @endunless
         <form method="POST" action="{{ route($row->monitored ? 'downloads.wanted.unmonitor' : 'downloads.wanted.monitor', $row->id) }}">
             @csrf
             <button type="submit" class="btn btn-sm btn-ghost">{{ $row->monitored ? 'Unmonitor' : 'Monitor' }}</button>

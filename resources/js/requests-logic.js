@@ -144,11 +144,15 @@ export function statusLabel(request) {
     }
 }
 
-/** "3 of 5 pending requests used" (requests the reader only joined do not count); '' when there is no limit (the admin). */
+/**
+ * "3 of 5 pending requests used" (requests the reader only joined, and
+ * those under Coming soon, do not count: the server's own count); '' when
+ * there is no limit (the admin).
+ */
 export function pendingUsedLine(requests, limit) {
     if (limit === null || limit === undefined) return '';
     // Uploaded books have their own limit: only title requests count here.
-    const used = (requests || []).filter((r) => r && r.status === 'pending' && !isFollower(r) && r.medium !== 'book').length;
+    const used = (requests || []).filter((r) => r && r.status === 'pending' && !isFollower(r) && r.medium !== 'book' && !isComingSoon(r)).length;
     return `${used} of ${limit} pending request${limit === 1 ? '' : 's'} used`;
 }
 
@@ -454,6 +458,17 @@ export function openLink(request) {
 export function reviewLabel(request) {
     if (request && request.medium === 'audiobook') return 'Find the audiobook';
     return request && request.wanted ? 'Upload the ePub' : 'Review and match';
+}
+
+/**
+ * Show the owner's review_url link? Not "Find the audiobook" for an
+ * audiobook request under Coming soon: it is a search, and nothing is
+ * searched for before its day (the server refuses it). A book's "Upload
+ * the ePub" stays: fulfilling it by hand is never held.
+ */
+export function showsReviewLink(request) {
+    if (!request || !request.review_url) return false;
+    return !(request.medium === 'audiobook' && isComingSoon(request));
 }
 
 /** Review list: pending requests oldest first (the API answers newest first). */

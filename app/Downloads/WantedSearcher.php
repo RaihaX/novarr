@@ -17,16 +17,18 @@ use Illuminate\Support\Facades\Log;
  * scheduled `downloads:search-wanted`, the job when an item becomes wanted
  * or a grab of it failed) or the owner's "Search now":
  *
- *   1. skipped when it is gone or no longer wanted, while a grab of it is
- *      still downloading or waiting to be imported, and (automatic only)
- *      while its request is not out yet (NovelRequest::isUnreleased(): held
- *      until the release day, WantedList::heldUntil(); not counted as a
- *      search, no backoff, no budget) and once today's search cap is
- *      reached (App\Downloads\SearchBudget). Before the held check, an
- *      automatic search of a request whose release day was never looked up
- *      (no date, never checked, not dated by the owner) looks it up once
- *      (App\Services\Requests\ReleaseDates::check(); a failure is logged
- *      and the search goes on);
+ *   1. skipped when it is gone or no longer wanted, while its request is
+ *      not out yet (NovelRequest::isUnreleased(): held until the release
+ *      day, WantedList::heldUntil(); not counted as a search, no backoff,
+ *      no budget; the owner's "Search now" too: there is nothing to find,
+ *      and the owner is told the day and that Release date on the Requests
+ *      page changes it), while a grab of it is still downloading or waiting
+ *      to be imported, and (automatic only) once today's search cap is
+ *      reached (App\Downloads\SearchBudget). Before the held check, a
+ *      search (automatic or the owner's) of a request whose release day was
+ *      never looked up (no date, never checked, not dated by the owner)
+ *      looks it up once (App\Services\Requests\ReleaseDates::check(); a
+ *      failure is logged and the search goes on);
  *   2. Prowlarr is searched (App\Downloads\DownloadSearch: the results stay
  *      on the server, for the interactive search too);
  *   3. with auto_grab, the first confident result (DownloadProfile::picks():
@@ -39,7 +41,8 @@ use Illuminate\Support\Facades\Log;
  *
  * @return array{status: string, message: string, grab?: DownloadGrab, search_id?: string}
  *   status: grabbed | needs_choice | nothing | error | busy | capped | gone
- *   | unreleased (automatic only: "Not out yet: searched from <date>.")
+ *   | unreleased (not out yet: automatic "Not out yet: searched from <date>.";
+ *   the owner's WantedList::notOutYetMessage())
  */
 class WantedSearcher
 {
@@ -68,18 +71,22 @@ class WantedSearcher
 
             return ['status' => 'gone', 'message' => 'It is no longer wanted.'];
         }
-        if ($automatic && $request !== null && ReleaseDates::needsFirstLookup($request)) {
+        if ($request !== null && ReleaseDates::needsFirstLookup($request)) {
             // Its release day was never looked up (made without a date):
-            // once, now, so a title not out yet is held below rather than
-            // searched. Never throws: a failed lookup is logged, the request
-            // marked checked, and the search goes ahead.
+            // once, now (before the owner's first "Search now" too: the same
+            // first search), so a title not out yet is held below rather
+            // than searched. Never throws: a failed lookup is logged, the
+            // request marked checked, and the search goes ahead.
             app(ReleaseDates::class)->check($request);
             $row->setRelation('request', $request);
         }
-        if ($automatic && ($held = WantedList::heldUntil($row)) !== null) {
-            $row->forceFill(['next_search_at' => $held])->save();
+        if (($held = WantedList::heldUntil($row)) !== null) {
+            // Not out yet: nothing to find before its day, whoever asks.
+            $row->forceFill(['next_search_at' => $held, 'needs_choice' => false])->save();
 
-            return ['status' => 'unreleased', 'message' => 'Not out yet: searched from ' . $held->format('j M Y') . '.'];
+            return ['status' => 'unreleased', 'message' => $automatic || $request === null
+                ? 'Not out yet: searched from ' . $held->format('j M Y') . '.'
+                : WantedList::notOutYetMessage($request)];
         }
         if (($busy = $row->busyGrab()) !== null) {
             return ['status' => 'busy', 'message' => 'A download of it is under way: ' . Downloads::statusLine($busy) . '.'];

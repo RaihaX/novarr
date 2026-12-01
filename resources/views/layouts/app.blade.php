@@ -183,6 +183,13 @@
                     <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
                 </div>
             @endif
+            {{-- Information, neither done nor failed (the owner's "Search now" on a title not out yet). --}}
+            @if(session('info'))
+                <div class="alert alert-info alert-dismissible fade show" role="status" id="flashInfo">
+                    {{ session('info') }}
+                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                </div>
+            @endif
             @if(session('error'))
                 <div class="alert alert-danger alert-dismissible fade show" role="alert">
                     {{ session('error') }}

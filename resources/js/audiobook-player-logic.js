@@ -199,6 +199,42 @@ export function progressBody(positionMs, speed, finished, recordedAt, playedMs) 
     return body;
 }
 
+// --- Mark as unread / Mark as finished -------------------------------------
+//
+// Both are an ordinary progress PUT (the contract the phone apps share):
+// unread {position_ms: 0, speed, finished: false, played_ms: 0}; finished
+// {position_ms: the stored position, speed, finished: true, played_ms: 0}.
+// played_ms: 0 selects the played-time rule, so neither credits listening.
+
+export const MARK_UNREAD = 'unread';
+export const MARK_FINISHED = 'finished';
+
+/** "Mark as unread" asks first past this far in (ms); before it, it just does it. */
+export const MARK_UNREAD_CONFIRM_MS = 5 * 60 * 1000;
+
+/**
+ * Which marks to offer for a progress ({position_ms, finished} or null):
+ * unread when there is any progress or it is finished, finished when it is not.
+ */
+export function markOptions(progress) {
+    const finished = !!(progress && progress.finished);
+    const started = !!(progress && num(progress.position_ms) > 0);
+    return { unread: started || finished, finished: !finished };
+}
+
+/** The PUT body for a mark ($kind MARK_UNREAD / MARK_FINISHED; $storedPositionMs: the server's position, 0 if none). null for an unknown kind. */
+export function markBody(kind, storedPositionMs, speed) {
+    const s = normalizeSpeed(speed);
+    if (kind === MARK_UNREAD) return { position_ms: 0, speed: s, finished: false, played_ms: 0 };
+    if (kind === MARK_FINISHED) return { position_ms: Math.max(0, Math.round(num(storedPositionMs))), speed: s, finished: true, played_ms: 0 };
+    return null;
+}
+
+/** Whether "Mark as unread" asks for a confirmation first: the place ($positionMs) is more than MARK_UNREAD_CONFIRM_MS in. */
+export function markUnreadNeedsConfirm(positionMs) {
+    return num(positionMs) > MARK_UNREAD_CONFIRM_MS;
+}
+
 // --- Time played (the progress PUT's played_ms) ---------------------------
 //
 // The server credits listening time from played_ms: the real milliseconds

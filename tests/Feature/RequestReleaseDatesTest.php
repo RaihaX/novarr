@@ -29,7 +29,7 @@ use Tests\TestCase;
  * Titles that are not out yet (pre-orders): the catalogues' full release
  * date carried into the request (release_date, unreleased), its wanted row
  * held until that day (not searched automatically, not counted), the
- * owner's "Search now" still searching, and `requests:release-dates`
+ * owner's "Search now" held as well, and `requests:release-dates`
  * looking dates up (selection, limit, slipped dates, failures, dry run).
  * Every service is faked.
  */
@@ -260,7 +260,7 @@ class RequestReleaseDatesTest extends TestCase
 
     // --- Searching ------------------------------------------------------------------------
 
-    public function test_a_pre_order_is_not_searched_automatically_but_the_owner_can(): void
+    public function test_a_pre_order_is_not_searched_automatically_nor_by_the_owner(): void
     {
         $model = NovelRequest::findOrFail($this->ask('Ada Wren')['id']);
         $row = DownloadWanted::where('novel_request_id', $model->id)->sole();
@@ -279,10 +279,11 @@ class RequestReleaseDatesTest extends TestCase
         $this->artisan('downloads:search-wanted')->expectsOutputToContain('Searched 0.')->assertSuccessful();
         Http::assertNotSent(fn(HttpRequest $r) => str_contains($r->url(), 'prowlarr.test'));
 
-        // The owner's "Search now" searches it.
-        $this->asSignedIn($this->owner)->post(route('downloads.wanted.search', $row->id))->assertRedirect()->assertSessionHas('success');
-        Http::assertSent(fn(HttpRequest $r) => str_contains($r->url(), 'prowlarr.test/api/v1/search'));
-        $this->assertSame(1, $row->fresh()->searches);
+        // The owner's "Search now" is held too: told the day (information, not an error).
+        $this->asSignedIn($this->owner)->post(route('downloads.wanted.search', $row->id))->assertRedirect()
+            ->assertSessionHas('info', fn($m) => str_contains($m, 'is searched from 12 Mar 2027'))->assertSessionMissing('error');
+        Http::assertNotSent(fn(HttpRequest $r) => str_contains($r->url(), 'prowlarr.test'));
+        $this->assertSame(0, $row->fresh()->searches);
 
         // The downloads page says why it waits.
         $this->asSignedIn($this->owner)->get(route('downloads.index', ['tab' => 'wanted']))->assertOk()
@@ -293,8 +294,62 @@ class RequestReleaseDatesTest extends TestCase
         $this->assertFalse($model->fresh()->isUnreleased());
         $this->asToken($this->readerToken)->getJson("/api/v1/requests/{$model->id}")->assertOk()->assertJsonPath('request.unreleased', false);
         $this->artisan('downloads:search-wanted')->expectsOutputToContain('Searched 1.')->assertSuccessful();
-        $this->assertSame(2, $row->fresh()->searches);
+        $this->assertSame(1, $row->fresh()->searches);
         $this->asSignedIn($this->owner)->get(route('downloads.index', ['tab' => 'wanted']))->assertOk()->assertDontSee('not out yet)');
+    }
+
+    // --- The pending limit -------------------------------------------------------------------
+
+    private function freeText(string $title)
+    {
+        return $this->asToken($this->readerToken)->postJson('/api/v1/requests', ['title' => $title, 'medium' => 'novel']);
+    }
+
+    private function counted(): int
+    {
+        return \App\Services\Requests\Requests::countsTowardsLimit(NovelRequest::where('user_id', $this->reader->id))->count();
+    }
+
+    public function test_a_request_turned_coming_soon_frees_its_place_until_its_day(): void
+    {
+        config(['novarr.requests.max_pending_per_reader' => 2]);
+        $first = $this->pending('First Book');
+        $this->pending('Second Book');
+        $this->freeText('Third Series')->assertStatus(429)->assertJsonPath('code', 'pending_limit');
+
+        // The owner dates one ahead: it no longer counts, and the reader asks for another.
+        $this->asToken($this->ownerToken)->putJson("/api/v1/requests/{$first->id}/release-date", ['release_date' => '2027-03-12'])->assertOk();
+        $this->assertSame(1, $this->counted());
+        $this->freeText('Third Series')->assertCreated();
+        $this->assertSame(2, $this->counted());
+        $this->freeText('Fourth Series')->assertStatus(429)->assertJsonPath('code', 'pending_limit');
+        // An uploaded book never counted here (its own limit), and still does not.
+        $this->pending('Uploaded Book', ['upload_path' => 'books/uploads/x.epub']);
+        $this->assertSame(2, $this->counted());
+
+        // The day before: still exempt. Its day: it counts again.
+        $this->travelTo(Carbon::parse('2027-03-11 23:30:00', config('app.timezone')));
+        $this->assertSame(2, $this->counted());
+        $this->travelTo(Carbon::parse('2027-03-12 00:30:00', config('app.timezone')));
+        $this->assertSame(3, $this->counted());
+        NovelRequest::where('title', 'Second Book')->first()->forceFill(['status' => NovelRequest::STATUS_DECLINED])->save();
+        $this->assertSame(2, $this->counted());
+        $this->freeText('Fourth Series')->assertStatus(429)->assertJsonPath('code', 'pending_limit');
+    }
+
+    public function test_a_new_request_not_out_yet_is_accepted_at_the_limit(): void
+    {
+        config(['novarr.requests.max_pending_per_reader' => 1]);
+        $this->pending('Other Book');
+        $this->freeText('Some Series')->assertStatus(429)->assertJsonPath('code', 'pending_limit');
+
+        // The Quiet Orchard by Ada Wren is out 12 Mar 2027: accepted, as a book and as its audiobook.
+        $this->assertTrue($this->ask('Ada Wren')['unreleased']);
+        $this->assertTrue($this->ask('Ada Wren', 'audiobook')['unreleased']);
+        $this->assertSame(1, $this->counted(), 'neither counts');
+
+        // One with no date (or out already) is still refused.
+        $this->freeText('Some Series')->assertStatus(429)->assertJsonPath('code', 'pending_limit');
     }
 
     // --- requests:release-dates ---------------------------------------------------------------

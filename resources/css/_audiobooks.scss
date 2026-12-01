@@ -148,6 +148,26 @@
     font-size: $fs-caption;
 }
 
+// Mark as unread / Mark as finished: quiet, at the end of the options row.
+.ab-marks {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $s-1;
+    margin-left: auto;
+
+    [hidden] { display: none !important; }
+}
+
+.ab-mark-state {
+    display: inline-flex;
+    align-items: center;
+    gap: $s-1;
+    color: $success;
+    font-size: $fs-caption;
+    margin-right: $s-2;
+}
+
 .ab-panels {
     display: grid;
     grid-template-columns: 1fr 1fr;

@@ -74,6 +74,18 @@
                     </select>
                 </span>
                 <span class="ab-sleep-status" data-ab-sleep-status></span>
+                {{-- Mark as unread (forget the place: no longer in progress) / Mark as finished;
+                     audiobook-player.js shows the ones that apply as the place changes. --}}
+                @php
+                    $abProgress = $detail['progress'];
+                    $abFinished = $abProgress !== null && $abProgress['finished'];
+                    $abStarted = $abProgress !== null && $abProgress['position_ms'] > 0;
+                @endphp
+                <span class="ab-marks" role="group" aria-label="Mark this audiobook">
+                    <span class="ab-mark-state" data-ab-mark-state @unless($abFinished) hidden @endunless><x-icon name="check" :size="13" /> Finished</span>
+                    <button type="button" class="btn btn-ghost btn-sm" data-ab-mark="unread" @unless($abStarted || $abFinished) hidden @endunless>Mark as unread</button>
+                    <button type="button" class="btn btn-ghost btn-sm" data-ab-mark="finished" @if($abFinished) hidden @endif>Mark as finished</button>
+                </span>
             </div>
             <p class="visually-hidden" data-ab-status role="status" aria-live="polite"></p>
             @if($detail['description'])
