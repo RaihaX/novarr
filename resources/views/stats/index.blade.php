@@ -52,7 +52,7 @@
             <div class="health-detail">&asymp;{{ StatsMath::compact($h['words_per_day']) }} a day lately</div>
         </div>
     </div>
-    <div class="card dash-stat stats-tile">
+    <div class="card dash-stat stats-tile" title="Hours of audiobook you have heard (book time, whatever speed you play at)">
         <div class="card-body">
             <div class="dash-stat-value {{ $h['listening_seconds'] > 0 ? '' : 'text-muted' }}">{{ number_format(StatsMath::hours($h['listening_seconds']), 1) }}<span class="dash-stat-unit">h</span></div>
             <div class="dash-stat-label">Hours listened</div>
@@ -355,7 +355,7 @@
     </div>
 </div>
 
-<p class="page-note">Reading time is estimated (250 words a minute, 5 minutes a manga chapter); listening time is measured. Chapters marked read in bulk count in the totals but not as activity. Stats refresh every 5 minutes.</p>
+<p class="page-note">Reading time is estimated (250 words a minute, 5 minutes a manga chapter); listening time is the hours of audiobook heard (book time, whatever the speed). Chapters marked read in bulk count in the totals but not as activity. Stats refresh every 5 minutes.</p>
 
 <script>
     document.querySelectorAll('[data-scroll-end]').forEach(function (el) { el.scrollLeft = el.scrollWidth; });

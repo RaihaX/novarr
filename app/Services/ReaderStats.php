@@ -20,7 +20,8 @@ use Illuminate\Support\Facades\DB;
  * own rows only), chapter_texts.word_count (estimated from text length
  * where the backfill hasn't reached), novel_tag/tags (genres),
  * audiobook_progress.finished_at and listening_activity
- * (App\Audiobooks\ListeningTime: seconds per day and hour).
+ * (App\Audiobooks\ListeningTime: seconds per day and hour; every
+ * listening figure here reads its audio_seconds, book time).
  *
  * Rules:
  *  - Chapters marked read in bulk (chapter_reads.bulk) count in the
@@ -30,13 +31,17 @@ use Illuminate\Support\Facades\DB;
  *    times are already in it, so DATE()/hour of a stored time is local.
  *  - "Minutes" for reading are an estimate (READING_WPM words a minute; a
  *    manga chapter MANGA_CHAPTER_MINUTES), so reading and listening can
- *    share one scale (heatmap, by medium, genres); listening minutes are
- *    real.
+ *    share one scale (heatmap, by medium, genres); listening is content
+ *    too: book time, the hours of audiobook heard whatever the speed
+ *    (listening_activity.audio_seconds, not the real seconds beside it),
+ *    so "hours listened" matches the book. Every listening_seconds field
+ *    (and listening_minutes_per_day) means book time; the names predate
+ *    that and stay for the apps.
  *  - A series is finished when every one of its (non-blacklisted, not
  *    deleted) chapters is read and it is complete (novels.status) or a
  *    book; it was finished when its last chapter was read.
  *  - A streak day has a non-bulk read or at least STREAK_LISTEN_SECONDS of
- *    listening.
+ *    listening (book time).
  *
  * Cached per reader and range for CACHE_SECONDS (expires only).
  */
@@ -81,7 +86,7 @@ class ReaderStats
 
     public static function cacheKey(int $userId, int $range): string
     {
-        return "reader_stats_v1_u{$userId}_r{$range}";
+        return "reader_stats_v2_u{$userId}_r{$range}";
     }
 
     public function for(int $userId, int $range = 30): array
@@ -130,7 +135,7 @@ class ReaderStats
         $listening = DB::table(ListeningTime::TABLE)
             ->where('user_id', $userId)
             ->where('day', '>=', $heatStart)
-            ->selectRaw('day as d, hour as h, audiobook_id, SUM(seconds) as seconds')
+            ->selectRaw('day as d, hour as h, audiobook_id, SUM(audio_seconds) as seconds')
             ->groupBy('day', 'hour', 'audiobook_id')
             ->get();
 
@@ -254,7 +259,7 @@ class ReaderStats
             ->selectRaw('COUNT(*) as chapters, SUM(' . self::WORDS_SQL . ') as words')
             ->toBase()
             ->first();
-        $listenedTotal = (int) DB::table(ListeningTime::TABLE)->where('user_id', $userId)->sum('seconds');
+        $listenedTotal = (int) DB::table(ListeningTime::TABLE)->where('user_id', $userId)->sum('audio_seconds');
 
         $finished = $this->finishedSeries($userId);
         $seriesFinished = count($finished);
@@ -280,7 +285,7 @@ class ReaderStats
         $listenDates = DB::table(ListeningTime::TABLE)
             ->where('user_id', $userId)
             ->groupBy('day')
-            ->havingRaw('SUM(seconds) >= ?', [self::STREAK_LISTEN_SECONDS])
+            ->havingRaw('SUM(audio_seconds) >= ?', [self::STREAK_LISTEN_SECONDS])
             ->pluck('day')
             ->map(fn($d) => substr((string) $d, 0, 10))
             ->all();

@@ -19,7 +19,10 @@ use Illuminate\Http\Request;
  * ISO-8601 UTC. Bulk "mark all read" chapters count in headline
  * chapters_read / words_read only, never as activity. Reading "minutes"
  * are estimates (250 words a minute, 5 minutes a manga chapter) so reading
- * and listening share one scale; listening seconds are measured.
+ * and listening share one scale; listening is content too: every
+ * listening_seconds (and listening_minutes_per_day) is book time, the
+ * audiobook heard whatever the speed (an hour at 2x is two hours), as
+ * recorded by App\Audiobooks\ListeningTime. The names are unchanged.
  *
  *   {
  *     "generated_at": "2026-11-27T09:40:00Z",

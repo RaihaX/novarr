@@ -24,7 +24,8 @@ use Illuminate\Support\Facades\DB;
  * write (App\Support\ReadingClient), as chapter progress does.
  *
  * An applied write also adds the time listened since the reader's previous
- * position in the book (App\Audiobooks\ListeningTime) to their stats.
+ * position in the book, real and book time (App\Audiobooks\ListeningTime),
+ * to their stats.
  */
 class ListeningProgress
 {
@@ -99,14 +100,14 @@ class ListeningProgress
         }
 
         if ($applied && $previous !== null && $previous->updated_at !== null) {
-            $seconds = ListeningTime::listenedSeconds(
+            $delta = [
                 (int) $previous->position_ms,
                 Carbon::parse($previous->updated_at, $now->getTimezone()),
                 (int) $values['position_ms'],
                 $at,
                 (float) $values['speed'],
-            );
-            app(ListeningTime::class)->add($userId, (int) $audiobook->id, $at, $seconds);
+            ];
+            app(ListeningTime::class)->add($userId, (int) $audiobook->id, $at, ListeningTime::listenedSeconds(...$delta), ListeningTime::audioSeconds(...$delta));
         }
 
         return ['row' => $this->get($userId, (int) $audiobook->id), 'stale' => !$applied];
