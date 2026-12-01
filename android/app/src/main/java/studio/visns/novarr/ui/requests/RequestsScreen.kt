@@ -794,6 +794,9 @@ private fun MineRow(
                     Requests.date(request.createdAt)?.let { "requested $it" },
                 ).joinToString(" · ")
                 Text(caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Requests.unreleasedLine(request)?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 if (Requests.showsWanted(request)) {
                     Text(Requests.WANTED_LINE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                 }
@@ -911,6 +914,9 @@ private fun ReviewCard(request: ReaderRequest, model: RequestsViewModel, online:
                     Text(request.title, style = titleStyle(), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
                     val byline = listOfNotNull(request.author?.takeIf { it.isNotBlank() }, Requests.mediumLabel(request.medium).takeIf { it.isNotEmpty() }).joinToString(" · ")
                     Text(byline, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Requests.unreleasedLine(request)?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     Requests.alsoWantedLabel(request)?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     }

@@ -28,17 +28,20 @@ struct ReadingStats: Codable, Hashable, Sendable {
     var weekdays: [StatsWeekday]
     var year: StatsYear?
     var milestones: [StatsMilestone]
+    /// Audiobooks being listened to, most recent first (at most 3; empty on an older server).
+    var listeningNow: [StatsListeningNow]
 
     enum CodingKeys: String, CodingKey {
         case generatedAt, timezone, today, range, headline, rangeTotals, daily, weekly, heatmap, byMedium
-        case topGenres, topSeries, topAudiobooks, hours, weekdays, year, milestones
+        case topGenres, topSeries, topAudiobooks, hours, weekdays, year, milestones, listeningNow
     }
 
     init(range: Int = 30, headline: StatsHeadline = .init(), rangeTotals: StatsRangeTotals = .init(),
          daily: [StatsDay] = [], weekly: [StatsWeek] = [], heatmap: StatsHeatmap = .init(),
          byMedium: [StatsMedium] = [], topGenres: [StatsGenre] = [], topSeries: [StatsSeries] = [],
          topAudiobooks: [StatsAudiobook] = [], hours: [StatsHour] = [], weekdays: [StatsWeekday] = [],
-         year: StatsYear? = nil, milestones: [StatsMilestone] = [], today: String? = nil) {
+         year: StatsYear? = nil, milestones: [StatsMilestone] = [], today: String? = nil,
+         listeningNow: [StatsListeningNow] = []) {
         self.range = range
         self.headline = headline
         self.rangeTotals = rangeTotals
@@ -54,6 +57,7 @@ struct ReadingStats: Codable, Hashable, Sendable {
         self.year = year
         self.milestones = milestones
         self.today = today
+        self.listeningNow = listeningNow
     }
 
     init(from decoder: Decoder) throws {
@@ -75,11 +79,13 @@ struct ReadingStats: Codable, Hashable, Sendable {
         weekdays = c.lossyArray(StatsWeekday.self, .weekdays)
         year = try? c.decodeIfPresent(StatsYear.self, forKey: .year)
         milestones = c.lossyArray(StatsMilestone.self, .milestones)
+        listeningNow = c.lossyArray(StatsListeningNow.self, .listeningNow)
     }
 
     /// Nothing read or listened to at all (in the range and ever).
     var isEmpty: Bool {
-        headline.chaptersRead == 0 && headline.listeningSeconds == 0 && headline.wordsRead == 0 &&
+        listeningNow.isEmpty &&
+            headline.chaptersRead == 0 && headline.listeningSeconds == 0 && headline.wordsRead == 0 &&
             rangeTotals.chapters == 0 && rangeTotals.listeningSeconds == 0 &&
             daily.allSatisfy { $0.chapters == 0 && $0.listeningSeconds == 0 } &&
             heatmap.days.allSatisfy { $0.level == 0 && $0.chapters == 0 && $0.minutes == 0 }
@@ -366,6 +372,53 @@ struct StatsAudiobook: Codable, Hashable, Sendable {
         author = c.lenientString(.author)
         novelId = c.lenientInt(.novelId)
         listeningSeconds = c.lenientInt64(.listeningSeconds) ?? 0
+    }
+}
+
+/// One audiobook of "Listening now". An item without an audiobook id is dropped.
+struct StatsListeningNow: Codable, Hashable, Sendable {
+    var audiobookId: Int
+    var title = ""
+    var author: String?
+    var novelId: Int?
+    var positionMs: Int64 = 0
+    var durationMs: Int64 = 0
+    /// 0...99.
+    var percent = 0
+    var speed: Double = 1
+    var updatedAt: String?
+
+    enum CodingKeys: String, CodingKey { case audiobookId, title, author, novelId, positionMs, durationMs, percent, speed, updatedAt }
+
+    init(audiobookId: Int, title: String = "", author: String? = nil, novelId: Int? = nil, positionMs: Int64 = 0,
+         durationMs: Int64 = 0, percent: Int = 0, speed: Double = 1, updatedAt: String? = nil) {
+        self.audiobookId = audiobookId
+        self.title = title
+        self.author = author
+        self.novelId = novelId
+        self.positionMs = positionMs
+        self.durationMs = durationMs
+        self.percent = percent
+        self.speed = speed
+        self.updatedAt = updatedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        guard let id = c.lenientInt(.audiobookId), id > 0 else {
+            throw DecodingError.keyNotFound(CodingKeys.audiobookId,
+                                            .init(codingPath: c.codingPath, debugDescription: "listening_now.audiobook_id"))
+        }
+        audiobookId = id
+        title = c.lenientString(.title) ?? ""
+        author = c.lenientString(.author)
+        novelId = c.lenientInt(.novelId)
+        positionMs = max(c.lenientInt64(.positionMs) ?? 0, 0)
+        durationMs = max(c.lenientInt64(.durationMs) ?? 0, 0)
+        percent = min(max(c.lenientInt(.percent) ?? 0, 0), 99)
+        let speed = c.lenientDouble(.speed) ?? 1
+        self.speed = speed.isFinite && speed > 0 ? speed : 1
+        updatedAt = c.lenientString(.updatedAt)
     }
 }
 

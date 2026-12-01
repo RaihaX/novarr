@@ -254,6 +254,27 @@ enum Requests {
         return pending == 0 ? nil : "\(pending) of \(limit) pending"
     }
 
+    /// "Not out yet · out 12 Mar 2027" for a pending request of a title that
+    /// isn't released yet (the server waits for that day to search), "Not out
+    /// yet" without a readable date; nil otherwise. The month in `locale`.
+    static func unreleasedLine(_ request: ReaderRequest, locale: Locale = .current) -> String? {
+        guard request.unreleased, status(request) == .pending else { return nil }
+        guard let day = releaseDay(request.releaseDate, locale: locale) else { return "Not out yet" }
+        return "Not out yet · out \(day)"
+    }
+
+    /// "12 Mar 2027" for `YYYY-MM-DD` (a plain day: no time zone shift); nil when unreadable.
+    static func releaseDay(_ raw: String?, locale: Locale = .current) -> String? {
+        guard let text = raw?.trimmingCharacters(in: .whitespaces), text.count == 10,
+              let day = StatsFormat.date(text) else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.calendar = StatsFormat.calendar
+        formatter.timeZone = StatsFormat.calendar.timeZone
+        formatter.dateFormat = "d MMM yyyy"
+        return formatter.string(from: day)
+    }
+
     enum MineAction: Equatable { case none, cancel, leave }
 
     /// Cancel your own pending request (when the server allows). Leave one you

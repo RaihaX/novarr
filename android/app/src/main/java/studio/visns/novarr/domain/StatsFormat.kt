@@ -204,4 +204,34 @@ object StatsFormat {
 
     /** "5 days" / "1 day". */
     fun days(count: Int): String = if (count == 1) "1 day" else "$count days"
+
+    // Listening now
+
+    /**
+     * "4 h 28 min of 5 h 51 min · 76%": how far through an audiobook (book
+     * time); just "76%" when its length is unknown.
+     */
+    fun listeningProgress(positionMs: Long, durationMs: Long, percent: Int): String {
+        val pct = "${percent.coerceIn(0, 100)}%"
+        if (durationMs <= 0) return pct
+        val position = positionMs.coerceIn(0, durationMs)
+        return "${ListeningSync.length(position)} of ${ListeningSync.length(durationMs)} · $pct"
+    }
+
+    /** 0..1 for the progress bar: the position over the length, or the percent when the length is unknown. */
+    fun listeningFraction(positionMs: Long, durationMs: Long, percent: Int): Float =
+        if (durationMs <= 0) percent.coerceIn(0, 100) / 100f else (positionMs.coerceIn(0, durationMs).toDouble() / durationMs).toFloat()
+
+    /**
+     * "At 1.8× the rest takes about 46 min.": the book time left over the
+     * speed, when the speed is not 1× (null at 1×, with an unusable speed, an
+     * unknown length or nothing left).
+     */
+    fun listeningRest(positionMs: Long, durationMs: Long, speed: Float): String? {
+        if (speed.isNaN() || speed <= 0f || abs(speed - 1f) < 0.005f || durationMs <= 0) return null
+        val left = durationMs - positionMs.coerceIn(0, durationMs)
+        if (left <= 0) return null
+        val text = "%.2f".format(Locale.ROOT, speed).trimEnd('0').trimEnd('.')
+        return "At $text× the rest takes about ${ListeningSync.length((left / speed).roundToLong())}."
+    }
 }

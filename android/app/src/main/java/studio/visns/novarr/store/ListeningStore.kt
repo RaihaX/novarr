@@ -12,6 +12,7 @@ import studio.visns.novarr.api.NovarrJson
 import studio.visns.novarr.api.rethrowIfCancellation
 import studio.visns.novarr.domain.ListeningRecord
 import studio.visns.novarr.domain.ListeningSync
+import studio.visns.novarr.domain.PlayedTime
 
 /**
  * This device's listening state for one (server, user), in one small JSON
@@ -22,13 +23,23 @@ import studio.visns.novarr.domain.ListeningSync
  * Progress is absolute (a whole-book position), so only an audiobook's
  * newest position matters: a new one replaces an older unsent one, and an
  * older one never replaces a newer one (last write wins by recorded time).
+ *
+ * It also keeps the real time played per audiobook that the server has not
+ * acknowledged yet ([PlayedTime]): each record carries its audiobook's total
+ * at that moment, and an acknowledged send takes off what it carried, so
+ * listening done offline arrives in full however many records were replaced.
  */
 class ListeningStore(private val file: File) {
     @Serializable
     data class Entry(val record: ListeningRecord, val pending: Boolean)
 
     @Serializable
-    data class Snapshot(val entries: List<Entry> = emptyList(), val lastAudiobookId: Int? = null)
+    data class Snapshot(
+        val entries: List<Entry> = emptyList(),
+        val lastAudiobookId: Int? = null,
+        /** Unacknowledged played ms per audiobook id (absent in files written before it existed). */
+        val played: Map<Int, Long> = emptyMap(),
+    )
 
     sealed class FlushOutcome {
         data class Drained(val sent: Int, val dropped: Int) : FlushOutcome()
@@ -41,14 +52,34 @@ class ListeningStore(private val file: File) {
     private val flushing = Mutex()
     private var state: Snapshot = load()
 
-    /** Records a position to send. False when a newer one was already recorded (it is kept). */
-    suspend fun record(record: ListeningRecord): Boolean = lock.withLock {
+    /**
+     * Records a position to send, after adding [played] (newly measured ms
+     * per audiobook) to the unacknowledged totals; the record carries its
+     * audiobook's total (whatever [ListeningRecord.playedMs] it came with is
+     * replaced). False when a newer one was already recorded (it is kept; the
+     * played time is still added, and goes with the next write).
+     */
+    suspend fun record(record: ListeningRecord, played: Map<Int, Long> = emptyMap()): Boolean = lock.withLock {
+        val ledger = PlayedTime.add(state.played, played)
+        val stamped = record.copy(playedMs = PlayedTime.unacknowledged(ledger, record.audiobookId))
         val current = state.entries.firstOrNull { it.record.audiobookId == record.audiobookId }
-        if (!ListeningSync.supersedes(record, current?.record)) return@withLock false
-        state = state.copy(entries = state.entries.filter { it.record.audiobookId != record.audiobookId } + Entry(record, pending = true))
+        if (!ListeningSync.supersedes(stamped, current?.record)) {
+            if (ledger != state.played) {
+                state = state.copy(played = ledger)
+                persist()
+            }
+            return@withLock false
+        }
+        state = state.copy(
+            entries = state.entries.filter { it.record.audiobookId != record.audiobookId } + Entry(stamped, pending = true),
+            played = ledger,
+        )
         persist()
         true
     }
+
+    /** Played ms of [audiobookId] not acknowledged by the server yet. */
+    suspend fun unacknowledgedPlayed(audiobookId: Int): Long = lock.withLock { PlayedTime.unacknowledged(state.played, audiobookId) }
 
     /** This device's latest position for [audiobookId] (sent or not). */
     suspend fun latest(audiobookId: Int): ListeningRecord? = lock.withLock {
@@ -75,6 +106,9 @@ class ListeningStore(private val file: File) {
      * one was being sent stays pending (only the one sent is marked done).
      * Stops at a retryable failure or a 401, keeping the rest; a position the
      * server refuses outright (a deleted audiobook) is dropped.
+     *
+     * Only a send that returned (any 2xx answer, stale or not) acknowledges
+     * the played time it carried; a failed or refused one leaves it counted.
      */
     suspend fun flush(send: suspend (ListeningRecord) -> Unit): FlushOutcome {
         if (!flushing.tryLock()) return FlushOutcome.Busy
@@ -85,7 +119,7 @@ class ListeningStore(private val file: File) {
                 try {
                     withContext(NonCancellable) {
                         send(record)
-                        markSent(record)
+                        markSent(record, acknowledged = true)
                     }
                     sent++
                 } catch (e: Exception) {
@@ -103,11 +137,22 @@ class ListeningStore(private val file: File) {
         }
     }
 
-    private suspend fun markSent(record: ListeningRecord) = lock.withLock {
+    /**
+     * [record] went (or was dropped). When [acknowledged], the played time it
+     * carried comes off the ledger and off a newer unsent record of the same
+     * audiobook (recorded while it was on the wire, so it included that time).
+     */
+    private suspend fun markSent(record: ListeningRecord, acknowledged: Boolean = false) = lock.withLock {
         state = state.copy(
             entries = state.entries.map {
-                if (it.record == record) it.copy(pending = false) else it
+                when {
+                    it.record == record -> it.copy(pending = false)
+                    acknowledged && it.pending && it.record.audiobookId == record.audiobookId ->
+                        it.copy(record = it.record.copy(playedMs = PlayedTime.remainder(it.record.playedMs, record.playedMs)))
+                    else -> it
+                }
             },
+            played = if (acknowledged) PlayedTime.acknowledge(state.played, record.audiobookId, record.playedMs) else state.played,
         )
         persist()
     }

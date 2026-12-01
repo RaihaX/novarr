@@ -332,25 +332,28 @@ extension APIClient {
         try await call("GET", "audiobooks/continue", fresh: true, as: AudiobooksEnvelope.self).audiobooks
     }
 
-    /// The progress body: speed kept within 0.5–3.0 and rounded to two decimals.
+    /// The progress body: speed kept within 0.5–3.0 and rounded to two decimals;
+    /// `played_ms` (real playback not yet acknowledged, `PlayedTime`) within 0–24 h.
+    /// An older server ignores `played_ms`.
     static func audiobookProgressBody(positionMs: Int64, speed: Double, finished: Bool,
-                                      recordedAt: String) -> JSONValue {
+                                      recordedAt: String, playedMs: Int64 = 0) -> JSONValue {
         let clamped = min(max(speed, 0.5), 3.0)
         return .object([
             "position_ms": .int64(max(positionMs, 0)),
             "speed": .double((clamped * 100).rounded() / 100),
             "finished": .bool(finished),
             "recorded_at": .string(recordedAt),
+            "played_ms": .int64(PlayedTime.sendable(playedMs)),
         ])
     }
 
     /// Saves a whole-book position. `recordedAt` (ISO 8601) is when it was
     /// recorded on this device: the server keeps the newest and answers `stale` for an older one.
     func saveAudiobookProgress(id: Int, positionMs: Int64, speed: Double, finished: Bool,
-                               recordedAt: String) async throws -> AudiobookProgressResult {
+                               recordedAt: String, playedMs: Int64 = 0) async throws -> AudiobookProgressResult {
         try await call("PUT", "audiobooks/\(id)/progress",
                        json: Self.audiobookProgressBody(positionMs: positionMs, speed: speed, finished: finished,
-                                                        recordedAt: recordedAt),
+                                                        recordedAt: recordedAt, playedMs: playedMs),
                        headers: device?.headers ?? [:], as: AudiobookProgressResult.self)
     }
 

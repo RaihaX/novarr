@@ -32,6 +32,7 @@ import okio.ForwardingSink
 import okio.buffer
 import okio.source
 import studio.visns.novarr.domain.AudiobookUploads
+import studio.visns.novarr.domain.PlayedTime
 import studio.visns.novarr.store.WriteKind
 
 /**
@@ -395,8 +396,9 @@ class ApiClient(
         speed: Float,
         finished: Boolean,
         recordedAtIso: String,
+        playedMs: Long = 0,
     ): AudiobookProgressResult {
-        val body = audiobookProgressBody(positionMs, speed, finished, recordedAtIso)
+        val body = audiobookProgressBody(positionMs, speed, finished, recordedAtIso, playedMs)
         val prepared = prepare("PUT", "audiobooks/$id/progress", body = body, headers = device?.headers.orEmpty())
         return decode(AudiobookProgressResult.serializer(), execute(prepared))
     }
@@ -738,12 +740,23 @@ class ApiClient(
             put("age", age)
         }
 
-        /** Speed is kept within the contract's 0.5–3.0 and rounded to two decimals (decimal 3,2). */
-        fun audiobookProgressBody(positionMs: Long, speed: Float, finished: Boolean, recordedAtIso: String): JsonObject = buildJsonObject {
+        /**
+         * Speed is kept within the contract's 0.5–3.0 and rounded to two decimals (decimal 3,2).
+         * played_ms (real time played since the last acknowledged write) is always sent, within
+         * 0..24 h; servers that predate it ignore it.
+         */
+        fun audiobookProgressBody(
+            positionMs: Long,
+            speed: Float,
+            finished: Boolean,
+            recordedAtIso: String,
+            playedMs: Long = 0,
+        ): JsonObject = buildJsonObject {
             put("position_ms", positionMs.coerceAtLeast(0))
             put("speed", Math.round(speed.coerceIn(0.5f, 3.0f) * 100) / 100.0)
             put("finished", finished)
             put("recorded_at", recordedAtIso)
+            put("played_ms", PlayedTime.toSend(playedMs))
         }
 
         fun highlightBody(write: WriteKind.CreateHighlight): JsonObject = buildJsonObject {

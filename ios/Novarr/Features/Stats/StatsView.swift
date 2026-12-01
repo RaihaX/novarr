@@ -86,6 +86,7 @@ private struct StatsContent: View {
     let stats: ReadingStats
 
     var body: some View {
+        if !stats.listeningNow.isEmpty { ListeningNowCard(items: stats.listeningNow) }
         HeadlineTiles(stats: stats)
         if !stats.heatmap.days.isEmpty { HeatmapCard(stats: stats) }
         ChaptersCard(stats: stats).id("chapters")
@@ -214,6 +215,50 @@ private struct HeadlineTiles: View {
                  secondary: "\(StatsFormat.decimal(minutesPerDay)) min listening"),
         ]
         TwoColumns(count: tiles.count) { tiles[$0] }
+    }
+}
+
+/// The audiobooks being listened to: how far through each is, and at a
+/// speed other than 1× how long the rest takes. A row opens the player.
+private struct ListeningNowCard: View {
+    let items: [StatsListeningNow]
+
+    var body: some View {
+        StatCard(title: "Listening now") {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(items, id: \.audiobookId) { item in
+                    NavigationLink(value: PlayerRoute(id: item.audiobookId)) { ListeningNowRow(item: item) }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Opens the player")
+                }
+            }
+        }
+    }
+}
+
+private struct ListeningNowRow: View {
+    let item: StatsListeningNow
+
+    var body: some View {
+        let author = item.author.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.title.isEmpty ? "Audiobook \(item.audiobookId)" : item.title).font(.ui(.body)).lineLimit(1)
+                if let author { Text(author).font(.ui(.caption)).foregroundStyle(.secondary).lineLimit(1) }
+                Text(StatsFormat.listeningProgress(item)).font(.uiMono(.caption)).foregroundStyle(.secondary).lineLimit(1)
+                ProgressView(value: StatsFormat.listeningFraction(item))
+                    .tint(.brandAccent)
+                    .accessibilityHidden(true)
+                if let rest = StatsFormat.listeningRest(item) {
+                    Text(rest).font(.ui(.caption)).foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+        }
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 

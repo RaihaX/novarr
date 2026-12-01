@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import studio.visns.novarr.api.ReadingStats
+import studio.visns.novarr.api.StatsListeningNow
 import studio.visns.novarr.api.StatsMilestone
 import studio.visns.novarr.api.StatsYear
 import studio.visns.novarr.domain.StatsFormat
@@ -134,6 +135,8 @@ private fun RangePicker(range: Int, onSelect: (Int) -> Unit, modifier: Modifier 
 
 private fun androidx.compose.foundation.lazy.LazyListScope.statsContent(stats: ReadingStats, nav: NavController) {
     val width = Modifier.readableWidth()
+    val listeningNow = stats.listeningNow.filter { it.audiobookId > 0 }
+    if (listeningNow.isNotEmpty()) item(key = "listening-now") { ListeningNowCard(listeningNow, nav, width) }
     item(key = "tiles") { HeadlineTiles(stats, width) }
     if (stats.heatmap.days.isNotEmpty()) item(key = "heatmap") { HeatmapCard(stats, width) }
     item(key = "chapters") { ChaptersCard(stats, width) }
@@ -390,6 +393,50 @@ private fun TopSeriesCard(stats: ReadingStats, nav: NavController, modifier: Mod
                 "${StatsFormat.grouped(series.chapters.toLong())} ch",
                 onClick = if (series.id > 0) ({ nav.navigate(NovelRoute(series.id)) }) else null,
             )
+        }
+    }
+}
+
+/** The audiobooks being listened to: how far through each, and what is left at the reader's speed. */
+@Composable
+private fun ListeningNowCard(items: List<StatsListeningNow>, nav: NavController, modifier: Modifier) {
+    StatCard("Listening now", modifier) {
+        items.forEach { book ->
+            val rest = StatsFormat.listeningRest(book.positionMs, book.durationMs, book.speed)
+            Column(
+                Modifier.fillMaxWidth()
+                    .clickable(onClickLabel = "Listen", role = Role.Button) { nav.navigate(PlayerRoute(book.audiobookId)) }
+                    .heightIn(min = 48.dp)
+                    .padding(vertical = 8.dp)
+                    .semantics(mergeDescendants = true) {},
+            ) {
+                Text(
+                    book.title.ifBlank { "Audiobook ${book.audiobookId}" },
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                book.author?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text(
+                    StatsFormat.listeningProgress(book.positionMs, book.durationMs, book.percent),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                LinearProgressIndicator(
+                    progress = { StatsFormat.listeningFraction(book.positionMs, book.durationMs, book.percent) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                )
+                rest?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
         }
     }
 }
