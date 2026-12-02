@@ -9,7 +9,12 @@ missing or still says "Notes to come".
 
 ## 1.26 (27)
 
-- Onyx Boox: the light app icon keeps Novarr's own colours (the indigo and amber bars) on white, and has no outline.
+- Reading: "Clock and progress" shows the time and how far through the chapter you are, at the foot of the page. It's on in e-ink mode; switch it in the reading settings.
+- E-ink: "Sharper text" hardens the edges of the letters so they read crisper on e-ink screens. It's on in e-ink mode; switch it in the reading settings.
+- Onyx Boox: "Book cover when asleep" (Settings, under E-ink mode) shows the cover of the book you're reading when the Boox sleeps.
+- Onyx Boox: "Full refresh" in the reading settings clears the ghosts of earlier pages every 5, 10 or 20 pages.
+- Onyx Boox: the app's icon is Novarr's own bars on white, to sit with the Boox's light icons. "Light app icon" in Settings (under E-ink mode) switches it back.
+- A book with several audiobooks (a collection whose stories were recorded one by one) has a Listen button for each, in order.
 
 ## 1.25 (26)
 
