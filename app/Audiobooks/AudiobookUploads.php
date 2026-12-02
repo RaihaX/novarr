@@ -681,13 +681,16 @@ class AudiobookUploads
 
     /**
      * The owner approves: imported into the library (files moved), linked
-     * to $novelId (null = standalone). $replace: the book's current
-     * audiobook is removed from the library (soft delete, files kept) and
-     * this one takes its place.
+     * to $novelId (null = standalone). A book that already has audiobooks
+     * needs the owner to say how: $add links this one as another part of
+     * it (a collection whose stories each have one), nothing removed;
+     * $replace (only when the book has exactly one) removes that one from
+     * the library (soft delete, files kept) and this one takes its place.
+     * Soft-deleted audiobooks still pointing at the book are left alone.
      *
-     * @throws UploadRefused
+     * @throws UploadRefused  409 book_has_audiobook (neither flag), 422 book_has_audiobooks (replace with several)
      */
-    public function approve(AudiobookUpload $upload, User $by, ?int $novelId, bool $replace = false): Audiobook
+    public function approve(AudiobookUpload $upload, User $by, ?int $novelId, bool $replace = false, bool $add = false): Audiobook
     {
         $this->mustBePending($upload);
         $existing = null;
@@ -696,10 +699,20 @@ class AudiobookUploads
             if ($book === null || !$book->hasLibraryFile()) {
                 throw new UploadRefused(422, 'That is not a book in the library.', 'bad_book');
             }
-            $existing = Audiobook::withTrashed()->where('novel_id', $novelId)->first();
-            if ($existing !== null && !$replace) {
-                throw new UploadRefused(409, "“{$book->name}” already has an audiobook (“{$existing->title}”): use that one, or replace it.", 'book_has_audiobook', ['audiobook_id' => $existing->id]);
+            $live = AudiobookLibrary::allForNovel($novelId);
+            $count = $live->count();
+            if ($count > 0 && !$add && !$replace) {
+                $first = $live->first();
+                throw new UploadRefused(409, $count === 1
+                    ? "“{$book->name}” already has an audiobook (“{$first->title}”): use that one, replace it, or add this one as another part."
+                    : "“{$book->name}” already has {$count} audiobooks: add this one as another part, or use one of them.",
+                    'book_has_audiobook', ['audiobook_id' => $first->id]);
             }
+            if ($count > 1 && $replace && !$add) {
+                throw new UploadRefused(422, "“{$book->name}” has {$count} audiobooks: add this one as another part, or remove one first.", 'book_has_audiobooks');
+            }
+            // Replace takes the place of the book's one audiobook; add keeps it.
+            $existing = $count === 1 && $replace && !$add ? $live->first() : null;
         }
 
         $entry = $this->entry($upload);
@@ -711,9 +724,7 @@ class AudiobookUploads
 
         if ($existing !== null) {
             $existing->forceFill(['novel_id' => null])->save();
-            if (!$existing->trashed()) {
-                $existing->delete();
-            }
+            $existing->delete();
             Log::info("Audiobook #{$existing->id} replaced by upload {$upload->id} (#{$audiobook->id})");
         }
         $refused = $this->matcher->match($audiobook, $novelId);
@@ -948,7 +959,7 @@ class AudiobookUploads
             $upload->displayTitle(),
             null,
             $upload->decline_reason ?: null,
-            RequestNotifier::readerBase() . '/requests',
+            RequestNotifier::readerBase() . '/requests?tab=mine',
         ));
     }
 

@@ -209,15 +209,21 @@ class RequestPresenter
      * or comic, or the one the owner set for any medium; else null) and
      * unreleased (NovelRequest::isUnreleased(): pending and that day still
      * ahead, "Coming soon": nothing is searched for or downloaded before
-     * it). Last, release_date_by_owner (bool): the owner set (or cleared)
-     * the date by hand, and no lookup changes it.
+     * it). Then release_date_by_owner (bool): the owner set (or cleared)
+     * the date by hand, and no lookup changes it. Last, library_novel_id
+     * (admin; null otherwise): the library's book a pending book request
+     * asked for by title already names (Requests::libraryBooksFor()), so
+     * the owner can close it with approve {novel_id} instead of finding an
+     * ePub; $libraryBooks from that method for a page (read here when not
+     * given).
      *
      * review_url (admin): where the owner deals with it — an uploaded or
      * wanted book's review page; a pending audiobook request's search on
      * the audiobooks page (it is added when its audiobook arrives).
      */
-    public static function request(NovelRequest $request, User $viewer, bool $admin, array $requesters = [], ?array $followers = null, ?array $categories = null): array
+    public static function request(NovelRequest $request, User $viewer, bool $admin, array $requesters = [], ?array $followers = null, ?array $categories = null, ?array $libraryBooks = null): array
     {
+        $libraryBooks ??= $admin ? app(Requests::class)->libraryBooksFor([$request]) : [];
         $categories ??= RequestCategories::forReader((int) $viewer->id, [(int) $request->id]);
         $followers ??= static::followers(collect([$request]));
         $joined = $followers[(int) $request->id] ?? [];
@@ -265,6 +271,7 @@ class RequestPresenter
             'release_date' => $request->release_date?->toDateString(),
             'unreleased' => $request->isUnreleased(),
             'release_date_by_owner' => (bool) $request->release_date_by_owner,
+            'library_novel_id' => $admin ? ($libraryBooks[(int) $request->id] ?? null) : null,
         ];
     }
 

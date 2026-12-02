@@ -150,7 +150,7 @@ class ReaderRequestsTest extends TestCase
         $this->assertSame(['id', 'title', 'author', 'cover_url', 'description', 'medium', 'note', 'link', 'status', 'decline_reason',
             'requested_by', 'novel_id', 'created_at', 'decided_at', 'available_at', 'candidates', 'candidates_ranked_at', 'can_decide', 'can_cancel',
             'also_wanted_by', 'mine', 'followers', 'review_url', 'wanted', 'requested_categories', 'audiobook_id',
-            'release_date', 'unreleased', 'release_date_by_owner'],
+            'release_date', 'unreleased', 'release_date_by_owner', 'library_novel_id'],
             array_keys($response->json('request')));
         $this->assertFalse($response->json('joined'));
         $this->assertSame(0, $response->json('request.also_wanted_by'));
@@ -526,7 +526,7 @@ class ReaderRequestsTest extends TestCase
 
         $this->assertSame(['Sam requested Wanted Series (manga)'], $this->webhook->messages);
         Mail::assertSent(RequestCreated::class, fn(RequestCreated $m) => $m->hasTo('owner@example.test')
-            && $m->buttonUrl === rtrim(config('app.url'), '/') . '/requests');
+            && $m->buttonUrl === rtrim(config('app.url'), '/') . '/requests?tab=review');
         $this->assertSame(1, RequestNotification::whereNull('user_id')->where('kind', 'request_new')->count());
 
         // The admin's own requests tell nobody.

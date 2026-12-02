@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Audiobook;
 use App\Audiobooks\AudiobookEnricher;
 use App\Audiobooks\AudiobookMatcher;
+use App\Audiobooks\AudiobookNaming;
 use Illuminate\Console\Command;
 
 /**
@@ -15,8 +16,10 @@ use Illuminate\Console\Command;
  *   audiobooks:enrich --all      every audiobook again
  *   audiobooks:enrich --id=12    one (repeatable)
  *
- * An unmatched one that Audible finds is matched again with Audible's
- * title and author too.
+ * Each is then named the library's way (App\Audiobooks\AudiobookNaming:
+ * the plain title, the series and number in their own fields). An
+ * unmatched one that Audible finds is matched again with Audible's title
+ * and author too.
  */
 class EnrichAudiobooksCommand extends Command
 {
@@ -27,7 +30,7 @@ class EnrichAudiobooksCommand extends Command
 
     protected $description = 'Fill audiobooks\' ASIN, narrator, description, series, cover and chapter names from Audible (and Apple Books)';
 
-    public function handle(AudiobookEnricher $enricher, AudiobookMatcher $matcher): int
+    public function handle(AudiobookEnricher $enricher, AudiobookMatcher $matcher, AudiobookNaming $naming): int
     {
         if (AudiobookEnricher::sources() === []) {
             $this->warn('No audiobook catalogue is switched on (NOVARR_AUDIOBOOK_SOURCES).');
@@ -47,6 +50,14 @@ class EnrichAudiobooksCommand extends Command
         foreach ($audiobooks as $audiobook) {
             $counts['seen']++;
             $result = $enricher->enrich($audiobook);
+            $before = (string) $audiobook->title;
+            $named = $naming->apply($audiobook);
+            if ($named !== []) {
+                $result['changed'] = array_values(array_unique([...$result['changed'], ...$named]));
+                if (in_array('title', $named, true)) {
+                    $this->line("#{$audiobook->id} renamed: {$before} → {$audiobook->title}");
+                }
+            }
             if (!$result['asked']) {
                 $counts['failed']++;
             }

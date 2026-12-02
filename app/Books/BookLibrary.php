@@ -76,7 +76,8 @@ class BookLibrary
     /**
      * The book already in the library that this title (and author) names,
      * if any: the same normalised title among the books (and books moved to
-     * Novels as web novels), "Star Wars - Thrawn" = "Star Wars: Thrawn". When
+     * Novels as web novels), "Star Wars - Thrawn" = "Star Wars: Thrawn", or
+     * one of their alternative titles (a renamed book's old name, naming()). When
      * both sides name an author they must share one (surnames compared), so
      * two different books that happen to share a title are not mixed up.
      */
@@ -91,9 +92,10 @@ class BookLibrary
         $candidates = Novel::query()
             ->where(fn($q) => $q->where('medium', Novel::MEDIUM_BOOK)->orWhere('translator_url', 'like', self::URL_PREFIX . '%'))
             ->orderBy('id')
-            ->get(['id', 'name', 'author', 'medium', 'translator_url', 'source_ref']);
+            ->get(['id', 'name', 'author', 'medium', 'translator_url', 'source_ref', 'alternative_titles']);
         foreach ($candidates as $book) {
-            if (DuplicateSeries::normalize((string) $book->name) !== $key) {
+            $names = array_map(fn($t) => DuplicateSeries::normalize((string) $t), [$book->name, ...(array) ($book->alternative_titles ?? [])]);
+            if (!in_array($key, $names, true)) {
                 continue;
             }
             $theirs = self::surnames($book->author);
@@ -137,6 +139,62 @@ class BookLibrary
         return array_values(array_unique($out));
     }
 
+    /**
+     * A book's name and series named the library's way (TitleNaming): what
+     * an import of a file or a catalogue stores, and what `library:titles`
+     * makes of the books already here.
+     *
+     *   - name: the plain title ("Evershore" of "Evershore: Skyward Flight:
+     *     Novella 3"); the old name joins alternative_titles (no duplicates)
+     *     so the search and the duplicate checks still find it by it;
+     *   - no series, or only a guess (inferred): the series the title named,
+     *     with its number, series_source 'title';
+     *   - a series from a stronger source (the ePub, Calibre, Hardcover…):
+     *     kept; its missing number is taken from the title when the title's
+     *     series agrees (TitleNaming::seriesAgree()) or it named only a number;
+     *   - the owner's series (manual; $locked, by default for 'manual'):
+     *     untouched; the title loses only a note that names that very series
+     *     (or names none at all). An import passes false: the series it is
+     *     given (a download's catalogue series) is kept like a file's.
+     * Only a known series (not a guess) is passed to TitleNaming::split().
+     *
+     * @param  string[]  $alternatives  the book's alternative titles so far
+     * @param  ?bool  $locked  null: locked when $source is 'manual'
+     * @return array{name: string, alternative_titles: string[], series: ?string, series_index: ?float, series_source: ?string}
+     *         series_source null: the series is not to be changed
+     */
+    public static function naming(string $name, ?string $series, $index, ?string $source, array $alternatives = [], ?bool $locked = null): array
+    {
+        $series = trim((string) $series) !== '' ? trim((string) $series) : null;
+        $guess = $source === null || $source === '' || $source === BookSeries::INFERRED;
+        $locked ??= $source === BookSeries::MANUAL;
+        $split = TitleNaming::split($name, $guess ? null : $series);
+        $out = ['name' => $name, 'alternative_titles' => array_values($alternatives), 'series' => null, 'series_index' => null, 'series_source' => null];
+
+        $agrees = $split['series'] === null || ($series !== null && TitleNaming::seriesAgree($split['series'], $series));
+        if ($locked && !($agrees && ($split['series'] !== null || $split['series_index'] === null))) {
+            // The owner's series, and a note that names another one (or a number only): left alone.
+            return $out;
+        }
+        if ($split['title'] !== $name) {
+            $out['name'] = mb_substr($split['title'], 0, 250);
+            if (!in_array($name, $out['alternative_titles'], true)) {
+                $out['alternative_titles'][] = $name;
+            }
+        }
+        if ($locked) {
+            return $out;
+        }
+        $number = BookSeries::index($split['series_index']);
+        if (($series === null || $guess) && $split['series'] !== null) {
+            $out = ['series' => mb_substr($split['series'], 0, 255), 'series_index' => $number, 'series_source' => BookSeries::TITLE] + $out;
+        } elseif ($series !== null && $number !== null && BookSeries::index($index) === null && $agrees) {
+            $out = ['series' => $series, 'series_index' => $number, 'series_source' => $source] + $out;
+        }
+
+        return $out;
+    }
+
     /** source_ref of a book imported from Calibre-Web: "calibre:{uuid}". */
     public const CALIBRE_REF = 'calibre:';
 
@@ -173,7 +231,10 @@ class BookLibrary
      *                                image to use as the cover, over everything), source_ref (stored on
      *                                the book: "calibre:{uuid}"), series + series_index (over the
      *                                file's own series when non-empty) with series_source (who chose
-     *                                it: BookSeries::CALIBRE, else BookSeries::MANUAL)
+     *                                it: BookSeries::CALIBRE, BookSeries::TITLE, else BookSeries::MANUAL),
+     *                                keep_title (true: the title is the owner's, stored as typed; else it
+     *                                is named the library's way, see naming()), alternative_titles (other
+     *                                names it goes by: the long form the owner shortened)
      * @return array{result: string, novel: Novel}  result: created | existing | duplicate
      *
      * @throws EpubException  the file cannot be read as an ePub or has no text
@@ -213,12 +274,27 @@ class BookLibrary
         if (trim((string) ($details['series'] ?? '')) !== '') {
             $metadata['series'] = trim((string) $details['series']);
             $metadata['series_index'] = $details['series_index'] ?? null;
-            $metadata['series_source'] = ($details['series_source'] ?? null) === BookSeries::CALIBRE ? BookSeries::CALIBRE : BookSeries::MANUAL;
+            $metadata['series_source'] = in_array($details['series_source'] ?? null, [BookSeries::CALIBRE, BookSeries::TITLE], true)
+                ? $details['series_source'] : BookSeries::MANUAL;
         } elseif (trim((string) ($metadata['series'] ?? '')) !== '') {
             $metadata['series'] = trim((string) $metadata['series']);
             $metadata['series_source'] = BookSeries::EPUB;
         }
         $title = $metadata['title'] ?: self::titleFromFilename($originalName);
+        // A file's or a catalogue's title, named the library's way: the plain
+        // title, the series it named in the series fields, the old name kept.
+        $metadata['alternative_titles'] = array_values(array_filter((array) ($details['alternative_titles'] ?? []), fn($t) => is_string($t) && trim($t) !== '' && $t !== $title));
+        if (empty($details['keep_title'])) {
+            $named = self::naming($title, $metadata['series_source'] !== null ? $metadata['series'] : null,
+                $metadata['series_index'] ?? null, $metadata['series_source'], $metadata['alternative_titles'], false);
+            $title = $named['name'];
+            $metadata['alternative_titles'] = $named['alternative_titles'];
+            if ($named['series_source'] !== null) {
+                $metadata['series'] = $named['series'];
+                $metadata['series_index'] = $named['series_index'];
+                $metadata['series_source'] = $named['series_source'];
+            }
+        }
         $url = self::urlFor(sha1_file($file));
 
         $outcome = Cache::lock(self::LOCK, 120)->block(30, function () use ($file, $url, $title, $metadata, $chapters, $force) {
@@ -302,6 +378,9 @@ class BookLibrary
             $novel->no_of_chapters = count($chapters);
             $novel->origin_language = $metadata['language'];
             $novel->source_ref = $metadata['source_ref'] ?? null;
+            if (($metadata['alternative_titles'] ?? []) !== []) {
+                $novel->alternative_titles = $metadata['alternative_titles'];
+            }
             if (($metadata['series_source'] ?? null) !== null) {
                 $novel->series = mb_substr((string) $metadata['series'], 0, 255);
                 $novel->series_index = BookSeries::index($metadata['series_index'] ?? null);

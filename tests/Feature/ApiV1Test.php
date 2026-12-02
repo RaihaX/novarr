@@ -32,6 +32,8 @@ class ApiV1Test extends TestCase
         'audiobook',
         // In the reader's "Favourites" (the second built-in reading list).
         'favourite',
+        // All the book's audiobooks in listening order: [{id, duration_ms, title, series_index}].
+        'audiobooks',
     ];
 
     private const REF_KEYS = ['id', 'label', 'chapter', 'book'];

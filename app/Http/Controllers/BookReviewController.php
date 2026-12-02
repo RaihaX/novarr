@@ -16,7 +16,9 @@ use Illuminate\View\View;
  * what the file says about itself beside catalogue matches, a search to
  * find the right book when the file's details are wrong, and the details
  * that will be used, pre-filled from the chosen match (?match=N) or from the
- * file (?match=file).
+ * file (?match=file). The title is pre-filled named the library's way
+ * (App\Books\TitleNaming: "Evershore" for "Evershore: Skyward Flight:
+ * Novella 3"); what the owner submits is stored as typed.
  */
 class BookReviewController extends Controller
 {
@@ -55,9 +57,12 @@ class BookReviewController extends Controller
 
         // The form's starting values: the chosen match over the file's own.
         $fileAuthor = implode(', ', (array) ($meta['authors'] ?? [])) ?: (string) $bookRequest->author;
+        $named = self::named($chosen, $meta, $bookRequest);
         $form = [
             'match' => $chosen !== null ? (int) $match : 'file',
-            'title' => $chosen['title'] ?? ($meta['title'] ?: $bookRequest->title),
+            'title' => $named['title'],
+            // The series the title named, added with it when the file has none (approve()).
+            'series' => empty($meta['series']) ? \App\Books\BookSeries::label($named['series'], $named['series_index']) : null,
             'author' => $chosen !== null ? implode(', ', (array) $chosen['authors']) : $fileAuthor,
             'description' => ($chosen['description'] ?? null) ?: (string) $bookRequest->description,
             'genres' => implode(', ', $chosen !== null && $chosen['genres'] !== []
@@ -137,7 +142,23 @@ class BookReviewController extends Controller
                 default => null,
             },
             'file_cover' => $data['cover'] === 'file',
+            // Typed by the owner: stored as it is, never named again.
+            'keep_title' => true,
         ];
+        // The title as pre-filled (the plain title of the file's or the
+        // match's): the series that title named comes with it, unless the
+        // file has its own series (which the import uses).
+        $named = self::named($chosen, (array) ($bookRequest->upload_meta ?? []), $bookRequest);
+        if (trim($data['title']) === $named['title']) {
+            if ($named['series'] !== null && empty($bookRequest->upload_meta['series'])) {
+                $details += ['series' => $named['series'], 'series_index' => $named['series_index'], 'series_source' => \App\Books\BookSeries::TITLE];
+            }
+            // The long form it came with stays findable (search, duplicates).
+            $long = self::longTitle($chosen, (array) ($bookRequest->upload_meta ?? []), $bookRequest);
+            if ($long !== $named['title']) {
+                $details['alternative_titles'] = [$long];
+            }
+        }
 
         try {
             $novel = $uploads->approve($bookRequest, $reader->user(), $details, (bool) ($data['force'] ?? false));
@@ -155,15 +176,36 @@ class BookReviewController extends Controller
     }
 
     /**
+     * The title the form starts with, named the library's way: the chosen
+     * match's (with its series, when it has one), else the file's (with the
+     * ePub's series), else the request's. TitleNaming::split()'s answer.
+     *
+     * @return array{title: string, series: ?string, series_index: ?float}
+     */
+    public static function named(?array $chosen, array $meta, NovelRequest $bookRequest): array
+    {
+        $series = $chosen !== null ? ($chosen['series'] ?? null) : ($meta['series'] ?? null);
+
+        return \App\Books\TitleNaming::split(self::longTitle($chosen, $meta, $bookRequest), trim((string) $series) !== '' ? (string) $series : null);
+    }
+
+    /** The title named() starts from: the chosen match's, else the file's, else the request's. */
+    private static function longTitle(?array $chosen, array $meta, NovelRequest $bookRequest): string
+    {
+        return $chosen !== null ? (string) ($chosen['title'] ?? '') : (string) (($meta['title'] ?? null) ?: $bookRequest->title);
+    }
+
+    /**
      * The library's book a request asked for by title names, or null: the
      * same title and author (BookLibrary::existing(), which also knows the
      * books moved to Novels), else the book the request matcher finds
-     * (Requests::libraryBookFor(): a trailing series note apart).
+     * (Requests::libraryBooksFor(): a trailing series note apart, the
+     * authors not contradicting).
      */
     private function inLibrary(NovelRequest $bookRequest): ?Novel
     {
         $existing = \App\Books\BookLibrary::existing($bookRequest->title, $bookRequest->author);
-        if ($existing === null && ($id = app(\App\Services\Requests\Requests::class)->libraryBookFor($bookRequest)) !== null) {
+        if ($existing === null && ($id = app(\App\Services\Requests\Requests::class)->libraryBooksFor([$bookRequest])[(int) $bookRequest->id] ?? null) !== null) {
             $existing = Novel::with('file')->find($id);
         }
 
@@ -249,7 +291,7 @@ class BookReviewController extends Controller
             return redirect()->route('books.review', $next->id)->with($flash + ['queue_left' => $left]);
         }
 
-        return redirect()->route('requests.index')->with($flash);
+        return redirect()->route('requests.index', ['tab' => 'review'])->with($flash);
     }
 
     private function find(int $id): NovelRequest

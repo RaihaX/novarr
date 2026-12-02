@@ -529,10 +529,10 @@ class ReaderStats
             }
             $position = (int) $r->position_ms;
             $duration = max(0, (int) $r->duration_ms);
-            $name = trim((string) ($r->book_name ?? ''));
             $out[] = [
                 'audiobook_id' => $id,
-                'title' => $name !== '' ? $name : (string) $r->title,
+                // The book's name when it is the book's only audiobook (App\Audiobook::displayTitle()).
+                'title' => \App\Audiobook::shownTitle($r->novel_id === null ? null : (int) $r->novel_id, $r->book_name, (string) $r->title),
                 'author' => $r->author === null ? null : (string) $r->author,
                 'novel_id' => $r->novel_id === null ? null : (int) $r->novel_id,
                 'position_ms' => $position,

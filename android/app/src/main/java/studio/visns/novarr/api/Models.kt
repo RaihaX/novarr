@@ -177,7 +177,22 @@ data class NovelSummary(
     @Serializable(with = AudiobookRefOrNull::class) val audiobook: AudiobookRef? = null,
     /** On the reader's "Favourites" (an older server sends none: false). */
     val favourite: Boolean = false,
+    /**
+     * Every audiobook of the book, in listening order (`[]`: none); null from
+     * a server from before a book could have several. Read [audiobookParts]
+     * instead, which falls back to [audiobook] then.
+     */
+    @Serializable(with = AudiobookRefListOrNull::class) val audiobooks: List<AudiobookRef>? = null,
 ) {
+    /**
+     * The book's audiobooks in listening order, on any server: `audiobooks`
+     * when the server sent it, else [audiobook] alone (or nothing).
+     */
+    val audiobookParts: List<AudiobookRef> get() = audiobooks ?: listOfNotNull(audiobook)
+
+    /** The book has at least one audiobook. */
+    val hasAudiobook: Boolean get() = audiobookParts.isNotEmpty()
+
     val isManga: Boolean get() = medium.equals(Medium.MANGA, ignoreCase = true)
 
     /** A comic or graphic novel: page images, like manga. */

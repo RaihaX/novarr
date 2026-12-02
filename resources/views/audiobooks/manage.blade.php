@@ -1,8 +1,10 @@
 @extends('layouts.app')
 
 {{-- Admin: the audiobooks inbox (waiting / failed + Retry), the unmatched
-     audiobooks with a book search to match them (or leave them standalone),
-     "Scan now" and totals (App\Http\Controllers\AudiobookController::manage()). --}}
+     audiobooks with a book search to match them (or leave them standalone;
+     a book with audiobooks takes another as a part), the collections they
+     are probably a part of ($suggested, $searchSuggestions), "Scan now" and
+     totals (App\Http\Controllers\AudiobookController::manage()). --}}
 
 @section('title', 'Manage audiobooks')
 @section('breadcrumb')
@@ -155,35 +157,66 @@
 </section>
 @endif
 
-{{-- Matching one audiobook to a book --}}
+{{-- Matching one audiobook to a book (?return=shelf: opened from the shelf, every form carries it back) --}}
 @if($searchFor)
+@php $abReturn = request('return') === 'shelf'; @endphp
 <section aria-labelledby="matchTitle" class="mb-4" id="matchPanel">
     <h2 class="panel-title" id="matchTitle">Which book is “{{ $searchFor->title }}”?</h2>
     <p class="ab-empty">{{ $searchFor->author ?? 'No author in its tags' }} · {{ $dur($searchFor->duration_ms) }} · from “{{ $searchFor->source_name }}”@if($searchFor->match_note) · {{ ucfirst($searchFor->match_note) }}@endif</p>
     <form method="GET" action="{{ route('audiobooks.manage') }}" class="ab-search" role="search">
         <input type="hidden" name="for" value="{{ $searchFor->id }}">
+        @if($abReturn)<input type="hidden" name="return" value="shelf">@endif
         <input type="search" name="q" class="form-control" placeholder="Title, author or series" aria-label="Search the library's books" value="{{ $q }}">
         <button type="submit" class="btn btn-secondary">Search books</button>
     </form>
+    @if($searchSuggestions->isNotEmpty())
+        {{-- Named after its series: probably a collection it is a part of (AudiobookMatcher::suggestions()). --}}
+        <ul class="ab-list" id="matchSuggestions">
+            @foreach($searchSuggestions as $book)
+                <li class="ab-row" data-suggested-book="{{ $book->id }}">
+                    <div class="ab-row-cover">@if($c = $book->coverUrl('sm'))<img src="{{ $c }}" alt="" loading="lazy">@endif</div>
+                    <div class="ab-row-body">
+                        <span class="ab-row-title">Looks like part of “{{ $book->name }}”</span>
+                        <span class="ab-row-meta">{{ $book->author ?: 'Unknown author' }} · named after its series, {{ $searchFor->series }}</span>
+                    </div>
+                    <div class="ab-row-actions">
+                        <form method="POST" action="{{ route('audiobooks.manage.match', $searchFor->id) }}">
+                            @csrf
+                            @if($abReturn)<input type="hidden" name="return" value="shelf">@endif
+                            <input type="hidden" name="novel_id" value="{{ $book->id }}">
+                            <button type="submit" class="btn btn-sm btn-primary">Add it to that book</button>
+                        </form>
+                    </div>
+                </li>
+            @endforeach
+        </ul>
+    @endif
     <ul class="ab-list" id="matchResults">
         @forelse($results as $book)
-            @php $taken = $linked[$book->id] ?? null; @endphp
+            @php
+                // The book's audiobooks in listening order, this one apart.
+                $bookParts = $parts[$book->id] ?? [];
+                $isMine = collect($bookParts)->contains('id', $searchFor->id);
+                $others = array_values(array_filter($bookParts, fn ($p) => $p['id'] !== $searchFor->id));
+            @endphp
             <li class="ab-row">
                 <div class="ab-row-cover">@if($c = $book->coverUrl('sm'))<img src="{{ $c }}" alt="" loading="lazy">@endif</div>
                 <div class="ab-row-body">
                     <span class="ab-row-title">{{ $book->name }}</span>
                     <span class="ab-row-meta">{{ $book->author ?: 'Unknown author' }}@if($book->series) · {{ $book->series }}@endif</span>
+                    @if(!$isMine && $others !== [])
+                        <span class="ab-row-meta">Has {{ count($others) }} {{ Str::plural('audiobook', count($others)) }}: {{ implode(', ', array_column($others, 'title')) }}</span>
+                    @endif
                 </div>
                 <div class="ab-row-actions">
-                    @if($taken && $taken !== $searchFor->id)
-                        <span class="ab-row-meta">Has an audiobook</span>
-                    @elseif($taken === $searchFor->id)
+                    @if($isMine)
                         <span class="ab-row-meta">Matched</span>
                     @else
                         <form method="POST" action="{{ route('audiobooks.manage.match', $searchFor->id) }}">
                             @csrf
+                            @if($abReturn)<input type="hidden" name="return" value="shelf">@endif
                             <input type="hidden" name="novel_id" value="{{ $book->id }}">
-                            <button type="submit" class="btn btn-sm btn-primary">It’s this one</button>
+                            <button type="submit" class="btn btn-sm {{ $others !== [] ? 'btn-secondary' : 'btn-primary' }}">{{ $others !== [] ? 'Add as another part' : 'It’s this one' }}</button>
                         </form>
                     @endif
                 </div>
@@ -194,6 +227,7 @@
     </ul>
     <form method="POST" action="{{ route('audiobooks.manage.match', $searchFor->id) }}" class="d-flex gap-2 align-items-center">
         @csrf
+        @if($abReturn)<input type="hidden" name="return" value="shelf">@endif
         <input type="hidden" name="standalone" value="1">
         <button type="submit" class="btn btn-secondary btn-sm">Leave it standalone</button>
         <span class="ab-row-meta">It plays with its own title, author and cover.</span>
@@ -214,9 +248,19 @@
                     <div class="ab-row-body">
                         <span class="ab-row-title">{{ $a->title }}</span>
                         <span class="ab-row-meta">{{ $a->author ?? 'No author' }}{{ $a->narrator ? ' · read by ' . $a->narrator : '' }} · {{ $dur($a->duration_ms) }} · {{ ucfirst((string) $a->match_note) }}</span>
+                        @if($hint = $suggested[$a->id] ?? null)
+                            <span class="ab-row-meta" data-suggested-book="{{ $hint->id }}">Looks like part of “{{ $hint->name }}”</span>
+                        @endif
                     </div>
                     <div class="ab-row-actions">
-                        <a href="{{ route('audiobooks.manage', ['for' => $a->id]) }}#matchPanel" class="btn btn-sm btn-primary">Match to a book</a>
+                        @if($hint)
+                            <form method="POST" action="{{ route('audiobooks.manage.match', $a->id) }}">
+                                @csrf
+                                <input type="hidden" name="novel_id" value="{{ $hint->id }}">
+                                <button type="submit" class="btn btn-sm btn-primary">Add it to that book</button>
+                            </form>
+                        @endif
+                        <a href="{{ route('audiobooks.manage', ['for' => $a->id]) }}#matchPanel" class="btn btn-sm {{ $hint ? 'btn-secondary' : 'btn-primary' }}">Match to a book</a>
                         <a href="{{ route('audiobooks.show', $a->id) }}" class="btn btn-sm btn-ghost">Play</a>
                         @include('audiobooks._lookup', ['a' => $a])
                     </div>
@@ -240,12 +284,13 @@
                         <span class="ab-row-title">{{ $a->title }}</span>
                         <span class="ab-row-meta">
                             @if($a->novel)
-                                The audiobook of <a href="{{ route('novels.show', $a->novel->id) }}">{{ $a->novel->name }}</a>
+                                @php $siblings = count($parts[$a->novel->id] ?? []); @endphp
+                                {{ $siblings > 1 ? "One of {$siblings} audiobooks of" : 'The audiobook of' }} <a href="{{ route('novels.show', $a->novel->id) }}">{{ $a->novel->name }}</a>
                             @else
                                 Standalone
                             @endif
                             · {{ $dur($a->duration_ms) }} · {{ $h($a->size_bytes) }}
-                            @if($a->series) · {{ $a->series }}@if($a->series_index !== null) #{{ \App\Books\BookSeries::formatIndex((float) $a->series_index) }}@endif @endif
+                            @if($a->series) · {{ \App\Books\BookSeries::label($a->series, $a->series_index) }}@endif
                             @if($a->asin) · Audible {{ $a->asin }}@endif
                         </span>
                     </div>

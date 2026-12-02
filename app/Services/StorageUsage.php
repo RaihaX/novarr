@@ -155,8 +155,9 @@ class StorageUsage
                 $textTotal['estimated'] = $textTotal['estimated'] || $text['estimated'];
 
                 $content = $pages['bytes'] + $text['bytes'];
-                // Its audiobook is a row of its own (not in these bytes, so the
-                // medium totals never count it twice); the rankings add it.
+                // Its audiobooks are rows of their own (not in these bytes, so
+                // the medium totals never count them twice); the rankings add
+                // them (audiobook_bytes: all of the book's together).
                 $audio = $audiobooks['by_novel'][$id] ?? null;
                 $rows[] = [
                     'scope' => self::SCOPE_SERIES,
@@ -1146,6 +1147,8 @@ class StorageUsage
      * audiobook_parts' recorded sizes kept beside), its cover (the original
      * and both thumbnails on the public disk), part count, length and book.
      * One query for the parts and one for the books per 200 audiobooks.
+     * by_novel: per book, the bytes of all its audiobooks together and the
+     * id of the first (lowest id).
      *
      * @return array{rows: list<array>, by_novel: array<int, array{id: int, bytes: int}>}
      */
@@ -1225,8 +1228,11 @@ class StorageUsage
                             'duration_ms' => (int) $audiobook->duration_ms > 0 ? (int) $audiobook->duration_ms : $partsDuration,
                         ],
                     ];
+                    // A book can have several audiobooks (the parts of a
+                    // collection): their bytes add up; id is the first one's.
                     if ($novel !== null) {
-                        $byNovel[(int) $novel->id] = ['id' => (int) $audiobook->id, 'bytes' => $bytes];
+                        $byNovel[(int) $novel->id] ??= ['id' => (int) $audiobook->id, 'bytes' => 0];
+                        $byNovel[(int) $novel->id]['bytes'] += $bytes;
                     }
                 }
             });

@@ -39,6 +39,8 @@ class EpubBuilder
             'publisher' => 'Small Press',
             'contributors' => [],
             'identifiers' => [],
+            // calibre:series (#2); null: none.
+            'series' => 'Orchard Cycle',
         ], $overrides);
 
         $w = self::words(40);
@@ -92,7 +94,7 @@ class EpubBuilder
             . "<dc:language>{$o['language']}</dc:language>"
             . "<dc:description>{$o['description']}</dc:description>"
             . '<dc:date>2019-04-01</dc:date>' . ($o['publisher'] !== null ? '<dc:publisher>' . $esc($o['publisher']) . '</dc:publisher>' : '') . $subjects
-            . '<meta name="calibre:series" content="Orchard Cycle"/><meta name="calibre:series_index" content="2.0"/>'
+            . ($o['series'] !== null ? '<meta name="calibre:series" content="' . $esc($o['series']) . '"/><meta name="calibre:series_index" content="2.0"/>' : '')
             . $meta
             . '</metadata>'
             . "<manifest>{$manifest}</manifest>"

@@ -211,4 +211,47 @@ class BookSeriesNoteRequestsTest extends TestCase
             ->assertSee('Upload the ePub')
             ->assertDontSee('Already in the library');
     }
+
+    /** The owner's list names the library's book on such a request, and approve {novel_id} closes it as ready at once. */
+    public function test_the_owners_list_names_the_library_book_and_closes_the_request_with_it(): void
+    {
+        $book = $this->libraryBook();
+        $reader = User::where('id', '!=', $this->owner()->id)->firstOrFail();
+        $have = NovelRequest::create([
+            'user_id' => $reader->id, 'medium' => Novel::MEDIUM_BOOK, 'title' => self::TITLE,
+            'normalized_title' => \App\Services\Discover::normalizeName(self::TITLE), 'author' => 'Megan Whalen Turner',
+            'status' => NovelRequest::STATUS_PENDING, 'candidates' => [],
+        ]);
+        // The same title by someone else, and a book the library does not have: neither names a library book.
+        $other = NovelRequest::create([
+            'user_id' => $reader->id, 'medium' => Novel::MEDIUM_BOOK, 'title' => 'Return of the Thief',
+            'normalized_title' => 'return of the thief', 'author' => 'Stephen King',
+            'status' => NovelRequest::STATUS_PENDING, 'candidates' => [],
+        ]);
+        $missing = NovelRequest::create([
+            'user_id' => $reader->id, 'medium' => Novel::MEDIUM_BOOK, 'title' => 'Thick as Thieves',
+            'normalized_title' => 'thick as thieves', 'author' => 'Megan Whalen Turner',
+            'status' => NovelRequest::STATUS_PENDING, 'candidates' => [],
+        ]);
+
+        $ownerToken = $this->tokenFor($this->owner());
+        $list = collect($this->asToken($ownerToken)->getJson('/api/v1/requests?scope=all&status=pending')->assertOk()->json('requests'))->keyBy('id');
+        $this->assertSame($book->id, $list[$have->id]['library_novel_id']);
+        $this->assertNull($list[$other->id]['library_novel_id']);
+        $this->assertNull($list[$missing->id]['library_novel_id']);
+        $this->assertSame('library_novel_id', array_key_last($list[$have->id]), 'added last: older clients ignore it');
+
+        // The reader's own view never carries it.
+        $mine = collect($this->asToken($this->readerToken)->getJson('/api/v1/requests')->assertOk()->json('requests'))->keyBy('id');
+        $this->assertNull($mine[$have->id]['library_novel_id']);
+
+        $response = $this->asToken($ownerToken)->postJson("/api/v1/requests/{$have->id}/approve", ['novel_id' => $book->id])
+            ->assertOk()->assertJsonPath('novel_id', $book->id)->assertJsonPath('created', false);
+        $this->assertSame('available', $response->json('request.status'), 'a book is there to read at once');
+        $this->assertNull($response->json('request.library_novel_id'), 'decided: nothing left to offer');
+        $have->refresh();
+        $this->assertSame(NovelRequest::STATUS_APPROVED, $have->status);
+        $this->assertNotNull($have->available_at);
+        $this->assertSame(1, Novel::count(), 'no second copy');
+    }
 }

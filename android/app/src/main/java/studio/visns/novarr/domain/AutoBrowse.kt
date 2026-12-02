@@ -2,6 +2,7 @@ package studio.visns.novarr.domain
 
 import java.text.Normalizer
 import java.util.Locale
+import studio.visns.novarr.api.AudiobookRef
 import studio.visns.novarr.api.AudiobookSummary
 import studio.visns.novarr.api.NovelSummary
 import studio.visns.novarr.api.ReadingList
@@ -225,23 +226,33 @@ object AutoBrowse {
 
     /**
      * The audiobooks of a list of series, in the list's order: each series
-     * with an audiobook ([NovelSummary.audiobook]) becomes a Book, preferring
-     * what [known] (by audiobook id) says about it (narrator, progress), else
-     * the series' own title, author and cover. Series without one are skipped.
+     * with an audiobook ([NovelSummary.audiobookParts]) becomes a Book,
+     * preferring what [known] (by audiobook id) says about it (narrator,
+     * progress), else the series' own title, author and cover. A book with
+     * several audiobooks gives one Book per audiobook, in listening order,
+     * each titled with its own title ("<series> · Part N" without one) and
+     * the series' name as its series. Series without one are skipped.
      */
     fun booksFor(novelIds: List<Int>, novels: Map<Int, NovelSummary>, known: Map<Int, Book>): List<Book> =
-        novelIds.mapNotNull { novelId ->
-            val novel = novels[novelId] ?: return@mapNotNull null
-            val ref = novel.audiobook ?: return@mapNotNull null
-            known[ref.id] ?: Book(
-                audiobookId = ref.id,
-                title = novel.name,
-                author = novel.authorOrNull,
-                coverUrl = novel.coverUrl,
-                durationMs = ref.durationMs,
-                novelId = novel.id,
-            )
+        novelIds.flatMap { novelId ->
+            val novel = novels[novelId] ?: return@flatMap emptyList()
+            val parts = novel.audiobookParts
+            parts.mapIndexed { position, ref ->
+                known[ref.id] ?: Book(
+                    audiobookId = ref.id,
+                    title = if (parts.size > 1) partTitle(novel, ref, position) else novel.name,
+                    author = novel.authorOrNull,
+                    coverUrl = novel.coverUrl,
+                    durationMs = ref.durationMs,
+                    novelId = novel.id,
+                    series = if (parts.size > 1) novel.name else null,
+                )
+            }
         }.distinctBy { it.audiobookId }
+
+    /** One of a book's several audiobooks: its own title, else "<book> · Part N". */
+    private fun partTitle(novel: NovelSummary, ref: AudiobookRef, position: Int): String =
+        ref.title?.trim()?.takeIf { it.isNotEmpty() } ?: "${novel.name} · Part ${position + 1}"
 
     /** The reader's own lists (not the built-ins) with their audiobooks, by name. */
     fun shelves(lists: List<ReadingList>, novels: Map<Int, NovelSummary>, known: Map<Int, Book>): List<Shelf> =

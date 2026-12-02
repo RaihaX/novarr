@@ -23,7 +23,10 @@ use Illuminate\Http\Request;
  *                         player.js); it saves through /api/v1/audiobooks…
  *   /audiobooks/manage    the owner: the inbox (waiting, failed + Retry),
  *                         the unmatched ones with a book search to match
- *                         them (or leave them standalone), "Scan now", totals,
+ *                         them (or leave them standalone; a book that has
+ *                         audiobooks takes another as a part of it), the
+ *                         collections they are probably a part of
+ *                         (AudiobookMatcher::suggestions()), "Scan now", totals,
  *                         the audiobook requests waiting to arrive, and
  *                         (?request=) the download search for one of them
  */
@@ -35,34 +38,57 @@ class AudiobookController extends Controller
     {
     }
 
-    public function index(Request $request)
+    /**
+     * The shelf (App\Audiobooks\AudiobookShelf): ?q= search, ?filter= chip,
+     * ?sort= and ?view=grid|table (both remembered in the session when
+     * given explicitly), ?page=.
+     */
+    public function index(Request $request, \App\Audiobooks\AudiobookShelf $shelf)
     {
         $userId = app(CurrentReader::class)->id();
-        $q = trim((string) $request->query('q', ''));
+        $owner = \Illuminate\Support\Facades\Gate::allows('admin');
         $page = max(1, (int) $request->query('page', 1));
+        // A query parameter as a string (an array in the URL reads as none).
+        $param = fn(string $key) => is_string($v = $request->query($key)) ? $v : '';
 
-        $rows = Audiobook::query()
-            ->when($q !== '', function ($query) use ($q) {
-                $like = '%' . str_replace(['%', '_'], ['\%', '\_'], $q) . '%';
-                $query->where(fn($w) => $w->where('title', 'like', $like)->orWhere('author', 'like', $like)
-                    ->orWhere('narrator', 'like', $like)
-                    ->orWhereHas('novel', fn($n) => $n->where('name', 'like', $like)->orWhere('author', 'like', $like)));
-            })
-            ->orderBy('title')->orderBy('id')
-            ->offset(($page - 1) * self::SHELF_PAGE)
-            ->limit(self::SHELF_PAGE + 1)
-            ->get();
-        $items = AudiobookPresenter::load($rows->take(self::SHELF_PAGE));
-        $progress = $this->progress->forMany($userId, $items->pluck('id')->map(fn($id) => (int) $id)->all());
+        // Sort and view: an explicit query wins and is remembered, else the remembered one.
+        $sort = $param('sort');
+        if (!array_key_exists($sort, \App\Audiobooks\AudiobookShelf::SORTS)) {
+            $sort = (string) session('audiobooks_sort', \App\Audiobooks\AudiobookShelf::DEFAULT_SORT);
+            $sort = array_key_exists($sort, \App\Audiobooks\AudiobookShelf::SORTS) ? $sort : \App\Audiobooks\AudiobookShelf::DEFAULT_SORT;
+        }
+        session(['audiobooks_sort' => $sort]);
+        $view = $param('view');
+        if (!in_array($view, ['grid', 'table'], true)) {
+            $view = session('audiobooks_view') === 'table' ? 'table' : 'grid';
+        }
+        session(['audiobooks_view' => $view]);
+
+        $listed = $shelf->list($userId, [
+            'q' => $param('q'),
+            'filter' => $param('filter'),
+            'sort' => $sort,
+        ], $owner);
+        $paged = \App\Audiobooks\AudiobookShelf::page($listed, $page, self::SHELF_PAGE);
+        $plain = $listed['q'] === '' && $listed['filter'] === 'all';
 
         return view('audiobooks.index', [
-            'audiobooks' => $items,
-            'progress' => $progress,
-            'continue' => $q === '' && $page === 1 ? ApiAudiobooks::continueShelf($this->progress, $userId) : [],
-            'q' => $q,
+            'audiobooks' => $paged['audiobooks'],
+            'progress' => $listed['progress'],
+            'continue' => $plain && $page === 1 ? ApiAudiobooks::continueShelf($this->progress, $userId) : [],
+            'q' => $listed['q'],
+            'filter' => $listed['filter'],
+            'sort' => $listed['sort'],
+            'view' => $view,
+            'counts' => $listed['counts'],
             'page' => $page,
-            'has_more' => $rows->count() > self::SHELF_PAGE,
-            'total' => Audiobook::count(),
+            'has_more' => $paged['has_more'],
+            'shown' => $paged['total'],
+            'total' => $listed['library'],
+            'nobook' => $listed['nobook'],
+            'unmatched' => $listed['unmatched'],
+            'parts' => AudiobookLibrary::novelParts(),
+            'isOwner' => $owner,
         ]);
     }
 
@@ -71,14 +97,19 @@ class AudiobookController extends Controller
         $audiobook = ApiAudiobooks::find($id);
         $userId = app(CurrentReader::class)->id();
         $detail = AudiobookPresenter::detail($audiobook, $this->progress->get($userId, $id), ApiAudiobooks::bookmarks($userId, $id));
+        // The book it is an audiobook of (a deleted book reads as none), and how many it has.
+        $book = $detail['novel_id'] !== null ? $audiobook->novel : null;
 
         return view('audiobooks.show', [
             'audiobook' => $audiobook,
             'detail' => $detail,
+            'book' => $book,
+            'bookParts' => $book !== null ? count(AudiobookLibrary::novelParts()[(int) $book->id] ?? []) : 0,
+            'seriesLabel' => \App\Books\BookSeries::label($audiobook->series, $audiobook->series_index),
         ]);
     }
 
-    public function manage(Request $request, AudiobookInbox $inbox)
+    public function manage(Request $request, AudiobookInbox $inbox, AudiobookMatcher $matcher)
     {
         $status = $inbox->status();
         $q = trim((string) $request->query('q', ''));
@@ -93,7 +124,18 @@ class AudiobookController extends Controller
             $q = AudiobookMatcher::cleanTitle((string) $searchFor->title);
         }
         $results = $searchFor !== null ? AudiobookMatcher::searchBooks($q) : collect();
-        $linked = $results->isEmpty() ? [] : Audiobook::whereIn('novel_id', $results->pluck('id'))->pluck('id', 'novel_id')->all();
+        // Each book's audiobooks in listening order (the cached map: no query per row).
+        $parts = AudiobookLibrary::novelParts();
+
+        // The collections each unmatched one is probably a part of (the first
+        // for the list), and all of them for the one being matched.
+        $suggested = [];
+        foreach ($unmatched as $a) {
+            if (trim((string) $a->series) !== '' && ($first = $matcher->suggestions($a, 1)->first()) !== null) {
+                $suggested[(int) $a->id] = $first;
+            }
+        }
+        $searchSuggestions = $searchFor !== null ? $matcher->suggestions($searchFor) : collect();
 
         // Audiobook requests waiting to arrive; ?request= points the download search at one.
         $waiting = \App\NovelRequest::where('medium', \App\NovelRequest::MEDIUM_AUDIOBOOK)->where('status', \App\NovelRequest::STATUS_PENDING)->orderBy('id')->limit(50)->get();
@@ -108,7 +150,9 @@ class AudiobookController extends Controller
             'searchFor' => $searchFor,
             'q' => $q,
             'results' => $results,
-            'linked' => $linked,
+            'parts' => $parts,
+            'suggested' => $suggested,
+            'searchSuggestions' => $searchSuggestions,
             'totals' => [
                 'count' => Audiobook::count(),
                 'matched' => Audiobook::whereNotNull('novel_id')->count(),
@@ -142,8 +186,10 @@ class AudiobookController extends Controller
 
     /**
      * "Look up on Audible": fill what the files leave out (AudiobookEnricher);
-     * cover=1 takes Audible's cover even when it has one. An unmatched one
-     * Audible finds is matched again with Audible's title and author too.
+     * cover=1 takes Audible's cover even when it has one. Then it is named
+     * the library's way (AudiobookNaming; the flash says when renamed). An
+     * unmatched one Audible finds is matched again with Audible's title and
+     * author too.
      */
     public function lookup(Request $request, AudiobookEnricher $enricher, AudiobookMatcher $matcher, int $id)
     {
@@ -153,16 +199,22 @@ class AudiobookController extends Controller
             return redirect()->route('audiobooks.manage')->with('error', 'No audiobook catalogue is switched on (NOVARR_AUDIOBOOK_SOURCES).');
         }
         $result = $enricher->enrich($audiobook, ['cover' => !empty($data['cover'])]);
+        // Then named the library's way, with the series Audible may have given (AudiobookNaming).
+        $before = (string) $audiobook->title;
+        $renamed = in_array('title', app(\App\Audiobooks\AudiobookNaming::class)->apply($audiobook), true);
         \App\Console\Commands\EnrichAudiobooksCommand::rematch($matcher, $audiobook, $result);
 
         if (!$result['asked']) {
             $message = ['error', 'Audible could not be reached. Try again later.'];
         } elseif (!$result['matched']) {
-            $message = ['error', "“{$audiobook->title}” was not found on Audible (title, author and length compared)."
+            $message = ['error', "“{$before}” was not found on Audible (title, author and length compared)."
                 . (in_array('cover', $result['changed'], true) ? ' It has a cover from Apple Books now.' : '')];
         } else {
-            $message = ['success', "“{$audiobook->title}” is {$result['asin']} on Audible: "
+            $message = ['success', "“{$before}” is {$result['asin']} on Audible: "
                 . ($result['changed'] === [] ? 'nothing was missing.' : implode(', ', array_diff($result['changed'], ['asin'])) . ' filled in.')];
+        }
+        if ($renamed) {
+            $message[1] = rtrim($message[1], '.') . "; renamed to “{$audiobook->title}”.";
         }
 
         return redirect()->route('audiobooks.manage')->with(...$message);
@@ -174,19 +226,33 @@ class AudiobookController extends Controller
         $data = $request->validate([
             'novel_id' => 'nullable|integer|min:1',
             'standalone' => 'sometimes|boolean',
+            'return' => 'nullable|string|max:20',
         ]);
+        // return=shelf: opened from the shelf (/audiobooks), so go back there.
+        $toShelf = ($data['return'] ?? null) === 'shelf';
+        $back = fn() => $toShelf
+            ? redirect()->to(route('audiobooks.manage', ['for' => $id, 'return' => 'shelf']) . '#matchPanel')
+            : redirect()->route('audiobooks.manage', ['for' => $id]);
         $novelId = !empty($data['standalone']) ? null : (isset($data['novel_id']) ? (int) $data['novel_id'] : null);
         if ($novelId === null && empty($data['standalone'])) {
-            return redirect()->route('audiobooks.manage', ['for' => $id])->with('error', 'Choose a book, or leave it standalone.');
+            return $back()->with('error', 'Choose a book, or leave it standalone.');
         }
 
         if (($error = $matcher->match($audiobook, $novelId)) !== null) {
-            return redirect()->route('audiobooks.manage', ['for' => $id])->with('error', $error);
+            return $back()->with('error', $error);
         }
         $audiobook->refresh()->load('novel');
+        $count = $novelId === null ? 0 : count(AudiobookLibrary::novelParts()[$novelId] ?? []);
 
-        return redirect()->route('audiobooks.manage')->with('success', $novelId === null
-            ? "“{$audiobook->title}” is a standalone audiobook."
-            : "“{$audiobook->title}” is now the audiobook of “{$audiobook->novel?->name}”.");
+        // Back to the shelf: its "No book" chip while any audiobook still has no book.
+        $done = $toShelf
+            ? redirect()->route('audiobooks.index', Audiobook::whereNull('novel_id')->exists() ? ['filter' => 'nobook'] : [])
+            : redirect()->route('audiobooks.manage');
+
+        return $done->with('success', match (true) {
+            $novelId === null => "“{$audiobook->title}” is a standalone audiobook.",
+            $count > 1 => "“{$audiobook->title}” is now one of the {$count} audiobooks of “{$audiobook->novel?->name}”.",
+            default => "“{$audiobook->title}” is now the audiobook of “{$audiobook->novel?->name}”.",
+        });
     }
 }

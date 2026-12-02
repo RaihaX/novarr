@@ -16,8 +16,9 @@ use Illuminate\Support\Facades\Storage;
  * (novarr.audiobooks.sources):
  *
  *   audible  the Audible catalogue search (App\Audiobooks\Audible) by title
- *            and author, the files' length within ±3 % of Audible's runtime
- *            when both are known; then Audnexus' record and chapters for
+ *            and author (then by original_title, the files' own title,
+ *            when the library renamed it), the files' length within ±3 %
+ *            of Audible's runtime when both are known; then Audnexus' record and chapters for
  *            that ASIN. Fills, never overwriting what the files said:
  *              asin, series + number (when it has none), narrator (when
  *              missing), description (when missing), year (when missing);
@@ -125,8 +126,10 @@ class AudiobookEnricher
     }
 
     /**
-     * The Audible product: by the stored ASIN, else the search. [product
-     * or null, whether Audible answered].
+     * The Audible product: by the stored ASIN, else the search by $title,
+     * then (nothing found) once more by the audiobook's original_title, the
+     * files' title before the library renamed it. [product or null,
+     * whether Audible answered].
      *
      * @return array{0: ?array, 1: bool}
      */
@@ -139,13 +142,16 @@ class AudiobookEnricher
         }
 
         $duration = (int) $audiobook->duration_ms > 0 ? (int) $audiobook->duration_ms : null;
-        $products = $this->audible->search(AudiobookMatcher::cleanTitle($title), $author);
-        if ($products === null) {
+        [$product, $asked] = $this->search($title, $author, $duration);
+        if (!$asked) {
             return [null, false];
         }
-        $product = Audible::best($products, AudiobookMatcher::cleanTitle($title), $author, $duration);
-        if ($product === null && $author !== null && trim($author) !== '') {
-            $product = Audible::best($this->audible->search(AudiobookMatcher::cleanTitle($title)) ?? [], AudiobookMatcher::cleanTitle($title), $author, $duration);
+        // Renamed the library's way (AudiobookNaming): Audible may only know
+        // the long form the files had ("Evershore: Skyward Flight: Novella 3").
+        $original = trim((string) $audiobook->original_title);
+        if ($product === null && $original !== ''
+            && AudiobookMatcher::cleanTitle($original) !== AudiobookMatcher::cleanTitle($title)) {
+            [$product] = $this->search($original, $author, $duration);
         }
         if ($product === null) {
             return [null, true];
@@ -159,6 +165,28 @@ class AudiobookEnricher
                     $product[$field] = $value;
                 }
             }
+        }
+
+        return [$product, true];
+    }
+
+    /**
+     * Audible's best product for this title (and author: searched with it,
+     * then without it), by Audible::best()'s rules. [product or null,
+     * whether Audible answered the first search].
+     *
+     * @return array{0: ?array, 1: bool}
+     */
+    private function search(string $title, ?string $author, ?int $duration): array
+    {
+        $clean = AudiobookMatcher::cleanTitle($title);
+        $products = $this->audible->search($clean, $author);
+        if ($products === null) {
+            return [null, false];
+        }
+        $product = Audible::best($products, $clean, $author, $duration);
+        if ($product === null && $author !== null && trim($author) !== '') {
+            $product = Audible::best($this->audible->search($clean) ?? [], $clean, $author, $duration);
         }
 
         return [$product, true];

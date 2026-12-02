@@ -16,8 +16,11 @@ use App\Support\SignedUrls;
  *   Detail   Summary + {description, year, size_bytes, parts, chapters, bookmarks, series, series_index, asin}
  *   progress null | {position_ms, finished, updated_at}
  *
- * title / author / cover are the matched book's when it has one (the
- * audiobook's own tags otherwise). A part's url is absolute, on the
+ * author / cover are the matched book's when it has one (the audiobook's
+ * own tags otherwise); title is the book's name when this is the book's
+ * only audiobook, its own when the book has several (the parts of a
+ * collection: App\Audiobook::displayTitle()). novel_id is the book either
+ * way. A part's url is absolute, on the
  * request's origin, and signed for the reader for a day
  * (SignedUrls::temporaryRoute()), so <audio> and ExoPlayer stream it
  * without headers; the bearer header works on it too.

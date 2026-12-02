@@ -3,7 +3,10 @@
 {{--
     Reader requests (RequestsPageController). The page is a frame: every list
     and action goes through the JSON API (/api/v1/requests…) from
-    resources/js/requests.js, with the session cookie. Three areas:
+    resources/js/requests.js, with the session cookie. Three tabs under the
+    page head (Find / My requests / To review: an ARIA tablist; the server
+    paints $initialTab, requests.js switches and keeps ?tab= in the URL),
+    holding three areas:
       A. find something to request (a search across every source of a medium;
          the picker starts on Books, or the reader's last choice), and under
          it the Discover shelf of that medium (popular / new / … lists,
@@ -11,7 +14,9 @@
       B. my requests (compact rows, filtered by state, ten at a time)
       C. requests to review — only when the list call answers can_decide
          (the admin, at home); the admin on the public address gets an
-         explanation instead.
+         explanation instead. Its tab is hidden until then.
+    A heading that only repeats its tab's label is visually hidden (kept
+    for screen readers).
 --}}
 
 @section('title', 'Requests')
@@ -19,7 +24,8 @@
 @section('content')
 <div class="requests-page" data-requests-page
      data-source-counts='@json($sourceCounts)'
-     data-owner-away="{{ $ownerAway ? '1' : '0' }}">
+     data-owner-away="{{ $ownerAway ? '1' : '0' }}"
+     data-initial-tab="{{ $initialTab }}">
 
 <div class="page-head">
     <div class="page-head-titles">
@@ -32,31 +38,28 @@
     </div>
 </div>
 
-{{-- C. Requests to review (the admin at home): first, so deciding needs no scrolling. --}}
-@if($ownerAway)
-<section class="req-section" aria-labelledby="reqAwayTitle" id="reqAway">
-    <div class="req-section-head">
-        <h2 class="req-section-title" id="reqAwayTitle">Requests to review</h2>
+{{-- The tabs. The badges are filled by requests.js (My requests: in progress;
+     To review: waiting), and their number is put in the tab's aria-label in words. --}}
+@php
+    $reqTabs = [
+        'find' => ['label' => 'Find', 'shown' => true],
+        'mine' => ['label' => 'My requests', 'shown' => true],
+        // Shown by requests.js once the list call answers can_decide.
+        'review' => ['label' => 'To review', 'shown' => $ownerAway],
+    ];
+@endphp
+{{-- The bar scrolls sideways on a narrow screen (the tablist never wraps). --}}
+<div class="req-tabs-bar">
+    <div class="btn-group segmented req-tabs" role="tablist" aria-label="Requests" id="reqTabs">
+        @foreach($reqTabs as $key => $t)
+            <button type="button" role="tab" class="btn btn-secondary{{ $initialTab === $key ? ' active' : '' }}" id="reqTab-{{ $key }}" data-req-tab="{{ $key }}"
+                    aria-controls="reqPanel-{{ $key }}" aria-selected="{{ $initialTab === $key ? 'true' : 'false' }}" tabindex="{{ $initialTab === $key ? '0' : '-1' }}"@unless($t['shown']) hidden @endunless>{{ $t['label'] }}@if($key !== 'find') <span class="req-tab-badge" data-req-tab-badge="{{ $key }}" aria-hidden="true" hidden></span>@endif</button>
+        @endforeach
     </div>
-    <div class="alert alert-secondary req-away" role="note">
-        Approving and declining requests is only available on your home network (or over Tailscale), like every admin feature. Open Novarr there to review them.
-    </div>
-</section>
-@endif
-<section class="req-section" aria-labelledby="reqReviewTitle" id="reqReview" hidden>
-    <div class="req-section-head">
-        <h2 class="req-section-title" id="reqReviewTitle">Requests to review</h2>
-        <div class="btn-group segmented" role="group" aria-label="Show" id="reqReviewTabs">
-            <button type="button" class="btn btn-secondary active" data-review-tab="pending" aria-pressed="true">To review <span class="req-tab-count" id="reqReviewCount"></span></button>
-            <button type="button" class="btn btn-secondary" data-review-tab="decided" aria-pressed="false">Decided</button>
-        </div>
-    </div>
-    <p id="reqReviewStatus" class="library-status req-status" role="status" aria-live="polite"></p>
-    <ul id="reqReviewList" class="req-list" role="list" aria-labelledby="reqReviewTitle"></ul>
-    <div class="req-more" hidden id="reqReviewMoreWrap">
-        <button type="button" class="btn btn-secondary" id="reqReviewMore">Show more</button>
-    </div>
-</section>
+</div>
+
+{{-- Find: A and A2. --}}
+<div class="req-panel" role="tabpanel" id="reqPanel-find" aria-labelledby="reqTab-find" tabindex="0" data-req-panel="find"@if($initialTab !== 'find') hidden @endif>
 
 {{-- A. Find something to request --}}
 <section class="req-section" aria-labelledby="reqFindTitle">
@@ -118,10 +121,15 @@
     <ul id="reqRail" class="req-rail" role="list" aria-label="Books to request"></ul>
 </section>
 
+</div>
+
+{{-- My requests: B. --}}
+<div class="req-panel" role="tabpanel" id="reqPanel-mine" aria-labelledby="reqTab-mine" tabindex="0" data-req-panel="mine"@if($initialTab !== 'mine') hidden @endif>
+
 {{-- B. My requests --}}
 <section class="req-section" aria-labelledby="reqMineTitle">
     <div class="req-section-head">
-        <h2 class="req-section-title" id="reqMineTitle">My requests</h2>
+        <h2 class="req-section-title visually-hidden" id="reqMineTitle">My requests</h2>
         <span class="req-section-note" id="reqPendingUsed" aria-live="polite"></span>
     </div>
     {{-- By state, with counts (built by requests.js once the list is loaded). --}}
@@ -171,6 +179,39 @@
         <button type="button" class="btn btn-ghost" id="reqMineOlder" hidden>Show older</button>
     </div>
 </section>
+
+</div>
+
+{{-- To review: C, or the explanation for the owner on the public address. --}}
+<div class="req-panel" role="tabpanel" id="reqPanel-review" aria-labelledby="reqTab-review" tabindex="0" data-req-panel="review"@if($initialTab !== 'review') hidden @endif>
+
+{{-- C. Requests to review (the admin at home). --}}
+@if($ownerAway)
+<section class="req-section" aria-labelledby="reqAwayTitle" id="reqAway">
+    <div class="req-section-head">
+        <h2 class="req-section-title visually-hidden" id="reqAwayTitle">Requests to review</h2>
+    </div>
+    <div class="alert alert-secondary req-away" role="note">
+        Approving and declining requests is only available on your home network (or over Tailscale), like every admin feature. Open Novarr there to review them.
+    </div>
+</section>
+@endif
+<section class="req-section" aria-labelledby="reqReviewTitle" id="reqReview" hidden>
+    <div class="req-section-head">
+        <h2 class="req-section-title visually-hidden" id="reqReviewTitle">Requests to review</h2>
+        <div class="btn-group segmented" role="group" aria-label="Show" id="reqReviewTabs">
+            <button type="button" class="btn btn-secondary active" data-review-tab="pending" aria-pressed="true">To review <span class="req-tab-count" id="reqReviewCount"></span></button>
+            <button type="button" class="btn btn-secondary" data-review-tab="decided" aria-pressed="false">Decided</button>
+        </div>
+    </div>
+    <p id="reqReviewStatus" class="library-status req-status" role="status" aria-live="polite"></p>
+    <ul id="reqReviewList" class="req-list" role="list" aria-labelledby="reqReviewTitle"></ul>
+    <div class="req-more" hidden id="reqReviewMoreWrap">
+        <button type="button" class="btn btn-secondary" id="reqReviewMore">Show more</button>
+    </div>
+</section>
+
+</div>
 
 {{-- ---- Templates (cloned and filled by resources/js/requests.js) ---- --}}
 

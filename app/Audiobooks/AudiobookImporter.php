@@ -30,7 +30,11 @@ use Illuminate\Support\Facades\Storage;
  *     cover, Audible's chapter names when the files have only
  *     placeholders) from Audible / Apple Books (App\Audiobooks\AudiobookEnricher;
  *     off unless novarr.audiobooks.sources names them, failures skipped);
- *  6. the match to a book (App\Audiobooks\AudiobookMatcher::autoMatch()),
+ *     then the title named the library's way (App\Audiobooks\AudiobookNaming:
+ *     "Evershore: Skyward Flight: Novella 3" becomes "Evershore", series
+ *     "Skyward Flight" #3, the files' title kept in original_title);
+ *  6. the match to a book (App\Audiobooks\AudiobookMatcher::autoMatch(),
+ *     which still tries the files' raw title),
  *     or the book a grabbed download was for (AudiobookMatcher::expected()).
  *
  * Chapters: the embedded ones (each part's, shifted to whole-book
@@ -45,7 +49,7 @@ class AudiobookImporter
     /** Bytes of each part read for the fingerprint. */
     public const FINGERPRINT_BYTES = 1048576;
 
-    public function __construct(private AudioProbe $probe, private AudiobookMatcher $matcher, private CoverThumbnails $thumbnails, private AudiobookEnricher $enricher)
+    public function __construct(private AudioProbe $probe, private AudiobookMatcher $matcher, private CoverThumbnails $thumbnails, private AudiobookEnricher $enricher, private AudiobookNaming $naming)
     {
     }
 
@@ -208,6 +212,14 @@ class AudiobookImporter
             }
         } catch (\Throwable $e) {
             Log::warning("Audiobooks: looking up #{$audiobook->id} failed: " . $e->getMessage());
+        }
+
+        // 5b. Named the library's way ("Evershore", series "Skyward Flight" #3),
+        // with Audible's series known; the hints above keep the raw title for matching.
+        try {
+            $this->naming->apply($audiobook);
+        } catch (\Throwable $e) {
+            Log::warning("Audiobooks: naming #{$audiobook->id} failed: " . $e->getMessage());
         }
 
         // 6. Its book: the one it was grabbed for, else the confident match.

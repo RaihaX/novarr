@@ -68,6 +68,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -83,6 +85,7 @@ import studio.visns.novarr.api.BulkReadRequest
 import studio.visns.novarr.api.ChapterListItem
 import studio.visns.novarr.api.NovelDetail
 import studio.visns.novarr.api.NovelSummary
+import studio.visns.novarr.domain.AudiobookParts
 import studio.visns.novarr.domain.ReadingLists
 import studio.visns.novarr.domain.Requests
 import studio.visns.novarr.domain.SendToKindle
@@ -269,9 +272,34 @@ fun NovelScreen(nav: NavController, novelId: Int) {
                                 NovelHeader(summary, model.detail, wide)
                                 ProgressBlock(summary)
                                 PrimaryButton(summary, model.resumeChapterId, model.hasStarted) { id -> open(id) }
-                                // The book has an audiobook (and the server still offers them).
-                                val audiobook = summary.audiobook
-                                if (audiobooksOffered && audiobook != null) {
+                                // The book has an audiobook (and the server still offers them):
+                                // one Listen button, or a button per audiobook when it has several.
+                                val parts = summary.audiobookParts
+                                val audiobook = parts.firstOrNull()
+                                if (audiobooksOffered && parts.size > 1) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            AudiobookParts.heading(parts.size),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            modifier = Modifier.semantics { heading() },
+                                        )
+                                        parts.forEachIndexed { position, part ->
+                                            val spoken = AudiobookParts.spokenLabel(part, position)
+                                            OutlinedButton(
+                                                onClick = { nav.navigate(PlayerRoute(part.id)) },
+                                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                            ) {
+                                                Icon(Icons.Outlined.Headphones, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
+                                                // The button reads as "Listen to Sunreach, 6 hours" rather than "Sunreach · 6 h".
+                                                Text(
+                                                    AudiobookParts.buttonLabel(part, position),
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    modifier = Modifier.clearAndSetSemantics { contentDescription = spoken },
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else if (audiobooksOffered && audiobook != null) {
                                     OutlinedButton(
                                         onClick = { nav.navigate(PlayerRoute(audiobook.id)) },
                                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),

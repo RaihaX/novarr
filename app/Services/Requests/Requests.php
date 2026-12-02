@@ -558,9 +558,9 @@ class Requests
      *
      * @return ?array{id: int, by: string}
      */
-    private function libraryMatch(array $fields, string $medium): ?array
+    private function libraryMatch(array $fields, string $medium, ?array $library = null): ?array
     {
-        $library = $this->discover->libraryIndex();
+        $library ??= $this->discover->libraryIndex();
         $author = isset($fields['author']) && trim((string) $fields['author']) !== '' ? (string) $fields['author'] : null;
         foreach ((array) ($fields['candidates'] ?? []) as $candidate) {
             $match = $this->discover->libraryMatch(['name' => $candidate['title'], 'url' => $candidate['url'], 'author' => $author], $library, $medium);
@@ -585,9 +585,49 @@ class Requests
     }
 
     /**
+     * The library's book each of these requests already names: only for a
+     * pending book asked for by title (NovelRequest::isWantedBook(): no ePub
+     * yet), matched as a new request is (libraryMatch(): the same title, a
+     * trailing series note apart) and only when the authors do not
+     * contradict (App\Books\AuthorNames::compatible()), since a title alone
+     * can be two books. One library query for the whole page; none when no
+     * request qualifies. The owner's request list and a request's own page
+     * say "Already in the library" from it.
+     *
+     * @param  iterable<NovelRequest>  $requests
+     * @return array<int, int>  request id => novel id
+     */
+    public function libraryBooksFor(iterable $requests): array
+    {
+        $wanted = [];
+        foreach ($requests as $request) {
+            if ($request->isPending() && $request->isWantedBook()) {
+                $wanted[] = $request;
+            }
+        }
+        if ($wanted === []) {
+            return [];
+        }
+
+        $library = $this->discover->libraryIndex();
+        $found = [];
+        foreach ($wanted as $request) {
+            $match = $this->libraryMatch(['title' => (string) $request->title, 'author' => $request->author, 'candidates' => $request->candidateList()], Novel::MEDIUM_BOOK, $library);
+            $book = $match !== null ? ($library['books'][(int) $match['id']] ?? null) : null;
+            if ($book !== null && \App\Books\AuthorNames::compatible($request->author, $book['author'])) {
+                $found[(int) $request->id] = (int) $match['id'];
+            }
+        }
+
+        return $found;
+    }
+
+    /**
      * Every audiobook of the library (not removed) by normalised title
-     * (Discover::normalizeName()): its own title and, when it is matched,
-     * its book's name; every audiobook of a title, the oldest first, each
+     * (Discover::normalizeName()): its own title, its original_title (the
+     * files' long form before the library's naming: a request for
+     * "Evershore: Skyward Flight: Novella 3" still finds "Evershore") and,
+     * when it is matched, its book's name; every audiobook of a title, the oldest first, each
      * with its author (its book's, else its own: audiobookAuthor(), what
      * audiobookFor() compares). One statement.
      *
@@ -599,10 +639,11 @@ class Requests
         $rows = Audiobook::query()
             ->leftJoin('novels', 'novels.id', '=', 'audiobooks.novel_id')
             ->orderBy('audiobooks.id')
-            ->get(['audiobooks.id', 'audiobooks.title', 'audiobooks.author', 'novels.name as novel_name', 'novels.author as novel_author']);
+            ->get(['audiobooks.id', 'audiobooks.title', 'audiobooks.original_title', 'audiobooks.author', 'novels.name as novel_name', 'novels.author as novel_author']);
         foreach ($rows as $row) {
             $entry = ['id' => (int) $row->id, 'author' => static::audiobookAuthor($row->author, $row->novel_author)];
-            foreach (array_unique([Discover::normalizeName((string) $row->title), Discover::normalizeName((string) $row->novel_name)]) as $key) {
+            $keys = [Discover::normalizeName((string) $row->title), Discover::normalizeName((string) $row->original_title), Discover::normalizeName((string) $row->novel_name)];
+            foreach (array_unique($keys) as $key) {
                 if ($key !== '') {
                     $index[$key][] = $entry;
                 }
@@ -851,7 +892,14 @@ class Requests
                 throw new RequestRefused(422, 'That series is not in the library.', 'unknown_novel');
             }
 
-            return ['request' => $this->markApproved($request, $admin, $novel), 'novel' => $novel, 'created' => false];
+            $request = $this->markApproved($request, $admin, $novel);
+            if ($request->isUpload() && $novel->isBook()) {
+                // A book is complete the moment it is there: its readers are told now.
+                $this->markAvailableNow($request);
+                $request = $request->refresh();
+            }
+
+            return ['request' => $request, 'novel' => $novel, 'created' => false];
         }
 
         if (isset($data['url'])) {
@@ -1100,7 +1148,7 @@ class Requests
      * approve with audiobook_id): every PENDING audiobook request it answers
      * is approved and available in one step — the one $requestId names (its
      * grab's, the owner's choice), those of the same normalised title as
-     * the audiobook's own or its book's name whose author does not
+     * the audiobook's own (or its original_title) or its book's name whose author does not
      * contradict the audiobook's (App\Books\AuthorNames::compatible(): its
      * book's author, else its own), and those whose wanted row is bound to
      * its book (whatever their author, as $requestId's). Each gets audiobook_id, novel_id (its book, or
@@ -1136,6 +1184,7 @@ class Requests
         $book = $audiobook->novel_id !== null ? Novel::find($audiobook->novel_id) : null;
         $titles = array_values(array_unique(array_filter([
             Discover::normalizeName((string) $audiobook->title),
+            Discover::normalizeName((string) $audiobook->original_title),
             $book !== null ? Discover::normalizeName((string) $book->name) : '',
         ])));
         $bound = $book !== null

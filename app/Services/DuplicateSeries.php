@@ -15,7 +15,9 @@ use App\Sources\SourceResolver;
  *   - its URL is the same source page (per-source slug, else the normalised
  *     URL) — `by` "source"; or
  *   - its title, or one of its alternative titles, normalises (normalize())
- *     to the title of a series of the same medium — `by` "title".
+ *     to the title of a series of the same medium (for a book, also to one
+ *     of the book's alternative titles: its names before the library's
+ *     naming) — `by` "title".
  *
  * Books also match through a trailing series note (seriesNote()): a
  * catalogue's "Return of the Thief (Queen's Thief Book 6)" is the library's
@@ -94,14 +96,17 @@ class DuplicateSeries
      * ends in a bracketed note by their normalised bare name ("noted":
      * bare name => ids); ids lowest first.
      *
-     * @return array{slugs: array<string, array<string, int>>, urls: array<string, int>, titles: array<string, array<string, int>>, books: array<int, array{author: ?string, series: ?string, note: ?string}>, bare: array<string, list<int>>, noted: array<string, list<int>>}
+     * "book_titles" lists every book of a normalised title (its name and
+     * alternative titles; id => id, lowest first), where "titles" keeps one.
+     *
+     * @return array{slugs: array<string, array<string, int>>, urls: array<string, int>, titles: array<string, array<string, int>>, books: array<int, array{author: ?string, series: ?string, note: ?string}>, bare: array<string, list<int>>, noted: array<string, list<int>>, book_titles: array<string, array<int, int>>}
      */
     public function index(): array
     {
-        $index = ['slugs' => [], 'urls' => [], 'titles' => [], 'books' => [], 'bare' => [], 'noted' => []];
+        $index = ['slugs' => [], 'urls' => [], 'titles' => [], 'books' => [], 'bare' => [], 'noted' => [], 'book_titles' => []];
         $sources = SourceResolver::all();
 
-        foreach (Novel::query()->orderBy('id')->get(['id', 'name', 'translator_url', 'medium', 'author', 'series']) as $novel) {
+        foreach (Novel::query()->orderBy('id')->get(['id', 'name', 'translator_url', 'medium', 'author', 'series', 'alternative_titles']) as $novel) {
             $id = (int) $novel->id;
             $url = (string) $novel->translator_url;
             if ($url !== '') {
@@ -113,10 +118,27 @@ class DuplicateSeries
                 }
             }
 
-            // The Novel model keeps no alternative titles: its name is the one.
+            // Its name; for a book also its alternative titles (the names it
+            // had before the library's naming, BookLibrary::naming(), so
+            // "Evershore: Skyward Flight: Novella 3" is still the library's
+            // "Evershore"). Other media's alternative titles are NovelUpdates'
+            // names of a series, and stay out of this index.
             $title = self::normalize((string) $novel->name);
             if ($title !== '') {
                 $index['titles'][(string) ($novel->medium ?: Novel::MEDIUM_NOVEL)][$title] ??= $id;
+            }
+            if ($novel->medium === Novel::MEDIUM_BOOK) {
+                foreach ((array) ($novel->alternative_titles ?? []) as $alternative) {
+                    if (is_string($alternative) && ($key = self::normalize($alternative)) !== '') {
+                        $index['titles'][Novel::MEDIUM_BOOK][$key] ??= $id;
+                        $index['book_titles'][$key][$id] = $id;
+                    }
+                }
+                // Every book of a title, not only the first: two authors can
+                // share one ("Defiant"), and match() tells them apart.
+                if ($title !== '') {
+                    $index['book_titles'][$title][$id] = $id;
+                }
             }
 
             if ($novel->medium === Novel::MEDIUM_BOOK && $title !== '') {
@@ -139,8 +161,10 @@ class DuplicateSeries
 
     /**
      * The library series a candidate is, against an index(): the same source
-     * page first, then a title (or alternative title) of the same medium,
-     * then, for a book, a title that differs only by a trailing series note
+     * page first, then a title (or alternative title) of the same medium
+     * (a book's only when $author, if known, does not contradict the library
+     * book's: bookOfTitle()), then, for a book, a title that differs only by
+     * a trailing series note
      * (seriesNoteMatch(); $author, when known, must not contradict the
      * library book's). A null medium compares titles across both libraries
      * (exact titles only).
@@ -171,9 +195,20 @@ class DuplicateSeries
                 continue;
             }
             foreach ($byMedium as $known) {
-                if (isset($known[$key])) {
-                    return ['id' => $known[$key], 'by' => self::BY_TITLE];
+                if (!isset($known[$key])) {
+                    continue;
                 }
+                $id = $known[$key];
+                // A book's title alone can be two books: when both sides name
+                // an author they must not contradict (bookOfTitle()).
+                if (isset($index['books'][$id])) {
+                    $id = self::bookOfTitle($index, $key, $id, $author);
+                    if ($id === null) {
+                        continue;
+                    }
+                }
+
+                return ['id' => $id, 'by' => self::BY_TITLE];
             }
         }
 
@@ -183,6 +218,27 @@ class DuplicateSeries
                 if ($id !== null) {
                     return ['id' => $id, 'by' => self::BY_TITLE];
                 }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The library book of this normalised title that $author may have
+     * written: the first (lowest id) whose author does not contradict
+     * (AuthorNames::compatible(): a side that names nobody never does), or
+     * null when every book of the title is by somebody else. "Defiant" by
+     * Brandon Sanderson is not the library's "Defiant" by another author,
+     * so it can still be asked for; without an author the title decides, as
+     * it always did.
+     */
+    private static function bookOfTitle(array $index, string $key, int $first, ?string $author): ?int
+    {
+        foreach ($index['book_titles'][$key] ?? [$first] as $id) {
+            $book = $index['books'][$id] ?? null;
+            if ($book === null || AuthorNames::compatible($author, $book['author'])) {
+                return (int) $id;
             }
         }
 

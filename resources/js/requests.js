@@ -42,13 +42,18 @@
  *                  joined) with {categories}, applied when it is available. A
  *                  taken card greys out with "In …" / "Requested · …".
  *
+ * Tabs: Find (A, A2) / My requests (B) / To review (C, or the owner's
+ *   explanation away from home): an ARIA tablist; which one opens is
+ *   chooseTab()'s (./requests-logic.js); a choice is kept in ?tab= by
+ *   history.replaceState. Every list loads as before, whatever tab shows.
+ *
  * Errors show the API's `message` verbatim. Bound per Turbo visit; every
  * listener, timer and fetch is dropped when the page is left.
  */
 import { Modal } from 'bootstrap';
 import {
     POLL_MS, resultAction, sourceLine, skippedLine, searchingLine, statusLabel,
-    pendingUsedLine, showsReviewLink, orderCandidates, defaultCandidate, selectable, candidateDetail,
+    pendingUsedLine, showsReviewLink, libraryBookId, libraryBookBody, orderCandidates, defaultCandidate, selectable, candidateDetail,
     rankingInProgress, retryAfterSeconds, relativeTime, oldestFirst, decidedOnly,
     isFollower, mineAction, alsoWantedLine, requestedAfterLeaving,
     browseUrl, browseState, browseLoadingLine, shelfMetaLine, newResults, requestBody,
@@ -58,6 +63,7 @@ import {
     unreleasedLine, audiobookChoices, preselectedAudiobook, audiobookApproveError,
     visibleMineFilters, withComingSoon, reviewGroups, releaseDateSummary, canUseCatalogueDate,
     releaseDateBody, releaseDateSaved,
+    PAGE_TABS, chooseTab, tabBadge, tabUrl,
 } from './requests-logic';
 import { rowsForResult, membershipDiff, chosenIds, isTaken, badgeText } from './categories-logic';
 import { openCategorySheet, loadCategories } from './categories';
@@ -149,7 +155,7 @@ function fillCover(cover, { title, author, coverUrl }) {
 function clampSynopsis(synopsis, text, after) {
     if (!text) { synopsis.remove(); return; }
     synopsis.textContent = text;
-    requestAnimationFrame(() => {
+    const measure = () => {
         if (!synopsis.isConnected || synopsis.scrollHeight <= synopsis.clientHeight + 1) return;
         const toggle = el('button', 'disc-more', 'More');
         toggle.type = 'button';
@@ -160,6 +166,17 @@ function clampSynopsis(synopsis, text, after) {
             toggle.setAttribute('aria-expanded', String(expanded));
         });
         (after || synopsis).after(toggle);
+    };
+    requestAnimationFrame(() => {
+        if (!synopsis.isConnected) return;
+        // In a tab that is not on screen it has no size yet: measure it when
+        // its panel is shown (selectTab() sends req:shown).
+        const panel = synopsis.closest('[role="tabpanel"]');
+        if (panel && panel.hidden) {
+            panel.addEventListener('req:shown', measure, { once: true });
+            return;
+        }
+        measure();
     });
 }
 
@@ -221,6 +238,94 @@ export function initRequestsPage() {
     const resultTpl = $('reqResultTpl');
     const shelfTpl = $('reqShelfTpl');
     const rowTpl = $('reqRowTpl');
+
+    // ============================================================================
+    // The page's tabs (Find / My requests / To review)
+    // ============================================================================
+    // An ARIA tablist with roving tabindex: Left / Right / Home / End move
+    // between the shown tabs and select. The server painted the first tab
+    // (data-initial-tab); chooseTab() decides again once the lists answered
+    // (the owner with requests waiting gets To review), unless the reader
+    // clicked a tab or typed in the search meanwhile. A tab the reader picks
+    // goes into the URL (?tab=, history.replaceState: no reload, no scroll).
+    const pageTabs = [...root.querySelectorAll('#reqTabs [data-req-tab]')];
+    const panelOf = (key) => root.querySelector(`[data-req-panel="${key}"]`);
+    const tabBtnOf = (key) => pageTabs.find((b) => b.dataset.reqTab === key) || null;
+    const pageQuery = new URLSearchParams(window.location.search);
+    const urlTab = pageQuery.get('tab');
+    const urlMedium = pageQuery.get('medium');
+    const ownerAway = root.dataset.ownerAway === '1';
+    let currentTab = PAGE_TABS.includes(root.dataset.initialTab) ? root.dataset.initialTab : 'find';
+    let tabInteracted = false; // the reader chose a tab or typed in the search
+    let tabSettled = false;    // the after-load choice was made
+
+    function selectTab(key, { user = false, focus = false } = {}) {
+        const btn = tabBtnOf(key);
+        if (!btn || btn.hidden) return;
+        if (user) {
+            tabInteracted = true;
+            try {
+                window.history.replaceState(window.history.state, '', tabUrl(window.location.href, key));
+            } catch (_) { /* the URL is a convenience only */ }
+        }
+        const wasShown = key === currentTab && !panelOf(key)?.hidden;
+        currentTab = key;
+        pageTabs.forEach((b) => {
+            const on = b === btn;
+            b.classList.toggle('active', on);
+            b.setAttribute('aria-selected', on ? 'true' : 'false');
+            b.tabIndex = on ? 0 : -1;
+        });
+        PAGE_TABS.forEach((k) => {
+            const panel = panelOf(k);
+            if (panel) panel.hidden = k !== key;
+        });
+        if (focus) btn.focus();
+        // What measures itself (the Discover rail's arrows, a synopsis's
+        // More) does it now that the panel has a size.
+        if (!wasShown) panelOf(key)?.dispatchEvent(new CustomEvent('req:shown'));
+    }
+
+    pageTabs.forEach((b) => b.addEventListener('click', () => selectTab(b.dataset.reqTab, { user: true }), { signal }));
+    $('reqTabs')?.addEventListener('keydown', (e) => {
+        const shown = pageTabs.filter((b) => !b.hidden);
+        const i = shown.indexOf(e.target);
+        if (i < 0) return;
+        let next = null;
+        if (e.key === 'ArrowRight') next = shown[(i + 1) % shown.length];
+        else if (e.key === 'ArrowLeft') next = shown[(i - 1 + shown.length) % shown.length];
+        else if (e.key === 'Home') next = shown[0];
+        else if (e.key === 'End') next = shown[shown.length - 1];
+        if (!next) return;
+        e.preventDefault();
+        selectTab(next.dataset.reqTab, { user: true, focus: true });
+    }, { signal });
+
+    /** A tab's count badge (0: none); its number goes into the tab's name in words. */
+    function setTabBadge(key, n) {
+        const btn = tabBtnOf(key);
+        const badgeEl = btn?.querySelector('[data-req-tab-badge]');
+        if (!btn || !badgeEl) return;
+        const { badge, label } = tabBadge(key, n);
+        badgeEl.textContent = badge;
+        badgeEl.hidden = badge === '';
+        if (badge) btn.setAttribute('aria-label', label);
+        else btn.removeAttribute('aria-label');
+    }
+
+    /**
+     * The lists answered: choose again, once (reviewAvailable: the page has a
+     * To review tab; pendingReview: the requests waiting in it).
+     */
+    function settleTab(reviewAvailable, pendingReview = 0) {
+        if (tabSettled) return;
+        tabSettled = true;
+        const key = chooseTab({ tab: urlTab, medium: urlMedium, reviewAvailable, pendingReview, interacted: tabInteracted });
+        if (key && key !== currentTab) selectTab(key);
+    }
+
+    // At load: what the server painted, unless the URL says more than it knew.
+    selectTab(chooseTab({ tab: urlTab, medium: urlMedium, reviewAvailable: ownerAway ? true : null }) || currentTab);
 
     // ---- Dialogs ---------------------------------------------------------------
     // Bootstrap modals: focus trapped inside, Esc / backdrop close, focus back
@@ -485,6 +590,9 @@ export function initRequestsPage() {
         e.preventDefault();
         runSearch();
     }, { signal });
+    // The reader is busy here: a late tab choice must not move them away.
+    queryEl.addEventListener('input', () => { tabInteracted = true; }, { signal });
+    $('reqMedium')?.addEventListener('click', () => { tabInteracted = true; }, { signal });
 
     async function runSearch() {
         const q = queryEl.value.trim().replace(/\s+/g, ' ');
@@ -1314,6 +1422,10 @@ export function initRequestsPage() {
     }, { passive: true, signal });
     signal.addEventListener('abort', () => cancelAnimationFrame(arrowFrame), { once: true });
 
+    // The Find tab shown (the rail had no width while hidden): measure again.
+    // The ResizeObserver below sees it too; this covers browsers without one.
+    panelOf('find')?.addEventListener('req:shown', () => syncArrows(), { signal });
+
     if (typeof ResizeObserver === 'function') {
         const ro = new ResizeObserver(() => syncArrows());
         ro.observe(rail);
@@ -1435,6 +1547,9 @@ export function initRequestsPage() {
             if (r.data.can_decide && !canDecide) {
                 canDecide = true;
                 showReview();
+            } else if (!canDecide) {
+                // No review here (the owner away has its explanation): choose now.
+                settleTab(ownerAway, 0);
             }
         } catch (err) {
             if (signal.aborted) return;
@@ -1504,6 +1619,8 @@ export function initRequestsPage() {
         const counts = mineCounts(mine);
         if (!mineChosen || !mineFilter) mineFilter = defaultMineFilter(counts);
         renderMineFilters(counts);
+        // The tab's badge: the In progress filter's number.
+        setTabBadge('mine', counts.active);
 
         const view = mineView(mine, mineFilter, { limit: mineLimit, showOld: mineShowOld });
         if (!view.items.length) {
@@ -1645,7 +1762,10 @@ export function initRequestsPage() {
 
     function showReview() {
         reviewSec.hidden = false;
-        loadReview();
+        const reviewTab = tabBtnOf('review');
+        if (reviewTab) reviewTab.hidden = false;
+        // Its first answer says how many wait: then the tab is chosen.
+        loadReview().then(() => { if (!signal.aborted) settleTab(true, pending.length); });
     }
 
     tabBtns.forEach((btn) => btn.addEventListener('click', () => {
@@ -1660,6 +1780,7 @@ export function initRequestsPage() {
 
     function setCount(n) {
         reviewCount.textContent = n > 0 ? `(${n})` : '';
+        setTabBadge('review', n);
         // The nav badges (layout, tab bar's More sheet).
         document.querySelectorAll('[data-requests-badge]').forEach((b) => {
             if (b.classList.contains('nav-count')) {
@@ -1840,6 +1961,24 @@ export function initRequestsPage() {
             decline.type = 'button';
             decline.setAttribute('aria-label', `Decline ${req.title}`);
             decline.addEventListener('click', () => openDecline(req, decline), { signal });
+            // A wanted book the library already has: say so, and close the
+            // request with that book in one click; its page (the upload) is
+            // still there for a different book or edition.
+            const bookId = libraryBookId(req);
+            if (bookId !== null) {
+                const have = el('p', 'req-row-inlibrary', '');
+                const open = el('a', '', 'Open the book');
+                open.href = `/novels/${bookId}`;
+                open.setAttribute('aria-label', `Open the library's book for ${req.title}`);
+                have.append(el('strong', '', 'Already in the library.'), ' ', open);
+                decide.before(have);
+                const ready = el('button', 'btn btn-sm btn-primary', 'It’s in the library: mark ready');
+                ready.type = 'button';
+                ready.setAttribute('aria-label', `${req.title} is in the library: mark the request ready`);
+                ready.addEventListener('click', () => markInLibrary(req, row, ready, errorBox), { signal });
+                actions.append(ready);
+                review.className = 'btn btn-sm btn-secondary';
+            }
             // (Not "Find the audiobook" under Coming soon: nothing is searched before its day.)
             if (showsReviewLink(req)) actions.append(review);
             // An audiobook request: or fulfil it with an audiobook already here.
@@ -2099,6 +2238,39 @@ export function initRequestsPage() {
             if (!signal.aborted) {
                 btn.disabled = false;
                 btn.setAttribute('aria-busy', 'false');
+            }
+        }
+    }
+
+    /** "It's in the library: mark ready": the request is approved with the library's book, and its readers are told. */
+    async function markInLibrary(req, row, btn, errorBox) {
+        const body = libraryBookBody(req);
+        if (!body) return;
+        errorBox.hidden = true;
+        errorBox.textContent = '';
+        btn.disabled = true;
+        btn.setAttribute('aria-busy', 'true');
+        try {
+            const r = await api('POST', `/api/v1/requests/${req.id}/approve`, body, signal);
+            if (r.ok) {
+                toast(`Marked ready: “${req.title}” was already in the library.`, 'success');
+                removePending(req.id, row);
+                if (mine.some((m) => m.id === req.id)) loadMine(1);
+                return;
+            }
+            errorBox.textContent = messageOf(r, 'The request was not marked ready');
+            errorBox.hidden = false;
+            // Decided elsewhere, or the book went: the list is out of date.
+            if (r.status === 409 || r.status === 404 || (r.data && r.data.code === 'unknown_novel')) loadReview();
+        } catch (err) {
+            if (!signal.aborted) {
+                errorBox.textContent = networkMessage(err, 'The request was not marked ready');
+                errorBox.hidden = false;
+            }
+        } finally {
+            if (!signal.aborted && btn.isConnected) {
+                btn.disabled = false;
+                btn.removeAttribute('aria-busy');
             }
         }
     }

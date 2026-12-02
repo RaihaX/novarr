@@ -371,7 +371,7 @@
                                         {{-- Listed on its own (a search, a series' view, or the
                                              series' only book here): where it sits in its series. --}}
                                         @php $seriesNo = \App\Books\BookSeries::formatIndex($novel->series_index); @endphp
-                                        <span class="lib-tile-origin lib-tile-seriesline"><span class="lib-tile-origin-text">{{ $activeSeries !== null ? ($seriesNo !== null ? "Book {$seriesNo}" : 'Unnumbered') : $novel->series . ($seriesNo !== null ? " #{$seriesNo}" : '') }}</span></span>
+                                        <span class="lib-tile-origin lib-tile-seriesline"><span class="lib-tile-origin-text">{{ $activeSeries !== null ? ($seriesNo !== null ? "Book {$seriesNo}" : 'Unnumbered') : \App\Books\BookSeries::label($novel->series, $novel->series_index) }}</span></span>
                                     @endif
                                 </a>
                                 <input type="checkbox" class="form-check-input novel-check lib-tile-check" value="{{ $novel->id }}" aria-label="Select {{ $novel->name }}" tabindex="-1">
@@ -421,7 +421,7 @@
                     @endif
                     <div class="novel-row-body">
                         <div class="novel-row-title">{{ $novel->name }} <x-origin :novel="$novel" class="align-text-bottom" /></div>
-                        <div class="novel-row-meta">{{ $novel->author ?? 'Unknown author' }}@if($isBooks && (string) $novel->series !== '') · {{ $novel->series }}@if(($seriesNo = \App\Books\BookSeries::formatIndex($novel->series_index)) !== null) #{{ $seriesNo }}@endif @endif</div>
+                        <div class="novel-row-meta">{{ $novel->author ?? 'Unknown author' }}@if($isBooks && (string) $novel->series !== '') · {{ \App\Books\BookSeries::label($novel->series, $novel->series_index) }}@endif</div>
                         <div class="novel-row-counts">Read {{ number_format($r['read']) }} of {{ number_format($r['total']) }} · {{ $r['percent'] }}%</div>
                         <div class="novel-row-progress" aria-hidden="true"><span class="bar-reading" style="width: {{ $r['percent'] }}%"></span></div>
                         <div class="novel-row-counts">Downloaded {{ number_format($downloaded) }} of {{ number_format($total) }} on source · {{ $pct }}%</div>

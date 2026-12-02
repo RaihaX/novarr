@@ -17,8 +17,12 @@
     $mb = isset($meta['size']) ? number_format($meta['size'] / 1048576, 1) : null;
     $chosenCover = $chosen['cover_url'] ?? null;
     $coverChoice = old('cover', $form['cover']);
+    // Titles named the library's way (App\Books\TitleNaming): the series the
+    // title named is shown under the field and added with it (no ePub series).
+    $fileNamed = \App\Http\Controllers\BookReviewController::named(null, $meta, $book);
     $fileDetails = [
-        'title' => $fileTitle ?: $book->title,
+        'title' => $fileNamed['title'],
+        'series' => empty($meta['series']) ? \App\Books\BookSeries::label($fileNamed['series'], $fileNamed['series_index']) : null,
         'author' => $fileAuthors ?: (string) $book->author,
         'description' => (string) $book->description,
         'genres' => implode(', ', \App\Books\BookLibrary::subjectTags((array) ($meta['subjects'] ?? []))),
@@ -96,7 +100,7 @@
                 {{ $fileAuthors ?: 'No author in the file' }}
                 · ISBN {{ $meta['isbn'] ?? '—' }}
                 · {{ $meta['language'] ?? '?' }}
-                @if(!empty($meta['series'])) · {{ $meta['series'] }}{{ !empty($meta['series_index']) ? ' #' . rtrim(rtrim(number_format($meta['series_index'], 1), '0'), '.') : '' }}@endif
+                @if(!empty($meta['series'])) · {{ \App\Books\BookSeries::label($meta['series'], $meta['series_index'] ?? null) }}@endif
                 · {{ number_format($meta['chapters'] ?? 0) }} chapters, {{ number_format($meta['words'] ?? 0) }} words
                 · {{ $meta['original_name'] ?? 'book.epub' }}{{ $mb ? " ({$mb} MB)" : '' }}
             </p>
@@ -146,8 +150,10 @@
                     @endif
                 </li>
                 @forelse($candidates as $i => $c)
+                    @php($cNamed = \App\Http\Controllers\BookReviewController::named($c, $meta, $book))
                     @php($details = [
-                        'title' => $c['title'],
+                        'title' => $cNamed['title'],
+                        'series' => empty($meta['series']) ? \App\Books\BookSeries::label($cNamed['series'], $cNamed['series_index']) : null,
                         'author' => implode(', ', (array) ($c['authors'] ?? [])),
                         'description' => ((string) ($c['description'] ?? '')) ?: (string) $book->description,
                         'genres' => implode(', ', (array) ($c['genres'] ?? [])) ?: $fileDetails['genres'],
@@ -190,6 +196,7 @@
                     <div class="book-decide-fields">
                         <label class="form-label" for="title">Title <span class="field-required">*</span></label>
                         <input type="text" name="title" id="title" class="form-control" required maxlength="250" value="{{ old('title', $form['title']) }}">
+                        <div class="form-text" data-title-series @if(!$form['series']) hidden @endif>Series from the title: <span>{{ $form['series'] }}</span>. It is added with this title.</div>
                         <label class="form-label" for="author">Author</label>
                         <input type="text" name="author" id="author" class="form-control" maxlength="250" value="{{ old('author', $form['author']) }}">
                         <label class="form-label" for="genres">Genres <span class="form-text">(comma separated)</span></label>
@@ -254,6 +261,9 @@
             const d = JSON.parse(link.dataset.matchDetails);
             field('match').value = link.dataset.match;
             ['title', 'author', 'description', 'genres'].forEach((k) => { field(k).value = d[k] || ''; });
+            const titleSeries = form.querySelector('[data-title-series]');
+            titleSeries.hidden = !d.series;
+            titleSeries.querySelector('span').textContent = d.series || '';
             const altChecked = !!form.querySelector('[data-alt-cover] input:checked');
             matchCover.hidden = !d.cover;
             matchCover.querySelector('[data-match-cover-source]').textContent = '';

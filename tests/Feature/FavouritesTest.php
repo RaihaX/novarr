@@ -265,7 +265,7 @@ class FavouritesTest extends TestCase
 
     // --- Payloads ----------------------------------------------------------
 
-    public function test_summaries_carry_the_flag_as_their_last_key(): void
+    public function test_summaries_carry_the_flag_after_the_audiobook(): void
     {
         $loved = $this->novel('Loved');
         $other = $this->novel('Other');
@@ -274,7 +274,8 @@ class FavouritesTest extends TestCase
         $novels = collect($this->getJson('/api/v1/novels?medium=all')->assertOk()->json('novels'))->keyBy('id');
         $this->assertTrue($novels[$loved->id]['favourite']);
         $this->assertFalse($novels[$other->id]['favourite']);
-        $this->assertSame(['audiobook', 'favourite'], array_slice(array_keys($novels[$loved->id]), -2));
+        // Right after `audiobook`; only `audiobooks` (the book's audiobooks, all of them) comes after it.
+        $this->assertSame(['audiobook', 'favourite', 'audiobooks'], array_slice(array_keys($novels[$loved->id]), -3));
         $this->getJson("/api/v1/novels/{$loved->id}")->assertJsonPath('novel.favourite', true);
         $this->getJson("/api/v1/novels/{$other->id}")->assertJsonPath('novel.favourite', false);
 

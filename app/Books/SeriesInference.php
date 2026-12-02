@@ -6,7 +6,8 @@ use App\Services\DuplicateSeries;
 
 /**
  * Series for books that carry none (no Calibre series, no series in the
- * ePub, nothing set by the owner), guessed from titles and authors. Pure:
+ * ePub or the book's own title, nothing set by the owner), guessed from
+ * titles and authors. Pure:
  * books in, assignments out; App\Books\BookSeries reads and writes the rows.
  *
  * The rules, in order. Every key is "same author + same title stem": books
@@ -49,7 +50,11 @@ final class SeriesInference
     /** Longest colon prefix taken as a series name (a long one is a title). */
     private const MAX_PREFIX = 60;
 
-    /** Who may be overwritten: nothing set, or set by an earlier inference. */
+    /**
+     * Who may be overwritten: nothing set, or set by an earlier inference.
+     * Never BookSeries::TITLE (the series a book's own title named, stronger
+     * than a guess): `books:series` never clears it.
+     */
     public const ELIGIBLE = [null, '', BookSeries::INFERRED];
 
     private const WORDS = [
@@ -166,8 +171,6 @@ final class SeriesInference
     public static function parseTitle(string $title): array
     {
         $title = trim(preg_replace('/\s+/u', ' ', $title) ?? $title);
-        $roman = '(?=[ivx])x{0,3}(?:ix|iv|v?i{0,3})';
-        $words = implode('|', array_keys(self::WORDS));
         $sep = '\s*[\(\[,:\-–—]*\s*';
 
         // "Chapters 1-200": the stem, but no volume number.
@@ -175,7 +178,7 @@ final class SeriesInference
             return ['base' => self::trimBase($m[1]), 'number' => null, 'numbered' => true];
         }
         // "Vol. 3", "Volume III", "Book Two", "Part 2", "(Volume 1)", "Tome 4: …".
-        if (preg_match('/^(.*?)' . $sep . '\b(?:vol(?:ume)?|book|bk|part|pt|tome)\.?\s*(\d+(?:\.\d+)?|' . $roman . '|' . $words . ')\b.*$/iu', $title, $m)) {
+        if (preg_match('/^(.*?)' . $sep . '\b(?:vol(?:ume)?|book|bk|part|pt|tome)\.?\s*(' . self::numberPattern() . ')\b.*$/iu', $title, $m)) {
             $number = self::number($m[2]);
             if ($number !== null) {
                 return ['base' => self::trimBase($m[1]), 'number' => $number, 'numbered' => true];
@@ -189,8 +192,20 @@ final class SeriesInference
         return ['base' => $title, 'number' => null, 'numbered' => false];
     }
 
-    /** "3", "2.5", "III", "Two" → a number, or null. */
-    private static function number(string $raw): ?float
+    /**
+     * The numbers a title may give a volume, as a regex alternation for a
+     * case-insensitive (/iu) pattern, no capturing groups: digits with an
+     * optional decimal ("3", "2.5"), a small roman numeral ("III") or a
+     * number word ("Two", "Second"). Shared with App\Books\TitleNaming so
+     * both read numbers alike; number() turns a match into a number.
+     */
+    public static function numberPattern(): string
+    {
+        return '\d+(?:\.\d+)?|(?=[ivx])x{0,3}(?:ix|iv|v?i{0,3})|' . implode('|', array_keys(self::WORDS));
+    }
+
+    /** "3", "2.5", "III", "Two" → a number, or null (what numberPattern() matches). */
+    public static function number(string $raw): ?float
     {
         $raw = mb_strtolower(trim($raw));
         if (is_numeric($raw)) {

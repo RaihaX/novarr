@@ -301,6 +301,49 @@ class AudiobookEnrichTest extends TestCase
         $this->post(route('audiobooks.manage.lookup', $audiobook->id))->assertSessionHas('error');
     }
 
+    public function test_a_renamed_audiobook_is_looked_up_again_by_its_original_title(): void
+    {
+        // Audible knows it only by the long form the files had.
+        Http::fake([
+            'api.audible.com/*' => fn(HttpRequest $request) => Http::response(['products' => str_contains((string) ($request->data()['title'] ?? ''), 'Skyward')
+                ? [self::product(['title' => 'Evershore', 'subtitle' => 'Skyward Flight: Novella 3'])] : []]),
+            'api.audnex.us/books/' . self::ASIN . '/chapters*' => Http::response(self::audnexusChapters()),
+            'api.audnex.us/books/' . self::ASIN . '*' => Http::response(self::audnexusBook()),
+            'm.media-amazon.com/*' => Http::response(FakeAudioProbe::jpeg(500, 500), 200, ['Content-Type' => 'image/jpeg']),
+            'itunes.apple.com/*' => Http::response(['results' => []]),
+        ]);
+        $audiobook = Audiobook::create(['title' => 'Evershore', 'original_title' => 'Evershore: Skyward Flight: Novella 3', 'author' => 'Brandon Sanderson',
+            'dir' => '1', 'status' => 'ready', 'fingerprint' => sha1('evershore'), 'duration_ms' => 88_700_000]);
+
+        $result = app(AudiobookEnricher::class)->enrich($audiobook);
+
+        $this->assertTrue($result['matched']);
+        $this->assertSame(self::ASIN, $audiobook->fresh()->asin);
+        Http::assertSent(fn(HttpRequest $r) => str_contains($r->url(), 'api.audible.com') && ($r->data()['title'] ?? null) === 'Evershore');
+        Http::assertSent(fn(HttpRequest $r) => str_contains($r->url(), 'api.audible.com') && ($r->data()['title'] ?? null) === 'Evershore: Skyward Flight: Novella 3');
+    }
+
+    public function test_look_up_on_audible_names_it_and_says_so(): void
+    {
+        $this->fakeCatalogues();
+        $this->products = [];
+        $audiobook = Audiobook::create(['title' => 'Evershore: Skyward Flight: Novella 3', 'author' => 'Brandon Sanderson',
+            'dir' => '1', 'status' => 'ready', 'fingerprint' => sha1('evershore'), 'duration_ms' => 88_700_000]);
+
+        $this->post(route('audiobooks.manage.lookup', $audiobook->id))
+            ->assertSessionHas('error', fn(string $m) => str_ends_with($m, '; renamed to “Evershore”.'));
+        $audiobook->refresh();
+        $this->assertSame('Evershore', $audiobook->title);
+        $this->assertSame('Evershore: Skyward Flight: Novella 3', $audiobook->original_title);
+        $this->assertSame(['Skyward Flight', 3.0], [$audiobook->series, $audiobook->series_index]);
+
+        // audiobooks:enrich names the ones it handles too.
+        $other = Audiobook::create(['title' => 'ReDawn: Skyward Flight, Book 2', 'author' => 'Brandon Sanderson',
+            'dir' => '2', 'status' => 'ready', 'fingerprint' => sha1('redawn'), 'duration_ms' => 1000]);
+        $this->artisan('audiobooks:enrich', ['--id' => [$other->id]])->expectsOutputToContain('renamed: ReDawn: Skyward Flight, Book 2 → ReDawn')->assertSuccessful();
+        $this->assertSame('ReDawn', $other->fresh()->title);
+    }
+
     public function test_placeholder_chapters_are_recognised_for_audiobooks_imported_before(): void
     {
         $audiobook = Audiobook::create(['title' => 'X', 'dir' => '1', 'status' => 'ready', 'fingerprint' => sha1('x'), 'duration_ms' => 1000]);
