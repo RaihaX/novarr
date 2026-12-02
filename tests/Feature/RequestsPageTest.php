@@ -143,6 +143,34 @@ class RequestsPageTest extends TestCase
         $this->assertStringContainsString('"manga":3', $html);
     }
 
+    /**
+     * The page's scripts find their elements by id ($('reqRowTpl')): every id
+     * they ask for is in the page the owner gets. (Moving the Find panel into
+     * its own partial once left the request row's template behind, and My
+     * requests failed with "null is not an object".)
+     */
+    public function test_the_page_has_every_element_its_scripts_look_up(): void
+    {
+        $html = $this->asSignedIn($this->owner)->get('/requests')->assertOk()->getContent();
+
+        $asked = [];
+        foreach (['requests.js', 'requests-find.js'] as $script) {
+            preg_match_all('/\$\(\'([A-Za-z][\w-]*)\'\)/', file_get_contents(resource_path("js/{$script}")), $found);
+            $asked = array_merge($asked, $found[1]);
+        }
+        $asked = array_values(array_unique($asked));
+        $this->assertContains('reqRowTpl', $asked);
+        $this->assertGreaterThan(40, count($asked));
+
+        $missing = array_values(array_filter($asked, fn(string $id) => !str_contains($html, 'id="' . $id . '"')));
+        $this->assertSame([], $missing, 'ids the scripts look up that the page does not have');
+
+        // The templates the rows and cards are cloned from, once each.
+        foreach (['reqRowTpl', 'reqResultTpl', 'reqShelfTpl'] as $id) {
+            $this->assertSame(1, substr_count($html, '<template id="' . $id . '">'), $id);
+        }
+    }
+
     public function test_every_page_carries_the_nav_entry_and_the_badge_only_for_the_admin(): void
     {
         $this->pending($this->reader, 'Waiting');
