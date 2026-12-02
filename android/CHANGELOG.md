@@ -7,6 +7,12 @@ with the APK (the update prompt in the app, the download page and the
 "new version" email show it) and refuses to release while the section is
 missing or still says "Notes to come".
 
+## 1.30 (31)
+
+- Reading: search the chapter list in the reader to jump to a chapter by number or title.
+- Onyx Boox: the reader's settings and highlight sheets appear at once, without a slide or a grey overlay.
+- Listening: an audiobook in another language than the library's shows its language.
+
 ## 1.29 (30)
 
 - Onyx Boox: the "Light app icon" switch is gone from Settings. The icon is light on a Boox without it, and the switch no longer changed anything there.

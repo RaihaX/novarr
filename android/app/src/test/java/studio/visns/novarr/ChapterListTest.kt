@@ -86,4 +86,40 @@ class ChapterListTest {
         val list = listOf(ChapterListItem(id = 1))
         assertSame(list, ChapterList.withReadHere(list, emptySet()))
     }
+
+    private val book = listOf(
+        ChapterListItem(id = 1, chapter = 1.0, label = "The Beginning"),
+        ChapterListItem(id = 2, chapter = 12.0, label = "Café Société"),
+        ChapterListItem(id = 3, chapter = 12.5, label = ""),
+        ChapterListItem(id = 4, chapter = 412.0, label = "Starsight"),
+        ChapterListItem(id = 5, chapter = 4120.0, label = ""),
+        ChapterListItem(id = 6, chapter = null, label = "Afterword"),
+    )
+
+    @Test
+    fun aNumberFindsTheChapterWhateverItsTitle() {
+        // Chapter 412 is called "Starsight"; the untitled 4120 ("Chapter 4120") contains the digits.
+        assertEquals(listOf(4, 5), ChapterList.search(book, "412").map { it.id })
+        assertEquals(listOf(3), ChapterList.search(book, "12.5").map { it.id })
+    }
+
+    @Test
+    fun aWordFindsTitlesIgnoringCaseAndAccents() {
+        assertEquals(listOf(2), ChapterList.search(book, "cafe societe").map { it.id })
+        assertEquals(listOf(4), ChapterList.search(book, "  STARSIGHT ").map { it.id })
+        // An untitled chapter is found by its fallback title.
+        assertEquals(listOf(5), ChapterList.search(book, "chapter 4120").map { it.id })
+    }
+
+    @Test
+    fun aBlankQueryIsTheWholeList() {
+        assertSame(book, ChapterList.search(book, ""))
+        assertSame(book, ChapterList.search(book, "   "))
+    }
+
+    @Test
+    fun nothingMatchesIsEmpty() {
+        assertTrue(ChapterList.search(book, "dragon").isEmpty())
+        assertTrue(ChapterList.search(emptyList(), "1").isEmpty())
+    }
 }

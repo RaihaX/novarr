@@ -1,5 +1,6 @@
 package studio.visns.novarr.ui.novel
 
+import studio.visns.novarr.ui.components.LanguageBadge
 import studio.visns.novarr.ui.theme.LocalEink
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -294,8 +295,10 @@ fun NovelScreen(nav: NavController, novelId: Int) {
                                                 Text(
                                                     AudiobookParts.buttonLabel(part, position),
                                                     style = MaterialTheme.typography.titleSmall,
-                                                    modifier = Modifier.clearAndSetSemantics { contentDescription = spoken },
+                                                    // Leaves room for the language badge after a long title.
+                                                    modifier = Modifier.weight(1f, fill = false).clearAndSetSemantics { contentDescription = spoken },
                                                 )
+                                                LanguageBadge(model.audiobookLanguage(part), Modifier.padding(start = 8.dp))
                                             }
                                         }
                                     }
@@ -309,6 +312,8 @@ fun NovelScreen(nav: NavController, novelId: Int) {
                                             if (audiobook.durationMs > 0) "Listen · ${ListeningSync.length(audiobook.durationMs)}" else "Listen",
                                             style = MaterialTheme.typography.titleSmall,
                                         )
+                                        // An audiobook not in the library's language: its language.
+                                        LanguageBadge(model.audiobookLanguage(audiobook), Modifier.padding(start = 8.dp))
                                     }
                                 }
                                 // A book without one: a reader can ask for its audiobook (the owner's wanted list).

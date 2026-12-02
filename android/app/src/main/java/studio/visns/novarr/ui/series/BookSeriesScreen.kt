@@ -53,6 +53,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import kotlinx.coroutines.launch
+import studio.visns.novarr.ui.components.LanguageBadge
 import studio.visns.novarr.app.AppModel
 import studio.visns.novarr.domain.BookSeries
 import studio.visns.novarr.store.OfflineStore
@@ -287,6 +288,8 @@ private fun BookSeriesRow(
                         // One audiobook: "Listen"; several (a collection recorded story by story): each by its title.
                         val label = if (row.audiobooks.size == 1) "Listen" else listen.title ?: "Part ${index + 1}"
                         SeriesButton(label, outlined = eink, icon = true) { onListen(listen.audiobookId) }
+                        // An audiobook not in the library's language: its language beside its button.
+                        LanguageBadge(listen.foreignLanguage, Modifier.align(Alignment.CenterVertically))
                     }
                     request?.let { query -> SeriesButton("Request", outlined = true) { onRequest(query) } }
                 }

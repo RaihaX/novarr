@@ -1,5 +1,6 @@
 package studio.visns.novarr.ui.home
 
+import studio.visns.novarr.ui.components.LanguageBadge
 import studio.visns.novarr.domain.AudiobookMarks
 import studio.visns.novarr.ui.StatsRoute
 import studio.visns.novarr.ui.stats.HomeStatsCard
@@ -668,7 +669,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.searchResults(model: 
     if (audiobooks.isNotEmpty()) {
         item(key = "results-audio") { SectionTitle("Audiobooks", Modifier.readableWidth(1000.dp).padding(top = 16.dp, bottom = 4.dp)) }
         items(audiobooks, key = { "a-${it.id}" }) { book ->
-            ResultRow(book.coverUrl, book.title, listOfNotNull(book.authorOrNull, caption(book)).joinToString(" · "), Modifier.readableWidth(1000.dp)) {
+            ResultRow(book.coverUrl, book.title, listOfNotNull(book.authorOrNull, caption(book)).joinToString(" · "), Modifier.readableWidth(1000.dp), book.foreignLanguage) {
                 nav.navigate(PlayerRoute(book.id))
             }
         }
@@ -678,7 +679,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.searchResults(model: 
 private fun mediumLabel(novel: studio.visns.novarr.api.NovelSummary) = studio.visns.novarr.api.Medium.label(novel.medium)
 
 @Composable
-private fun ResultRow(cover: String?, title: String, subtitle: String, modifier: Modifier, onClick: () -> Unit) {
+private fun ResultRow(cover: String?, title: String, subtitle: String, modifier: Modifier, foreignLanguage: String? = null, onClick: () -> Unit) {
     Row(
         modifier
             .clickable(role = Role.Button, onClick = onClick)
@@ -691,6 +692,8 @@ private fun ResultRow(cover: String?, title: String, subtitle: String, modifier:
         Cover(cover, title, Modifier.width(40.dp), corner = 4.dp)
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            // An audiobook not in the library's language.
+            LanguageBadge(foreignLanguage, Modifier.padding(vertical = 2.dp))
             if (subtitle.isNotBlank()) {
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -731,7 +734,10 @@ private fun QuickResumeCard(item: HomeShelves.InProgress, modifier: Modifier, on
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Cover(item.coverUrl, item.title, Modifier.width(40.dp), corner = 4.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (item is HomeShelves.InProgress.Listening) LanguageBadge(item.book.foreignLanguage)
+                }
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 ProgressLine(item.fraction)
             }
@@ -818,6 +824,7 @@ private fun InProgressShelf(
                         }
                     }
                     Text(item.title, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (item is HomeShelves.InProgress.Listening) LanguageBadge(item.book.foreignLanguage)
                     Text(
                         when (item) {
                             is HomeShelves.InProgress.Reading -> item.item.chapter.title

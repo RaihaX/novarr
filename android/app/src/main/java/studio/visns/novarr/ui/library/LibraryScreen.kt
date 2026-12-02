@@ -10,6 +10,7 @@ import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.semantics.stateDescription
+import studio.visns.novarr.ui.components.NovarrBottomSheet
 import studio.visns.novarr.domain.Categories
 import studio.visns.novarr.ui.CategoriesRoute
 import studio.visns.novarr.ui.lists.SelectedMark
@@ -53,9 +54,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.semantics.heading
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -549,7 +548,7 @@ private fun filters(model: LibraryViewModel): String = listOfNotNull(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OriginSheet(selected: Origin.Filter, count: (Origin.Filter) -> Int, onSelect: (Origin.Filter) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    NovarrBottomSheet(onDismissRequest = onDismiss, skipPartiallyExpanded = true) {
         Column(
             Modifier
                 .readableWidth(640.dp)

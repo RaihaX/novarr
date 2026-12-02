@@ -12,6 +12,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import studio.visns.novarr.api.AudiobookRef
 import studio.visns.novarr.api.ApiError
 import studio.visns.novarr.api.rethrowIfCancellation
 import studio.visns.novarr.domain.Requests
@@ -22,7 +23,7 @@ import studio.visns.novarr.api.Highlight
 import studio.visns.novarr.api.NovelDetail
 import studio.visns.novarr.api.NovelSummary
 import studio.visns.novarr.app.AppModel
-import studio.visns.novarr.domain.LibraryFilter
+import studio.visns.novarr.domain.ChapterList
 import studio.visns.novarr.domain.ResumeRule
 import studio.visns.novarr.store.OfflineStore
 import studio.visns.novarr.store.PendingWrite
@@ -56,26 +57,36 @@ class NovelViewModel(private val app: AppModel, val novelId: Int) : ViewModel() 
         private set
     var chapterSearch by mutableStateOf("")
 
+    /** Audiobook id to its language when not the library's, from the saved Listen list (see [audiobookLanguage]). */
+    private var savedAudiobookLanguages by mutableStateOf<Map<Int, String>>(emptyMap())
+
     init {
         // Seed from the library listing so the header shows at once.
         viewModelScope.launch {
             if (detail == null) app.cached(OfflineStore.Key.novels)?.firstOrNull { it.id == novelId }?.let { detail = NovelDetail(it) }
         }
+        viewModelScope.launch {
+            savedAudiobookLanguages = app.cached(OfflineStore.Key.audiobooks)?.audiobooks.orEmpty()
+                .mapNotNull { book -> book.foreignLanguage?.let { book.id to it } }
+                .toMap()
+        }
     }
+
+    /**
+     * The language badge's name for one of the book's audiobooks: the
+     * book's own answer when it carries one, else the Listen list's (the
+     * audiobook summaries carry `foreign_language`; a book's audiobooks may not).
+     */
+    fun audiobookLanguage(ref: AudiobookRef): String? = ref.foreignLanguage ?: savedAudiobookLanguages[ref.id]
 
     val summary: NovelSummary? get() = detail?.summary
     /** Page images (manga or a comic): the page reader, page downloads, no highlights or ePub. */
     val isPaged: Boolean get() = summary?.isPaged == true
     val isBook: Boolean get() = summary?.isBook == true
 
+    /** The chapters the search finds (all of them without one): the same rule as the reader's chapter list. */
     val visibleChapters: List<ChapterListItem>
-        get() {
-            val query = chapterSearch.trim()
-            if (query.isEmpty()) return chapters
-            // A bare number matches the chapter number exactly, as well as the label text.
-            val number = query.toDoubleOrNull()
-            return chapters.filter { (number != null && it.chapter == number) || LibraryFilter.matches(it.title, query) }
-        }
+        get() = ChapterList.search(chapters, chapterSearch)
 
     val firstUnread: ChapterListItem?
         get() = chapters.firstOrNull { !it.read && it.downloaded && !it.note } ?: chapters.firstOrNull { !it.read }

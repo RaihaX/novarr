@@ -31,6 +31,8 @@ data class AudiobookRef(
     @SerialName("duration_ms") val durationMs: Long = 0,
     @Serializable(with = StringOrNull::class) val title: String? = null,
     @SerialName("series_index") @Serializable(with = DoubleOrNull::class) val seriesIndex: Double? = null,
+    /** As on [AudiobookSummary.foreignLanguage], when the server sends it here too. */
+    @SerialName("foreign_language") @Serializable(with = LooseString::class) val foreignLanguage: String? = null,
 )
 
 /** Where the reader is in an audiobook (whole-book position). */
@@ -59,6 +61,12 @@ data class AudiobookSummary(
     @Serializable(with = LooseString::class) val series: String? = null,
     @SerialName("series_index") @Serializable(with = LooseString::class) val seriesIndex: String? = null,
     @Serializable(with = LooseString::class) val asin: String? = null,
+    /**
+     * The audiobook's language by name ("German") when it isn't the
+     * library's language; null when it is, or from a server that doesn't say
+     * (only this decides the language badge, never the ISO `language` code).
+     */
+    @SerialName("foreign_language") @Serializable(with = LooseString::class) val foreignLanguage: String? = null,
 ) {
     val authorOrNull: String? get() = author?.takeIf { it.isNotBlank() }
 

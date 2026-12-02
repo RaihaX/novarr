@@ -112,6 +112,10 @@ object LibraryFilter {
     /** Case- and accent-insensitive "contains". */
     fun matches(text: String, query: String): Boolean = fold(text).contains(fold(query))
 
-    private fun fold(text: String): String =
-        Normalizer.normalize(text, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
+    /** [text] as [matches] compares it: accents dropped, lower case. For a caller that folds a query once for many rows. */
+    fun fold(text: String): String =
+        Normalizer.normalize(text, Normalizer.Form.NFD).replace(combiningMarks, "").lowercase(Locale.ROOT)
+
+    // Compiled once: a search folds every row's text on each keystroke.
+    private val combiningMarks = Regex("\\p{Mn}+")
 }

@@ -1,5 +1,6 @@
 package studio.visns.novarr.ui.reader
 
+import studio.visns.novarr.ui.components.InstantMotionOnEink
 import studio.visns.novarr.ui.theme.BrandFonts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -306,34 +307,37 @@ private fun ModeMenu(model: MangaReaderViewModel, colors: ReaderColors) {
         IconButton(onClick = { open = true }) {
             Icon(Icons.Outlined.ViewCarousel, contentDescription = "Reading mode: ${model.override.title}", tint = colors.text)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            Text(
-                "Reading mode",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() },
-            )
-            MangaModeOverride.entries.forEach { option ->
-                val selected = option == model.override
-                DropdownMenuItem(
-                    text = {
-                        Column {
-                            Text(option.title)
-                            if (option == MangaModeOverride.FOLLOW) {
-                                Text(seriesLabel(model.seriesMode), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    },
-                    leadingIcon = { RadioButton(selected = selected, onClick = null) },
-                    onClick = {
-                        open = false
-                        model.chooseMode(option)
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp).semantics {
-                        this.selected = selected
-                        role = Role.RadioButton
-                    },
+        // E-ink: the menu appears and goes at once, without growing or fading.
+        InstantMotionOnEink {
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                Text(
+                    "Reading mode",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() },
                 )
+                MangaModeOverride.entries.forEach { option ->
+                    val selected = option == model.override
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(option.title)
+                                if (option == MangaModeOverride.FOLLOW) {
+                                    Text(seriesLabel(model.seriesMode), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        },
+                        leadingIcon = { RadioButton(selected = selected, onClick = null) },
+                        onClick = {
+                            open = false
+                            model.chooseMode(option)
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp).semantics {
+                            this.selected = selected
+                            role = Role.RadioButton
+                        },
+                    )
+                }
             }
         }
     }

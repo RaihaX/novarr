@@ -42,4 +42,21 @@ object ChapterList {
         if (readHere.isEmpty()) return chapters
         return chapters.map { if (it.id in readHere && !it.read) it.copy(read = true, readProgress = 100) else it }
     }
+
+    /**
+     * The chapters a search for [query] finds, in their order: the book
+     * page's chapter search and the reader's chapter list use the same rule.
+     * A bare number (`412`, `12.5`) finds the chapter with that number even
+     * when its title is just a name; any query also finds the chapters whose
+     * title contains it, ignoring case and accents ([LibraryFilter.matches]).
+     * A blank query is the whole list.
+     */
+    fun search(chapters: List<ChapterListItem>, query: String): List<ChapterListItem> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return chapters
+        val number = trimmed.toDoubleOrNull()
+        // Folded once here rather than once per row: a web novel can have thousands of chapters.
+        val folded = LibraryFilter.fold(trimmed)
+        return chapters.filter { (number != null && it.chapter == number) || LibraryFilter.fold(it.title).contains(folded) }
+    }
 }

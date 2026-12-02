@@ -35,14 +35,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import studio.visns.novarr.ui.components.NovarrBottomSheet
 import studio.visns.novarr.api.ReadingList
 import studio.visns.novarr.domain.ReadingLists
 import studio.visns.novarr.ui.components.LocalApp
@@ -284,7 +283,7 @@ internal fun DeleteListDialog(list: ReadingList, onDeleted: () -> Unit, onDone: 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SheetFrame(onDismiss: () -> Unit, snackbar: SnackbarHostState, content: @Composable () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    NovarrBottomSheet(onDismissRequest = onDismiss, skipPartiallyExpanded = true) {
         Box {
             Column(
                 Modifier
