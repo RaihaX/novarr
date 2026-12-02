@@ -7,6 +7,7 @@ import android.text.format.DateFormat
 import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -14,6 +15,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,16 +40,17 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import java.util.Locale
+import studio.visns.novarr.domain.BookProgress
 import studio.visns.novarr.domain.Eink
 import studio.visns.novarr.domain.ReadingStatus
 import studio.visns.novarr.domain.SharpText
 import studio.visns.novarr.ui.theme.BrandFonts
 
 /**
- * The status line's text (the clock, the scroll percentage and the paged
- * reader's "12 / 48"): 14sp, large enough to read at arm's length on a 7"
- * e-ink screen (it was the 11sp label size, which the owner found too small
- * on a Boox). Quiet on a phone; the page's full text colour on e-ink, where
+ * The status line's text (the clock, the scroll percentage, the paged
+ * reader's "12 / 48" and the whole book's percentage): 14sp, large enough
+ * to read at arm's length on a 7" e-ink screen (it was the 11sp label
+ * size, which the owner found too small on a Boox). Quiet on a phone; the page's full text colour on e-ink, where
  * grey text is dithered and looks faint.
  */
 @Composable
@@ -120,13 +124,55 @@ internal fun requestFullRefresh(context: Context) {
 }
 
 /**
- * The scrolled reader's status line: the time at the start edge and
- * [percent] (when there is one) at the end, on the reader's background, above
- * the navigation bar ([bottomInset]). It sits below the list, not over it, so
- * the text never runs under it.
+ * The status line's three places on one row, lined up with the text
+ * column: the clock at the start, [centre] (the chapter's page count or
+ * percentage) in the middle, and [bookPercent] (how far through the whole
+ * book, BookProgress) at the end, right-aligned to the text's margin. The
+ * middle is measured first and the two sides share what is left equally, so
+ * the middle stays centred and a narrow screen (or a large font scale)
+ * clips a side rather than running the three into each other. The values
+ * are read here, through lambdas, so a page turn or a scroll redraws only
+ * this row. None of it is read out by TalkBack (as the clock).
  */
 @Composable
-internal fun ScrollStatusStrip(colors: ReaderColors, bottomInset: Dp, maxWidth: Dp, margin: Dp, percent: () -> Int?, modifier: Modifier = Modifier) {
+internal fun StatusRow(colors: ReaderColors, centre: () -> String?, bookPercent: () -> Int?, modifier: Modifier = Modifier) {
+    val style = statusStyle(colors)
+    Row(modifier.clearAndSetSemantics { }, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { ReaderClock(colors) }
+        centre()?.let { Text(it, style = style, maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 8.dp)) }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            bookPercent()?.let { Text("$it%", style = style, maxLines = 1, softWrap = false) }
+        }
+    }
+}
+
+/**
+ * Where chapter [chapterId] sits in the book per the reader's chapter list
+ * (BookProgress.span): worked out again only when the list changes, and
+ * read through the State (`by`) only where it is used, so a new list
+ * redraws the status line, not the page.
+ */
+@Composable
+internal fun rememberBookSpan(model: BaseReaderViewModel, chapterId: Int): State<BookProgress.Span?> =
+    remember(model, chapterId) { derivedStateOf { model.chapterList?.let { BookProgress.span(it, chapterId) } } }
+
+/**
+ * The scrolled reader's status line: the time at the start edge, the
+ * chapter's [percent] (when there is one) in the middle and the whole
+ * book's [bookPercent] at the end (StatusRow), on the reader's background,
+ * above the navigation bar ([bottomInset]). It sits below the list, not over
+ * it, so the text never runs under it.
+ */
+@Composable
+internal fun ScrollStatusStrip(
+    colors: ReaderColors,
+    bottomInset: Dp,
+    maxWidth: Dp,
+    margin: Dp,
+    percent: () -> Int?,
+    bookPercent: () -> Int?,
+    modifier: Modifier = Modifier,
+) {
     Box(
         modifier
             .fillMaxWidth()
@@ -136,11 +182,11 @@ internal fun ScrollStatusStrip(colors: ReaderColors, bottomInset: Dp, maxWidth: 
         contentAlignment = Alignment.Center,
     ) {
         // Lined up with the text column's edges.
-        Box(Modifier.widthIn(max = maxWidth).fillMaxWidth().padding(horizontal = margin)) {
-            ReaderClock(colors, Modifier.align(Alignment.CenterStart))
-            percent()?.let { value ->
-                Text("$value%", style = statusStyle(colors), maxLines = 1, modifier = Modifier.align(Alignment.CenterEnd).clearAndSetSemantics { })
-            }
-        }
+        StatusRow(
+            colors,
+            centre = { percent()?.let { "$it%" } },
+            bookPercent = bookPercent,
+            modifier = Modifier.widthIn(max = maxWidth).fillMaxWidth().padding(horizontal = margin),
+        )
     }
 }

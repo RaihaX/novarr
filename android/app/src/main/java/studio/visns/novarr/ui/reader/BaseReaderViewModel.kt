@@ -338,8 +338,9 @@ abstract class BaseReaderViewModel(
     // Chapter list (the Chapters sheet)
 
     /**
-     * The series' chapters in reading order, for the Chapters sheet: null
-     * until the sheet is first opened. The same list and offline copy as the
+     * The series' chapters in reading order, for the Chapters sheet and the
+     * text reader's whole-book percentage: null until the sheet is first
+     * opened or [primeChapterList] finds it. The same list and offline copy as the
      * book page (OfflineStore.Key.chapters, ApiClient.chapters), so either
      * screen refreshes it for the other.
      */
@@ -379,6 +380,33 @@ abstract class BaseReaderViewModel(
             result.value?.let { chapterList = ChapterList.withReadHere(it, readHere) }
             chapterListFetched = result.error == null
             if (chapterList == null) chapterListError = result.error?.userMessage ?: "Couldn't load the chapters."
+        }
+    }
+
+    /** The quiet refresh for the whole-book percentage has been tried in this reader (once, success or not). */
+    private var chapterListRefreshTried = false
+    private var chapterListPrimeJob: Job? = null
+
+    /**
+     * A chapter opened: the status line's whole-book percentage needs the
+     * chapter list's sizes (domain.BookProgress). The offline copy when no
+     * list is in memory yet (read off the main thread, no request), then the
+     * server's list quietly, at most once per reader and not if the Chapters
+     * sheet has fetched it already. Nothing waits on it: a book never listed
+     * on this device gets its percentage a moment later, or, offline, none.
+     */
+    protected fun primeChapterList() {
+        if (chapterListPrimeJob?.isActive == true) return
+        chapterListPrimeJob = viewModelScope.launch {
+            val key = OfflineStore.Key.chapters(novelId)
+            if (chapterList == null) app.cached(key)?.let { chapterList = ChapterList.withReadHere(it, readHere) }
+            if (chapterListFetched || chapterListRefreshTried) return@launch
+            chapterListRefreshTried = true
+            val result = app.load(key) { it.chapters(novelId) }
+            if (result.error == null) {
+                result.value?.let { chapterList = ChapterList.withReadHere(it, readHere) }
+                chapterListFetched = true
+            }
         }
     }
 
