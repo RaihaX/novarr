@@ -283,6 +283,23 @@ class WantedList
         return \App\Audiobooks\AudiobookLanguage::inLibraryLanguage(Audiobook::where('novel_id', $novelId))->exists();
     }
 
+    /**
+     * bookHasAudiobook() for many books in one query: the ids of those that
+     * have their audiobook (App\Downloads\SettledFailures).
+     *
+     * @param  int[]  $novelIds
+     * @return list<int>
+     */
+    public static function booksWithAudiobook(array $novelIds): array
+    {
+        if ($novelIds === []) {
+            return [];
+        }
+
+        return \App\Audiobooks\AudiobookLanguage::inLibraryLanguage(Audiobook::whereIn('novel_id', $novelIds))
+            ->distinct()->pluck('novel_id')->map(fn($id) => (int) $id)->values()->all();
+    }
+
     public static function audiobookFor(int $novelId): ?DownloadWanted
     {
         return DownloadWanted::where('kind', DownloadGrab::KIND_AUDIOBOOK)->where('novel_id', $novelId)->first();

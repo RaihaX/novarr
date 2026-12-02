@@ -204,6 +204,36 @@ class BookUploadsTest extends TestCase
         $this->assertSame(2, Novel::books()->count());
     }
 
+    public function test_the_same_title_by_another_author_is_added_without_add_anyway(): void
+    {
+        // As on production: the library's "Defiant" by one author, the downloaded one by another.
+        $library = app(BookLibrary::class);
+        $library->import(EpubBuilder::epub3(['title' => 'Defiant', 'author' => 'Mike Shepherd', 'description' => 'Kris Longknife']), 'a.epub', lookup: false);
+        $request = $this->readerUpload();
+        $this->asSignedIn($this->owner);
+        $fields = ['match' => 'file', 'title' => 'Defiant', 'description' => '', 'genres' => '', 'cover' => 'none'];
+
+        $this->post("/books/review/{$request->id}/approve", $fields + ['author' => 'Brandon Sanderson'])
+            ->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertFalse($request->fresh()->isPending());
+        $this->assertSame(['Mike Shepherd', 'Brandon Sanderson'], Novel::books()->where('name', 'Defiant')->orderBy('id')->pluck('author')->all());
+
+        // The same author again is still a duplicate, written either way round; so is a file naming nobody.
+        // (A fresh importer: one builds its title index once, and the approval above used its own.)
+        $library = app(BookLibrary::class);
+        $import = fn(?string $author, string $text) => $library->import(
+            EpubBuilder::epub3(['title' => 'Defiant', 'author' => $author, 'description' => $text]), 'b.epub', lookup: false, details: ['author' => (string) $author],
+        );
+        $again = $import('Sanderson, Brandon', 'another edition');
+        $this->assertSame(BookLibrary::DUPLICATE, $again['result']);
+        $this->assertSame('Brandon Sanderson', $again['novel']->author);
+        $this->assertSame(BookLibrary::DUPLICATE, $import('', 'no author named')['result']);
+        // A third author's is its own book, and the index built before it knows the two above.
+        $this->assertSame(BookLibrary::CREATED, $import('Dave Bara', 'a third Defiant')['result']);
+        $this->assertSame(BookLibrary::DUPLICATE, $import('Dave Bara', 'his again')['result']);
+        $this->assertSame(3, Novel::books()->where('name', 'Defiant')->count());
+    }
+
     public function test_declining_removes_the_file(): void
     {
         $request = $this->readerUpload();

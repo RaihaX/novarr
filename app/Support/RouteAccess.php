@@ -270,6 +270,7 @@ final class RouteAccess
         // Searching Usenet & torrents, grabbing, the Downloads page (App\Downloads)
         'downloads.index', 'downloads.search', 'downloads.grab', 'downloads.poll', 'downloads.settings',
         'downloads.grabs.show', 'downloads.grabs.fail', 'downloads.grabs.import',
+        'downloads.grabs.dismiss', 'downloads.failed.dismiss',
         'downloads.wanted.search', 'downloads.wanted.unmonitor', 'downloads.wanted.monitor',
         'downloads.blocklist.destroy', 'novels.audiobook_monitor',
     ];

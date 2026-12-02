@@ -106,7 +106,7 @@ class AudiobookPartsTest extends TestCase
         $this->assertSame($ids, array_column(AudiobookLibrary::novelParts()[$book->id], 'id'));
         $this->assertSame($first->id, AudiobookLibrary::forNovel($book->id)->id);
         $this->assertSame(['id' => $first->id, 'duration_ms' => 3_600_000], AudiobookLibrary::novelMap()[$book->id]);
-        $this->assertSame(['id' => $first->id, 'title' => 'First', 'duration_ms' => 3_600_000, 'series_index' => 1.0], AudiobookLibrary::novelParts()[$book->id][0]);
+        $this->assertSame(['id' => $first->id, 'title' => 'First', 'duration_ms' => 3_600_000, 'series_index' => 1.0, 'foreign_language' => null], AudiobookLibrary::novelParts()[$book->id][0]);
         $this->assertNull(AudiobookLibrary::novelParts()[$book->id][2]['series_index']);
     }
 
@@ -227,9 +227,9 @@ class AudiobookPartsTest extends TestCase
         $this->assertSame('audiobooks', array_key_last($summary));
         $this->assertSame(['id' => $sunreach->id, 'duration_ms' => 3_600_000], $summary['audiobook']);
         $this->assertSame([
-            ['id' => $sunreach->id, 'duration_ms' => 3_600_000, 'title' => 'Sunreach', 'series_index' => 1],
-            ['id' => $redawn->id, 'duration_ms' => 7_200_000, 'title' => 'ReDawn', 'series_index' => 2],
-            ['id' => $evershore->id, 'duration_ms' => 3_600_000, 'title' => 'Evershore', 'series_index' => 3],
+            ['id' => $sunreach->id, 'duration_ms' => 3_600_000, 'title' => 'Sunreach', 'series_index' => 1, 'foreign_language' => null],
+            ['id' => $redawn->id, 'duration_ms' => 7_200_000, 'title' => 'ReDawn', 'series_index' => 2, 'foreign_language' => null],
+            ['id' => $evershore->id, 'duration_ms' => 3_600_000, 'title' => 'Evershore', 'series_index' => 3, 'foreign_language' => null],
         ], $summary['audiobooks']);
         $this->assertNull($novels[$plain->id]['audiobook']);
         $this->assertSame([], $novels[$plain->id]['audiobooks']);

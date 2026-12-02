@@ -230,6 +230,8 @@ Route::controller(\App\Http\Controllers\DownloadController::class)->group(functi
     Route::post('/downloads/settings', 'settings')->name('downloads.settings');
     Route::get('/downloads/grabs/{id}', 'show')->whereNumber('id')->name('downloads.grabs.show');
     Route::post('/downloads/grabs/{id}/fail', 'fail')->whereNumber('id')->name('downloads.grabs.fail');
+    Route::post('/downloads/grabs/{id}/dismiss', 'dismiss')->whereNumber('id')->name('downloads.grabs.dismiss');
+    Route::post('/downloads/failed/dismiss', 'dismissFailed')->name('downloads.failed.dismiss');
     Route::post('/downloads/grabs/{id}/import', 'import')->whereNumber('id')->name('downloads.grabs.import');
     Route::post('/downloads/wanted/{id}/search', 'wantedSearch')->whereNumber('id')->name('downloads.wanted.search');
     Route::post('/downloads/wanted/{id}/unmonitor', 'wantedUnmonitor')->whereNumber('id')->name('downloads.wanted.unmonitor');

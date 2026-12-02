@@ -28,7 +28,9 @@ use Illuminate\Support\Facades\Log;
  * (App\Downloads\BookDownloads). Completed audiobooks wait for
  * `audiobooks:scan` (App\Downloads\AudiobookGrabs tells it whose entry it
  * is). A client that cannot be reached leaves its grabs as they are (the
- * problem is reported) and is asked again next time.
+ * problem is reported) and is asked again next time. Last, the failures
+ * whose target has arrived another way are settled (App\Downloads\
+ * SettledFailures).
  */
 class DownloadPoller
 {
@@ -92,6 +94,10 @@ class DownloadPoller
         }
 
         Cache::forever(self::LAST_POLL_KEY, ['at' => now()->toIso8601String()] + $counts);
+
+        // Failures whose book or audiobook has arrived another way (this
+        // poll's imports included) stop needing the owner. Never throws.
+        app(SettledFailures::class)->settle();
 
         return $counts;
     }

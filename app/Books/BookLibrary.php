@@ -43,11 +43,12 @@ class BookLibrary
     private const MAX_SUBJECT_TAGS = 8;
 
     /**
-     * Normalised titles of the library's books => id, built once per
-     * instance (a bulk import adds thousands: rebuilding the whole-library
-     * duplicate index per book would be quadratic), kept current by create().
+     * Normalised titles of the library's books => the books under that
+     * title ([id, author], oldest first), built once per instance (a bulk
+     * import adds thousands: rebuilding the whole-library duplicate index
+     * per book would be quadratic), kept current by import().
      *
-     * @var ?array<string, int>
+     * @var ?array<string, list<array{0: int, 1: ?string}>>
      */
     private ?array $bookTitles = null;
 
@@ -55,8 +56,16 @@ class BookLibrary
     {
     }
 
-    /** The library book with this title (DuplicateSeries::normalize), or null. */
-    private function bookWithTitle(string $title): ?Novel
+    /**
+     * The library book an import under this title and author would
+     * duplicate, or null: the same title (DuplicateSeries::normalize) by an
+     * author who does not contradict this one (AuthorNames::compatible(), as
+     * the requests' own check: DuplicateSeries::match()). Two books can share
+     * a title: Brandon Sanderson's "Defiant" is not Mike Shepherd's, so it
+     * is added without "add it anyway". A side that names no author still
+     * counts as that title.
+     */
+    private function bookWithTitle(string $title, ?string $author): ?Novel
     {
         $key = DuplicateSeries::normalize($title);
         if ($key === '') {
@@ -64,13 +73,17 @@ class BookLibrary
         }
         if ($this->bookTitles === null) {
             $this->bookTitles = [];
-            foreach (Novel::books()->orderBy('id')->get(['id', 'name']) as $book) {
-                $this->bookTitles[DuplicateSeries::normalize((string) $book->name)] ??= (int) $book->id;
+            foreach (Novel::books()->orderBy('id')->get(['id', 'name', 'author']) as $book) {
+                $this->bookTitles[DuplicateSeries::normalize((string) $book->name)][] = [(int) $book->id, $book->author];
             }
         }
-        $id = $this->bookTitles[$key] ?? null;
+        foreach ($this->bookTitles[$key] ?? [] as [$id, $theirs]) {
+            if (AuthorNames::compatible($author, $theirs)) {
+                return Novel::find($id);
+            }
+        }
 
-        return $id !== null ? Novel::find($id) : null;
+        return null;
     }
 
     /**
@@ -327,14 +340,16 @@ class BookLibrary
             if ($same !== null && !$same->trashed()) {
                 return ['result' => self::EXISTING, 'novel' => $same];
             }
-            $titled = $this->bookWithTitle($title);
+            // The same title by the same author (or by nobody named): two
+            // authors' books may share a title (bookWithTitle()).
+            $titled = $this->bookWithTitle($title, implode(', ', (array) ($metadata['authors'] ?? [])));
             if ($titled !== null && !$force) {
                 return ['result' => self::DUPLICATE, 'novel' => $titled];
             }
 
             $novel = $this->create($file, $url, $title, $metadata, $chapters);
             if ($this->bookTitles !== null && ($key = DuplicateSeries::normalize($title)) !== '') {
-                $this->bookTitles[$key] ??= (int) $novel->id;
+                $this->bookTitles[$key][] = [(int) $novel->id, $novel->author];
             }
 
             return ['result' => self::CREATED, 'novel' => $novel];

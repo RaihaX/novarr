@@ -14,10 +14,17 @@
     $h = fn ($bytes) => \App\Support\Bytes::human($bytes);
     $tabs = ['attention' => 'Needs you', 'queue' => 'Queue', 'seeding' => 'Seeding', 'history' => 'History', 'wanted' => 'Wanted', 'blocklist' => 'Blocklist', 'settings' => 'Settings'];
     $counts = ['attention' => \App\Http\Controllers\DownloadController::attentionCount($attention), 'queue' => $queue->count(), 'wanted' => $wanted->where('monitored', true)->count(), 'blocklist' => $blocklist->count()];
+    // What a grab was for, by its kind: a request (audiobook, comic, book),
+    // else the book its audiobook is for or the series whose missing issues it fills.
     $targetOf = function ($grab) {
         if ($grab->request && $grab->request->isAudiobook()) return ['Audiobook asked for: ' . $grab->request->title, route('audiobooks.manage', ['request' => $grab->request->id])];
+        if ($grab->request && $grab->request->isComic()) return ['Comic asked for: ' . $grab->request->title, route('requests.index')];
         if ($grab->request) return ['Wanted: ' . $grab->request->title, route('books.review', $grab->request->id)];
-        if ($grab->novel) return ['Audiobook of ' . $grab->novel->name, route('novels.show', $grab->novel->id)];
+        if ($grab->novel) return [match ($grab->kind) {
+            'audiobook' => 'Audiobook of ' . $grab->novel->name,
+            'comic' => 'Missing issues of ' . $grab->novel->name,
+            default => \App\Downloads\Downloads::kindLabel($grab->kind) . ' for ' . $grab->novel->name,
+        }, route('novels.show', $grab->novel->id)];
         return [null, null];
     };
 @endphp
@@ -155,8 +162,15 @@
     @endif
 
     @if($attention['failed']->isNotEmpty())
-        <h3 class="dl-attention-head">Failed this week <span class="count-chip">{{ $attention['failed']->count() }}</span></h3>
-        <ul class="dl-grabs">
+        <div class="dl-attention-row">
+            <h3 class="dl-attention-head">Failed this week <span class="count-chip">{{ $attention['failed']->count() }}</span></h3>
+            <form method="POST" action="{{ route('downloads.failed.dismiss') }}" data-confirm="Dismiss every failed download of this week? They stay in History and their releases stay blocklisted.">
+                @csrf
+                <button type="submit" class="btn btn-sm btn-secondary" id="dismissAllFailed" aria-label="Dismiss all failed downloads of this week">Dismiss all</button>
+            </form>
+        </div>
+        <p class="form-text">A failure leaves this list by itself once the book or audiobook arrives another way. Dismissing only hides it here: it stays in History and its release stays blocklisted.</p>
+        <ul class="dl-grabs" id="failedThisWeek">
             @foreach($attention['failed'] as $grab)
                 @php [$targetLabel, $targetUrl] = $targetOf($grab); @endphp
                 <li class="dl-grab">
@@ -166,6 +180,10 @@
                         <span class="dl-grab-status dl-status-failed">{{ $grab->error }}</span>
                     </div>
                     @if($targetUrl)<a class="btn btn-sm btn-secondary" href="{{ $targetUrl }}">Search again</a>@endif
+                    <form method="POST" action="{{ route('downloads.grabs.dismiss', $grab->id) }}">
+                        @csrf
+                        <button type="submit" class="btn btn-sm btn-secondary" aria-label="Dismiss the failed download of “{{ $grab->title }}”">Dismiss</button>
+                    </form>
                 </li>
             @endforeach
         </ul>

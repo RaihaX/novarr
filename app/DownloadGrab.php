@@ -17,6 +17,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * Torrents keep seeding: their files stay in the inbox after the import
  * (copied, never moved), and the row (imported) is what tells the
  * importers not to take them twice.
+ *
+ * dismissed_at: a failed grab that no longer needs the owner (what it was
+ * for arrived another way, or the owner dismissed it: App\Downloads\
+ * SettledFailures). It leaves "Failed this week", nothing else; a grab put
+ * back in play (an import by hand after the failure) loses it.
  */
 class DownloadGrab extends Model
 {
@@ -67,7 +72,19 @@ class DownloadGrab extends Model
         'completed_at' => 'datetime',
         'imported_at' => 'datetime',
         'polled_at' => 'datetime',
+        'dismissed_at' => 'datetime',
     ];
+
+    protected static function booted(): void
+    {
+        // Only a failed grab can be dismissed: one that moves on again
+        // (failed → completed by an import by hand) needs the owner as usual.
+        static::saving(function (self $grab) {
+            if ($grab->isDirty('status') && $grab->status !== self::STATUS_FAILED && $grab->dismissed_at !== null) {
+                $grab->dismissed_at = null;
+            }
+        });
+    }
 
     public function request(): BelongsTo
     {

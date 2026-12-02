@@ -466,7 +466,11 @@
                     <th class="col-cover"><span class="visually-hidden">Cover</span></th>
                     <th>Name</th>
                     <th class="col-author">Author</th>
-                    @if($isBooks)
+                    {{-- Grouped by series (the whole Books library), a series is a row of its
+                         own and a lone book names its series under its title: no column.
+                         A search and a series' own view list books flat, with the column. --}}
+                    @php $seriesColumn = $isBooks && !($groupedBySeries ?? false); @endphp
+                    @if($seriesColumn)
                         <th class="col-series">Series</th>
                     @endif
                     <th class="col-status">Status</th>
@@ -495,7 +499,7 @@
                                 <span class="text-muted">· <span class="mono-num">{{ $novel->count() }}</span> books</span>
                             </td>
                             <td class="col-author">{{ $novel->cover->author ?? '—' }}</td>
-                            <td class="col-series"><a href="{{ $novel->url() }}" class="lib-series-cell">Series page</a></td>
+                            @if($seriesColumn)<td class="col-series"><a href="{{ $novel->url() }}" class="lib-series-cell">Series page</a></td>@endif
                             <td class="col-status">
                                 @if($cr['finished'])
                                     <span class="tone-success">Finished</span>
@@ -546,9 +550,13 @@
                         <td>
                             <a href="{{ route('novels.show', $novel->id) }}" class="novel-name">{{ $novel->name }}</a>
                             <x-origin :novel="$novel" class="ms-1 align-text-bottom" />
+                            {{-- Grouped by series: a book that is the only one of its series here names it under its title. --}}
+                            @if($isBooks && !$seriesColumn && (string) $novel->series !== '')
+                                <span class="lib-series-under"><a href="{{ route('series.show', ['name' => $novel->series]) }}" class="lib-series-cell">{{ $novel->series }}</a>@if(($underNo = \App\Books\BookSeries::formatIndex($novel->series_index)) !== null) <span class="mono-num">#{{ $underNo }}</span>@endif</span>
+                            @endif
                         </td>
                         <td class="col-author">{{ $novel->author ?? '—' }}</td>
-                        @if($isBooks)
+                        @if($seriesColumn)
                             <td class="col-series">
                                 @if((string) $novel->series !== '')
                                     <a href="{{ route('novels.index', ['medium' => $medium, 'series' => $novel->series, 'view' => $view]) }}" class="lib-series-cell">{{ $novel->series }}</a>@if(($seriesNo = \App\Books\BookSeries::formatIndex($novel->series_index)) !== null) <span class="mono-num text-muted">#{{ $seriesNo }}</span>@endif
@@ -592,7 +600,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="{{ $isBooks ? 10 : 9 }}">@include('novels._empty', ['hasFilters' => $hasFilters, 'filter' => $filter, 'medium' => $medium])</td>
+                        <td colspan="{{ $seriesColumn ? 10 : 9 }}">@include('novels._empty', ['hasFilters' => $hasFilters, 'filter' => $filter, 'medium' => $medium])</td>
                     </tr>
                 @endforelse
             </tbody>

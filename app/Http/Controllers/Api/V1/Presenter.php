@@ -122,12 +122,15 @@ class Presenter
             // In the reader's "Favourites" (the built-in reading list, the heart).
             'favourite' => isset($context['favourites'][$id]),
             // All its audiobooks in listening order (the parts of a collection
-            // have one each): [{id, duration_ms, title, series_index}], [] for none.
+            // have one each): [{id, duration_ms, title, series_index, foreign_language}],
+            // [] for none. foreign_language: "German" for one in another language
+            // than the library's (AudiobookPresenter::foreignLanguage()), else null.
             'audiobooks' => array_map(fn(array $p) => [
                 'id' => $p['id'],
                 'duration_ms' => $p['duration_ms'],
                 'title' => $p['title'],
                 'series_index' => $p['series_index'],
+                'foreign_language' => $p['foreign_language'] ?? null,
             ], ($context['audiobook_parts'] ?? \App\Audiobooks\AudiobookLibrary::novelParts())[$id] ?? []),
         ];
     }
