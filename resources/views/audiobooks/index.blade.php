@@ -158,7 +158,11 @@
     @else
         <ul class="ab-grid" role="list" id="audiobooksGrid">
             @foreach($audiobooks as $a)
-                @include('audiobooks._tile', ['a' => $a, 'p' => $progress[(int) $a->id] ?? null, 'isOwner' => $isOwner])
+                @if($a instanceof \App\Audiobooks\AudiobookSeriesCard)
+                    @include('audiobooks._series_tile', ['card' => $a])
+                @else
+                    @include('audiobooks._tile', ['a' => $a, 'p' => $progress[(int) $a->id] ?? null, 'isOwner' => $isOwner])
+                @endif
             @endforeach
         </ul>
     @endif

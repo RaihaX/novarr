@@ -69,17 +69,39 @@ final class ReleaseRanking
 
     private const JUNK_PHRASES = [['study', 'guide'], ['book', 'summary'], ['reading', 'guide']];
 
-    /** Release-name words that mark a language (ISO 639-1). */
+    /**
+     * Release-name words that mark a language (ISO 639-1). Also what
+     * App\Audiobooks\AudiobookLanguage reads in an audiobook's title and
+     * source name: one list for both. Compared with words() (lower case,
+     * accents dropped: "ungekürzt" is "ungekurzt"), so a word is listed in
+     * that form too, and in the form a release name writes when it loses the
+     * umlaut ("ungekrzt"). Never an ordinary English word.
+     */
     public const LANGUAGE_WORDS = [
         'german' => 'de', 'deutsch' => 'de', 'ger' => 'de', 'hörbuch' => 'de', 'horbuch' => 'de', 'hoerbuch' => 'de',
+        'ungekürzt' => 'de', 'ungekurzt' => 'de', 'ungekuerzt' => 'de', 'ungekrzt' => 'de',
+        'gekürzt' => 'de', 'gekurzt' => 'de', 'gekuerzt' => 'de', 'gekrzt' => 'de',
+        'hörspiel' => 'de', 'horspiel' => 'de', 'hoerspiel' => 'de', 'hrspiel' => 'de', 'lesung' => 'de', 'gelesen' => 'de',
         'french' => 'fr', 'francais' => 'fr', 'français' => 'fr', 'fre' => 'fr', 'vf' => 'fr',
         'spanish' => 'es', 'espanol' => 'es', 'español' => 'es', 'castellano' => 'es', 'audiolibro' => 'es', 'spa' => 'es',
+        'íntegra' => 'es', 'integra' => 'es',
         'italian' => 'it', 'italiano' => 'it', 'ita' => 'it',
-        'dutch' => 'nl', 'nederlands' => 'nl', 'nl' => 'nl',
+        'dutch' => 'nl', 'nederlands' => 'nl', 'nl' => 'nl', 'onverkort' => 'nl', 'voorgelezen' => 'nl',
         'portuguese' => 'pt', 'portugues' => 'pt', 'russian' => 'ru', 'rus' => 'ru', 'polish' => 'pl', 'polski' => 'pl',
         'swedish' => 'sv', 'svenska' => 'sv', 'danish' => 'da', 'norwegian' => 'no', 'finnish' => 'fi',
         'japanese' => 'ja', 'chinese' => 'zh', 'korean' => 'ko', 'hungarian' => 'hu', 'czech' => 'cs', 'turkish' => 'tr',
         'english' => 'en', 'eng' => 'en',
+    ];
+
+    /**
+     * Two-word markers (words() form): "lu par", "version intégrale"…; a
+     * lone "integrale" is both French and Italian, so only these count.
+     */
+    public const LANGUAGE_PHRASES = [
+        'fr' => [['lu', 'par'], ['version', 'integrale'], ['texte', 'integral']],
+        'es' => [['narrado', 'por'], ['leido', 'por']],
+        'it' => [['letto', 'da'], ['edizione', 'integrale'], ['versione', 'integrale']],
+        'nl' => [['gelezen', 'door']],
     ];
 
     private const STOP_WORDS = ['the', 'a', 'an', 'of', 'and', 'or', 'to', 'in', 'on', 'for'];
@@ -230,12 +252,7 @@ final class ReleaseRanking
         }
 
         // Language.
-        $languages = [];
-        foreach ($words as $w) {
-            if (isset(self::LANGUAGE_WORDS[$w]) && !in_array($w, $titleWords, true)) {
-                $languages[self::LANGUAGE_WORDS[$w]] = $w;
-            }
-        }
+        $languages = self::languageMarkers($words, $titleWords);
         $other = array_diff_key($languages, [$language => true]);
         if ($other !== []) {
             $score -= 30;
@@ -353,7 +370,36 @@ final class ReleaseRanking
         return false;
     }
 
-    private static function languageName(string $code): string
+    /**
+     * The languages a name's words mark (LANGUAGE_WORDS, LANGUAGE_PHRASES),
+     * in the order they appear: code => the marker. A word of the wanted
+     * title ($titleWords) is never a marker ("The German Girl").
+     *
+     * @param  list<string>  $words       words()
+     * @param  list<string>  $titleWords  words() of the wanted title
+     * @return array<string, string>
+     */
+    public static function languageMarkers(array $words, array $titleWords = []): array
+    {
+        $found = [];
+        foreach ($words as $i => $w) {
+            if (isset(self::LANGUAGE_WORDS[$w]) && !in_array($w, $titleWords, true)) {
+                $found[self::LANGUAGE_WORDS[$w]] ??= $w;
+            }
+            foreach (self::LANGUAGE_PHRASES as $code => $phrases) {
+                foreach ($phrases as $phrase) {
+                    if (array_slice($words, $i, count($phrase)) === $phrase && array_diff($phrase, $titleWords) !== []) {
+                        $found[$code] ??= implode(' ', $phrase);
+                    }
+                }
+            }
+        }
+
+        return $found;
+    }
+
+    /** A language's name in English ("German"), from its ISO 639-1 code; the code itself when unknown. */
+    public static function languageName(string $code): string
     {
         return [
             'de' => 'German', 'fr' => 'French', 'es' => 'Spanish', 'it' => 'Italian', 'nl' => 'Dutch', 'pt' => 'Portuguese',

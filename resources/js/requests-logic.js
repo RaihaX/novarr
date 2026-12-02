@@ -13,6 +13,9 @@
  * updated_at, error}.
  */
 
+// The tab URL rule is shared with Manage audiobooks.
+import { tabUrlFor } from './page-tabs-logic.js';
+
 /** How long before the searching line says sources are slow. */
 export const SLOW_AFTER_MS = 10_000;
 
@@ -516,6 +519,17 @@ export function initialMedium(stored, asked = null) {
     return MEDIA.includes(stored) ? stored : MEDIA[0];
 }
 
+/**
+ * The search the page opens with: ?q= (a link such as the series page's
+ * Request, "Starsight Brandon Sanderson"), its whitespace collapsed and cut
+ * to the box's longest text; '' for none. The page runs it at once.
+ */
+export function initialQuery(asked, maxLength = 2048) {
+    if (typeof asked !== 'string') return '';
+    const q = asked.trim().replace(/\s+/g, ' ');
+    return q.slice(0, Math.max(0, Number(maxLength) || 0)).trim();
+}
+
 /** The Discover shelf's noun for a medium ("Discover books"). */
 export function mediumNoun(medium) {
     return { book: 'books', novel: 'web novels', manga: 'manga', comic: 'comics' }[medium] || 'series';
@@ -918,10 +932,7 @@ export function tabBadge(key, count) {
     return { badge: String(n), label: `${name}, ${n} ${words}` };
 }
 
-/** The page URL for a tab: ?tab= set (find, the default, removes it), every other parameter kept. */
+/** The page URL for a tab: ?tab= set (find, the default, removes it), every other parameter kept (page-tabs-logic.js). */
 export function tabUrl(href, key) {
-    const url = new URL(href);
-    if (key === 'find' || !PAGE_TABS.includes(key)) url.searchParams.delete('tab');
-    else url.searchParams.set('tab', key);
-    return url.toString();
+    return tabUrlFor(href, key, PAGE_TABS);
 }

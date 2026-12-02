@@ -247,13 +247,13 @@ class AudiobookPartsTest extends TestCase
         $book = $this->book('Skyward Flight: the Collection');
         $sunreach = $this->audiobook('Sunreach', null, ['series' => 'Skyward Flight', 'series_index' => 1]);
 
-        // Unmatched: the first suggestion with its one-click button.
-        $this->get(route('audiobooks.manage'))->assertOk()
+        // Unmatched: its match panel has the suggestion with its one-click button.
+        $this->get(route('audiobooks.manage'))->assertOk()->assertSee('1 audiobook has no book yet.');
+        $this->get(route('audiobooks.manage', ['for' => $sunreach->id]))->assertOk()
+            ->assertSee('id="matchSuggestions"', false)
             ->assertSee('Looks like part of “Skyward Flight: the Collection”', false)
             ->assertSee('Add it to that book')
             ->assertSee('data-suggested-book="' . $book->id . '"', false);
-        $this->get(route('audiobooks.manage', ['for' => $sunreach->id]))->assertOk()
-            ->assertSee('id="matchSuggestions"', false)->assertSee('Add it to that book');
 
         // The first one: "the audiobook of".
         $this->post(route('audiobooks.manage.match', $sunreach->id), ['novel_id' => $book->id])->assertRedirect(route('audiobooks.manage'))
@@ -269,9 +269,8 @@ class AudiobookPartsTest extends TestCase
             ->assertSessionHas('success', '“ReDawn” is now one of the 2 audiobooks of “Skyward Flight: the Collection”.');
         $this->assertSame($book->id, $redawn->fresh()->novel_id);
 
-        // Its own book reads "Matched"; the recent rows say which of how many.
+        // Its own book reads "Matched".
         $this->get(route('audiobooks.manage', ['for' => $redawn->id, 'q' => 'Skyward']))->assertSee('Matched');
-        $this->get(route('audiobooks.manage'))->assertOk()->assertSee('One of 2 audiobooks of');
     }
 
     // --- The book page --------------------------------------------------------------

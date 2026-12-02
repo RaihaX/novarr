@@ -372,7 +372,8 @@ class AudiobookShelfTest extends TestCase
         $done = $this->audiobook('Done');
         $this->progress($done, 3_600_000, null, true);
 
-        $html = $this->get(route('audiobooks.index', ['view' => 'table', 'sort' => 'length']))->assertOk()->getContent();
+        // Searched (every one has this author), so the series' three are rows of their own, not one series row.
+        $html = $this->get(route('audiobooks.index', ['view' => 'table', 'sort' => 'length', 'q' => 'Sanderson']))->assertOk()->getContent();
         foreach (['Title', 'Author', 'Narrator', 'Length', 'Progress', 'Book', 'Added'] as $column) {
             $this->assertMatchesRegularExpression('#<th scope="col"[^>]*>' . $column . '</th>#', $html);
         }

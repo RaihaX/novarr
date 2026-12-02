@@ -1,4 +1,4 @@
-{{-- The shelf as a table (?view=table): $audiobooks (novel.file loaded), $progress (the reader's rows by
+{{-- The shelf as a table (?view=table): $audiobooks (novel.file loaded; an AudiobookSeriesCard is a series' row), $progress (the reader's rows by
      audiobook id), $parts (AudiobookLibrary::novelParts()), $sort (the column it sorts gets aria-sort),
      $isOwner (a last column: Match to a book / Change book). It scrolls sideways in its own box. --}}
 @php
@@ -25,10 +25,43 @@
         </thead>
         <tbody>
             @foreach($audiobooks as $a)
+                @if($a instanceof \App\Audiobooks\AudiobookSeriesCard)
+                    {{-- A series: one row (its first audiobook's cover, the series, how many, total length,
+                         how many finished), opening the series page. --}}
+                    <tr class="ab-series-row" data-series="{{ $a->name }}">
+                        <td class="ab-table-cover">
+                            @if($thumb = $a->cover->coverUrl('sm'))
+                                <span class="lib-series-thumb"><img src="{{ $thumb }}" alt="" loading="lazy" decoding="async" class="cover-thumb"></span>
+                            @else
+                                <span class="ab-table-nocover" aria-hidden="true"><x-icon name="library" :size="14" /></span>
+                            @endif
+                        </td>
+                        <td class="ab-table-title">
+                            <a href="{{ $a->url() }}">{{ $a->name }}</a>
+                            <span class="ab-table-muted">Series · {{ $a->count() }} audiobooks</span>
+                        </td>
+                        <td>{{ $a->cover->displayAuthor() ?? 'Unknown author' }}</td>
+                        <td></td>
+                        <td class="mono-num">{{ \App\Audiobooks\AudiobookLibrary::humanDuration($a->durationMs) }}</td>
+                        <td>
+                            @if($a->isFinished())
+                                Finished
+                            @else
+                                <span class="ab-table-muted">{{ $a->finished }} of {{ $a->count() }} finished</span>
+                            @endif
+                        </td>
+                        <td><a href="{{ $a->url() }}" class="ab-table-muted">Series page</a></td>
+                        <td></td>
+                        @if($isOwner)
+                            <td></td>
+                        @endif
+                    </tr>
+                    @continue
+                @endif
                 @php
                     $p = $progress[(int) $a->id] ?? null;
                     $rowTitle = $a->displayTitle();
-                    $rowSeries = \App\Books\BookSeries::label($a->series, $a->series_index);
+                    $rowSeries = \App\Books\BookSeries::label(...array_values($a->effectiveSeries()));
                     $rowBook = $a->novel_id !== null ? $a->novel : null;
                     $rowParts = $rowBook !== null ? count($parts[(int) $a->novel_id] ?? []) : 0;
                     $rowFinished = $p && $p->finished_at !== null;
@@ -45,6 +78,7 @@
                     </td>
                     <td class="ab-table-title">
                         <a href="{{ route('audiobooks.show', $a->id) }}">{{ $rowTitle }}</a>
+                        @include('audiobooks._language', ['language' => $a->language])
                         @if($rowSeries)
                             <span class="ab-table-muted">{{ $rowSeries }}</span>
                         @endif

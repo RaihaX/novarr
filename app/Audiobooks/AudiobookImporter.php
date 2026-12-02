@@ -95,6 +95,12 @@ class AudiobookImporter
         $fingerprint = $this->fingerprint($files);
         $existing = Audiobook::withTrashed()->where('fingerprint', $fingerprint)->first();
         if ($existing !== null) {
+            // Dropped in again because a reader's request for it still looked
+            // open: the requests it answers are fulfilled with the one already
+            // here before the copy is refused (Requests::audiobookArrived()).
+            if (!$existing->trashed()) {
+                app(\App\Services\Requests\Requests::class)->audiobookArrived($existing);
+            }
             throw new ImportFailed($existing->trashed()
                 ? "These files were imported before as “{$existing->title}” (#{$existing->id}), which was removed from the library."
                 : "This audiobook is already in the library as “{$existing->title}” (#{$existing->id}).");
@@ -105,7 +111,7 @@ class AudiobookImporter
         // 3–4. Rows, cover and files.
         $moved = [];
         try {
-            $audiobook = DB::transaction(function () use ($entry, $files, $probes, $fingerprint, $meta, $isFolder, $base, $copy, &$moved) {
+            $audiobook = DB::transaction(function () use ($entry, $options, $files, $probes, $fingerprint, $meta, $isFolder, $base, $copy, &$moved) {
                 $audiobook = Audiobook::create([
                     'title' => mb_substr($meta['title'], 0, 255),
                     'author' => $meta['author'] !== null ? mb_substr($meta['author'], 0, 255) : null,
@@ -152,11 +158,27 @@ class AudiobookImporter
                     $start += $probes[$i]['duration_ms'];
                 }
 
-                foreach ($this->chapters($entry, $probes) as $idx => $chapter) {
+                $chapters = $this->chapters($entry, $probes);
+                foreach ($chapters as $idx => $chapter) {
                     AudiobookChapter::create(['audiobook_id' => $audiobook->id, 'idx' => $idx] + $chapter);
                 }
+                // Its language, before the rows are committed: the saved hook's
+                // request fulfilment must already know a foreign one (AudiobookLanguage).
+                $language = AudiobookLanguage::detect([
+                    'title' => $meta['title'],
+                    'original_title' => $meta['raw_title'],
+                    'source_name' => $entry['name'],
+                    'work_title' => !empty($options['novel_id']) ? \App\Novel::whereKey((int) $options['novel_id'])->value('name') : null,
+                    'tags' => $probes[0]['tags'] ?? [],
+                    'chapters' => array_column($chapters, 'title'),
+                    'description' => $meta['description'],
+                ]);
                 // The files' own chapters are never replaced; one per file / "Part 1" may be (AudiobookEnricher).
-                $audiobook->forceFill(['chapters_source' => static::hasEmbeddedChapters($probes) ? 'embedded' : 'files'])->save();
+                $audiobook->forceFill([
+                    'chapters_source' => static::hasEmbeddedChapters($probes) ? 'embedded' : 'files',
+                    'language' => $language['language'] ?? null,
+                    'language_source' => $language['source'] ?? null,
+                ])->save();
 
                 // Everything else in the folder goes along (nothing is left behind or deleted).
                 if ($isFolder) {

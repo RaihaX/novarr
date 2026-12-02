@@ -1,0 +1,183 @@
+<?php
+
+namespace App\Books;
+
+use App\Audiobook;
+use App\BookSeriesInfo;
+use App\Http\Controllers\Api\V1\AudiobookPresenter;
+use App\Http\Controllers\Api\V1\Presenter;
+use App\Novel;
+use Illuminate\Support\Collection;
+
+/**
+ * The library's works of one BOOK series, by its key
+ * (BookSeriesInfo::keyOf()): its books (novels.series) and its audiobooks
+ * (an audiobook's effective series, Audiobook::effectiveSeries(), or one of
+ * the series' books' audiobooks), and the same as "units": one per book
+ * with its audiobooks, one per audiobook the library has without its book
+ * in the series. The series page (SeriesPage) and the catalogue's reading
+ * order (SeriesCatalogue) both read the series through here.
+ *
+ * Statements: one light pass over the books with a series (narrowed in SQL
+ * by a LIKE on the key's words, then compared by key in PHP), three for the
+ * books' rows (Presenter::loadNovels(): novels, covers, tags), one for the
+ * audiobooks, and two for the books and covers of those whose book is not
+ * one of the series' (none when every one is). A fixed number, whatever the
+ * size of the series.
+ */
+final class SeriesWorks
+{
+    /**
+     * @return array{books: Collection<int, Novel>, audiobooks: Collection<int, Audiobook>}
+     *   books keyed by id in series order (SeriesCard::compare); audiobooks
+     *   in listening order, with novel.file loaded
+     */
+    public static function load(string $key): array
+    {
+        $empty = ['books' => collect(), 'audiobooks' => collect()];
+        if ($key === '') {
+            return $empty;
+        }
+        $like = static::likePattern($key);
+
+        $bookIds = Novel::books()->where('series', 'like', $like)->get(['id', 'series'])
+            ->filter(fn(Novel $n) => BookSeriesInfo::keyOf($n->series) === $key)
+            ->map(fn(Novel $n) => (int) $n->id)->values()->all();
+        $books = $bookIds === [] ? collect() : Presenter::loadNovels($bookIds, ['alternative_titles'])
+            ->sort([SeriesCard::class, 'compare'])->keyBy('id');
+
+        $audiobooks = Audiobook::query()
+            ->where(fn($q) => $q->where('series', 'like', $like)->when($bookIds !== [], fn($q) => $q->orWhereIn('novel_id', $bookIds)))
+            ->listeningOrder()
+            ->get();
+        // Their books: the series' own rows when they are among them (no second load).
+        foreach ($audiobooks as $a) {
+            if ($a->novel_id !== null && isset($books[(int) $a->novel_id])) {
+                $a->setRelation('novel', $books[(int) $a->novel_id]);
+            }
+        }
+        $audiobooks = AudiobookPresenter::load($audiobooks)
+            ->filter(fn(Audiobook $a) => isset($books[(int) $a->novel_id]) && $a->novel !== null
+                || BookSeriesInfo::keyOf($a->effectiveSeries()['series']) === $key)
+            ->values();
+
+        return ['books' => $books, 'audiobooks' => $audiobooks];
+    }
+
+    /**
+     * A LIKE pattern every spelling of the key matches: its words in order
+     * with anything between them. A character LIKE treats specially (%, _,
+     * \) or might compare by case on SQLite (anything not ASCII) becomes
+     * `_`, any one character: no escaping, which the two databases do
+     * differently. A wider net, never a narrower one: the exact comparison
+     * by key follows in PHP. Pure.
+     */
+    public static function likePattern(string $key): string
+    {
+        $words = array_map(fn(string $w) => preg_replace('/[%_\\\\]|[^\x00-\x7F]/u', '_', $w) ?? $w, explode(' ', $key));
+
+        return '%' . implode('%', $words) . '%';
+    }
+
+    /**
+     * The works as units, in series order: a book with its audiobooks (its
+     * own, and one the library has standalone with the book's title and
+     * author), then each other audiobook on its own. Each unit says what
+     * it is matched to a catalogue entry by: its titles (a book's name and
+     * other names, its audiobooks' titles and the files' titles), authors
+     * and number in the series.
+     *
+     * @param  Collection<int, Novel>  $books
+     * @param  Collection<int, Audiobook>  $audiobooks
+     * @return list<array{novel: ?Novel, audiobooks: list<Audiobook>, titles: list<string>, authors: list<string>, series_index: ?float}>
+     */
+    public static function units(Collection $books, Collection $audiobooks): array
+    {
+        $units = [];
+        $byBook = [];
+        foreach ($books as $book) {
+            $titles = [(string) $book->name];
+            foreach ((array) ($book->alternative_titles ?? []) as $alt) {
+                $titles[] = (string) $alt;
+            }
+            $byBook[(int) $book->id] = count($units);
+            $units[] = [
+                'novel' => $book,
+                'audiobooks' => [],
+                'titles' => $titles,
+                'authors' => static::names([$book->author]),
+                'series_index' => BookSeries::index($book->series_index),
+            ];
+        }
+
+        $loose = [];
+        foreach ($audiobooks as $a) {
+            $i = $a->novel !== null ? ($byBook[(int) $a->novel_id] ?? null) : null;
+            if ($i === null) {
+                // Not through its book: the same title and author as one of the series' books?
+                foreach ($units as $j => $unit) {
+                    if (static::sameWork(static::audiobookTitles($a), static::names([$a->displayAuthor()]), $unit)) {
+                        $i = $j;
+                        break;
+                    }
+                }
+            }
+            if ($i === null) {
+                $loose[] = $a;
+                continue;
+            }
+            $units[$i]['audiobooks'][] = $a;
+            $units[$i]['titles'] = array_merge($units[$i]['titles'], static::audiobookTitles($a));
+            $units[$i]['authors'] = static::names([...$units[$i]['authors'], $a->displayAuthor()]);
+        }
+        foreach ($loose as $a) {
+            $units[] = [
+                'novel' => null,
+                'audiobooks' => [$a],
+                'titles' => static::audiobookTitles($a),
+                'authors' => static::names([$a->displayAuthor()]),
+                'series_index' => $a->effectiveSeries()['series_index'],
+            ];
+        }
+        foreach ($units as &$unit) {
+            $unit['titles'] = array_values(array_unique(array_filter(array_map('trim', $unit['titles']), fn($t) => $t !== '')));
+        }
+
+        return $units;
+    }
+
+    /** The light form of units() that SeriesCatalogue::readingOrder() reads. */
+    public static function matchable(array $units): array
+    {
+        return array_map(fn(array $u) => ['titles' => $u['titles'], 'authors' => $u['authors'], 'series_index' => $u['series_index']], $units);
+    }
+
+    /**
+     * Whether a work (titles + authors) is one of a unit's: the same title
+     * and author by BookLookup's rules. Pure.
+     */
+    public static function sameWork(array $titles, array $authors, array $unit): bool
+    {
+        foreach ($titles as $title) {
+            foreach ($unit['titles'] as $theirs) {
+                if (BookLookup::sameTitleAndAuthor($title, $authors, $theirs, $unit['authors'])) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /** @return list<string> an audiobook's title, shown title and the files' title */
+    private static function audiobookTitles(Audiobook $a): array
+    {
+        return array_values(array_unique(array_filter([(string) $a->title, $a->displayTitle(), (string) $a->original_title], fn($t) => trim($t) !== '')));
+    }
+
+    /** @return list<string> the non-empty, distinct names */
+    private static function names(array $names): array
+    {
+        return array_values(array_unique(array_filter(array_map(fn($n) => trim((string) $n), $names), fn($n) => $n !== '')));
+    }
+}

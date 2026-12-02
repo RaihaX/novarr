@@ -91,7 +91,8 @@
                 $seriesPrev = $seriesPos !== false && $seriesPos > 0 ? $series_books[$seriesPos - 1] : null;
                 $seriesNext = $seriesPos !== false ? $series_books->get($seriesPos + 1) : null;
                 $seriesNumber = \App\Books\BookSeries::formatIndex($data->series_index);
-                $seriesUrl = route('novels.index', ['medium' => \App\Novel::MEDIUM_BOOK, 'series' => $data->series]);
+                // The series page (SeriesController): its reading order, books and audiobooks.
+                $seriesUrl = route('series.show', ['name' => $data->series]);
             @endphp
             <nav class="nv-series" aria-label="Series">
                 <span class="nv-series-of">

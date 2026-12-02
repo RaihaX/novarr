@@ -1,0 +1,77 @@
+// Manage audiobooks (/audiobooks/manage): its tabs are the Requests page's
+// (.req-tabs-bar, .req-tabs, .req-tab-badge, .req-panel in _requests.scss);
+// these are only what the page adds.
+
+// The tab bar under the totals, a little room before the panel.
+.ab-manage-tabs-bar { margin-bottom: $s-5; }
+
+// The panels hold lists, not the Requests page's big areas: closer together.
+.ab-manage-panel { gap: $s-5; }
+
+// The match panel's way back (to the shelf, or the inbox).
+.ab-manage-back {
+    margin: 0 0 $s-4;
+    font-size: 13px;
+
+    a { display: inline-flex; align-items: center; gap: $s-1; font-weight: 500; }
+}
+
+// Play and "Look up on Audible" for the audiobook being matched.
+.ab-match-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $s-2;
+    margin-bottom: $s-4;
+
+    .ab-lookup { display: inline-flex; gap: $s-2; }
+}
+
+// What happens next to a waiting entry ("Goes in at the next scan, in about 6 min").
+.ab-row .ab-inbox-next { color: $text; }
+
+// A request the library already has: its audiobook, linked.
+.ab-row .ab-in-library a { font-weight: 500; }
+
+// The seeding torrents, folded into one quiet line at the bottom of the inbox.
+.ab-seeding {
+    color: $text-muted;
+    font-size: 13px;
+
+    > summary {
+        cursor: pointer;
+        width: fit-content;
+        padding: $s-1 0;
+        border-radius: $radius;
+        @include focus-ring;
+    }
+
+    .ab-list { margin-top: $s-2; }
+}
+
+// ---- An audiobook's language (App\Audiobooks\AudiobookLanguage) -------------
+// The badge of one in another language than the library's (tile, table row,
+// player page), and the owner's Language form on the player page.
+.ab-lang {
+    display: inline-block;
+    padding: 0 6px;
+    border: 1px solid $border;
+    border-radius: $radius;
+    color: $text;
+    font-size: $fs-micro;
+    font-weight: 600;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    vertical-align: middle;
+    white-space: nowrap;
+}
+
+.ab-lang-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $s-2;
+    margin: 0 0 $s-4;
+
+    .form-select { width: auto; }
+}

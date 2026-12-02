@@ -1,0 +1,854 @@
+{
+ "data": {
+  "series": [
+   {
+    "id": 999,
+    "name": "Skyward",
+    "slug": "skyward-brandon-sanderson",
+    "description": null,
+    "books_count": 8,
+    "primary_books_count": 4,
+    "is_completed": true,
+    "author": {
+     "name": "Brandon Sanderson"
+    },
+    "book_series": [
+     {
+      "position": 0.5,
+      "details": "0.5",
+      "featured": true,
+      "book": {
+       "id": 2339098,
+       "title": "En Defensa del Elíseo",
+       "slug": "en-defensa-del-eliseo",
+       "release_year": 2008,
+       "users_count": 3,
+       "compilation": false,
+       "image": null,
+       "contributions": [
+        {
+         "author": {
+          "name": "Brandon Sanderson"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1",
+      "featured": true,
+      "book": {
+       "id": 427749,
+       "title": "Skyward",
+       "slug": "skyward",
+       "release_year": 2018,
+       "users_count": 3269,
+       "compilation": false,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/37373868/d0ade48e00d3ec6ba0c30f961f0f7f6fcbeab5a4.jpeg"
+       },
+       "contributions": [
+        {
+         "author": {
+          "name": "Brandon Sanderson"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1",
+      "featured": true,
+      "book": {
+       "id": 2651447,
+       "title": "سكاي وارد: اظفر بالنجوم",
+       "slug": "2022-8d347183-3068-49d7-86a9-7424cdbc9bb5",
+       "release_year": 2022,
+       "users_count": 0,
+       "compilation": false,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32958251/2d5c1793-5770-443f-a340-027bd95e5320.jpg"
+       },
+       "contributions": [
+        {
+         "author": {
+          "name": "Brandon Sanderson"
+         }
+        },
+        {
+         "author": {
+          "name": "محمد عصمت"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1-4",
+      "featured": true,
+      "book": {
+       "id": 2770551,
+       "title": "Skyward 4-Book Boxed Set: Skyward; Starsight; Cytonic; Defiant",
+       "slug": "skyward-4-book-boxed-set",
+       "release_year": 2025,
+       "users_count": 24,
+       "compilation": true,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/3255479/fe8768b87c4311b628fc7346b70ebbf44409843a.jpeg"
+       },
+       "contributions": [
+        {
+         "author": {
+          "name": "Brandon Sanderson"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1",
+      "featured": true,
+      "book": {
+       "id": 1889984,
+       "title": "Sterrenvlucht",
+       "slug": "sterrenvlucht",
+       "release_year": 2018,
+       "users_count": 0,
+       "compilation": false,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32030930/bdff3ac7105ba86636be3b73fa490d10e4326231.jpeg"
+       },
+       "contributions": [
+        {
+         "author": {
+          "name": "Brandon Sanderson"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1",
+      "featured": true,
+      "book": {
+       "id": 2053046,
+       "title": "Небовись",
+       "slug": "2018-c644a521-ec90-412b-bac2-360dac703d87",
+       "release_year": 2018,
+       "users_count": 0,
+       "compilation": false,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/1165242/5deacecca1cfeceea3cb75b1d67c1aee22bca97c.jpeg"
+       },
+       "contributions": [
+        {
+         "author": {
+          "name": "Brandon Sanderson"
+         }
+        },
+        {
+         "author": {
+          "name": "Борис Превір"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1-4",
+      "featured": true,
+      "book": {
+       "id": 2665388,
+       "title": "The Skyward Series 4 Books Set - Skyward, Starsight, Cytonic, Defiant",
+       "slug": "the-skyward-series-4-books-set-skyward-starsight-cytonic-defiant",
+       "release_year": 2024,
+       "users_count": 1,
+       "compilation": true,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32973965/1a7a5ec1-a0e6-4247-b7cb-ff51a69e6a6d.jpg"
+       },
+       "contributions": [
+        {
+         "author": {
+          "name": "Brandon Sanderson"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1-2",
+      "featured": true,
+      "book": {
+       "id": 2439647,
+       "title": "Skyward Series 2 Books Collection Set",
+       "slug": "skyward-series-2-books-collection-set",
+       "release_year": null,
+       "users_count": 1,
+       "compilation": true,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32715493/26f16051d80ad41644798313b5241d602a95edcd.jpeg"
+       },
+       "contributions": [
+        {
+         "author": {
+          "name": "Brandon Sanderson"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2,
+      "details": "2",
+      "featured": true,
+      "book": {
+       "id": 2190573,
+       "title": "Estelar",
+       "slug": "estelar",
+       "release_year": 2019,
+       "users_count": 3,
+       "compilation": false,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32410849/685e4ba6e2c642c0f79e561bd5cb459c4fbf2087.jpeg"
+       },
+       "contributions": [
+        {
+         "author": {
+          "name": "Brandon Sanderson"
+         }
+        },
+        {
+         "author": {
+          "name": "Manuel Viciano Delibano"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2,
+      "details": "2",
+      "featured": true,
+      "book": {
+       "id": 1969760,
+       "title": "Starsight - Bis zum Ende der Galaxie",
+       "slug": "starsight-bis-zum-ende-der-galaxie",
+       "release_year": 2019,
+       "users_count": 0,
+       "compilation": false,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/239952/e356166ec5bbf7d53add5755c241fa06a03bd5bf.jpeg"
+       },
+       "contributions": [
+        {
+         "author": {
+          "name": "Brandon Sanderson"
+         }
+        },
+        {
+         "author": {
+          "name": "Oliver Plaschka"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2,
+      "details": "2",
+      "featured": true,
+      "book": {
+       "id": 2942565,
+       "title": "Starsight: Skyward, Book 2",
+       "slug": "starsight-skyward-book-2",
+       "release_year": 2019,
+       "users_count": 1,
+       "compilation": false,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/4247682/4ddd8173b26a37b2dcc3fc98d523e9adbdb25d59.jpeg"
+       },
+       "contributions": [
+        {
+         "author": {
+          "name": "Brandon Sanderson"
+         }
+        },
+        {
+         "author": {
+          "name": "Sophie Aldred"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2,
+      "details": "2",
+      "featured": true,
+      "book": {
+       "id": 446511,
+       "title": "Starsight",
+       "slug": "starsight",
+       "release_year": 2019,
+       "users_count": 2024,
+       "compilation": false,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/22549278/5352e195-8ec7-4791-87c4-3fb45038812f.jpg"
+       },
+       "contributions": [
+        {
+         "author": {
+          "name": "Brandon Sanderson"
+         }
+        },
+        {
+         "author": {
+          "name": "Lee Garbett"
+         }
+        },
+        {
+         "author": {
+          "name": "Antonio Fabela"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2.1,
+      "details": "2.1",
+      "featured": false,
+      "book": {
+       "id": 434357,
+       "title": "Sunreach",
+       "slug": "sunreach",
+       "release_year": 2021,
+       "users_count": 841,
+       "compilation": false,
+       "image": {
+        "url": "https://assets.hardcover.app/editions/30402233/2565165103698544.jpg"
+       },
+       "contributions": [
+        {
+         "author": {
+          "name": "Brandon Sanderson"
+         }
+        },
+        {
+         "author": {
+          "name": "Janci Patterson"
+         }
+        },
+        {
+         "author": {
+          "name": "Suzy Jackson"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2.1,
+      "details": "2.1-2.3",
+      "featured": true,
+      "book": {
+       "id": 497269,
+       "title": "Skyward Flight: The Collection: Sunreach / ReDawn / Evershore",
+       "slug": "skyward-flight-the-collection-sunreach-redawn-evershore-the-collection",
+       "release_year": 2022,
+       "users_count": 210,
+       "compilation": true,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/61188191/2c46fe9a968e97c5ebd5a25967b53d0e4d6a6694.jpeg"
+       },
+       "contributions": [
+        {
+         "author": {
+          "name": "Brandon Sanderson"
+         }
+        },
+        {
+         "author": {
+          "name": "Janci Patterson"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2.1,
+      "details": "2.1-2.3",
+      "featured": true,
+      "book": {
+       "id": 2493775,
+       "title": "Escuadrón Cielo: La colección / Skyward Flight. The Colecction",
+       "slug": "escuadron-cielo-la-coleccion-skyward-flight-the-colecction",
+       "release_year": 2022,
+       "users_count": 0,
+       "compilation": false,
+       "image": null,
+       "contributions": [
+        {
+         "author": {
+          "name": "Brandon Sanderson"
+         }
+        },
+        {
+         "author": {
+          "name": "Janci Patterson"
+         }
+        },
+        {
+         "author": {
+          "name": "Manuel Viciano Delibano"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2.1,
+      "details": "2.1",
+      "featured": true,
+      "book": {
+       "id": 2942564,
+       "title": "Sunreach: Skyward Flight: 1",
+       "slug": "sunreach-skyward-flight-1",
+       "release_year": 2021,
+       "users_count": 1,
+       "compilation": false,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/4247680/13229c16c5c31acd5081e66dd2b38501b516f6a4.jpeg"
+       },
+       "contributions": [
+        {
+         "author": {
+          "name": "Brandon Sanderson"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2.2,
+      "details": "2.2",
+      "featured": false,
+      "book": {
+       "id": 434356,
+       "title": "ReDawn",
+       "slug": "redawn",
+       "release_year": 2021,
+       "users_count": 790,
+       "compilation": false,
+       "image": {
+        "url": "https://assets.hardcover.app/editions/30402232/1464335802248948.jpeg"
+       },
+       "contributions": [
+        {
+         "author": {
+          "name": "Brandon Sanderson"
+         }
+        },
+        {
+         "author": {
+          "name": "Janci Patterson"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 3,
+      "details": "3",
+      "featured": true,
+      "book": {
+       "id": 427923,
+       "title": "Cytonic",
+       "slug": "cytonic",
+       "release_year": 2018,
+       "users_count": 1662,
+       "compilation": false,
+       "image": {
+        "url": "https://assets.hardcover.app/editions/30387678/4972867059537220.jpg"
+       },
+       "contributions": [
+        {
+         "author": {
+          "name": "Brandon Sanderson"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 3.1,
+      "details": "3.1",
+      "featured": false,
+      "book": {
+       "id": 434359,
+       "title": "Evershore",
+       "slug": "evershore",
+       "release_year": 2021,
+       "users_count": 722,
+       "compilation": false,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/61115323/cdc6041de2e4e107d7de1c2f82bd7c164fb1b635.jpeg"
+       },
+       "contributions": [
+        {
+         "author": {
+          "name": "Brandon Sanderson"
+         }
+        },
+        {
+         "author": {
+          "name": "Janci Patterson"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 3.2,
+      "details": "3.2",
+      "featured": true,
+      "book": {
+       "id": 1361245,
+       "title": "Hyperthief",
+       "slug": "hyperthief",
+       "release_year": 2023,
+       "users_count": 139,
+       "compilation": false,
+       "image": {
+        "url": "https://assets.hardcover.app/editions/31386235/3295301190548126.jpg"
+       },
+       "contributions": [
+        {
+         "author": {
+          "name": "Brandon Sanderson"
+         }
+        },
+        {
+         "author": {
+          "name": "Janci Patterson"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 4,
+      "details": "4",
+      "featured": true,
+      "book": {
+       "id": 1199700,
+       "title": "Skyward #4",
+       "slug": "skyward-4",
+       "release_year": 2018,
+       "users_count": 3,
+       "compilation": false,
+       "image": null,
+       "contributions": [
+        {
+         "author": {
+          "name": "Lee Garbett"
+         }
+        },
+        {
+         "author": {
+          "name": "Antonio Fabela"
+         }
+        },
+        {
+         "author": {
+          "name": "Joe     Henderson"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 4,
+      "details": "4",
+      "featured": true,
+      "book": {
+       "id": 434340,
+       "title": "Defiant",
+       "slug": "defiant",
+       "release_year": 2023,
+       "users_count": 1258,
+       "compilation": false,
+       "image": {
+        "url": "https://assets.hardcover.app/editions/31313377/6789842555978129.jpg"
+       },
+       "contributions": [
+        {
+         "author": {
+          "name": "Brandon Sanderson"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": 98550,
+    "name": "Skyward",
+    "slug": "skyward",
+    "description": null,
+    "books_count": 4,
+    "primary_books_count": 11,
+    "is_completed": null,
+    "author": {
+     "name": "Joe     Henderson"
+    },
+    "book_series": [
+     {
+      "position": 1,
+      "details": "1",
+      "featured": true,
+      "book": {
+       "id": 693735,
+       "title": "Skyward, Vol. 1",
+       "slug": "skyward-vol-1",
+       "release_year": 2018,
+       "users_count": 65,
+       "compilation": false,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/31221023/8c99c75b-d55b-4026-a2dd-ff76eb3179e6.jpg"
+       },
+       "contributions": [
+        {
+         "author": {
+          "name": "Joe     Henderson"
+         }
+        },
+        {
+         "author": {
+          "name": "Antonio Fabela"
+         }
+        },
+        {
+         "author": {
+          "name": "Lee Garbett"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1-3",
+      "featured": false,
+      "book": {
+       "id": 2041497,
+       "title": "Skyward",
+       "slug": "skyward-2021",
+       "release_year": 2021,
+       "users_count": 8,
+       "compilation": true,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/30681822/d2d06fa50297327bce315fee1b3fe76bfaef3c13.jpeg"
+       },
+       "contributions": [
+        {
+         "author": {
+          "name": "Simon Bowland"
+         }
+        },
+        {
+         "author": {
+          "name": "Joe     Henderson"
+         }
+        },
+        {
+         "author": {
+          "name": "Lee Garbett"
+         }
+        },
+        {
+         "author": {
+          "name": "Antonio Fabela"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2,
+      "details": "Vol. 2",
+      "featured": true,
+      "book": {
+       "id": 693736,
+       "title": "Skyward, Vol. 2: Here There Be Dragonflies",
+       "slug": "skyward-vol-2-here-there-be-dragonflies-2019",
+       "release_year": 2019,
+       "users_count": 0,
+       "compilation": false,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/59815828/0e3f92960fc7832581696d94240c0e0d6184000f.jpeg"
+       },
+       "contributions": [
+        {
+         "author": {
+          "name": "Simon Bowland"
+         }
+        },
+        {
+         "author": {
+          "name": "Joe     Henderson"
+         }
+        },
+        {
+         "author": {
+          "name": "Antonio Fabella"
+         }
+        },
+        {
+         "author": {
+          "name": "Lee Garbett"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2,
+      "details": "2",
+      "featured": true,
+      "book": {
+       "id": 504597,
+       "title": "Skyward #2",
+       "slug": "skyward-2",
+       "release_year": 2018,
+       "users_count": 0,
+       "compilation": false,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/59528909/2f4370b23a28c36a606fc891ac85a1368d63a76d.jpeg"
+       },
+       "contributions": [
+        {
+         "author": {
+          "name": "Joe     Henderson"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 3,
+      "details": "Vol. 3",
+      "featured": true,
+      "book": {
+       "id": 693737,
+       "title": "Fix the World",
+       "slug": "fix-the-world-2019",
+       "release_year": 2019,
+       "users_count": 1,
+       "compilation": false,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/59815832/16e1085cdd0e0965982fb6125f8a6baec184b2ee.jpeg"
+       },
+       "contributions": [
+        {
+         "author": {
+          "name": "Joe     Henderson"
+         }
+        },
+        {
+         "author": {
+          "name": "Antonio Fabela"
+         }
+        },
+        {
+         "author": {
+          "name": "Lee Garbett"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 11,
+      "details": "11-15",
+      "featured": true,
+      "book": {
+       "id": 2041496,
+       "title": "Skyward, Vol. 3: Fix the World",
+       "slug": "skyward-vol-3-fix-the-world",
+       "release_year": 2019,
+       "users_count": 18,
+       "compilation": false,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/3033069/9e18440845bf60b58ba1f8982a55859fa8be1c7a.jpeg"
+       },
+       "contributions": [
+        {
+         "author": {
+          "name": "Joe     Henderson"
+         }
+        },
+        {
+         "author": {
+          "name": "Lee Garbett"
+         }
+        },
+        {
+         "author": {
+          "name": "Antonio Fabela"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": 206087,
+    "name": "Skyward",
+    "slug": "skyward-jeremy-dale",
+    "description": null,
+    "books_count": 1,
+    "primary_books_count": 1,
+    "is_completed": null,
+    "author": {
+     "name": "Jeremy Dale"
+    },
+    "book_series": [
+     {
+      "position": 1,
+      "details": "1",
+      "featured": true,
+      "book": {
+       "id": 2109033,
+       "title": "Skyward Volume 1: Into the Woods",
+       "slug": "skyward-volume-1",
+       "release_year": 2014,
+       "users_count": 1,
+       "compilation": false,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32306357/203aacd1d3a9e156827366dbd4f72f9116299ff5.jpeg"
+       },
+       "contributions": [
+        {
+         "author": {
+          "name": "Jeremy Dale"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

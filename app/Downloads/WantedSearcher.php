@@ -66,7 +66,7 @@ class WantedSearcher
 
             return ['status' => 'gone', 'message' => 'It is no longer wanted.'];
         }
-        if (!$byRequest && $row->kind === DownloadGrab::KIND_AUDIOBOOK && ($novel === null || \App\Audiobook::where('novel_id', $novel->id)->exists())) {
+        if (!$byRequest && $row->kind === DownloadGrab::KIND_AUDIOBOOK && ($novel === null || WantedList::bookHasAudiobook((int) $novel->id))) {
             $row->delete();
 
             return ['status' => 'gone', 'message' => 'It is no longer wanted.'];

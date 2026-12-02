@@ -248,6 +248,8 @@ class Audible
             'runtime_ms' => is_numeric($p['runtime_length_min'] ?? null) ? (int) $p['runtime_length_min'] * 60000 : null,
             'year' => preg_match('/^(\d{4})/', (string) ($p['release_date'] ?? ''), $m) ? (int) $m[1] : null,
             'cover_url' => static::bigImage(static::httpsUrl(reset($images) ?: null)),
+            // "english", "german" (product_attrs): App\Audiobooks\AudiobookLanguage reads it.
+            'language' => is_string($p['language'] ?? null) && trim($p['language']) !== '' ? strtolower(trim($p['language'])) : null,
         ];
     }
 

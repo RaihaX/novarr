@@ -58,13 +58,14 @@ import {
     isFollower, mineAction, alsoWantedLine, requestedAfterLeaving,
     browseUrl, browseState, browseLoadingLine, shelfMetaLine, newResults, requestBody,
     formatChoices, chosenFormats, audiobookAction, formatOutcome, openLink, reviewLabel,
-    MEDIUM_STORAGE_KEY, initialMedium, mediumNoun, searchBox, seriesLine,
+    MEDIUM_STORAGE_KEY, initialMedium, initialQuery, mediumNoun, searchBox, seriesLine,
     MINE_PAGE, MINE_FILTERS, mineCounts, defaultMineFilter, mineFilterLabel, mineView, mineEmptyLine,
     unreleasedLine, audiobookChoices, preselectedAudiobook, audiobookApproveError,
     visibleMineFilters, withComingSoon, reviewGroups, releaseDateSummary, canUseCatalogueDate,
     releaseDateBody, releaseDateSaved,
     PAGE_TABS, chooseTab, tabBadge, tabUrl,
 } from './requests-logic';
+import { tabKeyTarget } from './page-tabs-logic';
 import { rowsForResult, membershipDiff, chosenIds, isTaken, badgeText } from './categories-logic';
 import { openCategorySheet, loadCategories } from './categories';
 
@@ -291,12 +292,9 @@ export function initRequestsPage() {
         const shown = pageTabs.filter((b) => !b.hidden);
         const i = shown.indexOf(e.target);
         if (i < 0) return;
-        let next = null;
-        if (e.key === 'ArrowRight') next = shown[(i + 1) % shown.length];
-        else if (e.key === 'ArrowLeft') next = shown[(i - 1 + shown.length) % shown.length];
-        else if (e.key === 'Home') next = shown[0];
-        else if (e.key === 'End') next = shown[shown.length - 1];
-        if (!next) return;
+        const to = tabKeyTarget(e.key, i, shown.length);
+        if (to === null) return;
+        const next = shown[to];
         e.preventDefault();
         selectTab(next.dataset.reqTab, { user: true, focus: true });
     }, { signal });
@@ -2554,6 +2552,12 @@ export function initRequestsPage() {
     // ---- Start ---------------------------------------------------------------------
     syncSearchButton();
     syncMediumButtons();
+    // Opened with ?q= (the series page's Request): that search, run at once.
+    const askedQuery = initialQuery(pageQuery.get('q'), searchBox(medium).maxLength);
+    if (askedQuery !== '') {
+        queryEl.value = askedQuery;
+        runSearch();
+    }
     loadMine(1);
     startShelf();
 }

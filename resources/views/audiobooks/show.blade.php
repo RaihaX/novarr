@@ -34,7 +34,8 @@
                 @if($detail['narrator']) · read by {{ $detail['narrator'] }}@endif
                 · {{ $abDuration }}
                 @if($detail['year']) · {{ $detail['year'] }}@endif
-                @if($seriesLabel ?? null) · <span data-ab-series>{{ $seriesLabel }}</span>@endif
+                @include('audiobooks._language', ['language' => $detail['language'] ?? null])
+                @if($seriesLabel ?? null) · <a href="{{ route('series.show', ['name' => $seriesName]) }}" class="ab-series-link"><span data-ab-series>{{ $seriesLabel }}</span></a>@endif
             </p>
             {{-- The book it belongs to, and the owner's way to (re)match it from here. --}}
             @if(($book ?? null) !== null || \Illuminate\Support\Facades\Gate::allows('admin'))
@@ -51,6 +52,9 @@
                     @endcan
                 </p>
             @endif
+            @can('admin')
+                @include('audiobooks._language_form')
+            @endcan
 
             <audio data-ab-audio preload="metadata"></audio>
 

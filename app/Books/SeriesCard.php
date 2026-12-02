@@ -5,9 +5,10 @@ namespace App\Books;
 use App\Novel;
 
 /**
- * One card of the Books grid standing for a series' books
- * (NovelController::index): named after the series, shown with the cover of
- * its first book (lowest series_index), opening the library filtered to it.
+ * One card of the Books grid (or one row of the Books table) standing for a
+ * series' books (NovelController::index): named after the series, shown
+ * with the cover of its first book (lowest series_index), opening the
+ * series page (SeriesController, App\Books\SeriesPage).
  */
 final class SeriesCard
 {
@@ -26,10 +27,10 @@ final class SeriesCard
         return count($this->ids);
     }
 
-    /** The series' own view of the library (?series=), keeping the view and sort. */
-    public function url(array $query = []): string
+    /** The series page. */
+    public function url(): string
     {
-        return route('novels.index', array_merge($query, ['medium' => Novel::MEDIUM_BOOK, 'series' => $this->name]));
+        return route('series.show', ['name' => $this->name]);
     }
 
     /**

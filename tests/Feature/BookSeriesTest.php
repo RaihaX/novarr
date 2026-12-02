@@ -259,7 +259,8 @@ class BookSeriesTest extends TestCase
         $this->assertSame(2, substr_count($html, 'class="lib-tile"'));
         $this->assertStringContainsString('3 BOOKS', $html);
         $this->assertStringContainsString('<span class="lib-tile-title">The Iron Sky Trilogy</span>', $html);
-        $this->assertStringContainsString(e(route('novels.index', ['view' => 'grid', 'sort' => 'name', 'medium' => 'book', 'series' => 'The Iron Sky Trilogy'])), $html);
+        // The card opens the series page (SeriesController).
+        $this->assertStringContainsString('href="' . e(route('series.show', ['name' => 'The Iron Sky Trilogy'])) . '" class="lib-tile-link"', $html);
         // The card's books are not tiles of their own.
         $this->assertStringNotContainsString('data-id="' . $b['two']->id . '"', $html);
         // Sorted by name, the card goes by the series' name: after "Half a Pair".
@@ -304,8 +305,9 @@ class BookSeriesTest extends TestCase
         $this->assertStringContainsString('Book 2', $html);
         $this->assertStringNotContainsString('A Lone Book', $html);
 
-        // The table lists them flat, with a Series column.
-        $table = $this->get(route('novels.index', ['medium' => 'book', 'view' => 'table']))->assertOk()->getContent();
+        // The series' view lists them flat in the table too, with a Series column
+        // (the whole library's table groups a series in one row: BookSeriesPageTest).
+        $table = $this->get(route('novels.index', ['medium' => 'book', 'view' => 'table', 'series' => 'The Iron Sky Trilogy']))->assertOk()->getContent();
         $this->assertStringContainsString('<th class="col-series">Series</th>', $table);
         $this->assertStringContainsString('#3</span>', $table);
     }
@@ -335,7 +337,8 @@ class BookSeriesTest extends TestCase
 
         $html = $this->get(route('novels.show', $b['two']->id))->assertOk()->getContent();
         $this->assertStringContainsString('Book 2 of', $html);
-        $this->assertStringContainsString(e(route('novels.index', ['medium' => 'book', 'series' => 'The Iron Sky Trilogy'])), $html);
+        // The series' name opens its series page.
+        $this->assertStringContainsString('href="' . e(route('series.show', ['name' => 'The Iron Sky Trilogy'])) . '" class="nv-series-link"', $html);
         $this->assertStringContainsString('href="' . route('novels.show', $b['one']->id) . '" class="nv-series-step" rel="prev"', $html);
         $this->assertStringContainsString('href="' . route('novels.show', $b['three']->id) . '" class="nv-series-step" rel="next"', $html);
 

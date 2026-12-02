@@ -96,7 +96,7 @@
                         <span class="dl-grab-meta">{{ $a->author ?: 'Unknown author' }}{{ $a->narrator ? ' · read by ' . $a->narrator : '' }} · added {{ $a->created_at?->diffForHumans() }}</span>
                         <span class="dl-grab-status">{{ $a->match_note ?: 'Which book is it?' }}</span>
                     </div>
-                    <a class="btn btn-sm btn-primary" href="{{ route('audiobooks.manage') }}#unmatchedTitle">Match it</a>
+                    <a class="btn btn-sm btn-primary" href="{{ route('audiobooks.manage', ['for' => $a->id]) }}#matchPanel">Match it</a>
                 </li>
             @endforeach
         </ul>

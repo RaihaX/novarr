@@ -28,7 +28,9 @@ use Illuminate\Support\Collection;
  *               audiobook" on its page (older rows may carry requested_by:
  *               a reader's ask before it became a request). Dropped once
  *               the book has an audiobook (Audiobook's saved hook →
- *               audiobookArrived()) or the owner unmonitors it.
+ *               audiobookArrived()) or the owner unmonitors it; one in
+ *               another language than the library's does not count
+ *               (bookHasAudiobook(), App\Audiobooks\ForeignAudiobooks).
  *               Every pending audiobook REQUEST (NovelRequest of medium
  *               audiobook, a title that may not be in the library) is
  *               monitored too, added and dropped like a wanted book: its row
@@ -123,7 +125,7 @@ class WantedList
 
                 continue;
             }
-            if ($row->novel_id === null || $bookGone || Audiobook::where('novel_id', $row->novel_id)->exists()) {
+            if ($row->novel_id === null || $bookGone || self::bookHasAudiobook((int) $row->novel_id)) {
                 $row->delete();
             }
         }
@@ -155,7 +157,7 @@ class WantedList
     private function audiobookRequestRow(NovelRequest $request): DownloadWanted
     {
         $bookId = $request->wantedBookId ?? app(\App\Services\Requests\Requests::class)->libraryBookFor($request);
-        if ($bookId !== null && !Audiobook::where('novel_id', $bookId)->exists()) {
+        if ($bookId !== null && !self::bookHasAudiobook((int) $bookId)) {
             $existing = self::audiobookFor($bookId);
             if ($existing === null) {
                 return DownloadWanted::create([
@@ -200,7 +202,7 @@ class WantedList
     {
         $bookWanted = $row->novel_id !== null
             && ($row->requested_by !== null || ($request !== null && $row->created_at !== null && $request->created_at !== null && $row->created_at->lt($request->created_at)))
-            && !Audiobook::where('novel_id', $row->novel_id)->exists();
+            && !self::bookHasAudiobook((int) $row->novel_id);
         if ($bookWanted) {
             $row->forceFill(['novel_request_id' => null])->save();
 
@@ -220,7 +222,7 @@ class WantedList
         if (!$novel->isBook()) {
             throw new DownloadFailed('Only a book can have an audiobook.');
         }
-        if (Audiobook::where('novel_id', $novel->id)->exists()) {
+        if (self::bookHasAudiobook((int) $novel->id)) {
             throw new DownloadFailed('This book has its audiobook already.');
         }
         $row = self::audiobookFor((int) $novel->id);
@@ -265,7 +267,20 @@ class WantedList
      */
     public static function audiobookArrived(int $novelId): void
     {
+        // One in another language (App\Audiobooks\AudiobookLanguage) is not the one wanted.
+        if (!self::bookHasAudiobook($novelId)) {
+            return;
+        }
         DownloadWanted::where('kind', DownloadGrab::KIND_AUDIOBOOK)->where('novel_id', $novelId)->delete();
+    }
+
+    /**
+     * Has the book its audiobook? One in the library's language, or of an
+     * unknown one: a foreign-language audiobook leaves it wanted.
+     */
+    public static function bookHasAudiobook(int $novelId): bool
+    {
+        return \App\Audiobooks\AudiobookLanguage::inLibraryLanguage(Audiobook::where('novel_id', $novelId))->exists();
     }
 
     public static function audiobookFor(int $novelId): ?DownloadWanted

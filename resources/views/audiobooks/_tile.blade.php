@@ -5,7 +5,8 @@
     $abPercent = $p && $a->duration_ms > 0 ? (int) min(100, round($p->position_ms / $a->duration_ms * 100)) : 0;
     $abFinished = $p && $p->finished_at !== null;
     $abLength = \App\Audiobooks\AudiobookLibrary::humanDuration((int) $a->duration_ms);
-    $abSeries = \App\Books\BookSeries::label($a->series, $a->series_index);
+    // Its BOOK series: its book's, else its own (Audiobook::effectiveSeries()).
+    $abSeries = \App\Books\BookSeries::label(...array_values($a->effectiveSeries()));
     $abAuthor = $a->displayAuthor();
     $abNoBook = ($isOwner ?? false) && $a->novel_id === null;
 @endphp
@@ -27,6 +28,7 @@
             @endif
         </div>
         <span class="home-tile-title">{{ $abTitle }}</span>
+        @include('audiobooks._language', ['language' => $a->language])
         @if($abSeries)
             <span class="home-tile-meta ab-tile-series">{{ $abSeries }}</span>
         @endif

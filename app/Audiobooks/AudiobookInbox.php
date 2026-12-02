@@ -131,6 +131,9 @@ class AudiobookInbox
                     // A grab's entry: its book, and copy (not move) for a torrent.
                     $audiobook = $this->importer->import($entry, AudiobookGrabs::options($entry['name']));
                     AudiobookGrabs::imported($entry['name'], $audiobook);
+                    // In another language than the library's: its grab noted and
+                    // blocklisted, the wants re-opened (ForeignAudiobooks).
+                    app(ForeignAudiobooks::class)->consequences($audiobook->fresh() ?? $audiobook);
                     $this->forget($entry['name']);
                     $counts['imported']++;
                     $say($entry['name'], 'imported', "#{$audiobook->id} “{$audiobook->title}”" . ($audiobook->novel_id ? ' (matched to a book)' : ' (unmatched: ' . $audiobook->match_note . ')'));
@@ -435,6 +438,70 @@ class AudiobookInbox
             'last_scan' => Cache::get(self::LAST_SCAN_KEY),
             'problem' => $this->probe->problem(),
         ];
+    }
+
+    /**
+     * How often `audiobooks:scan` runs, in minutes: routes/console.php
+     * schedules it everyTenMinutes(), which fires on the clock's 10-minute
+     * boundaries (:00, :10, …). Change both together.
+     */
+    public const SCAN_EVERY_MINUTES = 10;
+
+    /**
+     * Seconds from $now (default now) until the next scheduled scan: the
+     * next SCAN_EVERY_MINUTES boundary of the clock in the scheduler's
+     * timezone (app.schedule_timezone, else the app's). On a boundary
+     * itself that scan is running already: the one after.
+     */
+    public static function secondsToNextScan(?\DateTimeInterface $now = null): int
+    {
+        $tz = (string) (config('app.schedule_timezone') ?: config('app.timezone', 'UTC'));
+        $at = \Carbon\CarbonImmutable::instance($now ?? now())->setTimezone($tz);
+        $period = self::SCAN_EVERY_MINUTES * 60;
+        $into = ((int) $at->format('i') * 60 + (int) $at->format('s')) % $period;
+
+        return $period - $into;
+    }
+
+    /**
+     * What happens next to a waiting inbox entry, in words for the owner
+     * (Manage audiobooks), so an entry part way through its wait does not
+     * look stuck. Pure. $state is status()'s; $nextScanIn the seconds until
+     * the next scan (secondsToNextScan()), null when unknown. Null for a
+     * state that has its own note (a download, a seeding torrent).
+     *   copying   "Still being copied"
+     *   settling  "Unchanged for 1 min; goes in once it has been still for
+     *             2 min (next scan in about 6 min)"
+     *   ready     "Goes in at the next scan, in about 6 min"
+     */
+    public static function nextStep(string $state, int $stableSeconds, int $settleSeconds, ?int $nextScanIn): ?string
+    {
+        $nextScan = match (true) {
+            $nextScanIn === null => null,
+            $nextScanIn < 60 => 'in under a minute',
+            default => 'in about ' . self::minutes((int) ceil($nextScanIn / 60)),
+        };
+
+        return match ($state) {
+            self::COPYING => 'Still being copied',
+            self::SETTLING => 'Unchanged for ' . ($stableSeconds < 60 ? 'under a minute' : self::minutes(intdiv($stableSeconds, 60)))
+                . '; goes in once it has been still for ' . ($settleSeconds < 60 ? "{$settleSeconds} s" : self::minutes((int) ceil($settleSeconds / 60)))
+                . ($nextScan !== null ? " (next scan {$nextScan})" : ''),
+            self::READY => 'Goes in at the next scan' . ($nextScan !== null ? ", {$nextScan}" : ''),
+            default => null,
+        };
+    }
+
+    /** "6 min", "1 h", "1 h 5 min". */
+    private static function minutes(int $minutes): string
+    {
+        $hours = intdiv($minutes, 60);
+        $rest = $minutes % 60;
+        if ($hours === 0) {
+            return "{$rest} min";
+        }
+
+        return $rest === 0 ? "{$hours} h" : "{$hours} h {$rest} min";
     }
 
     private function remember(array $counts): void

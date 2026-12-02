@@ -391,3 +391,15 @@ test('a wanted book the library already has is closed with that book', async () 
         assert.equal(libraryBookBody(request), null);
     }
 });
+
+// ---- ?q= (the series page's Request link) ----------------------------------------
+
+test('initialQuery: the asked search, tidied and cut to the box', async () => {
+    const { initialQuery } = await import('../../resources/js/requests-logic.js');
+    assert.equal(initialQuery('  Starsight   Brandon\tSanderson '), 'Starsight Brandon Sanderson');
+    assert.equal(initialQuery(null), '');
+    assert.equal(initialQuery(undefined), '');
+    assert.equal(initialQuery('   '), '');
+    assert.equal(initialQuery('abcdef', 3), 'abc');
+    assert.equal(initialQuery('ab   cd', 3), 'ab', 'no trailing space after the cut');
+});

@@ -1,0 +1,350 @@
+<?php
+
+namespace App\Books;
+
+use App\Audiobook;
+use App\BookSeriesInfo;
+use App\Http\Controllers\Api\V1\Presenter;
+use App\Jobs\RunNovelCommand;
+use App\Novel;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * One BOOK series as the series page (/series?name=) and GET /api/v1/series
+ * show it: built here once, so the two cannot drift.
+ *
+ * The entries are the catalogue's reading order (BookSeriesInfo::entries,
+ * from SeriesCatalogue::readingOrder()) with the library's works put in
+ * their place, and every work of the library that the catalogue does not
+ * list merged in by its own number: nothing the library has is hidden.
+ *
+ * A work (SeriesWorks::units(): a book with its audiobooks, or an
+ * audiobook alone) is a catalogue entry when:
+ *   1. its title and author are the entry's (BookLookup's rules, also by a
+ *      book's other names and an audiobook's files' title); the best match
+ *      when several entries would do;
+ *   2. else, for an entry no work matched by title, its number in the
+ *      series is the entry's position and its authors do not contradict
+ *      the entry's (AuthorNames::compatible()).
+ * An entry takes one book (a second one is listed on its own) and any
+ * number of audiobooks.
+ *
+ * Entries are in series order: SeriesCard::compare's (unnumbered first,
+ * then the number, then the title).
+ */
+final class SeriesPage
+{
+    /**
+     * The series, or null when the library has no work of it.
+     *
+     * @return ?array{
+     *     key: string, name: string, info: ?BookSeriesInfo, author: ?string, description: ?string,
+     *     books_count: ?int, completed: ?bool, source: ?string, url: ?string, in_library: int,
+     *     entries: list<array>, books: \Illuminate\Support\Collection, audiobooks: \Illuminate\Support\Collection
+     * }
+     *   each entry: {position: ?float, title: string, authors: list<string>, author: ?string, year: ?int,
+     *   cover_url: ?string (the library's own cover, absolute, else the catalogue's), catalogue_cover_url: ?string,
+     *   in_library: bool, novel: ?Novel, audiobooks: list<Audiobook>, request_query: ?string, catalogue: bool}
+     */
+    public static function build(string $name): ?array
+    {
+        $key = BookSeriesInfo::keyOf($name);
+        if ($key === '') {
+            return null;
+        }
+        $works = SeriesWorks::load($key);
+        if ($works['books']->isEmpty() && $works['audiobooks']->isEmpty()) {
+            return null;
+        }
+        $info = BookSeriesInfo::where('key', $key)->first();
+        if ($info !== null && is_array($info->entries) && $info->entries !== []) {
+            $works = static::withListedWorks($works, (string) $info->name, $info->entries);
+        }
+        $units = SeriesWorks::units($works['books'], $works['audiobooks']);
+        $entries = static::entries(is_array($info?->entries) ? $info->entries : [], $units);
+
+        // The name: the table's (the books' most common spelling), else the works' own.
+        $shown = $info?->name ?? static::fallbackName($works);
+
+        return [
+            'key' => $key,
+            'name' => $shown,
+            'info' => $info,
+            'author' => $info?->author ?: static::commonAuthor($units),
+            'description' => $info?->description ?: null,
+            'books_count' => $info?->books_count,
+            'completed' => $info?->completed,
+            'source' => $info?->source,
+            'url' => $info?->hardcoverUrl(),
+            'in_library' => count(array_filter($entries, fn(array $e) => $e['in_library'])),
+            'entries' => $entries,
+            'books' => $works['books'],
+            'audiobooks' => $works['audiobooks'],
+        ];
+    }
+
+    /**
+     * The works the catalogue's entries name that the nightly job would
+     * bring into the series (SeriesCatalogue::adoptions()), added as if it
+     * had: shown in the library at once, before their series is rewritten.
+     * Their series and number are set in memory only. Five statements at
+     * most (SeriesCatalogue::candidateWorks()).
+     */
+    private static function withListedWorks(array $works, string $name, array $entries): array
+    {
+        $candidates = SeriesCatalogue::candidateWorks(array_map(fn($e) => (string) ($e['title'] ?? ''), $entries));
+        $decided = SeriesCatalogue::adoptions($entries, $candidates['books'], $candidates['audiobooks']);
+
+        $books = $works['books'];
+        foreach ($decided['books'] as $id => $position) {
+            if (!isset($books[$id])) {
+                $book = $candidates['novels'][$id];
+                $book->setAttribute('series', $name);
+                $book->setAttribute('series_index', $position);
+                $books[$id] = $book;
+            }
+        }
+        $audiobooks = $works['audiobooks']->keyBy('id');
+        foreach ($candidates['audiobook_models'] as $a) {
+            $id = (int) $a->id;
+            if (isset($audiobooks[$id])) {
+                continue;
+            }
+            if (array_key_exists($id, $decided['audiobooks'])) {
+                $a->setAttribute('series', $name);
+                $a->setAttribute('series_index', $decided['audiobooks'][$id]);
+                $audiobooks[$id] = $a;
+            } elseif ($a->novel_id !== null && array_key_exists((int) $a->novel_id, $decided['books'])) {
+                $audiobooks[$id] = $a; // through its book
+            }
+        }
+
+        return [
+            'books' => $books->sort([SeriesCard::class, 'compare'])->keyBy('id'),
+            'audiobooks' => $audiobooks->values(),
+        ];
+    }
+
+    /**
+     * The catalogue's entries with the library's works matched in, and the
+     * works it does not list added: the page's rows in series order.
+     *
+     * @param  list<array>  $catalogue  BookSeriesInfo::entries
+     * @param  list<array>  $units  SeriesWorks::units()
+     * @return list<array>
+     */
+    public static function entries(array $catalogue, array $units): array
+    {
+        $catalogue = array_values(array_filter($catalogue, fn($e) => is_array($e) && trim((string) ($e['title'] ?? '')) !== ''));
+        [$assigned, $left] = static::assign($catalogue, $units);
+
+        $entries = [];
+        foreach ($catalogue as $i => $c) {
+            $authors = array_values(array_filter(array_map('strval', (array) ($c['authors'] ?? []))));
+            $entries[] = static::entry(
+                BookSeries::index($c['position'] ?? null),
+                trim((string) $c['title']),
+                $authors,
+                is_numeric($c['year'] ?? null) ? (int) $c['year'] : null,
+                is_string($c['cover_url'] ?? null) ? $c['cover_url'] : null,
+                array_map(fn(int $u) => $units[$u], $assigned[$i] ?? []),
+                true,
+            );
+        }
+        foreach ($left as $u) {
+            $unit = $units[$u];
+            $first = $unit['audiobooks'][0] ?? null;
+            $title = $unit['novel'] !== null ? (string) $unit['novel']->name : $first->displayTitle();
+            $entries[] = static::entry($unit['series_index'], $title, $unit['authors'], $first?->year ? (int) $first->year : null, null, [$unit], false);
+        }
+
+        // Series order (SeriesCard::compare's): unnumbered first, then the number, then the title. Stable.
+        $order = array_keys($entries);
+        usort($order, function (int $x, int $y) use ($entries) {
+            $a = $entries[$x]['position'];
+            $b = $entries[$y]['position'];
+            if (($a === null) !== ($b === null)) {
+                return $a === null ? -1 : 1;
+            }
+
+            return [(float) $a, $x] <=> [(float) $b, $y];
+        });
+
+        return array_map(fn(int $i) => $entries[$i], $order);
+    }
+
+    /**
+     * Which works are which catalogue entries (the class comment's rules).
+     * Pure.
+     *
+     * @param  list<array{title: string, authors?: list<string>, position?: mixed}>  $catalogue
+     * @param  list<array{novel: ?Novel, titles: list<string>, authors: list<string>, series_index: ?float}>  $units
+     * @return array{0: array<int, list<int>>, 1: list<int>}  entry index => unit indexes; the units left over
+     */
+    public static function assign(array $catalogue, array $units): array
+    {
+        $assigned = [];
+        $hasBook = [];
+        $left = [];
+        // 1. By title and author: each unit to its most similar entry.
+        foreach ($units as $u => $unit) {
+            $best = null;
+            $bestScore = -1.0;
+            foreach ($catalogue as $i => $c) {
+                $title = trim((string) $c['title']);
+                $authors = array_values(array_map('strval', (array) ($c['authors'] ?? [])));
+                foreach ($unit['titles'] as $ours) {
+                    if (!BookLookup::sameTitleAndAuthor($ours, $unit['authors'], $title, $authors)) {
+                        continue;
+                    }
+                    $score = BookLookup::similarity($ours, $title) + (mb_strtolower(trim($ours)) === mb_strtolower($title) ? 1 : 0);
+                    if ($score > $bestScore) {
+                        [$best, $bestScore] = [$i, $score];
+                    }
+                }
+            }
+            if ($best !== null && !($unit['novel'] !== null && isset($hasBook[$best]))) {
+                $assigned[$best][] = $u;
+                if ($unit['novel'] !== null) {
+                    $hasBook[$best] = true;
+                }
+                continue;
+            }
+            $left[] = $u;
+        }
+        // 2. An entry no title matched: the work at its position.
+        foreach ($catalogue as $i => $c) {
+            $position = BookSeries::index($c['position'] ?? null);
+            if (isset($assigned[$i]) || $position === null) {
+                continue;
+            }
+            foreach ($left as $k => $u) {
+                $unit = $units[$u];
+                if ($unit['series_index'] === null || abs($unit['series_index'] - $position) > 0.001) {
+                    continue;
+                }
+                // Someone else's book numbered 4 is never "Defiant".
+                if (!AuthorNames::compatible(implode('; ', $unit['authors']), implode('; ', array_map('strval', (array) ($c['authors'] ?? []))))) {
+                    continue;
+                }
+                if ($unit['novel'] !== null && !empty($hasBook[$i])) {
+                    continue;
+                }
+                $assigned[$i][] = $u;
+                $hasBook[$i] = !empty($hasBook[$i]) || $unit['novel'] !== null;
+                unset($left[$k]);
+            }
+        }
+
+        return [$assigned, array_values($left)];
+    }
+
+    /**
+     * Queue the first look-up of a series whose page opened before it was
+     * ever checked (checked_at null): never in the page's request. Once per
+     * series an hour, whatever the number of readers opening it.
+     */
+    public static function queueFirstRefresh(?BookSeriesInfo $info, string $name): void
+    {
+        if (($info !== null && $info->checked_at !== null) || !Hardcover::enabled()) {
+            return;
+        }
+        static::queueRefresh($name, 3600, 'first');
+    }
+
+    /**
+     * Queue `books:series-info --series=<name>` (the owner's "Refresh from
+     * Hardcover", a page's first visit: $why). False when the same series
+     * was queued for the same reason in the last $seconds.
+     */
+    public static function queueRefresh(string $name, int $seconds = 60, string $why = 'owner'): bool
+    {
+        $key = BookSeriesInfo::keyOf($name);
+        try {
+            // The first visit's and the owner's are held apart: the owner's click is never "already queued" by a visit.
+            if (!Cache::add("series_info_queued:{$why}:" . sha1($key), true, $seconds)) {
+                return false;
+            }
+            Bus::dispatch((new RunNovelCommand('books:series-info', ['--series' => $name], uniqid('cmd_', true)))->onQueue('commands'));
+        } catch (\Throwable $e) {
+            // The page never fails over it: the nightly run asks anyway.
+            Log::warning("Queueing the series info of \"{$name}\" failed: " . $e->getMessage());
+
+            return false;
+        }
+
+        return true;
+    }
+
+    /** One page row. */
+    private static function entry(?float $position, string $title, array $authors, ?int $year, ?string $catalogueCover, array $units, bool $catalogue): array
+    {
+        $novel = null;
+        $audiobooks = [];
+        foreach ($units as $unit) {
+            $novel ??= $unit['novel'];
+            foreach ($unit['audiobooks'] as $a) {
+                $audiobooks[(int) $a->id] = $a;
+            }
+        }
+        $audiobooks = array_values($audiobooks);
+        $inLibrary = $novel !== null || $audiobooks !== [];
+        $author = $authors[0] ?? null;
+        // The library's own cover (the book's, else an audiobook's), else the catalogue's.
+        $own = $novel?->coverUrl('md');
+        foreach ($audiobooks as $a) {
+            $own ??= $a->coverUrl('md');
+        }
+
+        return [
+            'position' => $position,
+            'title' => $title,
+            'authors' => $authors,
+            'author' => $author,
+            'year' => $year,
+            'cover_url' => $own !== null ? Presenter::url($own) : $catalogueCover,
+            'catalogue_cover_url' => $catalogueCover,
+            'in_library' => $inLibrary,
+            'novel' => $novel,
+            'audiobooks' => $audiobooks,
+            'request_query' => $inLibrary ? null : trim($title . ' ' . (string) $author),
+            'catalogue' => $catalogue,
+        ];
+    }
+
+    /** The author most of the library's works name (ties: the first), or null. */
+    private static function commonAuthor(array $units): ?string
+    {
+        $counts = [];
+        foreach ($units as $unit) {
+            if (($first = $unit['authors'][0] ?? null) !== null) {
+                $counts[$first] = ($counts[$first] ?? 0) + 1;
+            }
+        }
+        if ($counts === []) {
+            return null;
+        }
+        $max = max($counts);
+
+        return (string) array_key_first(array_filter($counts, fn($n) => $n === $max));
+    }
+
+    /** No row yet: the name its books use most, else its audiobooks. */
+    private static function fallbackName(array $works): string
+    {
+        $books = [];
+        foreach ($works['books'] as $book) {
+            $books[(string) $book->series] = ($books[(string) $book->series] ?? 0) + 1;
+        }
+        $audiobooks = [];
+        foreach ($works['audiobooks'] as $a) {
+            if (($s = $a->effectiveSeries()['series']) !== null) {
+                $audiobooks[$s] = ($audiobooks[$s] ?? 0) + 1;
+            }
+        }
+
+        return (string) (array_values(SeriesCatalogue::names($books, $audiobooks))[0] ?? '');
+    }
+}

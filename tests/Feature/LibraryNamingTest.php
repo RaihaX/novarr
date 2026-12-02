@@ -477,7 +477,7 @@ class LibraryNamingTest extends TestCase
 
         $grid = $this->get(route('novels.index', ['medium' => 'book', 'view' => 'grid', 'search' => 'Edgedancer']))->assertOk()->getContent();
         $this->assertStringContainsString('The Stormlight Archive #2.5', $grid);
-        $this->get(route('audiobooks.manage'))->assertOk()->assertSee('Skyward Flight #2.5');
+        $this->get(route('audiobooks.index'))->assertOk()->assertSee('Skyward Flight #2.5');
         $this->assertSame('Skyward Flight #3', BookSeries::label('Skyward Flight', 3.0));
     }
 }
