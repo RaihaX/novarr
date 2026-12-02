@@ -353,7 +353,8 @@ class Requests
         if (!$novel->isBook()) {
             throw new RequestRefused(422, 'Only a book can have an audiobook.', 'not_a_book');
         }
-        if (Audiobook::where('novel_id', $novel->id)->exists()) {
+        // One in another language is not it (App\Audiobooks\AudiobookLanguage): a reader may still ask.
+        if (\App\Downloads\WantedList::bookHasAudiobook((int) $novel->id)) {
             throw new RequestRefused(409, 'This book has its audiobook already.', 'has_audiobook');
         }
         $novel->loadMissing('file');
@@ -623,6 +624,162 @@ class Requests
     }
 
     /**
+     * The library's audiobook each of these pending audiobook requests
+     * already is: the "Asked for" tab's "Already in the library" (Manage
+     * audiobooks) and every automatic fulfilment (fulfilFromLibrary(),
+     * audiobookArrived()) read it, so the rule lives here only.
+     *
+     * A match is an audiobook whose title, or original_title (the files'
+     * long form), equals the request's title with its series note taken off
+     * (App\Books\TitleNaming::split(): "ReDawn (Skyward Flight: Novella 2)"
+     * is "ReDawn"; the title as asked counts too), compared with
+     * TitleNaming::titleKey(), and whose author (its book's, else its own:
+     * audiobookAuthor()) does not contradict the request's
+     * (AuthorNames::compatible()). An audiobook of the book the request is
+     * tied to (its novel_id, else its wanted row's) is a match too.
+     *
+     * sure: exactly one audiobook matches by title, and both the request
+     * and that audiobook name an author (compatible ones): only then is a
+     * request fulfilled without the owner (the book-tied match alone, a
+     * request without an author, or two audiobooks of the title leave it to
+     * the owner's "mark ready").
+     *
+     * Two queries for any number of requests (their wanted rows, the
+     * library); none when no request qualifies.
+     *
+     * @param  iterable<NovelRequest>  $requests
+     * @return array<int, array{audiobook: Audiobook, sure: bool}>  request id => the audiobook to offer
+     */
+    public function libraryAudiobooksFor(iterable $requests): array
+    {
+        $wanted = [];
+        foreach ($requests as $request) {
+            if ($request->isAudiobook() && $request->isPending()) {
+                $wanted[(int) $request->id] = $request;
+            }
+        }
+        if ($wanted === []) {
+            return [];
+        }
+
+        // The book each request is tied to: its own, else its wanted row's.
+        $boundBooks = \App\DownloadWanted::where('kind', \App\DownloadGrab::KIND_AUDIOBOOK)
+            ->whereIn('novel_request_id', array_keys($wanted))->whereNotNull('novel_id')
+            ->pluck('novel_id', 'novel_request_id')->all();
+
+        // The library once, keyed by title (own and original), its book's author beside it.
+        $byTitle = [];
+        $byBook = [];
+        // Not one in another language: it answers no request.
+        $rows = \App\Audiobooks\AudiobookLanguage::inLibraryLanguage(Audiobook::query())
+            ->leftJoin('novels', 'novels.id', '=', 'audiobooks.novel_id')
+            ->orderBy('audiobooks.id')
+            ->get(['audiobooks.*', 'novels.author as novel_author']);
+        foreach ($rows as $audiobook) {
+            foreach (array_unique([
+                \App\Books\TitleNaming::titleKey((string) $audiobook->title),
+                \App\Books\TitleNaming::titleKey((string) $audiobook->original_title),
+            ]) as $key) {
+                if ($key !== '') {
+                    $byTitle[$key][] = $audiobook;
+                }
+            }
+            if ($audiobook->novel_id !== null) {
+                $byBook[(int) $audiobook->novel_id][] = $audiobook;
+            }
+        }
+
+        $found = [];
+        foreach ($wanted as $id => $request) {
+            $titleMatches = [];
+            foreach (static::requestTitleKeys((string) $request->title) as $key) {
+                foreach ($byTitle[$key] ?? [] as $audiobook) {
+                    $author = static::audiobookAuthor($audiobook->author, $audiobook->novel_author);
+                    if (\App\Books\AuthorNames::compatible($request->author, $author)) {
+                        $titleMatches[(int) $audiobook->id] = [$audiobook, $author];
+                    }
+                }
+            }
+            $bookId = $request->novel_id ?? ($boundBooks[$id] ?? null);
+            $offer = $titleMatches !== [] ? reset($titleMatches)[0] : ($bookId !== null ? ($byBook[(int) $bookId][0] ?? null) : null);
+            if ($offer === null) {
+                continue;
+            }
+            $sure = count($titleMatches) === 1
+                && \App\Books\AuthorNames::people((string) $request->author) !== []
+                && \App\Books\AuthorNames::people((string) reset($titleMatches)[1]) !== [];
+            $found[$id] = ['audiobook' => $offer, 'sure' => $sure];
+        }
+
+        return $found;
+    }
+
+    /**
+     * An audiobook request's title as libraryAudiobooksFor() compares it:
+     * as asked, and with its series note taken off (TitleNaming::split()).
+     *
+     * @return list<string>  TitleNaming::titleKey()s, none empty
+     */
+    private static function requestTitleKeys(string $title): array
+    {
+        return array_values(array_unique(array_filter([
+            \App\Books\TitleNaming::titleKey($title),
+            \App\Books\TitleNaming::titleKey(\App\Books\TitleNaming::split($title)['title']),
+        ], fn(string $key) => $key !== '')));
+    }
+
+    /**
+     * The sweep: every pending audiobook request whose audiobook the library
+     * already has, surely (libraryAudiobooksFor()'s sure), is fulfilled with
+     * it (audiobookArrived(): approved, available, its readers told once).
+     * Run at the end of every `audiobooks:scan`, so a request is closed even
+     * when nothing new arrives for it. Returns how many were fulfilled.
+     */
+    public function fulfilFromLibrary(): int
+    {
+        $pending = NovelRequest::where('medium', NovelRequest::MEDIUM_AUDIOBOOK)
+            ->where('status', NovelRequest::STATUS_PENDING)->orderBy('id')->get();
+        $count = 0;
+        foreach ($this->libraryAudiobooksFor($pending) as $requestId => $match) {
+            if ($match['sure']) {
+                $count += $this->audiobookArrived($match['audiobook'], $requestId);
+            }
+        }
+
+        return $count;
+    }
+
+    /**
+     * The pending audiobook requests whose sure match (libraryAudiobooksFor())
+     * is this audiobook. The library is read only when a request's title
+     * could be this audiobook's.
+     *
+     * @return list<int>  request ids
+     */
+    private function requestsSurelyFor(Audiobook $audiobook): array
+    {
+        $keys = array_filter([
+            \App\Books\TitleNaming::titleKey((string) $audiobook->title),
+            \App\Books\TitleNaming::titleKey((string) $audiobook->original_title),
+        ], fn(string $key) => $key !== '');
+        $candidates = NovelRequest::where('medium', NovelRequest::MEDIUM_AUDIOBOOK)
+            ->where('status', NovelRequest::STATUS_PENDING)->orderBy('id')->get()
+            ->filter(fn(NovelRequest $r) => array_intersect(static::requestTitleKeys((string) $r->title), $keys) !== []);
+        if ($candidates->isEmpty()) {
+            return [];
+        }
+
+        $ids = [];
+        foreach ($this->libraryAudiobooksFor($candidates) as $requestId => $match) {
+            if ($match['sure'] && (int) $match['audiobook']->id === (int) $audiobook->id) {
+                $ids[] = (int) $requestId;
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
      * Every audiobook of the library (not removed) by normalised title
      * (Discover::normalizeName()): its own title, its original_title (the
      * files' long form before the library's naming: a request for
@@ -636,7 +793,8 @@ class Requests
     public static function audiobookIndex(): array
     {
         $index = [];
-        $rows = Audiobook::query()
+        // Not one in another language (App\Audiobooks\AudiobookLanguage): the work is not in the library yet.
+        $rows = \App\Audiobooks\AudiobookLanguage::inLibraryLanguage(Audiobook::query())
             ->leftJoin('novels', 'novels.id', '=', 'audiobooks.novel_id')
             ->orderBy('audiobooks.id')
             ->get(['audiobooks.id', 'audiobooks.title', 'audiobooks.original_title', 'audiobooks.author', 'novels.name as novel_name', 'novels.author as novel_author']);
@@ -703,7 +861,7 @@ class Requests
             $id = AudiobookLibrary::novelMap()[(int) $book['id']]['id'] ?? null;
             if ($id !== null) {
                 $audiobook = Audiobook::with('novel')->find($id);
-                if ($audiobook === null || !\App\Books\AuthorNames::compatible($author, static::audiobookAuthor($audiobook->author, $audiobook->novel?->author))) {
+                if ($audiobook === null || \App\Audiobooks\AudiobookLanguage::isForeign($audiobook) || !\App\Books\AuthorNames::compatible($author, static::audiobookAuthor($audiobook->author, $audiobook->novel?->author))) {
                     $id = null;
                 }
             }
@@ -853,6 +1011,9 @@ class Requests
             $audiobook = Audiobook::find((int) $data['audiobook_id']);
             if ($audiobook === null) {
                 throw new RequestRefused(422, 'That audiobook is not in the library.', 'unknown_audiobook');
+            }
+            if (\App\Audiobooks\AudiobookLanguage::isForeign($audiobook)) {
+                throw new RequestRefused(422, 'That audiobook is in ' . \App\Audiobooks\AudiobookLanguage::name($audiobook->language) . ': it does not answer this request.', 'unknown_audiobook');
             }
             $this->audiobookArrived($audiobook, (int) $request->id, $admin);
             $fresh = $request->fresh() ?? $request;
@@ -1151,7 +1312,9 @@ class Requests
      * the audiobook's own (or its original_title) or its book's name whose author does not
      * contradict the audiobook's (App\Books\AuthorNames::compatible(): its
      * book's author, else its own), and those whose wanted row is bound to
-     * its book (whatever their author, as $requestId's). Each gets audiobook_id, novel_id (its book, or
+     * its book (whatever their author, as $requestId's), and those it surely
+     * answers by libraryAudiobooksFor()'s rule ("ReDawn (Skyward Flight:
+     * Novella 2)" by its authors is "ReDawn"). Each gets audiobook_id, novel_id (its book, or
      * null), decided_by ($decider, else the owner, as ComicImporter does),
      * available_at now; its wanted row goes; its readers hear ONE "ready to
      * listen" (no "approved" first). An approved request of this audiobook
@@ -1164,7 +1327,8 @@ class Requests
      */
     public function audiobookArrived(Audiobook $audiobook, ?int $requestId = null, ?User $decider = null): int
     {
-        if (self::$fulfilling || !$audiobook->exists || $audiobook->trashed()) {
+        // One in another language than the library's answers no request (App\Audiobooks\AudiobookLanguage).
+        if (self::$fulfilling || !$audiobook->exists || $audiobook->trashed() || \App\Audiobooks\AudiobookLanguage::isForeign($audiobook)) {
             return 0;
         }
         self::$fulfilling = true;
@@ -1190,7 +1354,10 @@ class Requests
         $bound = $book !== null
             ? \App\DownloadWanted::where('kind', \App\DownloadGrab::KIND_AUDIOBOOK)->where('novel_id', $book->id)->whereNotNull('novel_request_id')->pluck('novel_request_id')->all()
             : [];
-        $ids = array_values(array_filter(array_map('intval', array_merge([$requestId], $bound))));
+        // And those it surely answers by the "Already in the library" rule
+        // (a title with its series note taken off, both authors named and
+        // agreeing, no other audiobook of the title: libraryAudiobooksFor()).
+        $ids = array_values(array_filter(array_map('intval', array_merge([$requestId], $bound, $this->requestsSurelyFor($audiobook)))));
 
         // Already fulfilled by this audiobook, now matched to a book: the book too.
         if ($book !== null) {

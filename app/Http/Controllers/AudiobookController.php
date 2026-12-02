@@ -21,14 +21,15 @@ use Illuminate\Http\Request;
  *                         every audiobook: books' and standalone ones)
  *   /audiobooks/{id}      every reader: the player (resources/js/audiobook-
  *                         player.js); it saves through /api/v1/audiobooks…
- *   /audiobooks/manage    the owner: the inbox (waiting, failed + Retry),
- *                         the unmatched ones with a book search to match
- *                         them (or leave them standalone; a book that has
- *                         audiobooks takes another as a part of it), the
- *                         collections they are probably a part of
- *                         (AudiobookMatcher::suggestions()), "Scan now", totals,
- *                         the audiobook requests waiting to arrive, and
- *                         (?request=) the download search for one of them
+ *   /audiobooks/manage    the owner: "Scan now" and totals, then three tabs:
+ *                         Inbox (waiting, failed + Retry), Asked for (the
+ *                         audiobook requests waiting, "mark ready" for one the
+ *                         library has) and Find a download (?request= for
+ *                         one of them); ?for= is only the match panel of one
+ *                         audiobook (a book search to match it, or leave it
+ *                         standalone; a book that has audiobooks takes
+ *                         another as a part of it; the collections it is
+ *                         probably a part of, AudiobookMatcher::suggestions())
  */
 class AudiobookController extends Controller
 {
@@ -69,7 +70,8 @@ class AudiobookController extends Controller
             'filter' => $param('filter'),
             'sort' => $sort,
         ], $owner);
-        $paged = \App\Audiobooks\AudiobookShelf::page($listed, $page, self::SHELF_PAGE);
+        // A series of two or more is one tile / row, except while searching or filtering.
+        $paged = \App\Audiobooks\AudiobookShelf::page($listed, $page, self::SHELF_PAGE, \App\Audiobooks\AudiobookShelf::entries($listed));
         $plain = $listed['q'] === '' && $listed['filter'] === 'all';
 
         return view('audiobooks.index', [
@@ -105,54 +107,33 @@ class AudiobookController extends Controller
             'detail' => $detail,
             'book' => $book,
             'bookParts' => $book !== null ? count(AudiobookLibrary::novelParts()[(int) $book->id] ?? []) : 0,
-            'seriesLabel' => \App\Books\BookSeries::label($audiobook->series, $audiobook->series_index),
+            'seriesLabel' => \App\Books\BookSeries::label(...array_values($audiobook->effectiveSeries())),
+            'seriesName' => $audiobook->effectiveSeries()['series'],
         ]);
     }
 
-    public function manage(Request $request, AudiobookInbox $inbox, AudiobookMatcher $matcher)
+    /** The tabs of Manage audiobooks, in order; the first is the default (no ?tab=). */
+    public const MANAGE_TABS = ['inbox', 'asked', 'find'];
+
+    /**
+     * Manage audiobooks. Tabs (as the Requests page: ?tab=, the first the
+     * default): Inbox (waiting and failed entries; the seeding ones folded
+     * away), Asked for (pending audiobook requests, each with the library's
+     * audiobook it already is, Requests::libraryAudiobooksFor()) and, with
+     * downloads on, Find a download (?request= points it at a request and
+     * opens it). ?for= shows only the match panel for one audiobook.
+     */
+    public function manage(Request $request, AudiobookInbox $inbox, AudiobookMatcher $matcher, \App\Services\Requests\Requests $requests)
     {
         $status = $inbox->status();
         $q = trim((string) $request->query('q', ''));
         $for = (int) $request->query('for', 0);
 
-        $unmatched = AudiobookPresenter::load(Audiobook::where('status', Audiobook::STATUS_UNMATCHED)->orderByDesc('added_at')->orderByDesc('id')->get());
-        $recent = AudiobookPresenter::load(Audiobook::where('status', Audiobook::STATUS_READY)->orderByDesc('added_at')->orderByDesc('id')->limit(30)->get());
-
-        // The book search for one audiobook (?for=&q=), prefilled with its cleaned title.
+        // The book search for one audiobook (?for=&q=), prefilled with its cleaned title: alone on the page.
         $searchFor = $for > 0 ? Audiobook::find($for) : null;
-        if ($searchFor !== null && $q === '') {
-            $q = AudiobookMatcher::cleanTitle((string) $searchFor->title);
-        }
-        $results = $searchFor !== null ? AudiobookMatcher::searchBooks($q) : collect();
-        // Each book's audiobooks in listening order (the cached map: no query per row).
-        $parts = AudiobookLibrary::novelParts();
-
-        // The collections each unmatched one is probably a part of (the first
-        // for the list), and all of them for the one being matched.
-        $suggested = [];
-        foreach ($unmatched as $a) {
-            if (trim((string) $a->series) !== '' && ($first = $matcher->suggestions($a, 1)->first()) !== null) {
-                $suggested[(int) $a->id] = $first;
-            }
-        }
-        $searchSuggestions = $searchFor !== null ? $matcher->suggestions($searchFor) : collect();
-
-        // Audiobook requests waiting to arrive; ?request= points the download search at one.
-        $waiting = \App\NovelRequest::where('medium', \App\NovelRequest::MEDIUM_AUDIOBOOK)->where('status', \App\NovelRequest::STATUS_PENDING)->orderBy('id')->limit(50)->get();
-        $wanted = (int) $request->query('request', 0);
-        $requestFor = $wanted > 0 ? \App\NovelRequest::where('medium', \App\NovelRequest::MEDIUM_AUDIOBOOK)->where('status', \App\NovelRequest::STATUS_PENDING)->find($wanted) : null;
-        $requestRow = $requestFor !== null ? \App\DownloadWanted::where('kind', \App\DownloadGrab::KIND_AUDIOBOOK)->where('novel_request_id', $requestFor->id)->first() : null;
-
-        return view('audiobooks.manage', [
+        $page = [
             'status' => $status,
-            'unmatched' => $unmatched,
-            'recent' => $recent,
             'searchFor' => $searchFor,
-            'q' => $q,
-            'results' => $results,
-            'parts' => $parts,
-            'suggested' => $suggested,
-            'searchSuggestions' => $searchSuggestions,
             'totals' => [
                 'count' => Audiobook::count(),
                 'matched' => Audiobook::whereNotNull('novel_id')->count(),
@@ -160,10 +141,119 @@ class AudiobookController extends Controller
                 'size_bytes' => (int) Audiobook::sum('size_bytes'),
             ],
             'root' => AudiobookLibrary::root(),
+        ];
+        if ($searchFor !== null) {
+            if ($q === '') {
+                $q = AudiobookMatcher::cleanTitle((string) $searchFor->title);
+            }
+
+            return view('audiobooks.manage', $page + [
+                'q' => $q,
+                'results' => AudiobookMatcher::searchBooks($q),
+                // Each book's audiobooks in listening order (the cached map: no query per row).
+                'parts' => AudiobookLibrary::novelParts(),
+                // The collections it is probably a part of (AudiobookMatcher::suggestions()).
+                'searchSuggestions' => $matcher->suggestions($searchFor),
+            ]);
+        }
+
+        // Audiobook requests waiting to arrive, and the library's audiobook each already is.
+        $waiting = \App\NovelRequest::where('medium', \App\NovelRequest::MEDIUM_AUDIOBOOK)->where('status', \App\NovelRequest::STATUS_PENDING)->orderBy('id')->limit(50)->get();
+        // ?request= points the download search at one.
+        $wanted = (int) $request->query('request', 0);
+        $requestFor = $wanted > 0 ? \App\NovelRequest::where('medium', \App\NovelRequest::MEDIUM_AUDIOBOOK)->where('status', \App\NovelRequest::STATUS_PENDING)->find($wanted) : null;
+        $requestRow = $requestFor !== null ? \App\DownloadWanted::where('kind', \App\DownloadGrab::KIND_AUDIOBOOK)->where('novel_request_id', $requestFor->id)->first() : null;
+
+        // The inbox: what waits (with what happens next), what failed, and the
+        // torrents still seeding after their import (folded away: nothing to do).
+        $nextScanIn = self::nextScanIn($status['last_scan']);
+        $pending = [];
+        $seeding = [];
+        foreach ($status['pending'] as $entry) {
+            if ($entry['state'] === \App\Downloads\AudiobookGrabs::SEEDING) {
+                $seeding[] = $entry;
+                continue;
+            }
+            $entry['next'] = AudiobookInbox::nextStep($entry['state'], (int) $entry['stable_seconds'], (int) $status['settle_seconds'], $nextScanIn);
+            $pending[] = $entry;
+        }
+
+        $downloads = \App\Downloads\Downloads::enabled();
+
+        return view('audiobooks.manage', $page + [
+            'tab' => self::manageTab($request->query('tab'), $requestFor !== null || $wanted > 0, $downloads),
+            'downloads' => $downloads,
+            'pending' => $pending,
+            'seeding' => $seeding,
             'waiting' => $waiting,
+            'inLibrary' => $requests->libraryAudiobooksFor($waiting),
             'requestFor' => $requestFor,
             'requestBookId' => $requestRow?->novel_id,
+            // The audiobooks waiting for the owner to say which book they are (the shelf's "No book").
+            'unmatchedCount' => Audiobook::where('status', Audiobook::STATUS_UNMATCHED)->count(),
         ]);
+    }
+
+    /**
+     * The tab painted: ?tab= when it is one of MANAGE_TABS (find only with
+     * downloads on); a ?request= (a row's "Find it") opens find; else inbox.
+     */
+    public static function manageTab(mixed $asked, bool $forRequest, bool $downloads): string
+    {
+        if ($forRequest && $downloads) {
+            return 'find';
+        }
+        if (is_string($asked) && in_array($asked, self::MANAGE_TABS, true) && ($asked !== 'find' || $downloads)) {
+            return $asked;
+        }
+
+        return 'inbox';
+    }
+
+    /**
+     * Seconds until the next scheduled scan (AudiobookInbox::secondsToNextScan()),
+     * or null when the schedule does not seem to run: no scan yet, or none
+     * for three periods (then "the next scan" has no time to promise).
+     */
+    private static function nextScanIn(?array $lastScan): ?int
+    {
+        $at = $lastScan['at'] ?? null;
+        if (!is_string($at) || $at === '') {
+            return null;
+        }
+        try {
+            $last = \Carbon\Carbon::parse($at);
+        } catch (\Throwable) {
+            return null;
+        }
+        if ($last->lt(now()->subMinutes(AudiobookInbox::SCAN_EVERY_MINUTES * 3))) {
+            return null;
+        }
+
+        return AudiobookInbox::secondsToNextScan();
+    }
+
+    /**
+     * "It's in the library: mark ready" (the Asked for tab): the request is
+     * approved with that audiobook and its readers are told at once, as when
+     * it arrives (Requests::approve() with audiobook_id, audiobookArrived()).
+     */
+    public function requestReady(Request $request, \App\Services\Requests\Requests $requests, CurrentReader $reader, int $id)
+    {
+        $data = $request->validate(['audiobook_id' => 'required|integer|min:1']);
+        $back = redirect()->route('audiobooks.manage', ['tab' => 'asked']);
+        $wanted = \App\NovelRequest::where('medium', \App\NovelRequest::MEDIUM_AUDIOBOOK)->find($id);
+        if ($wanted === null) {
+            return $back->with('error', 'That request is no longer there.');
+        }
+
+        try {
+            $requests->approve($wanted, $reader->user(), ['audiobook_id' => (int) $data['audiobook_id']]);
+        } catch (\App\Services\Requests\RequestRefused $e) {
+            return $back->with('error', $e->getMessage());
+        }
+
+        return $back->with('success', "“{$wanted->title}” is ready: its readers have been told.");
     }
 
     public function scan()
@@ -194,9 +284,15 @@ class AudiobookController extends Controller
     public function lookup(Request $request, AudiobookEnricher $enricher, AudiobookMatcher $matcher, int $id)
     {
         $audiobook = Audiobook::findOrFail($id);
-        $data = $request->validate(['cover' => 'sometimes|boolean']);
+        $data = $request->validate(['cover' => 'sometimes|boolean', 'return' => 'nullable|string|max:20']);
+        // From the match panel (return=match, or shelf when it was opened from the shelf): back to it.
+        $back = fn() => match ($data['return'] ?? null) {
+            'match' => redirect()->to(route('audiobooks.manage', ['for' => $id]) . '#matchPanel'),
+            'shelf' => redirect()->to(route('audiobooks.manage', ['for' => $id, 'return' => 'shelf']) . '#matchPanel'),
+            default => redirect()->route('audiobooks.manage'),
+        };
         if (AudiobookEnricher::sources() === []) {
-            return redirect()->route('audiobooks.manage')->with('error', 'No audiobook catalogue is switched on (NOVARR_AUDIOBOOK_SOURCES).');
+            return $back()->with('error', 'No audiobook catalogue is switched on (NOVARR_AUDIOBOOK_SOURCES).');
         }
         $result = $enricher->enrich($audiobook, ['cover' => !empty($data['cover'])]);
         // Then named the library's way, with the series Audible may have given (AudiobookNaming).
@@ -217,7 +313,28 @@ class AudiobookController extends Controller
             $message[1] = rtrim($message[1], '.') . "; renamed to “{$audiobook->title}”.";
         }
 
-        return redirect()->route('audiobooks.manage')->with(...$message);
+        return $back()->with(...$message);
+    }
+
+    /**
+     * The owner sets an audiobook's language (its page): one of
+     * AudiobookLanguage::CHOICES, or "" for unknown. Stored as the owner's
+     * (detection never changes it again); a foreign one re-opens what it
+     * was wanted for, one in the library's language answers requests again
+     * (App\Audiobooks\ForeignAudiobooks::setByOwner()).
+     */
+    public function language(Request $request, \App\Audiobooks\ForeignAudiobooks $foreign, int $id)
+    {
+        $audiobook = Audiobook::findOrFail($id);
+        $data = $request->validate(['language' => ['nullable', 'string', \Illuminate\Validation\Rule::in(\App\Audiobooks\AudiobookLanguage::CHOICES)]]);
+        $foreign->setByOwner($audiobook, $data['language'] ?? null);
+        $name = \App\Audiobooks\AudiobookLanguage::name($audiobook->language);
+
+        return redirect()->route('audiobooks.show', $id)->with('success', match (true) {
+            $name === null => "“{$audiobook->title}” is in an unknown language: it counts as the library's.",
+            \App\Audiobooks\AudiobookLanguage::isForeign($audiobook) => "“{$audiobook->title}” is " . \App\Audiobooks\ForeignAudiobooks::note($audiobook) . '.',
+            default => "“{$audiobook->title}” is in {$name}.",
+        });
     }
 
     public function match(Request $request, AudiobookMatcher $matcher, int $id)

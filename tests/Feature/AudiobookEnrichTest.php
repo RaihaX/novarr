@@ -286,9 +286,11 @@ class AudiobookEnrichTest extends TestCase
     {
         $this->fakeCatalogues();
         $audiobook = $this->importOne('final-empire.m4b', 88_700_000, ['title' => 'The Final Empire', 'artist' => 'Brandon Sanderson']);
-        $this->get(route('audiobooks.manage'))->assertOk()
+        // On its match panel (the manage page lists no audiobooks), back to it after.
+        $this->get(route('audiobooks.manage', ['for' => $audiobook->id]))->assertOk()
             ->assertSee('data-audiobook-lookup="' . $audiobook->id . '"', false)
-            ->assertSee('Look up on Audible');
+            ->assertSee('Look up on Audible')
+            ->assertSee('<input type="hidden" name="return" value="match">', false);
 
         $sent = count(Http::recorded());
         $this->artisan('audiobooks:enrich')->expectsOutputToContain('0 looked up')->assertSuccessful();

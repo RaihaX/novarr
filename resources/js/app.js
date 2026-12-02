@@ -74,6 +74,11 @@ import { initGeneratedCover, teardownGeneratedCover } from './generated-cover';
 document.addEventListener('turbo:load', initGeneratedCover);
 document.addEventListener('turbo:before-render', teardownGeneratedCover);
 
+// Server-painted page tabs (Manage audiobooks: Inbox / Asked for / Find a download); per visit.
+import { initPageTabs, teardownPageTabs } from './page-tabs';
+document.addEventListener('turbo:load', initPageTabs);
+document.addEventListener('turbo:before-render', teardownPageTabs);
+
 // Reader requests page (search, my requests, review); re-initialised per visit.
 import { initRequestsPage } from './requests';
 document.addEventListener('turbo:load', initRequestsPage);

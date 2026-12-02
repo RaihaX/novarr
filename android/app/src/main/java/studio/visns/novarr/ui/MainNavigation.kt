@@ -70,6 +70,7 @@ import studio.visns.novarr.ui.reader.ReaderSettingsScreen
 import studio.visns.novarr.ui.reader.TextReaderScreen
 import studio.visns.novarr.ui.components.RequestsIcon
 import studio.visns.novarr.ui.requests.RequestsScreen
+import studio.visns.novarr.ui.series.BookSeriesScreen
 import studio.visns.novarr.ui.settings.DownloadsScreen
 import studio.visns.novarr.ui.settings.SettingsScreen
 import studio.visns.novarr.ui.stats.StatsScreen
@@ -106,8 +107,14 @@ import studio.visns.novarr.ui.theme.LocalEink
 /** The reader's own stats (Settings › Your stats, Home's stats card). */
 @Serializable data object StatsRoute
 
-/** Reader requests, opened on [section] (Requests.Section's name: SEARCH, MINE, REVIEW). */
-@Serializable data class RequestsRoute(val section: String = "SEARCH")
+/**
+ * Reader requests, opened on [section] (Requests.Section's name: SEARCH, MINE, REVIEW).
+ * [query]: a book to search for at once (a book series' missing book), on the Search part.
+ */
+@Serializable data class RequestsRoute(val section: String = "SEARCH", val query: String = "")
+
+/** A book series' page (Skyward, Mistborn …), by its [name]: not a library series ([NovelRoute]). */
+@Serializable data class BookSeriesRoute(val name: String)
 @Serializable data object ReaderSettingsRoute
 @Serializable data object ChangeServerRoute
 
@@ -350,6 +357,7 @@ private fun NovarrNavHost(nav: NavHostController) {
             AudiobookUploadScreen(model, onClose = { nav.popBackStack() })
         }
         composable<RequestsRoute> { RequestsScreen(nav, it.toRoute()) }
+        composable<BookSeriesRoute> { BookSeriesScreen(nav, it.toRoute<BookSeriesRoute>().name) }
         composable<ReaderSettingsRoute> { ReaderSettingsScreen(nav) }
         composable<ChangeServerRoute> { ConnectScreen(initialSetup = false, onDone = { nav.popBackStack() }) }
     }

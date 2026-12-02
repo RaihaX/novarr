@@ -148,7 +148,7 @@ import studio.visns.novarr.ui.theme.success
 @Composable
 fun RequestsScreen(nav: NavController, route: RequestsRoute) {
     val app = LocalApp.current
-    val model = viewModel { RequestsViewModel(app, Section.from(route.section)) }
+    val model = viewModel { RequestsViewModel(app, Section.from(route.section), route.query) }
     val offered by app.requestsOffered.collectAsStateWithLifecycle()
     val reachable by app.isReachable.collectAsStateWithLifecycle()
     val feedRevision by app.requestFeed.revision.collectAsStateWithLifecycle()

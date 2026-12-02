@@ -20,6 +20,8 @@ use Illuminate\Support\Facades\Log;
  *     many readers saved it;
  *   - series for books without one (BookSeries::backfillFromHardcover(),
  *     `books:series --hardcover`);
+ *   - what a book series is: author, description, book count, reading
+ *     order (SeriesCatalogue, `books:series-info`, the series page);
  *   - the Requests page's Discover shelf (BookCatalogueSource):
  *     "Trending on Hardcover" = `books_trending(duration: week)`, the books
  *     the most readers finished this week; "Popular on Hardcover" =

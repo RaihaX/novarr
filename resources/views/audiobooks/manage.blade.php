@@ -1,10 +1,16 @@
 @extends('layouts.app')
 
-{{-- Admin: the audiobooks inbox (waiting / failed + Retry), the unmatched
-     audiobooks with a book search to match them (or leave them standalone;
-     a book with audiobooks takes another as a part), the collections they
-     are probably a part of ($suggested, $searchSuggestions), "Scan now" and
-     totals (App\Http\Controllers\AudiobookController::manage()). --}}
+{{-- Admin: Manage audiobooks (App\Http\Controllers\AudiobookController::manage()).
+     The header ("Scan now", totals, last scan) and the alerts, then either
+     - ?for=: only the match panel of one audiobook (a book search to match it,
+       or leave it standalone; a book with audiobooks takes another as a part;
+       the collections it is probably a part of, $searchSuggestions), with Back
+       (to the shelf with return=shelf); or
+     - three tabs, the Requests page's tablist (.req-tabs…, resources/js/page-tabs.js;
+       the server paints $tab, ?tab= keeps a choice): Inbox (waiting and failed
+       entries, the seeding ones folded away), Asked for (pending audiobook
+       requests, "mark ready" for one the library has: $inLibrary) and, with
+       downloads on, Find a download (?request= for one request). --}}
 
 @section('title', 'Manage audiobooks')
 @section('breadcrumb')
@@ -64,105 +70,20 @@
     </span>
 </div>
 
-{{-- Search Usenet & torrents for an audiobook (App\Downloads), and the recent audiobook downloads;
-     ?request= searches for a reader's audiobook request (a grab is bound to it, and to its book when one matched). --}}
-@if(\App\Downloads\Downloads::enabled())
-<div class="mb-4" id="audiobookSearch">
-    @if($requestFor && $requestFor->isUnreleased())
-        {{-- Coming soon: nothing to search for before its day (the server refuses it too). --}}
-        <p class="alert alert-info" role="status" id="audiobookNotOutYet">{{ \App\Downloads\WantedList::notOutYetMessage($requestFor) }}</p>
-        <p class="form-text"><a href="{{ route('audiobooks.manage') }}#audiobookSearch">Search for another audiobook</a></p>
-    @else
-    @include('downloads._finder', [
-        'kind' => 'audiobook',
-        'query' => $requestFor ? \App\Downloads\DownloadSearch::defaultQuery($requestFor, null, 'audiobook') : '',
-        'requestId' => $requestFor?->id,
-        'novelId' => $requestFor ? $requestBookId : null,
-        'grabs' => $requestFor
-            ? \App\DownloadGrab::where('kind', 'audiobook')->where('novel_request_id', $requestFor->id)->orderByDesc('id')->limit(15)->get()
-            : \App\DownloadGrab::where('kind', 'audiobook')->orderByDesc('id')->limit(15)->get(),
-        'heading' => $requestFor ? "Search for the audiobook of \u{201C}{$requestFor->title}\u{201D}" : 'Search for an audiobook',
-        'finderId' => 'audiobookManageFinder',
-    ])
-    @endif
-    <p class="form-text"><a href="{{ route('downloads.index') }}">All downloads</a> · <a href="{{ route('downloads.index', ['tab' => 'wanted']) }}">Wanted audiobooks</a></p>
-</div>
-@endif
-
-@if($waiting->isNotEmpty())
-<section aria-labelledby="audiobookRequestsTitle" class="mb-4">
-    <h2 class="panel-title" id="audiobookRequestsTitle">Asked for by readers <span class="count-chip">{{ $waiting->count() }}</span></h2>
-    <p class="ab-empty">Approved by themselves when an audiobook of the same title arrives (downloaded, dropped into the inbox, or matched to their book).</p>
-    <ul class="ab-list" id="audiobookRequests">
-        @foreach($waiting as $req)
-            <li class="ab-row">
-                <div class="ab-row-body">
-                    <span class="ab-row-title">{{ $req->title }}</span>
-                    <span class="ab-row-meta">{{ $req->author ?: 'Audiobook' }} · asked {{ $req->created_at?->diffForHumans() }}@if($req->isUnreleased()) · <span class="wanted-held">not out yet: out {{ $req->release_date->format('j M Y') }}</span>@endif</span>
-                </div>
-                {{-- Not out yet (Coming soon): nothing to search for before its day. --}}
-                @if(\App\Downloads\Downloads::enabled() && !$req->isUnreleased())
-                    <a class="btn btn-sm btn-secondary" href="{{ route('audiobooks.manage', ['request' => $req->id]) }}#audiobookSearch">Find it</a>
-                @endif
-            </li>
-        @endforeach
-    </ul>
-</section>
-@endif
-
-{{-- Waiting in the inbox --}}
-<section aria-labelledby="inboxTitle" class="mb-4">
-    <h2 class="panel-title" id="inboxTitle">In the inbox <span class="count-chip">{{ count($status['pending']) }}</span></h2>
-    @if(count($status['pending']) === 0)
-        <p class="ab-empty">Nothing waiting.</p>
-    @else
-        <ul class="ab-list" id="inboxPending">
-            @foreach($status['pending'] as $p)
-                <li class="ab-row" data-inbox-entry="{{ $p['name'] }}">
-                    <div class="ab-row-body">
-                        <span class="ab-row-title">{{ $p['name'] }}</span>
-                        <span class="ab-row-meta">
-                            {{ $p['kind'] === 'folder' ? 'Folder' : 'File' }} · {{ $p['audio_files'] }} audio {{ Str::plural('file', $p['audio_files']) }} · {{ $h($p['size_bytes']) }}
-                            @if($p['state'] !== \App\Audiobooks\AudiobookInbox::COPYING && $p['stable_seconds'] > 0) · unchanged for {{ $dur($p['stable_seconds'] * 1000) }}@endif
-                            @if(!empty($p['note'])) · {{ $p['note'] }}@endif
-                        </span>
-                    </div>
-                    <span class="chip-mono {{ $p['state'] === \App\Audiobooks\AudiobookInbox::READY ? 'chip-mono-success' : 'chip-mono-pending' }}">{{ $stateLabel[$p['state']] ?? $p['state'] }}</span>
-                </li>
-            @endforeach
-        </ul>
-    @endif
-</section>
-
-{{-- Failed --}}
-@if(count($status['failed']) > 0)
-<section aria-labelledby="failedTitle" class="mb-4">
-    <h2 class="panel-title" id="failedTitle">Not imported <span class="count-chip">{{ count($status['failed']) }}</span></h2>
-    <p class="ab-empty">Moved to <code>{{ $status['inbox'] }}/_failed</code> with the reason beside it; nothing was deleted. Fix it, then Retry puts it back in the inbox.</p>
-    <ul class="ab-list" id="inboxFailed">
-        @foreach($status['failed'] as $f)
-            <li class="ab-row">
-                <div class="ab-row-body">
-                    <span class="ab-row-title">{{ $f['name'] }}</span>
-                    <span class="ab-row-meta">{{ $f['reason'] }}@if($f['failed_at']) · {{ \Carbon\Carbon::createFromTimestamp($f['failed_at'])->diffForHumans() }}@endif</span>
-                </div>
-                <form method="POST" action="{{ route('audiobooks.manage.retry') }}" class="ab-row-actions">
-                    @csrf
-                    <input type="hidden" name="name" value="{{ $f['name'] }}">
-                    <button type="submit" class="btn btn-sm btn-secondary">Retry</button>
-                </form>
-            </li>
-        @endforeach
-    </ul>
-</section>
-@endif
-
-{{-- Matching one audiobook to a book (?return=shelf: opened from the shelf, every form carries it back) --}}
 @if($searchFor)
+{{-- Matching one audiobook to a book, alone on the page (?return=shelf: opened from the shelf, every form carries it back). --}}
 @php $abReturn = request('return') === 'shelf'; @endphp
+<p class="ab-manage-back">
+    <a href="{{ $abReturn ? route('audiobooks.index', \App\Audiobook::whereNull('novel_id')->exists() ? ['filter' => 'nobook'] : []) : route('audiobooks.manage') }}" id="matchBack"><x-icon name="chevron-left" :size="14" /> Back{{ $abReturn ? ' to Audiobooks' : '' }}</a>
+</p>
 <section aria-labelledby="matchTitle" class="mb-4" id="matchPanel">
     <h2 class="panel-title" id="matchTitle">Which book is “{{ $searchFor->title }}”?</h2>
     <p class="ab-empty">{{ $searchFor->author ?? 'No author in its tags' }} · {{ $dur($searchFor->duration_ms) }} · from “{{ $searchFor->source_name }}”@if($searchFor->match_note) · {{ ucfirst($searchFor->match_note) }}@endif</p>
+    <div class="ab-match-tools">
+        <a href="{{ route('audiobooks.show', $searchFor->id) }}" class="btn btn-sm btn-ghost">Play</a>
+        {{-- Only here now that the manage page has no list of audiobooks: return= brings it back to this panel. --}}
+        @include('audiobooks._lookup', ['a' => $searchFor, 'lookupReturn' => $abReturn ? 'shelf' : 'match'])
+    </div>
     <form method="GET" action="{{ route('audiobooks.manage') }}" class="ab-search" role="search">
         <input type="hidden" name="for" value="{{ $searchFor->id }}">
         @if($abReturn)<input type="hidden" name="return" value="shelf">@endif
@@ -233,76 +154,173 @@
         <span class="ab-row-meta">It plays with its own title, author and cover.</span>
     </form>
 </section>
-@endif
+@else
+@php
+    // The tabs, in order (AudiobookController::MANAGE_TABS); Find a download only with downloads on.
+    // Each count is in the tab's name in words; the badge itself is hidden from screen readers.
+    $inboxCount = count($pending) + count($status['failed']);
+    $abTabs = array_filter([
+        'inbox' => ['label' => 'Inbox', 'count' => $inboxCount, 'words' => $inboxCount . ' to look at'],
+        'asked' => ['label' => 'Asked for', 'count' => $waiting->count(), 'words' => $waiting->count() . ' waiting'],
+        'find' => $downloads ? ['label' => 'Find a download', 'count' => 0, 'words' => ''] : null,
+    ]);
+@endphp
+{{-- The bar scrolls sideways on a narrow screen (the tablist never wraps). --}}
+<div class="req-tabs-bar ab-manage-tabs-bar">
+    <div class="btn-group segmented req-tabs" role="tablist" aria-label="Manage audiobooks" id="abManageTabs" data-page-tabs data-page-tab-keys="{{ implode(',', array_keys($abTabs)) }}">
+        @foreach($abTabs as $key => $t)
+            <button type="button" role="tab" class="btn btn-secondary{{ $tab === $key ? ' active' : '' }}" id="abTab-{{ $key }}" data-page-tab="{{ $key }}"
+                    aria-controls="abPanel-{{ $key }}" aria-selected="{{ $tab === $key ? 'true' : 'false' }}" tabindex="{{ $tab === $key ? '0' : '-1' }}"@if($t['count'] > 0) aria-label="{{ $t['label'] }}, {{ $t['words'] }}"@endif>{{ $t['label'] }}@if($t['count'] > 0) <span class="req-tab-badge" data-tab-count="{{ $key }}" aria-hidden="true">{{ $t['count'] }}</span>@endif</button>
+        @endforeach
+    </div>
+</div>
 
-{{-- Unmatched --}}
-<section aria-labelledby="unmatchedTitle" class="mb-4">
-    <h2 class="panel-title" id="unmatchedTitle">Unmatched <span class="count-chip">{{ $unmatched->count() }}</span></h2>
-    @if($unmatched->isEmpty())
-        <p class="ab-empty">Every audiobook is matched to its book or left standalone.</p>
-    @else
-        <ul class="ab-list" id="unmatchedList">
-            @foreach($unmatched as $a)
-                <li class="ab-row" data-audiobook="{{ $a->id }}">
-                    <div class="ab-row-cover">@if($c = $a->coverUrl('sm'))<img src="{{ $c }}" alt="" loading="lazy">@endif</div>
+{{-- Inbox: waiting entries (with what happens next), failed ones, the seeding ones folded away. --}}
+<div class="req-panel ab-manage-panel" role="tabpanel" id="abPanel-inbox" aria-labelledby="abTab-inbox" tabindex="0" data-page-panel="inbox"@if($tab !== 'inbox') hidden @endif>
+    @if($unmatchedCount > 0)
+        <p class="ab-notice" id="audiobooksNoBookLine">
+            {{ $unmatchedCount === 1 ? '1 audiobook has' : number_format($unmatchedCount) . ' audiobooks have' }} no book yet.
+            <a href="{{ route('audiobooks.index', ['filter' => 'nobook']) }}">Match {{ $unmatchedCount === 1 ? 'it' : 'them' }} on the Audiobooks page.</a>
+        </p>
+    @endif
+
+    {{-- Shown while something waits, and as the empty line when the inbox has nothing at all. --}}
+    @if(count($pending) > 0 || (count($status['failed']) === 0 && count($seeding) === 0))
+    <section aria-labelledby="inboxTitle">
+        <h2 class="panel-title" id="inboxTitle">In the inbox <span class="count-chip">{{ count($pending) }}</span></h2>
+        @if(count($pending) === 0)
+            <p class="ab-empty">Nothing waiting.</p>
+        @else
+            <ul class="ab-list" id="inboxPending">
+                @foreach($pending as $p)
+                    <li class="ab-row" data-inbox-entry="{{ $p['name'] }}">
+                        <div class="ab-row-body">
+                            <span class="ab-row-title">{{ $p['name'] }}</span>
+                            <span class="ab-row-meta">
+                                {{ $p['kind'] === 'folder' ? 'Folder' : 'File' }} · {{ $p['audio_files'] }} audio {{ Str::plural('file', $p['audio_files']) }} · {{ $h($p['size_bytes']) }}
+                                @if(!empty($p['note'])) · {{ $p['note'] }}@endif
+                            </span>
+                            {{-- What happens next (AudiobookInbox::nextStep()), so a wait does not look stuck. --}}
+                            @if(!empty($p['next']))<span class="ab-row-meta ab-inbox-next" data-inbox-next>{{ $p['next'] }}.</span>@endif
+                        </div>
+                        <span class="chip-mono {{ $p['state'] === \App\Audiobooks\AudiobookInbox::READY ? 'chip-mono-success' : 'chip-mono-pending' }}">{{ $stateLabel[$p['state']] ?? $p['state'] }}</span>
+                    </li>
+                @endforeach
+            </ul>
+        @endif
+    </section>
+    @endif
+
+    @if(count($status['failed']) > 0)
+    <section aria-labelledby="failedTitle">
+        <h2 class="panel-title" id="failedTitle">Not imported <span class="count-chip">{{ count($status['failed']) }}</span></h2>
+        <p class="ab-empty">Moved to <code>{{ $status['inbox'] }}/_failed</code> with the reason beside it; nothing was deleted. Fix it, then Retry puts it back in the inbox.</p>
+        <ul class="ab-list" id="inboxFailed">
+            @foreach($status['failed'] as $f)
+                <li class="ab-row">
                     <div class="ab-row-body">
-                        <span class="ab-row-title">{{ $a->title }}</span>
-                        <span class="ab-row-meta">{{ $a->author ?? 'No author' }}{{ $a->narrator ? ' · read by ' . $a->narrator : '' }} · {{ $dur($a->duration_ms) }} · {{ ucfirst((string) $a->match_note) }}</span>
-                        @if($hint = $suggested[$a->id] ?? null)
-                            <span class="ab-row-meta" data-suggested-book="{{ $hint->id }}">Looks like part of “{{ $hint->name }}”</span>
-                        @endif
+                        <span class="ab-row-title">{{ $f['name'] }}</span>
+                        <span class="ab-row-meta">{{ $f['reason'] }}@if($f['failed_at']) · {{ \Carbon\Carbon::createFromTimestamp($f['failed_at'])->diffForHumans() }}@endif</span>
                     </div>
-                    <div class="ab-row-actions">
-                        @if($hint)
-                            <form method="POST" action="{{ route('audiobooks.manage.match', $a->id) }}">
-                                @csrf
-                                <input type="hidden" name="novel_id" value="{{ $hint->id }}">
-                                <button type="submit" class="btn btn-sm btn-primary">Add it to that book</button>
-                            </form>
-                        @endif
-                        <a href="{{ route('audiobooks.manage', ['for' => $a->id]) }}#matchPanel" class="btn btn-sm {{ $hint ? 'btn-secondary' : 'btn-primary' }}">Match to a book</a>
-                        <a href="{{ route('audiobooks.show', $a->id) }}" class="btn btn-sm btn-ghost">Play</a>
-                        @include('audiobooks._lookup', ['a' => $a])
-                    </div>
+                    <form method="POST" action="{{ route('audiobooks.manage.retry') }}" class="ab-row-actions">
+                        @csrf
+                        <input type="hidden" name="name" value="{{ $f['name'] }}">
+                        <button type="submit" class="btn btn-sm btn-secondary">Retry</button>
+                    </form>
                 </li>
             @endforeach
         </ul>
+    </section>
     @endif
-</section>
 
-{{-- Recently added (matched or standalone) --}}
-<section aria-labelledby="recentTitle">
-    <h2 class="panel-title" id="recentTitle">Recently added</h2>
-    @if($recent->isEmpty())
-        <p class="ab-empty">None yet.</p>
-    @else
-        <ul class="ab-list" id="recentList">
-            @foreach($recent as $a)
-                <li class="ab-row" data-audiobook="{{ $a->id }}">
-                    <div class="ab-row-cover">@if($c = $a->coverUrl('sm'))<img src="{{ $c }}" alt="" loading="lazy">@endif</div>
-                    <div class="ab-row-body">
-                        <span class="ab-row-title">{{ $a->title }}</span>
-                        <span class="ab-row-meta">
-                            @if($a->novel)
-                                @php $siblings = count($parts[$a->novel->id] ?? []); @endphp
-                                {{ $siblings > 1 ? "One of {$siblings} audiobooks of" : 'The audiobook of' }} <a href="{{ route('novels.show', $a->novel->id) }}">{{ $a->novel->name }}</a>
-                            @else
-                                Standalone
+    @if(count($seeding) > 0)
+        {{-- Imported already; the torrent stays only to seed: nothing to do, so folded away. --}}
+        <details class="ab-seeding" id="inboxSeeding">
+            <summary>{{ count($seeding) }} imported already, still seeding</summary>
+            <ul class="ab-list">
+                @foreach($seeding as $p)
+                    <li class="ab-row" data-inbox-entry="{{ $p['name'] }}">
+                        <div class="ab-row-body">
+                            <span class="ab-row-title">{{ $p['name'] }}</span>
+                            <span class="ab-row-meta">
+                                {{ $p['kind'] === 'folder' ? 'Folder' : 'File' }} · {{ $p['audio_files'] }} audio {{ Str::plural('file', $p['audio_files']) }} · {{ $h($p['size_bytes']) }}
+                                @if(!empty($p['note'])) · {{ $p['note'] }}@endif
+                            </span>
+                        </div>
+                        <span class="chip-mono chip-mono-pending">{{ $stateLabel[$p['state']] ?? $p['state'] }}</span>
+                    </li>
+                @endforeach
+            </ul>
+        </details>
+    @endif
+</div>
+
+{{-- Asked for: the readers' audiobook requests waiting to arrive. --}}
+<div class="req-panel ab-manage-panel" role="tabpanel" id="abPanel-asked" aria-labelledby="abTab-asked" tabindex="0" data-page-panel="asked"@if($tab !== 'asked') hidden @endif>
+    <section aria-labelledby="audiobookRequestsTitle">
+        <h2 class="panel-title visually-hidden" id="audiobookRequestsTitle">Asked for by readers</h2>
+        @if($waiting->isEmpty())
+            <p class="ab-empty">No reader is waiting for an audiobook.</p>
+        @else
+            <p class="ab-empty">Approved by themselves when an audiobook of the same title arrives (downloaded, dropped into the inbox, or matched to their book).</p>
+            <ul class="ab-list" id="audiobookRequests">
+                @foreach($waiting as $req)
+                    @php $have = $inLibrary[$req->id]['audiobook'] ?? null; @endphp
+                    <li class="ab-row" data-request="{{ $req->id }}">
+                        <div class="ab-row-body">
+                            <span class="ab-row-title">{{ $req->title }}</span>
+                            <span class="ab-row-meta">{{ $req->author ?: 'Audiobook' }} · asked {{ $req->created_at?->diffForHumans() }}@if($req->isUnreleased()) · <span class="wanted-held">not out yet: out {{ $req->release_date->format('j M Y') }}</span>@endif</span>
+                            @if($have)
+                                {{-- The library has it already (Requests::libraryAudiobooksFor()). --}}
+                                <span class="ab-row-meta ab-in-library" data-in-library="{{ $have->id }}">Already in the library: <a href="{{ route('audiobooks.show', $have->id) }}">{{ $have->title }}</a></span>
                             @endif
-                            · {{ $dur($a->duration_ms) }} · {{ $h($a->size_bytes) }}
-                            @if($a->series) · {{ \App\Books\BookSeries::label($a->series, $a->series_index) }}@endif
-                            @if($a->asin) · Audible {{ $a->asin }}@endif
-                        </span>
-                    </div>
-                    <div class="ab-row-actions">
-                        <a href="{{ route('audiobooks.manage', ['for' => $a->id]) }}#matchPanel" class="btn btn-sm btn-ghost">Change book</a>
-                        <a href="{{ route('audiobooks.show', $a->id) }}" class="btn btn-sm btn-ghost">Play</a>
-                        @include('audiobooks._lookup', ['a' => $a])
-                    </div>
-                </li>
-            @endforeach
-        </ul>
+                        </div>
+                        <div class="ab-row-actions">
+                            @if($have)
+                                <form method="POST" action="{{ route('audiobooks.manage.request_ready', $req->id) }}">
+                                    @csrf
+                                    <input type="hidden" name="audiobook_id" value="{{ $have->id }}">
+                                    <button type="submit" class="btn btn-sm btn-primary">It’s in the library: mark ready</button>
+                                </form>
+                            @endif
+                            {{-- Not out yet (Coming soon): nothing to search for before its day. --}}
+                            @if($downloads && !$req->isUnreleased())
+                                <a class="btn btn-sm btn-secondary" href="{{ route('audiobooks.manage', ['request' => $req->id]) }}#audiobookSearch">Find it</a>
+                            @endif
+                        </div>
+                    </li>
+                @endforeach
+            </ul>
+        @endif
+    </section>
+</div>
+
+@if($downloads)
+{{-- Find a download: search Usenet & torrents for an audiobook (App\Downloads), and the recent audiobook downloads;
+     ?request= searches for a reader's audiobook request (a grab is bound to it, and to its book when one matched). --}}
+<div class="req-panel ab-manage-panel" role="tabpanel" id="abPanel-find" aria-labelledby="abTab-find" tabindex="0" data-page-panel="find"@if($tab !== 'find') hidden @endif>
+<div id="audiobookSearch">
+    @if($requestFor && $requestFor->isUnreleased())
+        {{-- Coming soon: nothing to search for before its day (the server refuses it too). --}}
+        <p class="alert alert-info" role="status" id="audiobookNotOutYet">{{ \App\Downloads\WantedList::notOutYetMessage($requestFor) }}</p>
+        <p class="form-text"><a href="{{ route('audiobooks.manage', ['tab' => 'find']) }}#audiobookSearch">Search for another audiobook</a></p>
+    @else
+    @include('downloads._finder', [
+        'kind' => 'audiobook',
+        'query' => $requestFor ? \App\Downloads\DownloadSearch::defaultQuery($requestFor, null, 'audiobook') : '',
+        'requestId' => $requestFor?->id,
+        'novelId' => $requestFor ? $requestBookId : null,
+        'grabs' => $requestFor
+            ? \App\DownloadGrab::where('kind', 'audiobook')->where('novel_request_id', $requestFor->id)->orderByDesc('id')->limit(15)->get()
+            : \App\DownloadGrab::where('kind', 'audiobook')->orderByDesc('id')->limit(15)->get(),
+        'heading' => $requestFor ? "Search for the audiobook of \u{201C}{$requestFor->title}\u{201D}" : 'Search for an audiobook',
+        'finderId' => 'audiobookManageFinder',
+    ])
     @endif
-</section>
+    <p class="form-text"><a href="{{ route('downloads.index') }}">All downloads</a> · <a href="{{ route('downloads.index', ['tab' => 'wanted']) }}">Wanted audiobooks</a></p>
+</div>
+</div>
+@endif
+@endif
 </div>
 @endsection

@@ -164,6 +164,10 @@ Route::prefix('v1')
         Route::delete('/audiobooks/{id}/bookmarks/{bookmarkId}', [ApiV1\AudiobookController::class, 'destroyBookmark'])->whereNumber(['id', 'bookmarkId'])->name('audiobooks.bookmarks.destroy');
         Route::post('/audiobooks/{id}/match', [ApiV1\AudiobookController::class, 'match'])->whereNumber('id')->name('audiobooks.match');
 
+        // A BOOK series: what the catalogue knows and its reading order, with the
+        // library's books and audiobooks (App\Books\SeriesPage, as the web page).
+        Route::get('/series', [ApiV1\SeriesController::class, 'show'])->name('series');
+
         // Readers upload audiobooks, chunked and resumable (App\Audiobooks\AudiobookUploads):
         // create (limits checked) → PUT each chunk (idempotent) → complete → the owner decides.
         Route::post('/audiobook-uploads', [ApiV1\AudiobookUploadController::class, 'store'])->middleware('throttle:novarr-audiobook-upload')->name('audiobook_uploads.store');

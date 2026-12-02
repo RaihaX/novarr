@@ -22,6 +22,11 @@ use Illuminate\Support\Facades\DB;
  * Filters: all, listening (started, not finished), unstarted (no progress
  * or at 0, not finished), finished, and for the owner nobook (not linked
  * to a book). Sorts: see SORTS; every one is total (ties end on the id).
+ *
+ * Series: an audiobook's BOOK series is its book's, else its own
+ * (Audiobook::seriesOf()); the Series sort and the "Series #N" labels use
+ * it, and on the plain shelf (no search, no chip) a series of two or more
+ * audiobooks is one tile (entries(), AudiobookSeriesCard).
  */
 class AudiobookShelf
 {
@@ -67,7 +72,8 @@ class AudiobookShelf
      *     unmatched: int,
      *     progress: array<int, object>
      * }
-     *   ids: the filtered set in sort order; counts: each chip over the
+     *   ids: the filtered set in sort order; shelf: what entries() reads of
+     *   each of them (id => title, series, series_index, duration_ms, state); counts: each chip over the
      *   searched set; library: every audiobook; nobook / unmatched: the
      *   whole library's audiobooks without a book, and how many of those
      *   wait for the owner (status unmatched); progress: the reader's rows
@@ -88,6 +94,7 @@ class AudiobookShelf
             ->get([
                 'a.id', 'a.title', 'a.original_title', 'a.author', 'a.narrator', 'a.series', 'a.series_index',
                 'a.duration_ms', 'a.added_at', 'a.novel_id', 'a.status', 'n.id as book_id', 'n.name as book_name', 'n.author as book_author',
+                'n.series as book_series', 'n.series_index as book_series_index',
             ]);
 
         // 2. The reader's progress rows (all of them: no id list to send).
@@ -108,6 +115,8 @@ class AudiobookShelf
                 }
             }
             $p = $progress[$id] ?? null;
+            // Its BOOK series: its book's, else its own (Audiobook::effectiveSeries()).
+            $series = Audiobook::seriesOf($row->series, $row->series_index, $bookId !== null ? $row->book_series : null, $row->book_series_index);
             $items[$id] = [
                 'id' => $id,
                 'row' => $row,
@@ -115,15 +124,17 @@ class AudiobookShelf
                 'author' => self::shownAuthor($bookId !== null ? $row->book_author : null, $row->author),
                 'state' => self::state($p),
                 'progress' => $p,
+                'series' => $series['series'],
+                'series_index' => $series['series_index'],
             ];
         }
         $library = count($items);
 
-        // Search: title, original title, author, narrator, series, the book's name and author.
+        // Search: title, original title, author, narrator, series (its book's or its own), the book's name and author.
         if ($q !== '') {
             $items = array_filter($items, function (array $item) use ($q) {
                 $r = $item['row'];
-                foreach ([$r->title, $r->original_title, $r->author, $r->narrator, $r->series, $r->book_name, $r->book_author] as $field) {
+                foreach ([$r->title, $r->original_title, $r->author, $r->narrator, $item['series'], $r->book_name, $r->book_author] as $field) {
                     if ($field !== null && mb_stripos((string) $field, $q) !== false) {
                         return true;
                     }
@@ -152,6 +163,15 @@ class AudiobookShelf
 
         return [
             'ids' => array_map(fn(array $item) => $item['id'], $items),
+            // What the series grouping reads of each listed audiobook (entries()).
+            'shelf' => array_column(array_map(fn(array $item) => [
+                'id' => $item['id'],
+                'title' => $item['title'],
+                'series' => $item['series'],
+                'series_index' => $item['series_index'],
+                'duration_ms' => (int) $item['row']->duration_ms,
+                'state' => $item['state'],
+            ], $items), null, 'id'),
             'counts' => $counts,
             'filter' => $filter,
             'sort' => $sort,
@@ -164,23 +184,116 @@ class AudiobookShelf
     }
 
     /**
-     * One page of a list() result: its audiobooks as models in order (book
-     * and cover loaded: two statements), whether there is a next page, and
-     * the filtered total.
+     * One page of a list() result: its items in order (an audiobook, or an
+     * AudiobookSeriesCard for a series grouped by entries()) with the models
+     * loaded (book and cover: two statements, whatever the page holds),
+     * whether there is a next page, and the filtered total (a series
+     * counting as one item, as in the Books grid).
      *
-     * @return array{audiobooks: Collection<int, Audiobook>, has_more: bool, total: int}
+     * @param  ?list<int|array{series: string, ids: list<int>}>  $entries  entries(); null: every audiobook on its own
+     * @return array{audiobooks: Collection<int, Audiobook|AudiobookSeriesCard>, has_more: bool, total: int}
      */
-    public static function page(array $listed, int $page, int $perPage): array
+    public static function page(array $listed, int $page, int $perPage, ?array $entries = null): array
     {
-        $ids = array_slice($listed['ids'], (max(1, $page) - 1) * $perPage, $perPage);
+        $entries ??= $listed['ids'];
+        $slice = array_slice($entries, (max(1, $page) - 1) * $perPage, $perPage);
+        // A card loads its cover (its first audiobook) only.
+        $ids = array_map(fn($entry) => is_array($entry) ? $entry['ids'][0] : $entry, $slice);
         $models = $ids === [] ? new Collection() : AudiobookPresenter::load(Audiobook::whereIn('id', $ids)->get())->keyBy('id');
-        $ordered = new Collection(array_values(array_filter(array_map(fn(int $id) => $models->get($id), $ids))));
+
+        $items = [];
+        foreach ($slice as $entry) {
+            if (!is_array($entry)) {
+                if ($model = $models->get($entry)) {
+                    $items[] = $model;
+                }
+                continue;
+            }
+            $cover = $models->get($entry['ids'][0]);
+            if ($cover === null) {
+                continue; // deleted between the two statements
+            }
+            $duration = 0;
+            $finished = 0;
+            foreach ($entry['ids'] as $id) {
+                $duration += (int) ($listed['shelf'][$id]['duration_ms'] ?? 0);
+                $finished += ($listed['shelf'][$id]['state'] ?? null) === 'finished' ? 1 : 0;
+            }
+            $items[] = new AudiobookSeriesCard($entry['series'], $entry['ids'], $cover, $duration, $finished);
+        }
 
         return [
-            'audiobooks' => $ordered,
-            'has_more' => count($listed['ids']) > max(1, $page) * $perPage,
-            'total' => count($listed['ids']),
+            'audiobooks' => new Collection($items),
+            'has_more' => count($entries) > max(1, $page) * $perPage,
+            'total' => count($entries),
         ];
+    }
+
+    /**
+     * The shelf's items, grouped by BOOK series as the Books grid is
+     * (NovelController::seriesCards()): a series with two or more listed
+     * audiobooks (by the effective series' key, BookSeriesInfo::keyOf())
+     * becomes one entry ['series' => name, 'ids' => its audiobooks in
+     * series order (number, unnumbered last, then title), the first being
+     * the cover], placed where its first audiobook came in the order;
+     * sorted by title, it goes by the series' name. Every other audiobook
+     * stays an id. Off while searching or filtering by a chip (part of a
+     * series would be hidden inside a tile): then every id on its own.
+     * PHP over list()'s rows: no statement.
+     *
+     * @return list<int|array{series: string, ids: list<int>}>
+     */
+    public static function entries(array $listed): array
+    {
+        if (($listed['q'] ?? '') !== '' || ($listed['filter'] ?? 'all') !== 'all') {
+            return $listed['ids'];
+        }
+        $shelf = $listed['shelf'];
+        $members = [];
+        foreach ($listed['ids'] as $id) {
+            $key = \App\BookSeriesInfo::keyOf($shelf[$id]['series'] ?? null);
+            if ($key !== '') {
+                $members[$key][] = $id;
+            }
+        }
+        $members = array_filter($members, fn(array $ids) => count($ids) >= 2);
+
+        $entries = [];
+        $placed = [];
+        foreach ($listed['ids'] as $id) {
+            $key = \App\BookSeriesInfo::keyOf($shelf[$id]['series'] ?? null);
+            if (!isset($members[$key])) {
+                $entries[] = $id;
+                continue;
+            }
+            if (isset($placed[$key])) {
+                continue;
+            }
+            $placed[$key] = true;
+            $ids = $members[$key];
+            usort($ids, fn(int $a, int $b) => self::seriesOrder($shelf[$a], $shelf[$b]));
+            $entries[] = ['series' => (string) $shelf[$ids[0]]['series'], 'ids' => $ids];
+        }
+
+        if (($listed['sort'] ?? '') === 'title') {
+            $name = fn($entry) => self::titleKey(is_array($entry) ? $entry['series'] : (string) $shelf[$entry]['title']);
+            $id = fn($entry) => is_array($entry) ? $entry['ids'][0] : $entry;
+            usort($entries, fn($a, $b) => strnatcasecmp($name($a), $name($b)) ?: $id($a) <=> $id($b));
+        }
+
+        return $entries;
+    }
+
+    /** Within a series: the number (unnumbered last), then the title, then the id. */
+    private static function seriesOrder(array $a, array $b): int
+    {
+        $ai = $a['series_index'];
+        $bi = $b['series_index'];
+        if (($ai === null) !== ($bi === null)) {
+            return $ai === null ? 1 : -1;
+        }
+
+        return ((float) $ai <=> (float) $bi) ?: strnatcasecmp(self::titleKey($a['title']), self::titleKey($b['title'])) ?: $a['id'] <=> $b['id'];
     }
 
     /** The displayAuthor() rule on joined rows: the book's author, else its own; null when blank. */
@@ -241,14 +354,10 @@ class AudiobookShelf
             // Newest first; the same moment: the later import first.
             'added' => fn(array $a, array $b) => $nullsLast($a['row']->added_at, $b['row']->added_at, fn($x, $y) => strcmp((string) $y, (string) $x)) ?: $b['id'] <=> $a['id'],
             'listened' => fn(array $a, array $b) => $nullsLast($a['progress']?->updated_at, $b['progress']?->updated_at, fn($x, $y) => strcmp((string) $y, (string) $x)) ?: $byTitle($a, $b),
-            'series' => function (array $a, array $b) use ($nullsLast, $byTitle) {
-                $sa = trim((string) $a['row']->series);
-                $sb = trim((string) $b['row']->series);
-
-                return $nullsLast($sa !== '' ? $sa : null, $sb !== '' ? $sb : null, fn($x, $y) => strnatcasecmp($x, $y))
-                    ?: $nullsLast($a['row']->series_index !== null ? (float) $a['row']->series_index : null, $b['row']->series_index !== null ? (float) $b['row']->series_index : null, fn($x, $y) => $x <=> $y)
-                    ?: $byTitle($a, $b);
-            },
+            // By the effective series (its book's, else its own), then the number in it.
+            'series' => fn(array $a, array $b) => $nullsLast($a['series'], $b['series'], fn($x, $y) => strnatcasecmp($x, $y))
+                ?: $nullsLast($a['series_index'], $b['series_index'], fn($x, $y) => $x <=> $y)
+                ?: $byTitle($a, $b),
             'length' => fn(array $a, array $b) => (int) $b['row']->duration_ms <=> (int) $a['row']->duration_ms ?: $byTitle($a, $b),
             'progress' => fn(array $a, array $b) => $nullsLast(self::percent($a), self::percent($b), fn($x, $y) => $y <=> $x) ?: $byTitle($a, $b),
             default => $byTitle,

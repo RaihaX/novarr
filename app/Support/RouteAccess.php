@@ -213,6 +213,9 @@ final class RouteAccess
         'api.v1.audiobooks.progress',
         'api.v1.audiobooks.bookmarks.store',
         'api.v1.audiobooks.bookmarks.destroy',
+        // A book series' page and its API (App\Books\SeriesPage)
+        'series.show',
+        'api.v1.series',
         // Asking for a book's audiobook (App\Downloads\WantedList; the owner is told)
         'novels.audiobook_ask',
         // Uploading an audiobook for the owner to approve (App\Audiobooks\AudiobookUploads):
@@ -255,8 +258,10 @@ final class RouteAccess
         'api.v1.requests.approve', 'api.v1.requests.decline', 'api.v1.requests.rerank', 'api.v1.requests.release_date',
         'books.review', 'books.review.search', 'books.review.approve', 'books.review.decline', 'books.review.upload', 'books.review.use_existing', 'downloads.seed_forever',
         'books.calibre', 'books.calibre.import', 'books.calibre.cover',
+        // A book series: refresh from Hardcover, the description
+        'series.refresh', 'series.description',
         // Audiobooks: the inbox, matching, "Scan now"
-        'audiobooks.manage', 'audiobooks.manage.scan', 'audiobooks.manage.retry', 'audiobooks.manage.match', 'audiobooks.manage.lookup',
+        'audiobooks.manage', 'audiobooks.manage.scan', 'audiobooks.manage.retry', 'audiobooks.manage.match', 'audiobooks.manage.lookup', 'audiobooks.manage.request_ready', 'audiobooks.manage.language',
         'comics.manage', 'comics.manage.scan', 'comics.manage.retry', 'comics.lookup',
         'api.v1.audiobooks.inbox', 'api.v1.audiobooks.match', 'api.v1.audiobooks.scan',
         // Reviewing readers' audiobook uploads (the sample streams the pending file)

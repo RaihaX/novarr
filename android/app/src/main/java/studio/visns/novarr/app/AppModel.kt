@@ -144,6 +144,12 @@ class AppModel(private val context: Context) {
 
     /** In-app update: downloads the server's APK and hands it to Android's installer. */
     val updater = AppUpdater(context, imageHttp, scope, prefs)
+
+    /** Settings' "Book cover when asleep": the book being read as an Onyx Boox's sleep image. */
+    val sleepCover = SleepCoverPublisher(context, prefs, scope)
+
+    /** Settings' "Light app icon": the launcher alias, switched when the app goes to the background. */
+    val appIcon = AppIcon(context, prefs, scope)
     val checks = ChapterChecks(onChaptersChanged = { libraryChanged() })
 
     val active: Session.Active? get() = _session.value as? Session.Active
@@ -215,6 +221,13 @@ class AppModel(private val context: Context) {
 
     /** The Requests screen's search, per session (Session.Active.id), so it survives leaving the screen. */
     var requestSearchMemory: Pair<String, Requests.SearchMemory>? = null
+
+    /**
+     * The members of the book series tile last tapped (Library, Listen), by
+     * [studio.visns.novarr.domain.BookSeries.key], so its page opens with them
+     * at once. In memory only: after a restart the page reads the saved lists.
+     */
+    val bookSeriesSeeds = mutableMapOf<String, Pair<List<studio.visns.novarr.api.NovelSummary>, List<studio.visns.novarr.api.AudiobookSummary>>>()
 
     /** The audiobook player (its ExoPlayer lives in playback.PlaybackService). */
     val listening: ListeningModel = ListeningModel(context, this)
@@ -665,6 +678,22 @@ class AppModel(private val context: Context) {
     }
 
     suspend fun <T> cached(key: OfflineStore.Key<T>): T? = active?.store?.load(key)
+
+    /**
+     * A book was opened for reading: its cover becomes the Boox's sleep image
+     * when that is switched on. Title, author and cover come from what the app
+     * already saved (the series' page, else the library listing): no request.
+     */
+    fun bookOpened(novelId: Int) {
+        if (!sleepCover.supported) return
+        scope.launch {
+            if (!prefs.sleepCover.first()) return@launch
+            val summary = cached(OfflineStore.Key.novel(novelId))?.summary
+                ?: cached(OfflineStore.Key.novels)?.firstOrNull { it.id == novelId }
+                ?: return@launch
+            sleepCover.publish(novelId, summary.name, summary.authorOrNull, summary.coverLargeUrl ?: summary.coverUrl)
+        }
+    }
 
     // Writes
 

@@ -23,23 +23,30 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:icon="@mipmap/ic_launcher_light"
+        android:roundIcon="@mipmap/ic_launcher_light"
         android:label="@string/app_name"
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.Novarr"
         android:enableOnBackInvokedCallback="true"
         tools:targetApi="33">
+        <!-- The single activity. Its launcher entries are the two aliases below (one icon each);
+             the app's own intents (notifications, the player, Share) name this class, never an
+             alias, so they work whichever alias is enabled. -->
+        <!-- The APPLICATION's icon (above) is the light one on purpose: an Onyx Boox's apps
+             screen kept drawing the dark icon after the light alias was enabled (1.26), so it
+             evidently draws the application's icon, not the launcher entry's. Everything a
+             phone shows takes its icon from an entry that names the standard icon itself: the
+             ".MainActivity" alias (launchers), this activity (recents) and ShareEpubActivity
+             (the share sheet). Only the system's own app list shows the light one there. -->
         <activity
-            android:name=".MainActivity"
+            android:name=".RootActivity"
             android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.Novarr">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
             <!-- Declares voice search ("play <title> on Novarr") to Android Auto and the Assistant;
                  the search itself is answered by PlaybackService's session (resolve). -->
             <intent-filter>
@@ -48,12 +55,48 @@
             </intent-filter>
         </activity>
 
+        <!-- The standard launcher entry (the dark icon). Named .MainActivity on purpose: that was the
+             activity's component name before 1.25, and home-screen shortcuts made by earlier versions
+             point at it, so they keep working. app.AppIcon switches between this and the light one. -->
+        <activity-alias
+            android:name=".MainActivity"
+            android:targetActivity=".RootActivity"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- The light launcher entry for an Onyx Boox (Settings' "Light app icon"): white with a dark
+             outline, like the Boox's own icons. Off in the manifest; app.AppIcon enables it (and
+             disables .MainActivity) when the app goes to the background. -->
+        <activity-alias
+            android:name=".MainActivityLight"
+            android:targetActivity=".RootActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_light"
+            android:roundIcon="@mipmap/ic_launcher_light"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- "Share to Novarr" / "Open with Novarr" for ePubs: sent to the owner's approval queue.
              octet-stream too, as many apps share ePubs that way; ShareEpubActivity keeps only .epub names.
              Shared audio files (audio/*, or .m4b etc. as octet-stream) go to the audiobook upload instead. -->
         <activity
             android:name=".ShareEpubActivity"
             android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.Novarr">
             <intent-filter>

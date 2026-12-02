@@ -36,11 +36,11 @@ class AudiobooksTest extends TestCase
     use RefreshDatabase;
     use UsesAccounts;
 
-    private const SUMMARY_KEYS = ['id', 'novel_id', 'title', 'author', 'narrator', 'cover_url', 'duration_ms', 'progress', 'series', 'series_index'];
+    private const SUMMARY_KEYS = ['id', 'novel_id', 'title', 'author', 'narrator', 'cover_url', 'duration_ms', 'progress', 'series', 'series_index', 'language'];
 
     private const DETAIL_KEYS = [
         'id', 'novel_id', 'title', 'author', 'narrator', 'cover_url', 'duration_ms', 'progress',
-        'description', 'year', 'size_bytes', 'parts', 'chapters', 'bookmarks', 'series', 'series_index', 'asin',
+        'description', 'year', 'size_bytes', 'parts', 'chapters', 'bookmarks', 'series', 'series_index', 'asin', 'language',
     ];
 
     private const PART_KEYS = ['index', 'url', 'mime', 'duration_ms', 'start_ms', 'size_bytes'];
@@ -493,12 +493,12 @@ class AudiobooksTest extends TestCase
             ->assertSee('Arriving.m4b')
             ->assertSee('Settling')
             ->assertSee('It has no audio in it.')
-            ->assertSee('Unmatched')
-            ->assertSee(ucfirst(AudiobookMatcher::NOTE_NO_AUTHOR));
+            ->assertSee('1 audiobook has no book yet.');
 
         // The search for it is prefilled with its title and finds the book.
         $this->get(route('audiobooks.manage', ['for' => $audiobook->id]))->assertOk()
             ->assertSee('Which book is “Oathbringer”?', false)
+            ->assertSee(ucfirst(AudiobookMatcher::NOTE_NO_AUTHOR))
             ->assertSee('It’s this one', false);
 
         $this->post(route('audiobooks.manage.match', $audiobook->id), ['novel_id' => $book->id])->assertRedirect(route('audiobooks.manage'));

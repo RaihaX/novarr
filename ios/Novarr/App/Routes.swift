@@ -34,6 +34,8 @@ struct RequestsRoute: Hashable {
     }
 
     var section: Section = .search
+    /// Search for this at once (on Search, for books): a series' missing book's Request button.
+    var query: String? = nil
 }
 
 /// "Send ePubs to Novarr": files picked here, or opened from Files / the Share sheet.
@@ -102,4 +104,13 @@ struct AudiobookUploadRoute: Hashable {
     var novelId: Int?
     var title: String = ""
     var files: [URL] = []
+}
+
+/// A BOOK series' page (Skyward, Mistborn …), not a work's ("series" in
+/// much of the app means any work). Opens at once with the members the
+/// list already has, in series order, then loads the full series.
+struct BookSeriesRoute: Hashable {
+    var name: String
+    var books: [NovelSummary] = []
+    var audiobooks: [AudiobookSummary] = []
 }

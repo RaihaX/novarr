@@ -7,6 +7,8 @@ import SwiftUI
 struct RequestsView: View {
     @Environment(AppModel.self) private var app
     let section: RequestsRoute.Section
+    /// Searched for at once (`RequestsRoute.query`): a book series' Request button.
+    var query: String? = nil
     @State private var model: RequestsModel?
 
     var body: some View {
@@ -20,7 +22,11 @@ struct RequestsView: View {
         .navigationTitle("Requests")
         .brandBackground()
         .onAppear {
-            if model == nil { model = RequestsModel(app: app, section: section) }
+            if model == nil {
+                let made = RequestsModel(app: app, section: section)
+                if let query { made.searchFor(query) }
+                model = made
+            }
         }
     }
 }

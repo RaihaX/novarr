@@ -188,6 +188,45 @@ class Audiobook extends Model
         return count(AudiobookLibrary::novelParts()[$novelId] ?? []) > 1 ? $ownTitle : $name;
     }
 
+    /**
+     * The BOOK series it belongs to, and its number there: its book's (with
+     * the book's number) when it has a book in a series, else its own (from
+     * Audible or its tags; a book's '' is the owner's "no series", so its
+     * own counts then). An audiobook is in its book's series: Audible's
+     * name for it ("The Skyward Series") never splits it from its book's
+     * ("Skyward"). The shelf's grouping, its "Series #N" labels, the series
+     * page, the API and SeriesCatalogue::sync() all use this. Never
+     * lazy-loads: without `novel` loaded only its own counts.
+     *
+     * @return array{series: ?string, series_index: ?float}
+     */
+    public function effectiveSeries(): array
+    {
+        $book = $this->relationLoaded('novel') ? $this->novel : null;
+
+        return static::seriesOf($this->series, $this->series_index, $book?->series, $book?->series_index);
+    }
+
+    /**
+     * The effectiveSeries() rule for rows read without the model (joined
+     * queries): the book's series first, else its own. Pure.
+     *
+     * @return array{series: ?string, series_index: ?float}
+     */
+    public static function seriesOf(?string $own, float|int|string|null $ownIndex, ?string $book, float|int|string|null $bookIndex): array
+    {
+        $book = trim((string) $book);
+        if ($book !== '') {
+            return ['series' => $book, 'series_index' => \App\Books\BookSeries::index($bookIndex)];
+        }
+        $own = trim((string) $own);
+        if ($own !== '') {
+            return ['series' => $own, 'series_index' => \App\Books\BookSeries::index($ownIndex)];
+        }
+
+        return ['series' => null, 'series_index' => null];
+    }
+
     /** The author shown: the matched book's, else its own (tags). */
     public function displayAuthor(): ?string
     {

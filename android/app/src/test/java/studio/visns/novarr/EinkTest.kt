@@ -17,6 +17,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import studio.visns.novarr.domain.Eink
 import studio.visns.novarr.domain.EinkMode
+import studio.visns.novarr.domain.FullRefresh
+import studio.visns.novarr.domain.LauncherIcon
+import studio.visns.novarr.domain.SharpText
 import studio.visns.novarr.domain.PageKeyMap
 import studio.visns.novarr.domain.TextReadingMode
 import studio.visns.novarr.store.AppPrefs
@@ -53,6 +56,86 @@ class EinkTest {
         assertFalse(Eink.bolderText(null, eink = false))
         assertFalse(Eink.bolderText(false, eink = true))
         assertTrue(Eink.bolderText(true, eink = false))
+    }
+
+    @Test
+    fun statusLineAndSharperTextFollowTheModeUntilChosen() {
+        assertTrue(Eink.statusLine(null, eink = true))
+        assertFalse(Eink.statusLine(null, eink = false))
+        assertFalse(Eink.statusLine(false, eink = true))
+        assertTrue(Eink.statusLine(true, eink = false))
+        assertTrue(Eink.sharperText(null, eink = true))
+        assertFalse(Eink.sharperText(null, eink = false))
+        assertFalse(Eink.sharperText(false, eink = true))
+        assertTrue(Eink.sharperText(true, eink = false))
+    }
+
+    /** Applies a 4x5 matrix (Android's layout, 0..255) to one RGBA colour, clamping like the colour filter. */
+    private fun applyMatrix(m: FloatArray, rgba: FloatArray): FloatArray = FloatArray(4) { row ->
+        val v = (0 until 4).sumOf { (m[row * 5 + it] * rgba[it]).toDouble() } + m[row * 5 + 4]
+        v.toFloat().coerceIn(0f, 255f)
+    }
+
+    @Test
+    fun sharpTextSteepensAlphaOnly() {
+        val m = SharpText.matrix()
+        assertEquals(20, m.size)
+        fun alpha(a: Float) = applyMatrix(m, floatArrayOf(10f, 120f, 240f, a))[3]
+        // Alpha 0 stays 0, alpha 1 stays 1, the pivot stays where it is.
+        assertEquals(0f, alpha(0f), 0.001f)
+        assertEquals(255f, alpha(255f), 0.001f)
+        assertEquals(255f * SharpText.PIVOT, alpha(255f * SharpText.PIVOT), 0.01f)
+        // Lighter edges fade out, darker ones go solid, in between it is steeper.
+        assertEquals(0f, alpha(255f * 0.2f), 0.001f)
+        assertEquals(255f, alpha(255f * 0.8f), 0.001f)
+        assertEquals(255f * 0.7f, alpha(255f * 0.5f), 0.01f)
+        // Red, green and blue are untouched.
+        val out = applyMatrix(m, floatArrayOf(10f, 120f, 240f, 100f))
+        assertEquals(10f, out[0], 0f)
+        assertEquals(120f, out[1], 0f)
+        assertEquals(240f, out[2], 0f)
+        // The alpha row is [0, 0, 0, gain, 255 * pivot * (1 - gain)].
+        assertEquals(listOf(0f, 0f, 0f, SharpText.GAIN, 255f * SharpText.PIVOT * (1f - SharpText.GAIN)), m.slice(15 until 20))
+        assertEquals(3.0f, SharpText.GAIN, 0f)
+        assertEquals(0.4f, SharpText.PIVOT, 0f)
+    }
+
+    @Test
+    fun sharpTextWithGainOneIsTheIdentity() {
+        val identity = floatArrayOf(1f, 0f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 0f, 1f, 0f)
+        assertTrue(identity.contentEquals(SharpText.matrix(gain = 1f, pivot = 0.4f)))
+        assertTrue(identity.contentEquals(SharpText.matrix(gain = 1f, pivot = 0.9f)))
+    }
+
+    @Test
+    fun fullRefreshEveryNTurns() {
+        var count = 0
+        val refreshes = (1..20).map { FullRefresh.turn(count, 5).also { count = it.count }.refresh }
+        // Turns 5, 10, 15 and 20 refresh; the count starts again from zero each time.
+        assertEquals(listOf(5, 10, 15, 20), refreshes.withIndex().filter { it.value }.map { it.index + 1 })
+        assertEquals(0, count)
+        assertEquals(FullRefresh.Turn(1, false), FullRefresh.turn(0, 5))
+        assertEquals(FullRefresh.Turn(0, true), FullRefresh.turn(4, 5))
+    }
+
+    @Test
+    fun fullRefreshNeverWhenOff() {
+        assertEquals(FullRefresh.Turn(0, false), FullRefresh.turn(0, 0))
+        assertEquals(FullRefresh.Turn(0, false), FullRefresh.turn(7, 0))
+        assertEquals(FullRefresh.Turn(0, false), FullRefresh.turn(3, -5))
+        assertEquals(listOf(0, 5, 10, 20), FullRefresh.CHOICES)
+    }
+
+    @Test
+    fun fullRefreshFollowsAChangedInterval() {
+        // 15 turns into 20, lowered to 10: the next turn refreshes.
+        assertEquals(FullRefresh.Turn(0, true), FullRefresh.turn(15, 10))
+        // 3 turns into 5, raised to 20: it keeps counting.
+        assertEquals(FullRefresh.Turn(4, false), FullRefresh.turn(3, 20))
+        // Every turn.
+        assertEquals(FullRefresh.Turn(0, true), FullRefresh.turn(0, 1))
+        // A negative count (never stored, but) counts from zero.
+        assertEquals(FullRefresh.Turn(1, false), FullRefresh.turn(-3, 5))
     }
 
     @Test
@@ -172,6 +255,69 @@ class EinkPrefsTest {
         assertEquals(false, prefs.readerSettings.first().bolder)
         prefs.updateReader { it.copy(fontSize = 22f) }
         assertEquals(false, prefs.readerSettings.first().bolder)
+    }
+
+    @Test
+    fun statusLineSharperAndRefreshAreStoredOnlyOnceChosen() = withPrefs { prefs ->
+        val fresh = prefs.readerSettings.first()
+        assertNull(fresh.statusLine)
+        assertNull(fresh.sharper)
+        assertEquals(0, fresh.refreshEvery)
+        prefs.updateReader { it.copy(fontSize = 21f) }
+        assertNull(prefs.readerSettings.first().statusLine)
+        assertNull(prefs.readerSettings.first().sharper)
+        prefs.updateReader { it.copy(statusLine = false, sharper = true, refreshEvery = 10) }
+        prefs.updateReader { it.copy(fontSize = 22f) }
+        val chosen = prefs.readerSettings.first()
+        assertEquals(false, chosen.statusLine)
+        assertEquals(true, chosen.sharper)
+        assertEquals(10, chosen.refreshEvery)
+    }
+
+    @Test
+    fun lightIconFollowsTheDeviceUntilChosen() {
+        assertTrue(Eink.lightIcon(null, onyx = true))
+        assertFalse(Eink.lightIcon(null, onyx = false))
+        assertFalse(Eink.lightIcon(false, onyx = true))
+        assertTrue(Eink.lightIcon(true, onyx = false))
+    }
+
+    @Test
+    fun launcherIconSwitchesOnlyWhenItDiffers() {
+        // Already as wanted: nothing to call.
+        assertNull(LauncherIcon.plan(light = false, standardEnabled = true, lightEnabled = false))
+        assertNull(LauncherIcon.plan(light = true, standardEnabled = false, lightEnabled = true))
+        // To light, and back: the wanted one is enabled, the other disabled.
+        assertEquals(
+            LauncherIcon.Switch(enable = LauncherIcon.LIGHT, disable = LauncherIcon.STANDARD),
+            LauncherIcon.plan(light = true, standardEnabled = true, lightEnabled = false),
+        )
+        assertEquals(
+            LauncherIcon.Switch(enable = LauncherIcon.STANDARD, disable = LauncherIcon.LIGHT),
+            LauncherIcon.plan(light = false, standardEnabled = false, lightEnabled = true),
+        )
+        // A half-done switch (both on, or both off) is repaired.
+        assertEquals(
+            LauncherIcon.Switch(enable = LauncherIcon.LIGHT, disable = LauncherIcon.STANDARD),
+            LauncherIcon.plan(light = true, standardEnabled = true, lightEnabled = true),
+        )
+        assertEquals(
+            LauncherIcon.Switch(enable = LauncherIcon.STANDARD, disable = LauncherIcon.LIGHT),
+            LauncherIcon.plan(light = false, standardEnabled = false, lightEnabled = false),
+        )
+        assertEquals(
+            LauncherIcon.Switch(enable = LauncherIcon.STANDARD, disable = LauncherIcon.LIGHT),
+            LauncherIcon.plan(light = false, standardEnabled = true, lightEnabled = true),
+        )
+    }
+
+    @Test
+    fun lightIconIsUnsetUntilChosen() = withPrefs { prefs ->
+        assertNull(prefs.lightIcon.first())
+        prefs.setLightIcon(false)
+        assertEquals(false, prefs.lightIcon.first())
+        prefs.setLightIcon(true)
+        assertEquals(true, prefs.lightIcon.first())
     }
 
     @Test

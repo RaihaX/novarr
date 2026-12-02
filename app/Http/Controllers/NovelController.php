@@ -379,10 +379,11 @@ class NovelController extends Controller
             && !$request->filled('search') && !$request->filled('tag') && !$request->filled('status')
             && $activeList === null && $activeOrigin === null && $activeSeries === null;
 
-        // Books grid: a series is one card (seriesCards()), counted as one
-        // by the pagination. A search lists the matching books themselves
-        // (a hit is never hidden inside a card), and the table stays flat.
-        $grouped = $isBooks && $view === 'grid' && $activeSeries === null && !$request->filled('search');
+        // Books: a series is one card in the grid and one row in the table
+        // (seriesCards()), counted as one by the pagination. A search lists
+        // the matching books themselves (a hit is never hidden inside a
+        // card), and a series' own view (?series=) lists its books.
+        $grouped = $isBooks && $activeSeries === null && !$request->filled('search');
         $perPage = $view === 'grid' ? 42 : 25;
 
         return view('novels.index', [

@@ -7,6 +7,34 @@ with the APK (the update prompt in the app, the download page and the
 "new version" email show it) and refuses to release while the section is
 missing or still says "Notes to come".
 
+## 1.27 (28)
+
+- Books and audiobooks of a series are grouped: one tile for the series, which opens it with its books in reading order.
+- A series shows what it is about, how many books it has, which ones are in the library (with their audiobooks) and which are missing, with a Request button for those.
+- Reading: the clock and the page count at the foot of the page are larger, and black on e-ink.
+- Onyx Boox: the light app icon now reaches the Boox's own apps screen, which kept showing the dark one.
+
+## 1.26 (27)
+
+- Reading: "Clock and progress" shows the time and how far through the chapter you are, at the foot of the page. It's on in e-ink mode; switch it in the reading settings.
+- E-ink: "Sharper text" hardens the edges of the letters so they read crisper on e-ink screens. It's on in e-ink mode; switch it in the reading settings.
+- Onyx Boox: "Book cover when asleep" (Settings, under E-ink mode) shows the cover of the book you're reading when the Boox sleeps.
+- Onyx Boox: "Full refresh" in the reading settings clears the ghosts of earlier pages every 5, 10 or 20 pages.
+- Onyx Boox: the app's icon is Novarr's own bars on white, to sit with the Boox's light icons. "Light app icon" in Settings (under E-ink mode) switches it back.
+- A book with several audiobooks (a collection whose stories were recorded one by one) has a Listen button for each, in order.
+
+## 1.25 (26)
+
+- Onyx Boox: the app's icon is now white with a dark outline, like the Boox's own icons. "Light app icon" in Settings (under E-ink mode) switches it back.
+
+## 1.24 (25)
+
+- Reading: "Clock and progress" shows the time and how far through the chapter you are, at the foot of the page. It's on in e-ink mode; switch it in the reading settings.
+- E-ink: "Sharper text" hardens the edges of the letters so they read crisper on e-ink screens. It's on in e-ink mode; switch it in the reading settings.
+- Onyx Boox: "Book cover when asleep" (Settings, under E-ink mode) shows the cover of the book you're reading when the Boox sleeps.
+- Onyx Boox: "Full refresh" in the reading settings clears the ghosts of earlier pages every 5, 10 or 20 pages.
+- A book with several audiobooks (a collection whose stories were recorded one by one) has a Listen button for each, in order.
+
 ## 1.23 (24)
 
 - Requests that aren't out yet sit under "Coming soon" at the top of My requests, soonest first. Novarr starts looking for each one on the day it comes out.

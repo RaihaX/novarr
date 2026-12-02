@@ -325,6 +325,17 @@ $oneServer(Schedule::command('books:series' . (\App\Books\CalibreWeb::enabled() 
     ->withoutOverlapping(60)
     ->runInBackground());
 
+// What Hardcover knows of each book series (App\Books\SeriesCatalogue: the
+// series page's description, book count and reading order): nightly, a row
+// per series the books and audiobooks name, then up to 40 series never
+// asked or asked over 30 days ago, oldest first (one a second at most:
+// Hardcover::throttle()). 05:10: after books:series has named the series.
+$oneServer(Schedule::command('books:series-info --limit=40')
+    ->dailyAt('05:10')
+    ->name('books_series_info')
+    ->withoutOverlapping(60)
+    ->runInBackground());
+
 // Audiobooks dropped into the inbox folder (App\Audiobooks\AudiobookInbox):
 // every 10 minutes, the entries whose files have settled (not changed for
 // novarr.audiobooks.settle_seconds) are probed, moved into the library and

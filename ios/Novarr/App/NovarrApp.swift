@@ -100,6 +100,7 @@ extension View {
         .listsDestinations()
         .requestsDestinations()
         .audiobooksDestinations()
+        .bookSeriesDestinations()
         .statsDestinations()
         #if DEBUG
         .navigationDestination(for: DebugDownloadsRoute.self) { _ in DownloadsView() }

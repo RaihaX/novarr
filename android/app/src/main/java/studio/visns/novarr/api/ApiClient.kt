@@ -366,6 +366,16 @@ class ApiClient(
     suspend fun wantToRead(): WantToReadEnvelope =
         get("want-to-read", WantToReadEnvelope.serializer(), query = mapOf("medium" to "all"), fresh = true)
 
+    // Book series
+
+    /**
+     * A book series by [name]: its books in order, in the library or not.
+     * 404 (ApiError.Http) when the library has no work of that series, and
+     * from servers that predate the route: callers treat both alike.
+     */
+    suspend fun bookSeries(name: String): BookSeriesDetail =
+        get("series", BookSeriesEnvelope.serializer(), query = mapOf("name" to name), fresh = true).series
+
     // Audiobooks (meta `audiobooks`)
 
     /** Every audiobook the reader can see (books' and standalone ones), a page at a time. */

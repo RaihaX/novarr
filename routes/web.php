@@ -187,6 +187,12 @@ Route::post('/books/review/{id}/use-existing', [\App\Http\Controllers\BookReview
 Route::post('/books/review/{id}/upload', [\App\Http\Controllers\BookReviewController::class, 'upload'])->whereNumber('id')->name('books.review.upload');
 Route::post('/books/review/{id}/decline', [\App\Http\Controllers\BookReviewController::class, 'decline'])->whereNumber('id')->name('books.review.decline');
 
+// A BOOK series' page (App\Books\SeriesPage): every reader; the owner
+// refreshes it from Hardcover (queued) and edits its description.
+Route::get('/series', [\App\Http\Controllers\SeriesController::class, 'show'])->name('series.show');
+Route::post('/series/refresh', [\App\Http\Controllers\SeriesController::class, 'refresh'])->name('series.refresh');
+Route::post('/series/description', [\App\Http\Controllers\SeriesController::class, 'description'])->name('series.description');
+
 // Audiobooks (App\Audiobooks): every reader's shelf and player (its data and
 // saves through /api/v1/audiobooks…); the owner's inbox / matching page.
 Route::get('/audiobooks', [\App\Http\Controllers\AudiobookController::class, 'index'])->name('audiobooks.index');
@@ -196,6 +202,8 @@ Route::post('/audiobooks/manage/scan', [\App\Http\Controllers\AudiobookControlle
 Route::post('/audiobooks/manage/retry', [\App\Http\Controllers\AudiobookController::class, 'retry'])->name('audiobooks.manage.retry');
 Route::post('/audiobooks/manage/{id}/match', [\App\Http\Controllers\AudiobookController::class, 'match'])->whereNumber('id')->name('audiobooks.manage.match');
 Route::post('/audiobooks/manage/{id}/lookup', [\App\Http\Controllers\AudiobookController::class, 'lookup'])->whereNumber('id')->name('audiobooks.manage.lookup');
+Route::post('/audiobooks/manage/requests/{id}/ready', [\App\Http\Controllers\AudiobookController::class, 'requestReady'])->whereNumber('id')->name('audiobooks.manage.request_ready');
+Route::post('/audiobooks/manage/{id}/language', [\App\Http\Controllers\AudiobookController::class, 'language'])->whereNumber('id')->name('audiobooks.manage.language');
 Route::get('/audiobooks/{id}', [\App\Http\Controllers\AudiobookController::class, 'show'])->whereNumber('id')->name('audiobooks.show');
 // Readers upload an audiobook (chunked through /api/v1/audiobook-uploads); the owner reviews it.
 Route::get('/audiobooks/upload', [\App\Http\Controllers\AudiobookUploadController::class, 'create'])->name('audiobooks.upload');

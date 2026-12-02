@@ -13,8 +13,11 @@ use App\Support\SignedUrls;
  * JSON shapes of the audiobooks API (the audiobooks contract, v1):
  *
  *   Summary  {id, novel_id, title, author, narrator, cover_url, duration_ms, progress}
- *   Detail   Summary + {description, year, size_bytes, parts, chapters, bookmarks, series, series_index, asin}
+ *   Detail   Summary + {description, year, size_bytes, parts, chapters, bookmarks, series, series_index, asin, language}
  *   progress null | {position_ms, finished, updated_at}
+ *
+ * series / series_index are the effective BOOK series (Audiobook::
+ * effectiveSeries()): its book's, else the audiobook's own.
  *
  * author / cover are the matched book's when it has one (the audiobook's
  * own tags otherwise); title is the book's name when this is the book's
@@ -45,6 +48,8 @@ class AudiobookPresenter
 
     public static function summary(Audiobook $audiobook, ?object $progress): array
     {
+        $series = $audiobook->effectiveSeries();
+
         return [
             'id' => (int) $audiobook->id,
             'novel_id' => $audiobook->novel_id !== null && $audiobook->novel !== null ? (int) $audiobook->novel_id : null,
@@ -54,9 +59,12 @@ class AudiobookPresenter
             'cover_url' => Presenter::url($audiobook->coverUrl('md')),
             'duration_ms' => (int) $audiobook->duration_ms,
             'progress' => ListeningProgress::present($progress),
-            // From Audible (App\Audiobooks\AudiobookEnricher): the Listen tiles show "Series #N".
-            'series' => $audiobook->series ?: null,
-            'series_index' => $audiobook->series_index !== null ? (float) $audiobook->series_index : null,
+            // The BOOK series it belongs to (Audiobook::effectiveSeries(): its book's,
+            // else its own, from Audible or its tags): the Listen tiles show "Series #N".
+            'series' => $series['series'],
+            'series_index' => $series['series_index'],
+            // ISO 639-1 ("de"), null when unknown (counts as the library's): App\Audiobooks\AudiobookLanguage.
+            'language' => $audiobook->language ?: null,
         ];
     }
 
@@ -81,18 +89,21 @@ class AudiobookPresenter
             'end_ms' => (int) $c->end_ms,
         ])->values()->all();
 
+        $series = $audiobook->effectiveSeries();
+
         // The detail keeps its shape: the summary's keys, then these (series last, with the asin).
-        return array_diff_key(static::summary($audiobook, $progress), ['series' => 1, 'series_index' => 1]) + [
+        return array_diff_key(static::summary($audiobook, $progress), ['series' => 1, 'series_index' => 1, 'language' => 1]) + [
             'description' => $audiobook->description ?: null,
             'year' => $audiobook->year !== null ? (int) $audiobook->year : null,
             'size_bytes' => (int) $audiobook->size_bytes,
             'parts' => $parts,
             'chapters' => $chapters,
             'bookmarks' => collect($bookmarks)->map(fn(AudiobookBookmark $b) => static::bookmark($b))->values()->all(),
-            // From Audible (App\Audiobooks\AudiobookEnricher), null when not looked up or not found.
-            'series' => $audiobook->series ?: null,
-            'series_index' => $audiobook->series_index !== null ? (float) $audiobook->series_index : null,
+            // The effective series, as in the summary (its book's, else its own); null for none.
+            'series' => $series['series'],
+            'series_index' => $series['series_index'],
             'asin' => $audiobook->asin ?: null,
+            'language' => $audiobook->language ?: null,
         ];
     }
 

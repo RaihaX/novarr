@@ -78,7 +78,8 @@ final class AudiobooksModel {
     }
 }
 
-/// The Listen tab's root: search, this device's uploads, Continue listening and every audiobook.
+/// The Listen tab's root: search, this device's uploads, Continue listening and every
+/// audiobook (a book series' audiobooks as one tile, except while searching).
 struct AudiobooksView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -161,12 +162,18 @@ struct AudiobooksView: View {
         } else {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: wide ? 150 : 104), spacing: wide ? 22 : 14, alignment: .top)],
                       alignment: .leading, spacing: 20) {
-                ForEach(app.listening.marks.applied(model.items)) { item in
-                    NavigationLink(value: PlayerRoute(id: item.id)) {
-                        AudiobookTile(item: item)
+                let items = app.listening.marks.applied(model.items)
+                if model.search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    // Audiobooks of one book series (two or more listed) share a tile that opens the series.
+                    // Off while searching: the results are shown as found.
+                    ForEach(BookSeriesGrouping.audiobooks(items)) { entry in
+                        switch entry {
+                        case .single(let item): tile(item)
+                        case .group(let name, let audiobooks): BookSeriesAudiobookTile(name: name, audiobooks: audiobooks)
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .contextMenu { AudiobookTileMenu(item: item) }
+                } else {
+                    ForEach(items) { item in tile(item) }
                 }
             }
             if model.hasMore {
@@ -181,6 +188,16 @@ struct AudiobooksView: View {
                 .task(id: model.items.count) { await model.loadMore(app: app) }
             }
         }
+    }
+}
+
+extension AudiobooksView {
+    fileprivate func tile(_ item: AudiobookSummary) -> some View {
+        NavigationLink(value: PlayerRoute(id: item.id)) {
+            AudiobookTile(item: item)
+        }
+        .buttonStyle(.plain)
+        .contextMenu { AudiobookTileMenu(item: item) }
     }
 }
 

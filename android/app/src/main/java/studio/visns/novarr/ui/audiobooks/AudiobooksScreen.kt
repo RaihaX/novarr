@@ -51,8 +51,11 @@ import studio.visns.novarr.api.rethrowIfCancellation
 import studio.visns.novarr.app.AppModel
 import studio.visns.novarr.domain.AudiobookMark
 import studio.visns.novarr.domain.AudiobookMarks
+import studio.visns.novarr.domain.BookSeries
+import studio.visns.novarr.domain.ListeningSync
 import studio.visns.novarr.store.OfflineStore
 import studio.visns.novarr.ui.AudiobookUploadRoute
+import studio.visns.novarr.ui.BookSeriesRoute
 import studio.visns.novarr.ui.PlayerRoute
 import studio.visns.novarr.ui.components.CenteredProgress
 import studio.visns.novarr.ui.components.EmptyState
@@ -65,6 +68,7 @@ import studio.visns.novarr.ui.lists.SelectionTopBar
 import studio.visns.novarr.ui.lists.SeriesSelection
 import studio.visns.novarr.ui.lists.SetCategoriesSheet
 import studio.visns.novarr.ui.lists.rememberLongPress
+import studio.visns.novarr.ui.series.BookSeriesTile
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.remember
@@ -101,6 +105,18 @@ class AudiobooksViewModel(private val app: AppModel) : ViewModel() {
 
     /** Their books: what categories and read marks apply to (an audiobook without a matched book has none). */
     fun chosenBooks(): List<Int> = chosen().mapNotNull { it.novelId }.distinct()
+
+    /**
+     * Audiobooks of one book series are one tile, unless a search is on (it
+     * may match only some of them) or a multi-select is (audiobooks are
+     * selected one by one). Only what is loaded so far is grouped: a later
+     * page can add to a tile.
+     */
+    val groupsBookSeries: Boolean get() = search.isBlank() && !selection.active
+
+    /** The grid's tiles: [shown] grouped by book series when [groupsBookSeries], else one per audiobook. */
+    fun tiles(shown: List<AudiobookSummary>): List<BookSeries.Tile<AudiobookSummary>> =
+        if (groupsBookSeries) BookSeries.audiobooks(shown) else shown.map { BookSeries.Tile.Single(it) }
 
     /** How many selected audiobooks have no book, so they are left out of categories and marks. */
     fun unmatched(): Int = chosen().count { it.novelId == null }
@@ -300,9 +316,33 @@ fun AudiobooksScreen(nav: NavController) {
                         )
                     }
                     else -> {
-                        items(shownItems, key = { it.id }) { item ->
-                            AudiobookTile(item, selected = item.id in selection.selection, onLongClick = { longPress(item.id) }) {
-                                if (!selection.tap(item.id)) nav.navigate(PlayerRoute(item.id))
+                        items(model.tiles(shownItems), key = { tile ->
+                            when (tile) {
+                                is BookSeries.Tile.Single -> tile.item.id
+                                is BookSeries.Tile.Group -> "book-series:${tile.key}"
+                            }
+                        }) { tile ->
+                            when (tile) {
+                                is BookSeries.Tile.Single -> {
+                                    val item = tile.item
+                                    AudiobookTile(item, selected = item.id in selection.selection, onLongClick = { longPress(item.id) }) {
+                                        if (!selection.tap(item.id)) nav.navigate(PlayerRoute(item.id))
+                                    }
+                                }
+                                // "3 audiobooks · 42 h 10 min", opening the series' page.
+                                is BookSeries.Tile.Group -> BookSeriesTile(
+                                    tile.name,
+                                    tile.items.first().coverUrl,
+                                    listOfNotNull(
+                                        BookSeries.count(tile.items.size, "audiobook"),
+                                        tile.items.sumOf { it.durationMs.coerceAtLeast(0) }.takeIf { it > 0 }?.let(ListeningSync::length),
+                                    ).joinToString(" · "),
+                                    BookSeries.listenProgress(tile.items),
+                                    onLongClick = { selection.longPressAll(tile.items.map { it.id }) },
+                                ) {
+                                    app.bookSeriesSeeds[tile.key] = emptyList<studio.visns.novarr.api.NovelSummary>() to tile.items
+                                    nav.navigate(BookSeriesRoute(tile.name))
+                                }
                             }
                         }
                         if (model.hasMore) {

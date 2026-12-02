@@ -30,7 +30,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import studio.visns.novarr.MainActivity
+import studio.visns.novarr.RootActivity
 import studio.visns.novarr.NovarrApplication
 import studio.visns.novarr.R
 import studio.visns.novarr.app.Notifications
@@ -76,7 +76,7 @@ class PlaybackService : MediaLibraryService() {
         exo = player
         listening.attach(player)
 
-        val open = Intent(this, MainActivity::class.java)
+        val open = Intent(this, RootActivity::class.java)
             .setAction(Notifications.ACTION_OPEN_PLAYER)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val activity = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

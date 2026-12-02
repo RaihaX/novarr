@@ -122,6 +122,15 @@ class AudiobookEnricher
         }
         $result['changed'] = array_values(array_unique($changes));
 
+        // Its language, now with Audible's for the product found (never over
+        // the owner's); a foreign one re-opens what it was wanted for.
+        if ($audiobook->exists) {
+            $foreign = app(ForeignAudiobooks::class);
+            if ($foreign->remember($audiobook, [], $result['product']['language'] ?? null) !== null) {
+                $foreign->consequences($audiobook);
+            }
+        }
+
         return $result;
     }
 

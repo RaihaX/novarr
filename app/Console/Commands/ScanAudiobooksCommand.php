@@ -15,7 +15,9 @@ use Illuminate\Console\Command;
  *
  * An entry still being copied (its files changed within the last
  * novarr.audiobooks.settle_seconds) waits for a later scan. Without
- * ffprobe the scan stops at once and leaves the inbox alone.
+ * ffprobe the scan stops at once and leaves the inbox alone. Every run
+ * (not a dry one) then closes the audiobook requests the library already
+ * answers (Requests::fulfilFromLibrary()).
  */
 class ScanAudiobooksCommand extends Command
 {
@@ -49,6 +51,17 @@ class ScanAudiobooksCommand extends Command
 
             return self::SUCCESS;
         }
+
+        // Then the audiobook requests the library already answers are closed,
+        // whatever arrived, even when the inbox could not be read
+        // (Requests::fulfilFromLibrary(): only the sure ones).
+        if (!$dry) {
+            $fulfilled = app(\App\Services\Requests\Requests::class)->fulfilFromLibrary();
+            if ($fulfilled > 0) {
+                $this->info("Fulfilled {$fulfilled} audiobook " . ($fulfilled === 1 ? 'request' : 'requests') . ' from the library.');
+            }
+        }
+
         if ($counts['problem'] !== null) {
             $this->error($counts['problem']);
 

@@ -3,6 +3,11 @@
 Newest first. Each section is `## <MARKETING_VERSION> (<CURRENT_PROJECT_VERSION>)`
 from `project.yml`, then a short list in plain English for readers.
 
+## 2.4 (6)
+
+- Books and audiobooks of a series are grouped: one tile for the series, which opens it with its books in reading order.
+- A series shows what it is about, how many books it has, which ones are in the library (with their audiobooks) and which are missing, with a Request button for those.
+
 ## 2.3 (5)
 
 - Requests for things that aren't out yet now sit together under "Coming soon" at the top of My requests, soonest first. Novarr starts looking for each one on the day it comes out.

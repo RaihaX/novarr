@@ -343,6 +343,22 @@ final class RequestsModel {
         }
     }
 
+    /// Opened to look for `text` (a book series' missing book, `RequestsRoute.query`):
+    /// Search, on `medium`, with `text` typed in and searched for at once. A
+    /// search for the same text and medium that is running or done is kept.
+    func searchFor(_ text: String, medium: RequestMedium = .book) {
+        let wanted = Requests.searchText(text)
+        guard !wanted.isEmpty else { return }
+        section = .search
+        if mediums.contains(medium) { selectMedium(medium) }
+        query = wanted
+        if let current = search, !current.isFailed, current.medium == self.medium.wire,
+           Requests.searchText(current.query).lowercased() == wanted.lowercased() {
+            return
+        }
+        startSearch()
+    }
+
     func isBlocked(now: TimeInterval = RequestsModel.now) -> Bool { RetryAfter.remaining(blockedUntil, now: now) > 0 }
 
     /// Called by the countdown once Retry-After has passed.

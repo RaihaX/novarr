@@ -54,7 +54,7 @@ class ShareEpubActivity : ComponentActivity() {
                                 model,
                                 onClose = ::finish,
                                 closeIcon = true,
-                                onOpenApp = { openMain(Intent(this, MainActivity::class.java)) },
+                                onOpenApp = { openMain(Intent(this, RootActivity::class.java)) },
                             )
                             return@CompositionLocalProvider
                         }
@@ -62,10 +62,10 @@ class ShareEpubActivity : ComponentActivity() {
                         val model = viewModel { ShareEpubViewModel(app, applicationContext.contentResolver, uris, type) }
                         ShareEpubScreen(
                             model,
-                            onOpenApp = { openMain(Intent(this, MainActivity::class.java)) },
+                            onOpenApp = { openMain(Intent(this, RootActivity::class.java)) },
                             onOpenRequests = {
                                 openMain(
-                                    Intent(this, MainActivity::class.java)
+                                    Intent(this, RootActivity::class.java)
                                         .setAction(Notifications.ACTION_OPEN_REQUESTS)
                                         .putExtra(Notifications.EXTRA_SECTION, Requests.Section.MINE.name),
                                 )

@@ -1,5 +1,6 @@
 package studio.visns.novarr.ui.reader
 
+import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +43,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import kotlinx.coroutines.launch
 import studio.visns.novarr.domain.Eink
+import studio.visns.novarr.domain.FullRefresh
 import studio.visns.novarr.domain.TextReadingMode
 import studio.visns.novarr.ui.theme.LocalEink
 import studio.visns.novarr.store.ReaderMargins
@@ -59,6 +62,8 @@ fun ReaderSettingsForm(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val settings by app.prefs.readerSettings.collectAsStateWithLifecycle(ReaderSettings())
     fun update(transform: (ReaderSettings) -> ReaderSettings) = scope.launch { app.prefs.updateReader(transform) }
+    val eink = LocalEink.current
+    val onyx = remember { Eink.isOnyx(Build.MANUFACTURER, Build.BRAND) }
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Label("Reading mode")
@@ -106,7 +111,21 @@ fun ReaderSettingsForm(modifier: Modifier = Modifier) {
 
         SwitchRow("Justify text", settings.justify) { value -> update { it.copy(justify = value) } }
         // Untouched, it follows e-ink mode (on there, off elsewhere).
-        SwitchRow("Bolder text", Eink.bolderText(settings.bolder, LocalEink.current)) { value -> update { it.copy(bolder = value) } }
+        SwitchRow("Bolder text", Eink.bolderText(settings.bolder, eink)) { value -> update { it.copy(bolder = value) } }
+        SwitchRow("Sharper text", Eink.sharperText(settings.sharper, eink), hint = "Hardens the edges of the letters, for e-ink screens.") { value -> update { it.copy(sharper = value) } }
+        SwitchRow("Clock and progress", Eink.statusLine(settings.statusLine, eink)) { value -> update { it.copy(statusLine = value) } }
+        // Only a Boox listens for the refresh broadcast.
+        if (onyx) {
+            Label("Full refresh")
+            Segments(FullRefresh.CHOICES, settings.refreshEvery.takeIf { it in FullRefresh.CHOICES } ?: 0, { if (it == 0) "Never" else "$it pages" }, groupLabel = "Full refresh") { value ->
+                update { it.copy(refreshEvery = value) }
+            }
+            Text(
+                "In Pages mode, clears the faint ghosts of earlier pages every so many page turns.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         SwitchRow("Keep screen on while reading", settings.keepScreenOn) { value -> update { it.copy(keepScreenOn = value) } }
     }
 }
@@ -133,7 +152,7 @@ private fun <T> Segments(options: List<T>, selected: T, title: (T) -> String, gr
 }
 
 @Composable
-private fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(title: String, checked: Boolean, hint: String? = null, onChange: (Boolean) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -141,7 +160,10 @@ private fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Un
             .toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
         Switch(checked = checked, onCheckedChange = null)
     }
 }

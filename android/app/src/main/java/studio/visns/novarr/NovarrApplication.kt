@@ -40,6 +40,8 @@ class NovarrApplication : Application(), SingletonImageLoader.Factory {
                 model.checks.setForeground(false)
                 // Leaving the app: where the audiobook is goes to the server now (playback may carry on).
                 model.listening.saveNow()
+                // Off screen: the launcher icon may change now (never while the app is showing).
+                model.appIcon.applyInBackground()
             }
         })
     }

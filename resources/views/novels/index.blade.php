@@ -240,6 +240,7 @@
             <span class="lib-listbar-count">· <span class="mono-num">{{ number_format($activeSeriesCount) }}</span> {{ Str::plural('book', $activeSeriesCount) }}</span>
         </div>
         <div class="lib-listbar-actions">
+            <a href="{{ route('series.show', ['name' => $activeSeries]) }}" class="btn btn-secondary btn-sm" id="libSeriesPageLink">Series page</a>
             <a href="{{ request()->fullUrlWithQuery(['series' => null, 'page' => null, 'search' => null, 'medium' => $medium]) }}" class="btn btn-ghost btn-sm">
                 <x-icon name="chevron-left" :size="13" />All books
             </a>
@@ -301,7 +302,7 @@
                             @if($novel instanceof \App\Books\SeriesCard)
                                 @php
                                     // A series: one card (its first book's cover on a
-                                    // small stack, "N BOOKS"), opening the series' view.
+                                    // small stack, "N BOOKS"), opening the series page.
                                     $card = $novel;
                                     $cr = $card->reading($reading);
                                     [$sub, $subTone] = match (true) {
@@ -312,7 +313,7 @@
                                     $eager = $tileIndex++ < 6;
                                 @endphp
                                 <li class="lib-tile lib-tile-series" data-series="{{ $card->name }}">
-                                    <a href="{{ $card->url(['view' => $view, 'sort' => $sort]) }}" class="lib-tile-link"
+                                    <a href="{{ $card->url() }}" class="lib-tile-link"
                                        title="{{ $card->name }} — series of {{ $card->count() }} books">
                                         <span class="lib-series-stack">
                                             <x-cover :novel="$card->cover" :progress="$cr['percent']" :eager="$eager" :chip="$card->count() . ' BOOKS'" decorative />
@@ -393,6 +394,26 @@
     {{-- Below 900px the table collapses to the novel-row list (handoff) --}}
     <div class="novels-list">
         @forelse($novels as $novel)
+            @if($novel instanceof \App\Books\SeriesCard)
+                {{-- A series: one row (its first book's cover, "<Series> · N books"), opening the series page. --}}
+                @php $cr = $novel->reading($reading); @endphp
+                <div class="novel-row lib-series-row" data-series="{{ $novel->name }}">
+                    <a href="{{ $novel->url() }}" class="novel-row-link">
+                        @if($thumb = $novel->cover->coverUrl('sm'))
+                            <span class="lib-series-thumb"><img src="{{ $thumb }}" alt="" loading="lazy" decoding="async" class="cover-thumb"></span>
+                        @else
+                            <div class="cover-placeholder" aria-hidden="true"><x-icon name="library" :size="16" /></div>
+                        @endif
+                        <div class="novel-row-body">
+                            <div class="novel-row-title">{{ $novel->name }} · {{ $novel->count() }} books</div>
+                            <div class="novel-row-meta">{{ $novel->cover->author ?? 'Unknown author' }} · series</div>
+                            <div class="novel-row-counts">{{ $cr['books_finished'] }} of {{ $novel->count() }} books finished · read {{ number_format($cr['read']) }} of {{ number_format($cr['total']) }} · {{ $cr['percent'] }}%</div>
+                            <div class="novel-row-progress" aria-hidden="true"><span class="bar-reading" style="width: {{ $cr['percent'] }}%"></span></div>
+                        </div>
+                    </a>
+                </div>
+                @continue
+            @endif
             @php
                 // One progress definition, shared with the novel page:
                 // downloaded ÷ chapters known to the source (NovelHealth).
@@ -457,6 +478,45 @@
             </thead>
             <tbody>
                 @forelse($novels as $novel)
+                    @if($novel instanceof \App\Books\SeriesCard)
+                        {{-- A series: one row with its books' reading figures (SeriesCard::reading()), opening the series page. --}}
+                        @php $cr = $novel->reading($reading); @endphp
+                        <tr class="lib-series-row" data-series="{{ $novel->name }}">
+                            <td class="col-select"></td>
+                            <td class="col-cover">
+                                @if($thumb = $novel->cover->coverUrl('sm'))
+                                    <span class="lib-series-thumb"><img src="{{ $thumb }}" alt="" loading="lazy" decoding="async" class="cover-thumb"></span>
+                                @else
+                                    <div class="cover-placeholder" aria-hidden="true"><x-icon name="library" :size="16" /></div>
+                                @endif
+                            </td>
+                            <td>
+                                <a href="{{ $novel->url() }}" class="novel-name">{{ $novel->name }}</a>
+                                <span class="text-muted">· <span class="mono-num">{{ $novel->count() }}</span> books</span>
+                            </td>
+                            <td class="col-author">{{ $novel->cover->author ?? '—' }}</td>
+                            <td class="col-series"><a href="{{ $novel->url() }}" class="lib-series-cell">Series page</a></td>
+                            <td class="col-status">
+                                @if($cr['finished'])
+                                    <span class="tone-success">Finished</span>
+                                @else
+                                    <span class="text-muted">{{ $cr['books_finished'] }} of {{ $novel->count() }} finished</span>
+                                @endif
+                            </td>
+                            <td class="col-read" title="{{ number_format($cr['read']) }} of {{ number_format($cr['total']) }} chapters read">
+                                <div class="progress-inline">
+                                    <div class="progress progress-reading" role="progressbar" aria-label="Chapters read" aria-valuenow="{{ $cr['percent'] }}" aria-valuemin="0" aria-valuemax="100" aria-valuetext="{{ number_format($cr['read']) }} of {{ number_format($cr['total']) }} read">
+                                        <div class="progress-bar" style="width: {{ $cr['percent'] }}%"></div>
+                                    </div>
+                                    <span class="progress-value" data-read-percent>{{ $cr['percent'] }}%</span>
+                                </div>
+                            </td>
+                            <td class="col-progress"></td>
+                            <td class="col-chapters"></td>
+                            <td class="col-actions"></td>
+                        </tr>
+                        @continue
+                    @endif
                     @php
                         // One progress definition, shared with the novel page:
                         // downloaded ÷ chapters known to the source (NovelHealth).

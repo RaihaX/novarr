@@ -148,6 +148,10 @@ struct NovelSummary: Codable, Hashable, Sendable, Identifiable {
     /// Every audiobook of the book, in listening order, as the server sent them
     /// (empty from an older server). Read `audiobookParts`, not this.
     var audiobooks: [AudiobookRef] = []
+    /// A book's series ("Skyward") and its number in it (1, 2.5); nil without
+    /// one, for other media, or from an older server. `BookSeriesGrouping`.
+    var series: String? = nil
+    var seriesIndex: Double? = nil
 }
 
 /// What a series is made of: text chapters (web novels, books) or page
@@ -182,7 +186,7 @@ extension NovelSummary {
         case id, name, author, coverUrl, coverLargeUrl, state, completed, paused, origin, tags
         case chaptersTotal, chaptersDownloaded, chaptersRead, chaptersNew
         case readPercent, downloadPercent, finished, lastReadAt, updatedAt, resumeChapterId, medium
-        case originCountry, wantToRead, audiobook, favourite, audiobooks
+        case originCountry, wantToRead, audiobook, favourite, audiobooks, series, seriesIndex
     }
 
     var isManga: Bool { medium.lowercased() == Medium.manga }
@@ -225,6 +229,8 @@ extension NovelSummary {
         audiobook = try? c.decodeIfPresent(AudiobookRef.self, forKey: .audiobook)
         favourite = c.lenientBool(.favourite) ?? false
         audiobooks = c.lossyArray(AudiobookRef.self, .audiobooks)
+        series = c.lenientString(.series).flatMap { BookSeriesGrouping.key($0) == nil ? nil : $0 }
+        seriesIndex = c.lenientDouble(.seriesIndex).flatMap { $0.isFinite ? $0 : nil }
     }
 
     /// The book's audiobooks in listening order; empty when it has none. A server

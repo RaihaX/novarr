@@ -83,6 +83,11 @@ class SeriesSelection(private val app: AppModel, private val scope: CoroutineSco
 
     fun longPress(id: Int) { selection = selection.longPress(id) }
 
+    /** A long-press on a book series tile: its members join the selection (starting it when off). */
+    fun longPressAll(ids: Collection<Int>) {
+        if (ids.isNotEmpty()) selection = Categories.Selection(selection.keys + ids)
+    }
+
     /** A tap: true when it toggled (selecting), false when the item should open as usual. */
     fun tap(id: Int): Boolean {
         val next = selection.tap(id) ?: return false

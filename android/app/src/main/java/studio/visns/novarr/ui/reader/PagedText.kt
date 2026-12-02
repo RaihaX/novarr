@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -76,6 +77,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import studio.visns.novarr.BuildConfig
 import studio.visns.novarr.api.ChapterContent
+import studio.visns.novarr.domain.FullRefresh
 import studio.visns.novarr.domain.Pagination
 import studio.visns.novarr.domain.TapAction
 import studio.visns.novarr.domain.TapZones
@@ -175,6 +177,8 @@ internal fun PagedChapterText(
     colors: ReaderColors,
     body: TextStyle,
     titleStyle: TextStyle,
+    statusLine: Boolean,
+    sharp: Boolean,
     onTap: () -> Unit,
     onBackToSeries: () -> Unit,
     onTurn: () -> Unit,
@@ -247,12 +251,22 @@ internal fun PagedChapterText(
             model.anchorOffset = if (index < textPages) layout.pages[index].startOffset else model.offsets.total
         }
 
+        // "Full refresh" (Onyx only): every N turns, a chapter change counting as one.
+        val context = LocalContext.current
+        fun turned() {
+            val next = FullRefresh.turn(model.refreshTurns, settings.refreshEvery)
+            model.refreshTurns = next.count
+            if (next.refresh) requestFullRefresh(context)
+        }
+
         val turn by rememberUpdatedState { forward: Boolean ->
-            if (forward) {
+            // Whether anything turned (nothing does past the first page of the first chapter, or the last of the last).
+            val moved = if (forward) {
                 if (page < total - 1) show(page + 1) else content.next?.let { model.open(it.id) }
             } else {
                 if (page > 0) show(page - 1) else content.prev?.let { model.openAtEnd(it.id) }
-            }
+            } != null
+            if (moved) turned()
         }
 
         // Long-press: the paragraph under the finger, whole (the sheet lets the reader narrow it).
@@ -334,7 +348,7 @@ internal fun PagedChapterText(
                         Footer(content, model, colors, onBackToSeries, Modifier.width(column).padding(horizontal = margin))
                     }
                 } else {
-                    PageBody(content, shown.layout, shown.layout.pages[index], colors, titleStyle, model.highlightRanges, Modifier.align(Alignment.TopCenter).padding(top = topPad).width(column).height(pageArea).padding(horizontal = margin))
+                    PageBody(content, shown.layout, shown.layout.pages[index], colors, titleStyle, model.highlightRanges, sharp, Modifier.align(Alignment.TopCenter).padding(top = topPad).width(column).height(pageArea).padding(horizontal = margin))
                 }
             }
         }
@@ -363,10 +377,15 @@ internal fun PagedChapterText(
         // A quiet "12 / 48" at the foot of the page.
         Text(
             "${page.coerceAtMost(textPages - 1) + 1} / $textPages",
-            color = if (colors.eink) colors.secondary else colors.secondary.copy(alpha = 0.5f),
-            style = MaterialTheme.typography.labelSmall.copy(fontFamily = BrandFonts.GeistMono),
+            style = statusStyle(colors),
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bars.calculateBottomPadding() + 14.dp).clearAndSetSemantics { },
         )
+        // "Clock and progress": the time on the same line, at the text column's start edge.
+        if (statusLine) {
+            Box(Modifier.align(Alignment.BottomCenter).width(column).padding(horizontal = margin).padding(bottom = bars.calculateBottomPadding() + 14.dp)) {
+                ReaderClock(colors)
+            }
+        }
     }
 }
 
@@ -391,6 +410,7 @@ private fun PageBody(
     colors: ReaderColors,
     titleStyle: TextStyle,
     highlights: Map<Int, List<IntRange>>,
+    sharp: Boolean,
     modifier: Modifier,
 ) {
     val density = LocalDensity.current
@@ -401,9 +421,11 @@ private fun PageBody(
             ChapterHeader(
                 content, colors, titleStyle,
                 Modifier.fillMaxWidth().offset(y = with(density) { slice.y.toDp() }).height(with(density) { slice.height.toDp() }),
+                sharp = sharp,
             )
         }
-        Canvas(Modifier.fillMaxSize().semantics { text = AnnotatedString(pageText) }) {
+        // Only the paragraphs' lines (and their highlights) are in this layer: no background.
+        Canvas(Modifier.fillMaxSize().sharpText(sharp).semantics { text = AnnotatedString(pageText) }) {
             page.slices.forEach { slice ->
                 if (slice.block == 0) return@forEach
                 val l = layout.paragraphs[slice.block - 1]

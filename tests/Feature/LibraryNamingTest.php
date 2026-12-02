@@ -130,11 +130,11 @@ class LibraryNamingTest extends TestCase
         $naming->apply($numbered);
         $this->assertSame(5.0, $numbered->fresh()->series_index, 'a number already set stays');
 
-        // A bare number names no series: renamed, but never a number without a series.
+        // A bare number names no series: without one known, the title stays (no series invented).
         $bare = $this->audiobook('Return of the Thief (Book 6)');
-        $this->assertSame(['title', 'original_title'], $naming->apply($bare));
+        $this->assertSame([], $naming->apply($bare));
         $bare->refresh();
-        $this->assertSame('Return of the Thief', $bare->title);
+        $this->assertSame('Return of the Thief (Book 6)', $bare->title);
         $this->assertNull($bare->series);
         $this->assertNull($bare->series_index);
 
@@ -360,6 +360,114 @@ class LibraryNamingTest extends TestCase
         $this->artisan('library:titles --kind=comics')->assertFailed();
     }
 
+    // --- Never two works by one author under one title ------------------------------
+
+    public function test_library_titles_keeps_two_volumes_that_would_get_one_title(): void
+    {
+        $milan = ['author' => 'Cameron Milan', 'series' => 'Desire', 'series_source' => BookSeries::CALIBRE];
+        $one = $this->book('Desire: A LitRPG Adventure (Volume 1)', $milan);
+        $two = $this->book('Desire: A LitRPG Adventure (Volume 2)', $milan);
+        // The same plain title by another author is no collision.
+        $other = $this->book('Desire: A LitRPG Adventure (Volume 3)', ['author' => 'Ada Wren', 'series' => 'Desire', 'series_source' => BookSeries::CALIBRE]);
+        // A book already called the plain title blocks the rename.
+        $this->book('Exodus', ['author' => 'J.J. Green']);
+        $exodus = $this->book('Exodus: Empires at War: Book 1', ['author' => 'J.J. Green', 'series' => 'Exodus: Empires at War', 'series_source' => BookSeries::CALIBRE]);
+        // A known series shown on the line, so it can be judged by itself.
+        $butcher = $this->book('Butcher & Blackbird: The Ruinous Love Trilogy', ['author' => 'Brynne Weaver', 'series' => 'The Ruinous Love Trilogy', 'series_index' => 1, 'series_source' => BookSeries::CALIBRE]);
+        $before = DB::table('novels')->orderBy('id')->get()->toArray();
+
+        $this->artisan('library:titles')
+            ->expectsOutputToContain("book #{$one->id}: Desire: A LitRPG Adventure (Volume 1) kept: \"Desire: A LitRPG Adventure\" would be the title of 2 books by Cameron Milan")
+            ->expectsOutputToContain("book #{$two->id}: Desire: A LitRPG Adventure (Volume 2) kept: \"Desire: A LitRPG Adventure\" would be the title of 2 books by Cameron Milan")
+            ->expectsOutputToContain("book #{$exodus->id}: Exodus: Empires at War: Book 1 kept: \"Exodus\" would be the title of 2 books by J.J. Green")
+            ->expectsOutputToContain("book #{$other->id}: Desire: A LitRPG Adventure (Volume 3) → Desire: A LitRPG Adventure · series Desire #3")
+            ->expectsOutputToContain("book #{$butcher->id}: Butcher & Blackbird: The Ruinous Love Trilogy → Butcher & Blackbird · series The Ruinous Love Trilogy #1 (unchanged)")
+            ->expectsOutputToContain('0 audiobooks and 2 books would change. Nothing was written: run with --apply to change them. 3 kept as they are: the new title would not be unique.')
+            ->assertSuccessful();
+        $this->assertEquals($before, DB::table('novels')->orderBy('id')->get()->toArray(), 'a dry run writes nothing');
+
+        $this->artisan('library:titles --apply')
+            ->expectsOutputToContain("book #{$one->id}: Desire: A LitRPG Adventure (Volume 1) kept:")
+            ->expectsOutputToContain('0 audiobooks and 2 books renamed. 3 kept as they are: the new title would not be unique.')
+            ->assertSuccessful();
+        // A kept work: nothing written at all (its series number neither).
+        foreach ([$one, $two, $exodus] as $book) {
+            $this->assertEquals(collect($before)->firstWhere('id', $book->id), DB::table('novels')->where('id', $book->id)->first());
+        }
+        $this->assertSame('Desire: A LitRPG Adventure', $other->fresh()->name);
+        $this->assertSame(3.0, $other->fresh()->series_index);
+        $this->assertSame('Butcher & Blackbird', $butcher->fresh()->name);
+    }
+
+    public function test_a_book_with_no_author_collides_only_with_one_with_none(): void
+    {
+        $known = $this->book('Desire: A LitRPG Adventure (Volume 1)', ['author' => 'Cameron Milan', 'series' => 'Desire', 'series_source' => BookSeries::CALIBRE]);
+        $none = $this->book('Desire: A LitRPG Adventure (Volume 2)', ['author' => null, 'series' => 'Desire', 'series_source' => BookSeries::CALIBRE]);
+
+        $this->artisan('library:titles --apply')->expectsOutputToContain('0 audiobooks and 2 books renamed.')->assertSuccessful();
+        $this->assertSame('Desire: A LitRPG Adventure', $known->fresh()->name);
+        $this->assertSame('Desire: A LitRPG Adventure', $none->fresh()->name);
+
+        $a = $this->book('Exodus: Empires at War: Book 1', ['author' => null, 'series' => 'Exodus: Empires at War', 'series_source' => BookSeries::CALIBRE]);
+        $b = $this->book('Exodus: Empires at War: Book 2', ['author' => '', 'series' => 'Exodus: Empires at War', 'series_source' => BookSeries::CALIBRE]);
+        $this->artisan('library:titles')
+            ->expectsOutputToContain("book #{$a->id}: Exodus: Empires at War: Book 1 kept: \"Exodus\" would be the title of 2 books with no author")
+            ->expectsOutputToContain('2 kept as they are: the new title would not be unique.')
+            ->assertSuccessful();
+    }
+
+    public function test_library_titles_keeps_audiobooks_that_would_get_one_title(): void
+    {
+        $one = $this->audiobook('Desire: A LitRPG Adventure (Volume 1)', ['author' => 'Cameron Milan', 'series' => 'Desire']);
+        $two = $this->audiobook('Desire: A LitRPG Adventure (Volume 2)', ['author' => 'Cameron Milan', 'series' => 'Desire']);
+        $other = $this->audiobook('Desire: A LitRPG Adventure (Volume 3)', ['author' => 'Ada Wren', 'series' => 'Desire']);
+        // A book with that title is no audiobook: books and audiobooks are checked apart.
+        $this->book('Desire: A LitRPG Adventure', ['author' => 'Ada Wren']);
+
+        $this->artisan('library:titles --apply --kind=audiobooks')
+            ->expectsOutputToContain("audiobook #{$one->id}: Desire: A LitRPG Adventure (Volume 1) kept: \"Desire: A LitRPG Adventure\" would be the title of 2 audiobooks by Cameron Milan")
+            ->expectsOutputToContain("audiobook #{$two->id}: Desire: A LitRPG Adventure (Volume 2) kept:")
+            ->expectsOutputToContain('1 audiobook and 0 books renamed. 2 kept as they are: the new title would not be unique.')
+            ->assertSuccessful();
+        $this->assertSame('Desire: A LitRPG Adventure (Volume 1)', $one->fresh()->title);
+        $this->assertNull($one->fresh()->original_title);
+        $this->assertNull($one->fresh()->series_index, 'a kept work: nothing written');
+        $this->assertSame('Desire: A LitRPG Adventure (Volume 2)', $two->fresh()->title);
+        $this->assertSame('Desire: A LitRPG Adventure', $other->fresh()->title);
+    }
+
+    public function test_an_audiobook_keeps_its_long_title_when_another_by_its_author_has_the_plain_one(): void
+    {
+        $naming = app(AudiobookNaming::class);
+        $this->audiobook('Desire: A LitRPG Adventure', ['author' => 'Cameron Milan', 'series' => 'Desire', 'series_index' => 1]);
+        $two = $this->audiobook('Desire: A LitRPG Adventure (Volume 2)', ['author' => 'Cameron Milan', 'series' => 'Desire']);
+
+        $this->assertSame([], $naming->apply($two));
+        $this->assertSame('Desire: A LitRPG Adventure (Volume 2)', $two->fresh()->title);
+
+        // Another author's: renamed.
+        $wren = $this->audiobook('Desire: A LitRPG Adventure (Volume 2)', ['author' => 'Ada Wren', 'series' => 'Desire']);
+        $this->assertContains('title', $naming->apply($wren));
+        $this->assertSame('Desire: A LitRPG Adventure', $wren->fresh()->title);
+    }
+
+    public function test_an_import_keeps_the_long_title_when_another_book_by_its_author_has_the_plain_one(): void
+    {
+        // Volume 1, renamed already: it goes by its long title too.
+        $first = $this->book('Desire: A LitRPG Adventure', ['author' => 'Cameron Milan']);
+        $first->forceFill(['alternative_titles' => ['Desire: A LitRPG Adventure (Volume 1)']])->save();
+        $library = app(BookLibrary::class);
+
+        $two = $library->import(EpubBuilder::epub3(['title' => 'Desire: A LitRPG Adventure (Volume 2)', 'series' => 'Desire', 'author' => 'Cameron Milan']), 'd.epub', lookup: false);
+        $this->assertSame(BookLibrary::CREATED, $two['result']);
+        $this->assertSame('Desire: A LitRPG Adventure (Volume 2)', $two['novel']->fresh()->name);
+
+        // The same book coming in again (it goes by the long title already): still the duplicate.
+        $again = $library->import(EpubBuilder::epub3(['title' => 'Desire: A LitRPG Adventure (Volume 1)', 'series' => 'Desire', 'author' => 'Cameron Milan']), 'd1.epub', lookup: false);
+        $this->assertSame(BookLibrary::DUPLICATE, $again['result']);
+        $this->assertSame($first->id, $again['novel']->id);
+    }
+
     // --- One way of printing a series --------------------------------------------------
 
     public function test_lists_print_a_half_as_hash_two_point_five(): void
@@ -369,7 +477,7 @@ class LibraryNamingTest extends TestCase
 
         $grid = $this->get(route('novels.index', ['medium' => 'book', 'view' => 'grid', 'search' => 'Edgedancer']))->assertOk()->getContent();
         $this->assertStringContainsString('The Stormlight Archive #2.5', $grid);
-        $this->get(route('audiobooks.manage'))->assertOk()->assertSee('Skyward Flight #2.5');
+        $this->get(route('audiobooks.index'))->assertOk()->assertSee('Skyward Flight #2.5');
         $this->assertSame('Skyward Flight #3', BookSeries::label('Skyward Flight', 3.0));
     }
 }

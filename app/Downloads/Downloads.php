@@ -119,7 +119,8 @@ final class Downloads
                 default => 'Finished — taking the ePub',
             },
             DownloadGrab::STATUS_IMPORTED => match (true) {
-                $grab->kind === DownloadGrab::KIND_AUDIOBOOK => 'Imported — in the audiobooks',
+                // A note beside it: in another language, still looking (App\Audiobooks\ForeignAudiobooks).
+                $grab->kind === DownloadGrab::KIND_AUDIOBOOK => 'Imported — ' . ($grab->error ?: 'in the audiobooks'),
                 $grab->kind === DownloadGrab::KIND_COMIC => 'Imported — in the comics',
                 $grab->imported_type === DownloadGrab::IMPORTED_BOOK => 'Finished — added to the library',
                 default => 'Finished — ready to review',
