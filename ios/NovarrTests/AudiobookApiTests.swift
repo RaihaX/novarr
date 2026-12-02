@@ -67,6 +67,27 @@ struct AudiobookApiTests {
         #expect(AudiobookTile.caption(bare) == "AUDIOBOOK")
     }
 
+    @Test func foreignLanguageIsShownOnlyWhenTheServerNamesIt() throws {
+        let german = try Fixture.decode(AudiobookSummary.self,
+                                        json: #"{"id": 5, "language": "de", "foreign_language": "German"}"#)
+        #expect(german.foreignLanguage == "German")
+        #expect(ForeignLanguage.accessibilityLabel("German") == "In German")
+        // Cached and read back with it.
+        let again = try JSONCoding.decoder().decode(AudiobookSummary.self, from: JSONCoding.encoder().encode(german))
+        #expect(again.foreignLanguage == "German")
+        // The library's language (null), an older server (absent, only the ISO code) or blank: no badge.
+        for json in [#"{"id": 5, "language": "en", "foreign_language": null}"#, #"{"id": 5, "language": "de"}"#,
+                     #"{"id": 5, "foreign_language": "  "}"#] {
+            #expect(try Fixture.decode(AudiobookSummary.self, json: json).foreignLanguage == nil)
+        }
+        // The detail carries it flattened; the book page's audiobook refs too.
+        let detail = try Fixture.decode(AudiobookDetail.self, json: #"{"id": 12, "foreign_language": "German"}"#)
+        #expect(detail.foreignLanguage == "German")
+        #expect(try Fixture.decode(AudiobookDetail.self, json: #"{"id": 12}"#).foreignLanguage == nil)
+        let ref = try Fixture.decode(AudiobookRef.self, json: #"{"id": 3, "foreign_language": "German"}"#)
+        #expect(ref.foreignLanguage == "German")
+    }
+
     @Test func listsAndContinue() async throws {
         let seen = Seen()
         let client = StubURLProtocol.client(device: device, token: "tok") { request, body in

@@ -13,14 +13,19 @@ struct AudiobookRef: Codable, Hashable, Sendable {
     var title: String?
     /// Its number in the series (1, 2, 2.5); nil when it has none.
     var seriesIndex: Double?
+    /// The audiobook's language ("German") when it isn't the library's; nil
+    /// otherwise, and from servers that don't say (`AudiobookSummary.foreignLanguage`).
+    var foreignLanguage: String?
 
-    enum CodingKeys: String, CodingKey { case id, durationMs, title, seriesIndex }
+    enum CodingKeys: String, CodingKey { case id, durationMs, title, seriesIndex, foreignLanguage }
 
-    init(id: Int, durationMs: Int64 = 0, title: String? = nil, seriesIndex: Double? = nil) {
+    init(id: Int, durationMs: Int64 = 0, title: String? = nil, seriesIndex: Double? = nil,
+         foreignLanguage: String? = nil) {
         self.id = id
         self.durationMs = durationMs
         self.title = title
         self.seriesIndex = seriesIndex
+        self.foreignLanguage = foreignLanguage
     }
 
     init(from decoder: Decoder) throws {
@@ -32,6 +37,7 @@ struct AudiobookRef: Codable, Hashable, Sendable {
         durationMs = c.lenientInt64(.durationMs) ?? 0
         title = c.lenientString(.title)
         seriesIndex = c.lenientDouble(.seriesIndex)
+        foreignLanguage = ForeignLanguage.decode(c, .foreignLanguage)
     }
 
     /// The label of this audiobook's Listen row when a book has several:
@@ -84,6 +90,16 @@ struct AudiobookProgress: Codable, Hashable, Sendable {
     }
 }
 
+/// `foreign_language`: a display name ("German"), or nil when absent, null or blank.
+enum ForeignLanguage {
+    static func decode<Key: CodingKey>(_ c: KeyedDecodingContainer<Key>, _ key: Key) -> String? {
+        c.lenientString(key).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// What VoiceOver reads for the badge: "In German".
+    static func accessibilityLabel(_ name: String) -> String { "In \(name)" }
+}
+
 /// One audiobook in a list (`GET /audiobooks`, `/audiobooks/continue`).
 struct AudiobookSummary: Codable, Hashable, Sendable, Identifiable {
     var id: Int
@@ -97,14 +113,19 @@ struct AudiobookSummary: Codable, Hashable, Sendable, Identifiable {
     var series: String?
     var seriesIndex: String?
     var asin: String?
+    /// The audiobook's language as a name to show ("German") when it isn't
+    /// the library's language (`foreign_language`); nil when it is, and from
+    /// older servers. The ISO `language` code they send says nothing about the badge.
+    var foreignLanguage: String?
 
     enum CodingKeys: String, CodingKey {
         case id, novelId, title, author, narrator, coverUrl, durationMs, progress, series, seriesIndex, asin
+        case foreignLanguage
     }
 
     init(id: Int, novelId: Int? = nil, title: String = "Untitled", author: String? = nil, narrator: String? = nil,
          coverUrl: URL? = nil, durationMs: Int64 = 0, progress: AudiobookProgress? = nil,
-         series: String? = nil, seriesIndex: String? = nil, asin: String? = nil) {
+         series: String? = nil, seriesIndex: String? = nil, asin: String? = nil, foreignLanguage: String? = nil) {
         self.id = id
         self.novelId = novelId
         self.title = title
@@ -116,6 +137,7 @@ struct AudiobookSummary: Codable, Hashable, Sendable, Identifiable {
         self.series = series
         self.seriesIndex = seriesIndex
         self.asin = asin
+        self.foreignLanguage = foreignLanguage
     }
 
     init(from decoder: Decoder) throws {
@@ -134,6 +156,7 @@ struct AudiobookSummary: Codable, Hashable, Sendable, Identifiable {
         series = c.lenientString(.series)
         seriesIndex = c.lenientString(.seriesIndex)
         asin = c.lenientString(.asin)
+        foreignLanguage = ForeignLanguage.decode(c, .foreignLanguage)
     }
 
     var authorOrNil: String? { author.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } }
@@ -261,6 +284,9 @@ struct AudiobookDetail: Codable, Hashable, Sendable, Identifiable {
     var bookmarks: [AudiobookBookmark]
 
     var id: Int { summary.id }
+
+    /// The language to show when it isn't the library's (flattened into the summary).
+    var foreignLanguage: String? { summary.foreignLanguage }
 
     private enum ExtraKeys: String, CodingKey { case description, year, sizeBytes, parts, chapters, bookmarks }
 

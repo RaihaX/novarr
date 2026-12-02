@@ -186,6 +186,9 @@ private struct PlayerBody: View {
                     .font(.literata(.title2, .semibold))
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
+                if let language = summary.foreignLanguage {
+                    LanguageBadge(name: language)
+                }
                 if let series = summary.seriesLabel {
                     Text(series).font(.ui(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
                 }

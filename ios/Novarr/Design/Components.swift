@@ -70,6 +70,25 @@ struct StateBadge: View {
     }
 }
 
+/// An audiobook's language when it isn't the library's ("GERMAN"), in the
+/// state badge's capsule; read as "In German".
+struct LanguageBadge: View {
+    let name: String
+
+    var body: some View {
+        Text(name.uppercased())
+            .font(.ui(.caption2, .semibold))
+            .tracking(0.6)
+            .lineLimit(1)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .foregroundStyle(.secondary)
+            .background(Color.secondary.opacity(0.14), in: Capsule())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(ForeignLanguage.accessibilityLabel(name))
+    }
+}
+
 /// Small pill shown when a screen is displaying its saved copy.
 struct OfflinePill: View {
     var text = "Offline · showing saved copy"

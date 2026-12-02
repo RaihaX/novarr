@@ -12,6 +12,7 @@ struct MangaReaderView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var model: MangaReaderModel
     @State private var chromeHidden = false
+    @State private var showChapters = false
     @AppStorage(ReaderKeys.keepScreenOn) private var keepScreenOn = true
 
     init(route: ReaderRoute) {
@@ -57,6 +58,12 @@ struct MangaReaderView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: model.latestOffer)
+        .sheet(isPresented: $showChapters) {
+            ChapterListSheet(
+                source: model.chapters, title: model.chapters.bookTitle ?? "", current: model.chapterId,
+                refresh: { await model.loadChapterList(app: app) },
+                onChoose: { id in Task { await model.jump(toChapter: id, app: app) } })
+        }
         .task { await model.load(app: app) }
         .task { await model.checkLatestPosition(app: app) }
         // Keep the screen awake while reading, as the text reader's setting says.
@@ -178,6 +185,40 @@ struct MangaReaderView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
+        // The chapter's title opens the chapter list too (when the book has one).
+        if model.chapters.offered, let label = model.pages?.chapter.label {
+            ToolbarItem(placement: .principal) {
+                Button {
+                    showChapters = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(label)
+                            .font(.ui(.headline))
+                            .lineLimit(1)
+                        Image(systemName: "chevron.down")
+                            .font(.ui(.caption2, .semibold))
+                            .foregroundStyle(Color(white: 0.6))
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color(white: 0.9))
+                .accessibilityLabel(label)
+                .accessibilityHint("Shows the chapter list")
+            }
+        }
+        // The page reader keeps its view controls up here (the bottom bar is
+        // the pages): Chapters sits beside the reading mode.
+        if model.chapters.offered {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showChapters = true
+                } label: {
+                    Label("Chapters", systemImage: "list.bullet")
+                }
+            }
+        }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 Picker("Reading mode", selection: Binding(get: { model.override }, set: { model.choose($0) })) {

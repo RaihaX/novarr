@@ -12,8 +12,8 @@ settings:
     SWIFT_STRICT_CONCURRENCY: complete
     DEVELOPMENT_TEAM: J42KMV9HZL   # Personal Team until the Atomic Insights developer account is approved (never VISNS STUDIO)
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "2.4"
-    CURRENT_PROJECT_VERSION: "6"
+    MARKETING_VERSION: "2.5"
+    CURRENT_PROJECT_VERSION: "7"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 
 targets:

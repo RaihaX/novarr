@@ -424,9 +424,14 @@ private struct NovelHeader: View {
     private var coverWidth: CGFloat { sizeClass == .regular ? 180 : 120 }
 }
 
+/// One chapter: the unread dot, its title, a second line (a note, "Not
+/// downloaded yet", its length), the part-read percentage and whether it is
+/// on this device. The reader's chapter list marks the chapter being read
+/// (`isCurrent`: emphasised, "Reading now", selected for VoiceOver).
 struct ChapterRow: View {
     let chapter: ChapterListItem
     let isOffline: Bool
+    var isCurrent = false
 
     var body: some View {
         HStack(spacing: 10) {
@@ -435,8 +440,8 @@ struct ChapterRow: View {
                 .frame(width: 7, height: 7)
             VStack(alignment: .leading, spacing: 2) {
                 Text(chapter.label)
-                    .font(.ui(.body))
-                    .foregroundStyle(chapter.read ? Color.secondary : Color.primary)
+                    .font(isCurrent ? .ui(.body, .semibold) : .ui(.body))
+                    .foregroundStyle(chapter.read && !isCurrent ? Color.secondary : Color.primary)
                     .lineLimit(2)
                 if let subtitle {
                     Text(subtitle)
@@ -460,10 +465,12 @@ struct ChapterRow: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityValue(chapter.read ? "Read" : "Unread")
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
     }
 
     private var subtitle: String? {
         var parts: [String] = []
+        if isCurrent { parts.append("Reading now") }
         if chapter.note { parts.append("Note") }
         if !chapter.downloaded { parts.append(chapter.reason ?? "Not downloaded yet") }
         if let words = chapter.wordCount, words > 0 { parts.append("\(words.formatted()) words") }

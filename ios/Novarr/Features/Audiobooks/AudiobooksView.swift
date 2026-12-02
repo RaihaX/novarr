@@ -244,6 +244,9 @@ struct AudiobookTile: View {
                 .font(.ui(.subheadline, .medium))
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
+            if let language = item.foreignLanguage {
+                LanguageBadge(name: language)
+            }
             if let series = item.seriesLabel {
                 Text(series)
                     .font(.ui(.caption2))
