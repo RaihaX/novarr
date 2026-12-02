@@ -171,6 +171,26 @@ class AudiobookForeignLanguageTest extends TestCase
         $this->assertSame($english->id, $request->fresh()->audiobook_id);
     }
 
+    public function test_a_books_audiobooks_name_the_foreign_one_and_listen_opens_the_librarys_language(): void
+    {
+        $book = $this->book('Starsight');
+        // The German one sorts first (listening order: title), as it must not decide.
+        $german = $this->audiobook('Starsight (Deutsch)', ['novel_id' => $book->id, 'language' => 'de', 'language_source' => 'name', 'duration_ms' => 100]);
+        $english = $this->audiobook('Starsight (unabridged)', ['novel_id' => $book->id, 'language' => 'en', 'duration_ms' => 200]);
+        AudiobookLibrary::forgetNovelMap();
+
+        $token = $this->tokenFor($this->owner());
+        $summary = collect($this->asToken($token)->getJson('/api/v1/novels?medium=book')->assertOk()->json('novels'))->firstWhere('id', $book->id);
+        $this->assertSame(['id' => $english->id, 'duration_ms' => 200], $summary['audiobook'], 'Listen opens the English one');
+        $this->assertSame([[$german->id, 'German'], [$english->id, null]], array_map(fn($a) => [$a['id'], $a['foreign_language']], $summary['audiobooks']));
+
+        // Only a German one: it is the book's audiobook all the same.
+        $english->delete();
+        AudiobookLibrary::forgetNovelMap();
+        $summary = collect($this->asToken($token)->getJson('/api/v1/novels?medium=book')->assertOk()->json('novels'))->firstWhere('id', $book->id);
+        $this->assertSame($german->id, $summary['audiobook']['id']);
+    }
+
     // --- The owner's choice ------------------------------------------------------------
 
     public function test_the_owner_sets_the_language_and_the_wants_follow(): void
@@ -221,11 +241,17 @@ class AudiobookForeignLanguageTest extends TestCase
         $this->assertStringContainsString('Found from its name', $page);
         $this->assertStringNotContainsString($badge, $this->get(route('audiobooks.show', $english->id))->getContent());
 
-        // The API: language, last.
+        // The API: language, then its name when it is not the library's (the apps' tag), last.
         $token = $this->tokenFor($this->owner());
         $detail = $this->asToken($token)->getJson("/api/v1/audiobooks/{$german->id}")->assertOk()->json('audiobook');
-        $this->assertSame('language', array_key_last($detail));
+        $this->assertSame(['language', 'foreign_language'], array_slice(array_keys($detail), -2));
         $this->assertSame('de', $detail['language']);
+        $this->assertSame('German', $detail['foreign_language']);
+        $english = $this->asToken($token)->getJson("/api/v1/audiobooks/{$english->id}")->assertOk()->json('audiobook');
+        $this->assertNull($english['foreign_language'], 'the library\'s language has no tag');
+        $list = collect($this->asToken($token)->getJson('/api/v1/audiobooks')->assertOk()->json('audiobooks'))->keyBy('id');
+        $this->assertSame('German', $list[$german->id]['foreign_language']);
+        $this->assertNull($list[$english['id']]['foreign_language']);
     }
 
     // --- The clean-up ------------------------------------------------------------------

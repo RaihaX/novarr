@@ -202,14 +202,34 @@ class ComicIssueFinder
             }
         }
         $rows = DownloadWanted::where('kind', DownloadGrab::KIND_COMIC)->whereNotNull('novel_id')->whereNull('novel_request_id')->get();
+        $pending = self::seriesWithPendingIssues($rows->pluck('novel_id')->map(fn($id) => (int) $id)->all());
         foreach ($rows as $row) {
-            $novel = Novel::find($row->novel_id);
-            $pending = $novel !== null && $novel->isComic()
-                && NovelChapter::where('novel_id', $novel->id)->where('status', 0)->where('blacklist', 0)->exists();
-            if (!$pending && self::busyGrab((int) $row->novel_id) === null) {
+            if (!in_array((int) $row->novel_id, $pending, true) && self::busyGrab((int) $row->novel_id) === null) {
                 $row->delete();
             }
         }
+    }
+
+    /**
+     * Of these series, the comic series (still in the library) with a
+     * pending issue left (not downloaded, not blacklisted): those whose
+     * missing issues are still wanted. Two queries, whatever the number.
+     *
+     * @param  int[]  $novelIds
+     * @return list<int>
+     */
+    public static function seriesWithPendingIssues(array $novelIds): array
+    {
+        if ($novelIds === []) {
+            return [];
+        }
+        $comics = Novel::whereIn('id', $novelIds)->where('medium', Novel::MEDIUM_COMIC)->pluck('id')->map(fn($id) => (int) $id)->all();
+        if ($comics === []) {
+            return [];
+        }
+
+        return NovelChapter::whereIn('novel_id', $comics)->where('status', 0)->where('blacklist', 0)
+            ->distinct()->pluck('novel_id')->map(fn($id) => (int) $id)->values()->all();
     }
 
     /**

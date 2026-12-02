@@ -176,3 +176,16 @@
 
     &:first-of-type { margin-top: 0; }
 }
+
+// A heading with an action beside it ("Failed this week" · Dismiss all).
+.dl-attention-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: $s-2;
+    margin: $s-6 0 $s-2;
+
+    .dl-attention-head { margin: 0; }
+    form { margin: 0; }
+}

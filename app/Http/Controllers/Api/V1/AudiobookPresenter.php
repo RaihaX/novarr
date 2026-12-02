@@ -6,14 +6,15 @@ use App\Audiobook;
 use App\AudiobookBookmark;
 use App\AudiobookChapter;
 use App\AudiobookPart;
+use App\Audiobooks\AudiobookLanguage;
 use App\Audiobooks\ListeningProgress;
 use App\Support\SignedUrls;
 
 /**
  * JSON shapes of the audiobooks API (the audiobooks contract, v1):
  *
- *   Summary  {id, novel_id, title, author, narrator, cover_url, duration_ms, progress}
- *   Detail   Summary + {description, year, size_bytes, parts, chapters, bookmarks, series, series_index, asin, language}
+ *   Summary  {id, novel_id, title, author, narrator, cover_url, duration_ms, progress, series, series_index, language, foreign_language}
+ *   Detail   Summary + {description, year, size_bytes, parts, chapters, bookmarks, series, series_index, asin, language, foreign_language}
  *   progress null | {position_ms, finished, updated_at}
  *
  * series / series_index are the effective BOOK series (Audiobook::
@@ -65,6 +66,7 @@ class AudiobookPresenter
             'series_index' => $series['series_index'],
             // ISO 639-1 ("de"), null when unknown (counts as the library's): App\Audiobooks\AudiobookLanguage.
             'language' => $audiobook->language ?: null,
+            'foreign_language' => static::foreignLanguage($audiobook),
         ];
     }
 
@@ -92,7 +94,7 @@ class AudiobookPresenter
         $series = $audiobook->effectiveSeries();
 
         // The detail keeps its shape: the summary's keys, then these (series last, with the asin).
-        return array_diff_key(static::summary($audiobook, $progress), ['series' => 1, 'series_index' => 1, 'language' => 1]) + [
+        return array_diff_key(static::summary($audiobook, $progress), ['series' => 1, 'series_index' => 1, 'language' => 1, 'foreign_language' => 1]) + [
             'description' => $audiobook->description ?: null,
             'year' => $audiobook->year !== null ? (int) $audiobook->year : null,
             'size_bytes' => (int) $audiobook->size_bytes,
@@ -104,6 +106,7 @@ class AudiobookPresenter
             'series_index' => $series['series_index'],
             'asin' => $audiobook->asin ?: null,
             'language' => $audiobook->language ?: null,
+            'foreign_language' => static::foreignLanguage($audiobook),
         ];
     }
 
@@ -115,5 +118,16 @@ class AudiobookPresenter
             'note' => $bookmark->note !== null && $bookmark->note !== '' ? (string) $bookmark->note : null,
             'created_at' => Presenter::timestamp($bookmark->created_at),
         ];
+    }
+
+    /**
+     * "German" for an audiobook in another language than the library's, null
+     * for one in its language or unknown: what the apps' language tag shows,
+     * so they need not know which language the library wants
+     * (App\Audiobooks\AudiobookLanguage, as the web's audiobooks._language).
+     */
+    public static function foreignLanguage(Audiobook $audiobook): ?string
+    {
+        return AudiobookLanguage::name(AudiobookLanguage::foreignCode($audiobook->language));
     }
 }

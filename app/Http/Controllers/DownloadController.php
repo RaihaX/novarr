@@ -14,6 +14,7 @@ use App\Downloads\Downloads;
 use App\Downloads\DownloadSearch;
 use App\Downloads\Grabber;
 use App\Downloads\SearchBudget;
+use App\Downloads\SettledFailures;
 use App\Downloads\WantedList;
 use App\Downloads\WantedSearcher;
 use App\Novel;
@@ -45,6 +46,8 @@ use Illuminate\Support\Facades\Gate;
  *                               soon): 409 not_out_yet (notOutYet()).
  *   GET  /downloads/grabs/{id}  JSON: a grab's status (the widget polls it)
  *   POST /downloads/grabs/{id}/fail    Mark failed & search again
+ *   POST /downloads/grabs/{id}/dismiss take a failure off "Failed this week"
+ *   POST /downloads/failed/dismiss     … all of them (SettledFailures)
  *   POST /downloads/grabs/{id}/import  take a finished download into a
  *                               chosen request (ebook) / book (audiobook)
  *   POST /downloads/poll        check the clients now
@@ -62,12 +65,15 @@ class DownloadController extends Controller
     /** The nav's "Needs you" count (layouts.app, 60 s): attentionTotal(). */
     public const NAV_ATTENTION_CACHE = 'downloads_nav_attention_count';
 
-    public function index(Request $request, WantedList $list)
+    public function index(Request $request, WantedList $list, SettledFailures $failures)
     {
         $tab = in_array($request->query('tab'), self::TABS, true) ? $request->query('tab') : 'attention';
         if (Downloads::enabled()) {
             $list->sync();
         }
+        // Failures whose book or audiobook has arrived another way leave
+        // "Failed this week" before it is shown (never throws).
+        $failures->settle();
         $attention = self::attention();
         // The page knows the count fresh: the nav badge on it says the same.
         \Illuminate\Support\Facades\Cache::put(self::NAV_ATTENTION_CACHE, self::attentionCount($attention), 60);
@@ -204,6 +210,31 @@ class DownloadController extends Controller
         $grab->fail('Marked failed by the owner.');
 
         return back()->with('success', "“{$grab->title}” is marked failed and blocklisted" . (WantedList::forGrab($grab)?->monitored ? '; searching again.' : '.'));
+    }
+
+    /**
+     * Dismiss: a failure off "Failed this week" (it stays in the History and
+     * its release stays blocklisted). A grab that is not failed, or was
+     * dismissed already, is left as it is.
+     */
+    public function dismiss(int $id, SettledFailures $failures): RedirectResponse
+    {
+        $dismissed = $failures->dismiss(DownloadGrab::findOrFail($id));
+
+        $back = redirect()->route('downloads.index', ['tab' => 'attention']);
+
+        return $dismissed ? $back->with('success', 'Dismissed.') : $back;
+    }
+
+    /** Dismiss all: every failure in "Failed this week", not only those shown. */
+    public function dismissFailed(SettledFailures $failures): RedirectResponse
+    {
+        $count = $failures->dismissAll();
+        $back = redirect()->route('downloads.index', ['tab' => 'attention']);
+
+        return $count > 0
+            ? $back->with('success', "Dismissed {$count} failed " . \Illuminate\Support\Str::plural('download', $count) . '.')
+            : $back;
     }
 
     /** Take a finished download into a chosen wanted request (ebook) or book (audiobook). */
@@ -495,8 +526,8 @@ class DownloadController extends Controller
                 ->orderBy('id')->limit(50)->get()
                 ->each(fn($r) => $r->setAttribute('from_download', in_array((int) $r->id, array_map('intval', $grabbedRequests), true))),
             'choice' => DownloadWanted::with(['request', 'novel'])->where('monitored', true)->where('needs_choice', true)->orderBy('id')->get(),
-            'failed' => DownloadGrab::with(['request', 'novel'])->where('status', DownloadGrab::STATUS_FAILED)
-                ->where('updated_at', '>=', now()->subDays(7))->orderByDesc('updated_at')->limit(30)->get(),
+            // Not those settled or dismissed (SettledFailures::open(), as attentionTotal()).
+            'failed' => SettledFailures::open()->with(['request', 'novel'])->orderByDesc('updated_at')->limit(30)->get(),
             'stuck' => DownloadGrab::with(['request', 'novel'])->where('status', DownloadGrab::STATUS_COMPLETED)
                 ->where('updated_at', '<', now()->subMinutes(30))->orderBy('id')->get(),
         ];
@@ -514,7 +545,7 @@ class DownloadController extends Controller
             'review' => [\App\NovelRequest::where('medium', \App\Novel::MEDIUM_BOOK)
                 ->where('status', \App\NovelRequest::STATUS_PENDING)->whereNotNull('upload_path'), 50],
             'choice' => [DownloadWanted::where('monitored', true)->where('needs_choice', true), null],
-            'failed' => [DownloadGrab::where('status', DownloadGrab::STATUS_FAILED)->where('updated_at', '>=', now()->subDays(7)), 30],
+            'failed' => [SettledFailures::open(), 30],
             'stuck' => [DownloadGrab::where('status', DownloadGrab::STATUS_COMPLETED)->where('updated_at', '<', now()->subMinutes(30)), null],
         ];
         $row = \Illuminate\Support\Facades\DB::query();

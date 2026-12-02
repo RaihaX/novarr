@@ -327,10 +327,12 @@ $oneServer(Schedule::command('books:series' . (\App\Books\CalibreWeb::enabled() 
 
 // What Hardcover knows of each book series (App\Books\SeriesCatalogue: the
 // series page's description, book count and reading order): nightly, a row
-// per series the books and audiobooks name, then up to 40 series never
+// per series the books and audiobooks name, then up to 200 series never
 // asked or asked over 30 days ago, oldest first (one a second at most:
-// Hardcover::throttle()). 05:10: after books:series has named the series.
-$oneServer(Schedule::command('books:series-info --limit=40')
+// Hardcover::throttle(), so a few minutes). 200 a night fills a library of
+// a thousand series within a week; once filled, the 30-day refresh needs
+// far fewer. 05:10: after books:series has named the series.
+$oneServer(Schedule::command('books:series-info --limit=200')
     ->dailyAt('05:10')
     ->name('books_series_info')
     ->withoutOverlapping(60)

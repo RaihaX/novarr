@@ -258,7 +258,7 @@ class BookSeriesPageTest extends TestCase
         $event = collect(app(Schedule::class)->events())->first(fn($e) => $e->description === 'books_series_info');
         $this->assertNotNull($event);
         $this->assertSame('10 5 * * *', $event->expression);
-        $this->assertStringContainsString("books:series-info --limit=40", $event->command);
+        $this->assertStringContainsString("books:series-info --limit=200", $event->command);
     }
 
     // --- The page ------------------------------------------------------------------
@@ -409,14 +409,26 @@ class BookSeriesPageTest extends TestCase
         $this->assertStringContainsString('0 of 3 finished', $table);
         $this->assertStringNotContainsString('>Starsight</a>', $table);
         $this->assertStringContainsString('>Elantris</a>', $table);
+        // Grouped, the table has no Series column: a series is a row.
+        $this->assertStringNotContainsString('col-series', $table);
+        $this->assertStringNotContainsString('lib-series-under', $table, 'Elantris has no series to name');
         // Sorted by name, the row goes by the series' name: after Elantris (in the table, after the narrow list).
         $tbody = substr($table, strpos($table, '<tbody>'));
         $this->assertLessThan(strpos($tbody, 'data-series="Skyward"'), strpos($tbody, '>Elantris</a>'));
 
-        // A search lists the books themselves.
+        // A search lists the books themselves, with the Series column.
         $search = $this->get(route('novels.index', ['medium' => 'book', 'view' => 'table', 'search' => 'Star']))->assertOk()->getContent();
         $this->assertStringNotContainsString('lib-series-row', $search);
         $this->assertStringContainsString('>Starsight</a>', $search);
+        $this->assertStringContainsString('<th class="col-series">Series</th>', $search);
+        $this->assertStringNotContainsString('lib-series-under', $search);
+
+        // The only book of its series here is a row of its own, its series under its title.
+        $this->book('Warbreaker', 'Warbreaker Saga', 1);
+        $table = $this->get(route('novels.index', ['medium' => 'book', 'view' => 'table', 'sort' => 'name']))->assertOk()->getContent();
+        $this->assertStringContainsString('>Warbreaker</a>', $table);
+        $this->assertStringContainsString('<span class="lib-series-under"><a href="' . e(route('series.show', ['name' => 'Warbreaker Saga'])) . '" class="lib-series-cell">Warbreaker Saga</a> <span class="mono-num">#1</span></span>', $table);
+        $this->assertStringNotContainsString('col-series', $table);
 
         // The old ?series= view still lists its books, with a link to the page.
         $view = $this->get(route('novels.index', ['medium' => 'book', 'view' => 'table', 'series' => 'Skyward']))->assertOk()->getContent();

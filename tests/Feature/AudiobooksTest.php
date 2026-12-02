@@ -36,11 +36,11 @@ class AudiobooksTest extends TestCase
     use RefreshDatabase;
     use UsesAccounts;
 
-    private const SUMMARY_KEYS = ['id', 'novel_id', 'title', 'author', 'narrator', 'cover_url', 'duration_ms', 'progress', 'series', 'series_index', 'language'];
+    private const SUMMARY_KEYS = ['id', 'novel_id', 'title', 'author', 'narrator', 'cover_url', 'duration_ms', 'progress', 'series', 'series_index', 'language', 'foreign_language'];
 
     private const DETAIL_KEYS = [
         'id', 'novel_id', 'title', 'author', 'narrator', 'cover_url', 'duration_ms', 'progress',
-        'description', 'year', 'size_bytes', 'parts', 'chapters', 'bookmarks', 'series', 'series_index', 'asin', 'language',
+        'description', 'year', 'size_bytes', 'parts', 'chapters', 'bookmarks', 'series', 'series_index', 'asin', 'language', 'foreign_language',
     ];
 
     private const PART_KEYS = ['index', 'url', 'mime', 'duration_ms', 'start_ms', 'size_bytes'];
@@ -785,7 +785,7 @@ class AudiobooksTest extends TestCase
         // Right before `favourite`; `audiobooks` (all of them) is the summary's last key.
         $this->assertSame(['audiobook', 'favourite', 'audiobooks'], array_slice(array_keys($novels[$book->id]), -3));
         $this->assertSame(['id' => $audiobook->id, 'duration_ms' => 600000], $novels[$book->id]['audiobook']);
-        $this->assertSame([['id' => $audiobook->id, 'duration_ms' => 600000, 'title' => 'The Final Empire', 'series_index' => null]], $novels[$book->id]['audiobooks']);
+        $this->assertSame([['id' => $audiobook->id, 'duration_ms' => 600000, 'title' => 'The Final Empire', 'series_index' => null, 'foreign_language' => null]], $novels[$book->id]['audiobooks']);
         $this->assertNull($novels[$plain->id]['audiobook']);
         $this->assertSame([], $novels[$plain->id]['audiobooks']);
 

@@ -391,6 +391,8 @@ class NovelController extends Controller
             'novels' => $grouped
                 ? static::paginateLibrary(static::seriesCards($orderedIds, $candidates, $sort), $aggregates, $perPage)
                 : static::paginateLibrary($orderedIds, $aggregates, $perPage),
+            // The Books table is grouped by series (no Series column then: a series is a row).
+            'groupedBySeries' => $grouped,
             'activeSeries' => $activeSeries,
             'activeSeriesCount' => $activeSeries !== null ? $candidates->count() : 0,
             'view' => $view,

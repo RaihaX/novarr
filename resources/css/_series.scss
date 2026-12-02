@@ -49,6 +49,18 @@
     color: $text-muted;
 }
 
+// Grouped by series there is no Series column: a lone book's series sits
+// under its title, quietly.
+.table-novels .lib-series-under {
+    display: block;
+    margin-top: 2px;
+    font-size: $fs-caption;
+    color: $text-muted;
+
+    a { color: inherit; }
+    a:hover { color: $link-hover; }
+}
+
 // ---- Book page: "Book 2 of The Iron Sky Trilogy" · Previous / Next ---------
 .nv-series {
     display: flex;
@@ -287,6 +299,9 @@
     }
 
     .series-work-state { color: $text-muted; }
+
+    // The language tag of a copy in another language (audiobooks._language): centred in the chip.
+    .ab-lang { align-self: center; }
 }
 
 .series-request { margin-top: $s-1; }

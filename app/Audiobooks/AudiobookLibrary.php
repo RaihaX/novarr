@@ -33,7 +33,7 @@ final class AudiobookLibrary
     public const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
 
     /** The cache key of novelMap() and novelParts() (built together); dropped by every App\Audiobook change. */
-    private const NOVEL_MAP_KEY = 'audiobooks.novel_map.v2';
+    private const NOVEL_MAP_KEY = 'audiobooks.novel_map.v3';
 
     public static function root(): string
     {
@@ -90,7 +90,7 @@ final class AudiobookLibrary
     /**
      * Both maps from one statement, cached forever (forgetNovelMap() drops them).
      *
-     * @return array{first: array<int, array{id: int, duration_ms: int}>, parts: array<int, list<array{id: int, title: string, duration_ms: int, series_index: ?float}>>}
+     * @return array{first: array<int, array{id: int, duration_ms: int}>, parts: array<int, list<array{id: int, title: string, duration_ms: int, series_index: ?float, foreign_language: ?string}>>}
      */
     private static function maps(): array
     {
@@ -98,15 +98,30 @@ final class AudiobookLibrary
             $first = [];
             $parts = [];
             $rows = Audiobook::query()->whereNotNull('novel_id')->listeningOrder()
-                ->get(['id', 'novel_id', 'title', 'duration_ms', 'series_index']);
+                ->get(['id', 'novel_id', 'title', 'duration_ms', 'series_index', 'language']);
+            // Books whose "first" so far is in another language than the library's.
+            $foreignFirst = [];
             foreach ($rows as $row) {
                 $novelId = (int) $row->novel_id;
-                $first[$novelId] ??= ['id' => (int) $row->id, 'duration_ms' => (int) $row->duration_ms];
+                // "German" for one not in the library's language (the apps' tag), else null.
+                $foreign = AudiobookLanguage::name(AudiobookLanguage::foreignCode($row->language));
+                // The book's Listen button opens its first audiobook: one in the
+                // library's language when it has one, not a German copy that
+                // happens to sort first.
+                if (!isset($first[$novelId]) || (isset($foreignFirst[$novelId]) && $foreign === null)) {
+                    $first[$novelId] = ['id' => (int) $row->id, 'duration_ms' => (int) $row->duration_ms];
+                    if ($foreign !== null) {
+                        $foreignFirst[$novelId] = true;
+                    } else {
+                        unset($foreignFirst[$novelId]);
+                    }
+                }
                 $parts[$novelId][] = [
                     'id' => (int) $row->id,
                     'title' => (string) $row->title,
                     'duration_ms' => (int) $row->duration_ms,
                     'series_index' => $row->series_index !== null ? (float) $row->series_index : null,
+                    'foreign_language' => $foreign,
                 ];
             }
 
