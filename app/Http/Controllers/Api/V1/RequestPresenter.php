@@ -62,36 +62,12 @@ class RequestPresenter
         }
         $library = $discover->libraryIndex();
 
-        $open = NovelRequest::whereIn('normalized_title', array_values(array_unique(array_column($groups, 'normalized_title'))))
-            ->whereIn('status', NovelRequest::OPEN_STATUSES)
-            ->get(['id', 'user_id', 'medium', 'normalized_title', 'status', 'available_at']);
-        // by_me: the viewer asked for it, or joined it ("Me too").
-        $followed = $open->isEmpty() ? [] : NovelRequestFollower::whereIn('novel_request_id', $open->pluck('id'))
-            ->where('user_id', (int) $viewer->id)->pluck('novel_request_id')->map(fn($id) => (int) $id)->flip()->all();
-        $requested = [];
-        $myRequest = [];
-        foreach ($open as $request) {
-            $key = $request->medium . '|' . $request->normalized_title;
-            $mine = (int) $request->user_id === (int) $viewer->id || isset($followed[(int) $request->id]);
-            if (!isset($requested[$key]) || ($mine && !$requested[$key]['by_me'])) {
-                $requested[$key] = ['status' => $request->displayStatus(), 'by_me' => $mine];
-            }
-            if ($mine && !isset($myRequest[$key])) {
-                $myRequest[$key] = (int) $request->id;
-            }
-        }
+        [$requested, $myRequest] = static::openRequests(array_column($groups, 'normalized_title'), $viewer);
         $chosen = RequestCategories::forReader((int) $viewer->id, array_values($myRequest));
         $hasBooks = in_array(\App\Novel::MEDIUM_BOOK, array_column($groups, 'medium'), true);
-        $audiobooks = $hasBooks ? Requests::audiobookIndex() : [];
-        $bookAudiobooks = $hasBooks ? AudiobookLibrary::novelMap() : [];
-        $audiobookAuthors = [];
-        foreach ($audiobooks as $entries) {
-            foreach ($entries as $entry) {
-                $audiobookAuthors[$entry['id']] = $entry['author'];
-            }
-        }
+        $audiobooks = $hasBooks ? static::audiobookLibrary() : null;
 
-        $shown = array_map(function (array $group) use ($library, $discover, $requested, $myRequest, $chosen, $audiobooks, $bookAudiobooks, $audiobookAuthors) {
+        $shown = array_map(function (array $group) use ($library, $discover, $requested, $myRequest, $chosen, $audiobooks) {
             $novelId = null;
             foreach ($group['hits'] as $hit) {
                 $novelId = $discover->match(['name' => $hit['title'], 'url' => $hit['url'], 'author' => $group['author'] ?? null], $library, $group['medium']);
@@ -128,11 +104,7 @@ class RequestPresenter
             $result['requested_categories'] = $requestId !== null ? ($chosen[$requestId] ?? []) : [];
             if ($group['medium'] === \App\Novel::MEDIUM_BOOK) {
                 $author = isset($group['author']) ? (string) $group['author'] : null;
-                $audiobookId = Requests::audiobookFor($audiobooks, (string) $group['normalized_title'], $author);
-                if ($audiobookId === null && $novelId !== null && ($bookAudiobook = $bookAudiobooks[(int) $novelId]['id'] ?? null) !== null) {
-                    // The matched book's audiobook: its author from the index (every audiobook is in it).
-                    $audiobookId = \App\Books\AuthorNames::compatible($author, $audiobookAuthors[(int) $bookAudiobook] ?? null) ? (int) $bookAudiobook : null;
-                }
+                $audiobookId = static::audiobookOf($audiobooks, (string) $group['normalized_title'], $author, $novelId);
                 $result['audiobook'] = [
                     'in_library' => $audiobookId !== null,
                     'audiobook_id' => $audiobookId !== null ? (int) $audiobookId : null,
@@ -154,6 +126,131 @@ class RequestPresenter
         unset($result);
 
         return $shown;
+    }
+
+    /**
+     * The open requests (pending, or approved and not yet available) for
+     * these normalised titles, as the result flags read them: `requested`
+     * by "medium|normalized title" => {status, by_me} (by_me: the viewer
+     * asked for it, or joined it, "Me too"; the viewer's own wins over
+     * someone else's), and the viewer's own request id by the same key.
+     * Two queries (none for the followers when nothing is open).
+     *
+     * @param  list<string>  $normalizedTitles
+     * @return array{0: array<string, array{status: string, by_me: bool}>, 1: array<string, int>}
+     */
+    public static function openRequests(array $normalizedTitles, User $viewer): array
+    {
+        $open = NovelRequest::whereIn('normalized_title', array_values(array_unique($normalizedTitles)))
+            ->whereIn('status', NovelRequest::OPEN_STATUSES)
+            ->get(['id', 'user_id', 'medium', 'normalized_title', 'status', 'available_at']);
+        $followed = $open->isEmpty() ? [] : NovelRequestFollower::whereIn('novel_request_id', $open->pluck('id'))
+            ->where('user_id', (int) $viewer->id)->pluck('novel_request_id')->map(fn($id) => (int) $id)->flip()->all();
+        $requested = [];
+        $myRequest = [];
+        foreach ($open as $request) {
+            $key = $request->medium . '|' . $request->normalized_title;
+            $mine = (int) $request->user_id === (int) $viewer->id || isset($followed[(int) $request->id]);
+            if (!isset($requested[$key]) || ($mine && !$requested[$key]['by_me'])) {
+                $requested[$key] = ['status' => $request->displayStatus(), 'by_me' => $mine];
+            }
+            if ($mine && !isset($myRequest[$key])) {
+                $myRequest[$key] = (int) $request->id;
+            }
+        }
+
+        return [$requested, $myRequest];
+    }
+
+    /**
+     * What audiobookOf() reads, once per page: the library's audiobooks by
+     * title (Requests::audiobookIndex()), each one's author, and the books'
+     * audiobooks (AudiobookLibrary::novelMap(), cached).
+     *
+     * @return array{index: array, authors: array<int, ?string>, books: array}
+     */
+    public static function audiobookLibrary(): array
+    {
+        $index = Requests::audiobookIndex();
+        $authors = [];
+        foreach ($index as $entries) {
+            foreach ($entries as $entry) {
+                $authors[$entry['id']] = $entry['author'];
+            }
+        }
+
+        return ['index' => $index, 'authors' => $authors, 'books' => AudiobookLibrary::novelMap()];
+    }
+
+    /**
+     * The library's audiobook of a work, by Requests::audiobookInLibrary()'s
+     * rule: one of the same normalised title whose author does not
+     * contradict $author (Requests::audiobookFor()), else the audiobook of
+     * the library book the work matched ($novelId), when its author does
+     * not contradict either. Null when the library has none.
+     *
+     * @param  array{index: array, authors: array<int, ?string>, books: array}  $library  audiobookLibrary()
+     */
+    public static function audiobookOf(array $library, string $normalizedTitle, ?string $author, ?int $novelId): ?int
+    {
+        $audiobookId = Requests::audiobookFor($library['index'], $normalizedTitle, $author);
+        if ($audiobookId === null && $novelId !== null && ($bookAudiobook = $library['books'][(int) $novelId]['id'] ?? null) !== null) {
+            // The matched book's audiobook: its author from the index (every audiobook is in it).
+            $audiobookId = \App\Books\AuthorNames::compatible($author, $library['authors'][(int) $bookAudiobook] ?? null) ? (int) $bookAudiobook : null;
+        }
+
+        return $audiobookId;
+    }
+
+    /**
+     * Discover's Audiobooks kind: Audible products (App\Audiobooks\
+     * AudibleCatalogue::item()) with the flags a book result's `audiobook`
+     * has on the Requests page, by the same rules (audiobookOf(),
+     * openRequests()): in_library and audiobook_id (with its page,
+     * audiobook_url), requested ({status, by_me} of the open audiobook
+     * request of the title), and book_id (the library's book of the title,
+     * as Discover matches a book: the request is tied to it). The cover
+     * goes through the request covers' route when it must
+     * (RequestCoverController::url()). Three statements for a page.
+     *
+     * @param  list<array>  $items
+     * @return list<array>
+     */
+    public static function catalogueAudiobooks(array $items, User $viewer, Discover $discover): array
+    {
+        if ($items === []) {
+            return [];
+        }
+        $titles = array_map(fn(array $item) => Discover::normalizeName((string) $item['title']), $items);
+        [$requested] = static::openRequests($titles, $viewer);
+        $books = $discover->libraryIndex();
+        $audiobooks = static::audiobookLibrary();
+
+        return array_map(function (array $item, string $title) use ($requested, $books, $audiobooks, $discover) {
+            $novelId = $discover->match(['name' => $item['title'], 'url' => $item['url'], 'author' => $item['author']], $books, \App\Novel::MEDIUM_BOOK);
+            $audiobookId = static::audiobookOf($audiobooks, $title, $item['author'], $novelId !== null ? (int) $novelId : null);
+
+            return [
+                'asin' => $item['asin'],
+                'title' => $item['title'],
+                'subtitle' => $item['subtitle'],
+                'author' => $item['author'],
+                'narrators' => $item['narrators'],
+                'runtime_min' => $item['runtime_min'],
+                'year' => $item['year'],
+                'release_date' => $item['release_date'],
+                'series' => $item['series'],
+                'series_index' => $item['series_index'],
+                'cover_url' => RequestCoverController::url($item['cover_url']),
+                'description' => $item['description'],
+                'url' => $item['url'],
+                'in_library' => $audiobookId !== null,
+                'audiobook_id' => $audiobookId,
+                'audiobook_url' => $audiobookId !== null ? route('audiobooks.show', $audiobookId) : null,
+                'book_id' => $novelId !== null ? (int) $novelId : null,
+                'requested' => $requested[NovelRequest::MEDIUM_AUDIOBOOK . '|' . $title] ?? null,
+            ];
+        }, $items, $titles);
     }
 
     /** Requesters' {id, name} for a page of requests, one query. */

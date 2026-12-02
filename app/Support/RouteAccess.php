@@ -241,7 +241,7 @@ final class RouteAccess
         'health.sources',
         'health.storage',
         'logs.index', 'logs.tail', 'logs.clear', 'logs.download', 'logs.destroy', 'logs.show',
-        'novels.create', 'novels.discover', 'novels.discover.browse', 'novels.store', 'novels.edit', 'novels.update',
+        'novels.create', 'novels.discover', 'novels.discover.browse', 'novels.discover.audiobooks', 'novels.discover.audiobooks.store', 'novels.store', 'novels.edit', 'novels.update',
         'novels.destroy', 'novels.toggle_pause', 'novels.toggle_frequent', 'novels.toggle_complete',
         'novels.attention_snooze', 'novels.sync_tags', 'tags.store', 'novels.remove_duplicates', 'novels.undo_conversion',
         'novels.metadata_candidates', 'novels.metadata_choose', 'novels.snapshots', 'novels.reading_mode',

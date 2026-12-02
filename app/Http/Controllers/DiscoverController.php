@@ -2,66 +2,86 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Helpers\DiscoverKind;
 use App\Http\Helpers\LibraryMedium;
+use App\Novel;
 use App\Services\Discover;
+use App\Services\Requests\RequestSearch;
 use App\Sources\EmpireNovelSource;
 use App\Sources\PagedDiscover;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 
 /**
- * Sonarr-style "Add Novel" discovery: search and browse the registered
- * sources that list themselves for Discover (Source::discoverLists(); by
- * default NovelPing — source key "novelarrow" — empirenovel and novelfull),
- * then add a result via the existing novel:create background command.
+ * Discover (the owner's): four kinds (index()). Its Web Novels and Manga
+ * are the Sonarr-style "Add Novel" discovery: search and browse the
+ * registered sources that list themselves for Discover
+ * (Source::discoverLists(); by default NovelPing — source key "novelarrow"
+ * — empirenovel and novelfull), then add a result via the existing
+ * novel:create background command (browse()).
  */
 class DiscoverController extends Controller
 {
 
     /**
-     * "Add novel" / "Add manga": the sources of one library's medium
-     * (?medium=, else the remembered one — LibraryMedium).
+     * Discover: one page, four kinds (App\Http\Helpers\DiscoverKind: Web
+     * Novels, Books, Audiobooks, Comics; ?kind=, or a library's ?medium=).
+     * Web Novels and Comics' Manga browse that medium's sources as before;
+     * Books and Comics' Comics are the Requests page's Find panel with the
+     * medium fixed (requests/_find, resources/js/requests-find.js);
+     * Audiobooks browses Audible (DiscoverAudiobooksController,
+     * resources/js/discover-audiobooks.js).
      */
     public function index(Request $request)
     {
-        $medium = LibraryMedium::resolve($request);
-        // Books have no source to browse: they arrive as uploads. Asked for
-        // by name, that is where Discover sends you; remembered from the
-        // Books library, Discover opens on novels.
-        if ($medium === \App\Novel::MEDIUM_BOOK) {
-            if ($request->query('medium') === \App\Novel::MEDIUM_BOOK) {
-                return redirect()->route('books.upload');
-            }
-            $medium = \App\Novel::MEDIUM_NOVEL;
-            LibraryMedium::share($medium);
-        }
-        // Comics have no source to browse either: they arrive through the
-        // comics inbox; readers ask for them on the Requests page.
-        if ($medium === \App\Novel::MEDIUM_COMIC) {
-            if ($request->query('medium') === \App\Novel::MEDIUM_COMIC) {
-                return redirect()->route('requests.index', ['medium' => 'comic']);
-            }
-            $medium = \App\Novel::MEDIUM_NOVEL;
-            LibraryMedium::share($medium);
-        }
-        $sources = $this->sourceOptions($medium);
+        ['kind' => $kind, 'medium' => $medium] = DiscoverKind::resolve($request);
 
-        // Nothing left to pick because every source of the medium is hidden
-        // (Settings → Sources when adding), as opposed to none set up.
-        $allHidden = false;
-        if ($sources === []) {
-            $discover = app(Discover::class);
-            $hidden = $discover->hiddenKeys();
-            $allHidden = $hidden !== []
-                && array_intersect_key(Discover::ofMedium($discover->allSources(), $medium), array_flip($hidden)) !== [];
-        }
-
-        return view('novels.discover', [
+        $data = [
+            'kind' => $kind,
             'medium' => $medium,
-            'sources' => $sources,
-            'allHidden' => $allHidden,
-            'sourceHosts' => array_map(fn($option) => $option['host'], $sources),
-            'sourceLists' => array_map(fn($option) => $option['lists'], $sources),
-        ]);
+            'kinds' => DiscoverKind::offered(),
+            'comicCatalogues' => DiscoverKind::comicCataloguesOffered(),
+            'sources' => [],
+            'allHidden' => false,
+            'sourceHosts' => [],
+            'sourceLists' => [],
+            'sourceCounts' => [],
+        ];
+
+        if (in_array($medium, [Novel::MEDIUM_NOVEL, Novel::MEDIUM_MANGA], true)) {
+            $sources = $this->sourceOptions($medium);
+
+            // Nothing left to pick because every source of the medium is hidden
+            // (Settings → Sources when adding), as opposed to none set up.
+            $allHidden = false;
+            if ($sources === []) {
+                $discover = app(Discover::class);
+                $hidden = $discover->hiddenKeys();
+                $allHidden = $hidden !== []
+                    && array_intersect_key(Discover::ofMedium($discover->allSources(), $medium), array_flip($hidden)) !== [];
+            }
+            $data['sources'] = $sources;
+            $data['allHidden'] = $allHidden;
+            $data['sourceHosts'] = array_map(fn($option) => $option['host'], $sources);
+            $data['sourceLists'] = array_map(fn($option) => $option['lists'], $sources);
+        } elseif (in_array($medium, [Novel::MEDIUM_BOOK, Novel::MEDIUM_COMIC], true)) {
+            // How many catalogues a search asks, for "Searching N sources…" (as the Requests page).
+            $data['sourceCounts'] = [$medium => $this->catalogueCount($medium)];
+        }
+
+        return view('novels.discover', $data);
+    }
+
+    /** The catalogues a request search of $medium asks; null when they cannot be counted (only a label). */
+    private function catalogueCount(string $medium): ?int
+    {
+        try {
+            return count(app(RequestSearch::class)->sources(app(Discover::class), $medium));
+        } catch (\Throwable $e) {
+            Log::warning("Discover: counting {$medium} catalogues failed: " . $e->getMessage());
+
+            return null;
+        }
     }
 
     /**

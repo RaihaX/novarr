@@ -275,22 +275,23 @@ class SeparateLibrariesTest extends TestCase
         $manga = $this->get(route('novels.discover', ['medium' => 'manga']))->assertOk()->getContent();
         $this->assertStringContainsString('<option value="mangadex">', $manga);
         $this->assertStringNotContainsString('<option value="novelarrow">', $manga);
-        $this->assertStringContainsString('<title>Add manga · ', $manga);
-        $this->assertStringContainsString('<h1 class="page-title mb-0">Add manga</h1>', $manga);
+        // Manga is under Discover's Comics kind (DiscoverKind).
+        $this->assertStringContainsString('<title>Discover comics · ', $manga);
+        $this->assertStringContainsString('<h1 class="page-title mb-0">Discover comics</h1>', $manga);
         $this->assertStringContainsString('href="' . e(route('novels.create', ['medium' => 'manga'])) . '" class="btn btn-secondary">Manual add</a>', $manga);
         $this->assertStringContainsString('<a href="' . e(route('novels.index', ['medium' => 'manga'])) . '" class="back-link">', $manga);
         $this->assertStringContainsString('const MEDIUM = "manga";', $manga);
         $this->assertSame('manga', session(LibraryMedium::SESSION_KEY));
 
         // Plain /novels/discover: the remembered library.
-        $this->get(route('novels.discover'))->assertOk()->assertSee('<option value="mangadex">', false)->assertSee('Add manga');
+        $this->get(route('novels.discover'))->assertOk()->assertSee('<option value="mangadex">', false)->assertSee('Discover comics');
         // ... which the Library follows too.
         $this->get(route('novels.index'))->assertOk()->assertSee('<h1 class="page-title mb-0">Manga</h1>', false);
 
         $novel = $this->get(route('novels.discover', ['medium' => 'novel']))->assertOk()->getContent();
         $this->assertStringContainsString('<option value="novelarrow">', $novel);
         $this->assertStringNotContainsString('<option value="mangadex">', $novel);
-        $this->assertStringContainsString('<h1 class="page-title mb-0">Add web novel</h1>', $novel);
+        $this->assertStringContainsString('<h1 class="page-title mb-0">Discover web novels</h1>', $novel);
     }
 
     public function testBrowseWithAMediumOnlyAcceptsThatMediumsSources(): void
