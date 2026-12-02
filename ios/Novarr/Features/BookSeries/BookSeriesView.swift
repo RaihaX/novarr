@@ -157,6 +157,10 @@ private struct BookSeriesEntryRow: View {
                         .font(.ui(.caption))
                         .foregroundStyle(.secondary)
                 }
+                // An audiobook on its own (no Listen button to carry it) shows its language here.
+                if let language = rowLanguage {
+                    LanguageBadge(name: language)
+                }
             }
             Spacer(minLength: 0)
             if entry.inLibrary, entry.novel != nil || entry.audiobooks.first?.novelId != nil {
@@ -181,7 +185,18 @@ private struct BookSeriesEntryRow: View {
             entry.shownAuthor(seriesAuthor: seriesAuthor).map { "by \($0)" },
             entry.year.map(String.init),
             entry.inLibrary ? nil : "not in your library",
+            rowLanguage.map(ForeignLanguage.accessibilityLabel),
         ].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    /// The row itself opens the only audiobook: no Listen buttons under it.
+    private var rowListens: Bool {
+        entry.novel == nil && entry.audiobooks.first?.novelId == nil && entry.audiobooks.count == 1
+    }
+
+    /// The language of the audiobook the row opens, when it isn't the library's.
+    private var rowLanguage: String? {
+        rowListens ? entry.audiobooks.first?.foreignLanguage : nil
     }
 
     /// A Listen button per audiobook ("Listen · 6 h", or each part's name
@@ -190,7 +205,6 @@ private struct BookSeriesEntryRow: View {
     private var listenButtons: some View {
         let audiobooks = entry.audiobooks
         // An audiobook on its own already opens from the row.
-        let rowListens = entry.novel == nil && audiobooks.first?.novelId == nil && audiobooks.count == 1
         if app.serverMeta?.audiobooks != false, !audiobooks.isEmpty, !rowListens {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { listenLinks(audiobooks) }
@@ -205,21 +219,26 @@ private struct BookSeriesEntryRow: View {
         ForEach(Array(audiobooks.enumerated()), id: \.element.id) { offset, audiobook in
             let several = audiobooks.count > 1
             NavigationLink(value: PlayerRoute(id: audiobook.id)) {
-                Label(several
-                      ? AudiobookRef.partLabel(title: audiobook.title, durationMs: audiobook.durationMs, position: offset + 1)
-                      : (audiobook.durationMs > 0 ? "Listen · \(ListeningSync.length(audiobook.durationMs))" : "Listen"),
-                      systemImage: "headphones")
-                    .font(.ui(.subheadline, .semibold))
-                    .lineLimit(1)
-                    .frame(minHeight: 36)
+                HStack(spacing: 8) {
+                    Label(several
+                          ? AudiobookRef.partLabel(title: audiobook.title, durationMs: audiobook.durationMs, position: offset + 1)
+                          : (audiobook.durationMs > 0 ? "Listen · \(ListeningSync.length(audiobook.durationMs))" : "Listen"),
+                          systemImage: "headphones")
+                        .lineLimit(1)
+                    if let language = audiobook.foreignLanguage { LanguageBadge(name: language) }
+                }
+                .font(.ui(.subheadline, .semibold))
+                .frame(minHeight: 36)
             }
             .buttonStyle(.bordered)
-            .accessibilityLabel(several
-                                ? AudiobookRef.partAccessibilityLabel(title: audiobook.title,
-                                                                      durationMs: audiobook.durationMs,
-                                                                      position: offset + 1)
-                                : AudiobookRef.partAccessibilityLabel(title: "the audiobook",
-                                                                      durationMs: audiobook.durationMs, position: 1))
+            .accessibilityLabel([
+                several
+                    ? AudiobookRef.partAccessibilityLabel(title: audiobook.title, durationMs: audiobook.durationMs,
+                                                          position: offset + 1)
+                    : AudiobookRef.partAccessibilityLabel(title: "the audiobook", durationMs: audiobook.durationMs,
+                                                          position: 1),
+                audiobook.foreignLanguage.map(ForeignLanguage.accessibilityLabel),
+            ].compactMap { $0 }.joined(separator: ", "))
         }
     }
 }

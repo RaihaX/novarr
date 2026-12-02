@@ -280,7 +280,8 @@ struct HomeView: View {
                 ForEach(audiobooks) { book in
                     NavigationLink(value: PlayerRoute(id: book.id)) {
                         ResultRow(cover: book.coverUrl, title: book.title,
-                                  subtitle: [book.authorOrNil, listeningCaption(book)].compactMap { $0 }.joined(separator: " · "))
+                                  subtitle: [book.authorOrNil, listeningCaption(book)].compactMap { $0 }.joined(separator: " · "),
+                                  language: book.foreignLanguage)
                     }
                     .buttonStyle(.plain)
                     .contextMenu { AudiobookMarkButtons(audiobookId: book.id, progress: book.progress) }
@@ -555,6 +556,9 @@ private struct InProgressShelf: View {
                                         }
                                     }
                                 Text(item.title).font(.ui(.footnote, .medium)).lineLimit(2)
+                                if case .listening(let book) = item, let language = book.foreignLanguage {
+                                    LanguageBadge(name: language)
+                                }
                                 Text(detail(item)).font(.ui(.caption2)).foregroundStyle(.secondary).lineLimit(1)
                             }
                             .frame(width: wide ? 120 : 96)
@@ -753,6 +757,8 @@ private struct ResultRow: View {
     let cover: URL?
     let title: String
     let subtitle: String
+    /// An audiobook's language when it isn't the library's.
+    var language: String? = nil
 
     var body: some View {
         HStack(spacing: 14) {
@@ -762,6 +768,7 @@ private struct ResultRow: View {
                 if !subtitle.isEmpty {
                     Text(subtitle).font(.ui(.footnote)).foregroundStyle(.secondary).lineLimit(1)
                 }
+                if let language { LanguageBadge(name: language) }
             }
             Spacer(minLength: 0)
         }

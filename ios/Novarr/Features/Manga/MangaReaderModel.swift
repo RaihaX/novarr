@@ -25,6 +25,8 @@ final class MangaReaderModel {
     private(set) var latestOffer: ReaderModel.LatestOffer?
     /// Asks the view to show a page (restore, "Go to latest", a mode change).
     private(set) var scrollRequest: ReaderModel.ScrollRequest?
+    /// The book's chapters (the Chapters sheet), as the text reader keeps them.
+    let chapters: ReaderChapterList
 
     /// The progress-write rules (throttling, the read mark once).
     @ObservationIgnored private var tracker = ProgressTracker()
@@ -42,6 +44,7 @@ final class MangaReaderModel {
         novelId = route.novelId
         chapterId = route.chapterId
         offersLatest = route.offerLatest
+        chapters = ReaderChapterList(novelId: route.novelId)
     }
 
     var pageCount: Int { pages?.pages.count ?? 0 }
@@ -118,6 +121,9 @@ final class MangaReaderModel {
         } else {
             localFiles = [:]
         }
+        // The saved list decides whether a chapter without links offers the list.
+        await chapters.loadCached(app: app)
+        guard id == chapterId else { return }
         let forced = forcedProgress.flatMap { $0.chapterId == id ? $0.progress : nil }
         forcedProgress = nil
         if let forced {
@@ -132,6 +138,7 @@ final class MangaReaderModel {
             restore = MangaProgress.page(progress: progress, count: chapter.pages.count)
         }
         pages = chapter
+        chapters.opened(prev: chapter.prev, next: chapter.next)
         currentPage = restore ?? 0
         tracker.reset(read: chapter.chapter.read, progress: chapter.chapter.progress)
         scrollRequest = ReaderModel.ScrollRequest(index: currentPage)
@@ -156,6 +163,19 @@ final class MangaReaderModel {
         chapterId = ref.id
         pages = nil
         await load(app: app)
+    }
+
+    /// A chapter chosen in the chapter list: opened as Next/Previous do, but
+    /// the chapter being left is never marked read (`finishing: false`).
+    func jump(toChapter id: Int, app: AppModel) async {
+        guard id != chapterId else { return }
+        await go(to: ChapterRef(id: id, label: ""), finishing: false, app: app)
+    }
+
+    /// The Chapters sheet opened: refresh the list (once per reader), and
+    /// the saved list at once so the button shows for a book with several.
+    func loadChapterList(app: AppModel) async {
+        await chapters.refresh(app: app)
     }
 
     // MARK: Progress
@@ -207,6 +227,7 @@ final class MangaReaderModel {
         current.chapter.read = true
         current.chapter.progress = 100
         pages = current
+        chapters.markedRead(chapterId)
         let id = chapterId, novelId = self.novelId
         Task {
             await app.store?.updateChapterState(id: id, novelId: novelId, progress: 100, read: true)

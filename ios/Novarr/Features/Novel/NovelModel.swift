@@ -46,15 +46,9 @@ final class NovelModel {
         ResumeRule.hasStarted(chapters: chapters, serverReadCount: summary?.chaptersRead ?? 0, pending: unsentWrites)
     }
 
+    /// The chapters the search matches (the reader's chapter list searches the same way).
     var visibleChapters: [ChapterListItem] {
-        let query = chapterSearch.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return chapters }
-        // A bare number matches the chapter number exactly as well as the label text.
-        let number = Double(query)
-        return chapters.filter { chapter in
-            if let number, chapter.chapter == number { return true }
-            return chapter.label.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
-        }
+        ChapterList.matching(chapters, query: chapterSearch)
     }
 
     var firstUnread: ChapterListItem? {

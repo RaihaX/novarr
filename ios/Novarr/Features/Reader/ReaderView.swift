@@ -10,6 +10,7 @@ struct ReaderView: View {
     @State private var mangaRoute: ReaderRoute?
     @State private var chromeHidden = false
     @State private var showSettings = false
+    @State private var showChapters = false
     @State private var highlightRequest: HighlightRequest?
 
     @AppStorage(ReaderKeys.fontSize) private var fontSize = 19.0
@@ -94,6 +95,12 @@ struct ReaderView: View {
         }
         .animation(.easeInOut(duration: 0.25), value: model.latestOffer)
         .sheet(isPresented: $showSettings) { ReaderSettingsSheet() }
+        .sheet(isPresented: $showChapters) {
+            ChapterListSheet(
+                source: model.chapters, title: bookTitle, current: model.chapterId,
+                refresh: { await model.loadChapterList(app: app) },
+                onChoose: { id in Task { await model.jump(toChapter: id, app: app) } })
+        }
         .sheet(item: $highlightRequest) { request in
             HighlightSheet(request: request) { excerpt, note in
                 await model.saveHighlight(excerpt: excerpt, note: note, app: app)
@@ -316,6 +323,29 @@ struct ReaderView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
+        // The chapter's title opens the chapter list too (when the book has one).
+        if model.chapters.offered, let label = model.content?.label {
+            ToolbarItem(placement: .principal) {
+                Button {
+                    showChapters = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(label)
+                            .font(.ui(.headline))
+                            .lineLimit(1)
+                        Image(systemName: "chevron.down")
+                            .font(.ui(.caption2, .semibold))
+                            .foregroundStyle(theme.secondaryText)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(theme.text)
+                .accessibilityLabel(label)
+                .accessibilityHint("Shows the chapter list")
+            }
+        }
         ToolbarItemGroup(placement: .bottomBar) {
             Button {
                 if let prev = model.content?.prev { Task { await model.go(to: prev, app: app) } }
@@ -324,6 +354,14 @@ struct ReaderView: View {
             }
             .disabled(model.content?.prev == nil)
             Spacer()
+            // Chapters left of the position, Reading settings right of it: the bar stays balanced.
+            if model.chapters.offered {
+                Button {
+                    showChapters = true
+                } label: {
+                    Label("Chapters", systemImage: "list.bullet")
+                }
+            }
             if let position = positionLabel {
                 Text(position)
                     .font(.ui(.caption).monospacedDigit())
@@ -349,6 +387,12 @@ struct ReaderView: View {
 }
 
 extension ReaderView {
+    /// The chapter list's heading: the book's title from the chapter, else the saved listing.
+    private var bookTitle: String {
+        if let name = model.content?.novelName, !name.isEmpty { return name }
+        return model.chapters.bookTitle ?? ""
+    }
+
     /// "Chapter 12 of 323 · 45%", or just "45%" when the chapter count isn't known.
     private var positionLabel: String? {
         guard let content = model.content, content.downloaded, !content.paragraphs.isEmpty else { return nil }
