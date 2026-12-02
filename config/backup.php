@@ -192,9 +192,12 @@ return [
         ],
 
         /*
-         * The directory where the temporary files will be stored.
+         * The directory where the temporary files will be stored: the
+         * uncompressed database dump and the zip while it is built, so a run
+         * needs room for both. BACKUP_TEMP_DIRECTORY moves it off the app's
+         * disk (an absolute path the scheduler's user can write to).
          */
-        'temporary_directory' => storage_path('app/backup-temp'),
+        'temporary_directory' => env('BACKUP_TEMP_DIRECTORY') ?: storage_path('app/backup-temp'),
 
         /*
          * The password to be used for archive encryption.

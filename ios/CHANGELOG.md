@@ -3,6 +3,11 @@
 Newest first. Each section is `## <MARKETING_VERSION> (<CURRENT_PROJECT_VERSION>)`
 from `project.yml`, then a short list in plain English for readers.
 
+## 2.5 (7)
+
+- Reading: a Chapters button in the reader (or tap the title) opens the chapter list, with search, so you can jump to another chapter without leaving the book.
+- Listening: an audiobook in another language than the library's shows its language.
+
 ## 2.4 (6)
 
 - Books and audiobooks of a series are grouped: one tile for the series, which opens it with its books in reading order.

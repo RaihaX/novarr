@@ -70,7 +70,9 @@ final class ReaderModel {
     @ObservationIgnored private var highlightsFetched = false
     @ObservationIgnored private var savedHere: [Highlight] = []
     @ObservationIgnored private var previewIds = 0
-    @ObservationIgnored private var chapterList: [ChapterListItem]?
+
+    /// The book's chapters (the Chapters sheet, and "Chapter 12 of 323").
+    let chapters: ReaderChapterList
 
     /// The series is a book (per the saved library listing or detail):
     /// complete on arrival, so its last chapter offers no "check for new chapters".
@@ -100,6 +102,7 @@ final class ReaderModel {
         novelId = route.novelId
         chapterId = route.chapterId
         offersLatest = route.offerLatest
+        chapters = ReaderChapterList(novelId: route.novelId)
         if let highlight = route.highlight, highlight.chapterId == route.chapterId {
             lookupHighlight = highlight
             hold.startLookup()
@@ -209,6 +212,7 @@ final class ReaderModel {
         self.offsets = offsets
         anchorOffset = anchor ?? 0
         content = loaded
+        chapters.opened(prev: loaded.prev, next: loaded.next)
         tracker.reset(read: loaded.read, progress: loaded.readProgress)
         highlights = []
         highlightRanges = [:]
@@ -226,9 +230,9 @@ final class ReaderModel {
     /// "Chapter 12 of 323" from the cached chapter list (the chapter API
     /// doesn't say how many there are); nil when the list isn't cached.
     private func locateChapter(_ id: Int, app: AppModel) async {
-        if chapterList == nil { chapterList = await app.cached([ChapterListItem].self, .chapters(novelId)) }
+        await chapters.loadCached(app: app)
         guard id == chapterId else { return }
-        chapterPosition = chapterList.flatMap { list in
+        chapterPosition = chapters.chapters.flatMap { list in
             list.firstIndex { $0.id == id }.map { ChapterPosition(number: $0 + 1, count: list.count) }
         }
     }
@@ -267,6 +271,22 @@ final class ReaderModel {
             markFinished(app: app)
         }
         await open(chapterId: ref.id, app: app)
+    }
+
+    /// A chapter chosen in the chapter list: opened as Next/Previous do
+    /// (the position in the chapter being left is saved, offline copies are
+    /// used), but the chapter being left is never marked read, even when the
+    /// one chosen is its next (`ReadMark.finishesOnOpen`: only moving on does).
+    func jump(toChapter id: Int, app: AppModel) async {
+        guard id != chapterId else { return }
+        await open(chapterId: id, app: app)
+    }
+
+    /// The Chapters sheet opened: refresh the list (once per reader) and
+    /// with it "Chapter 12 of 323".
+    func loadChapterList(app: AppModel) async {
+        await chapters.refresh(app: app)
+        await locateChapter(chapterId, app: app)
     }
 
     /// The chapter on screen is the one asked for and has text to read.
@@ -483,6 +503,7 @@ final class ReaderModel {
         content.read = true
         content.readProgress = 100
         self.content = content
+        chapters.markedRead(chapterId)
         let id = chapterId, novelId = self.novelId
         // A look-up's read mark is flagged so the series' latest position
         // stays put; its position (held) is still never sent.

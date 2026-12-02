@@ -29,9 +29,6 @@ object Eink {
 
     /** Reader's "Sharper text": the reader's choice, else on in e-ink mode only. */
     fun sharperText(stored: Boolean?, eink: Boolean): Boolean = stored ?: eink
-
-    /** Settings' "Light app icon": the owner's choice, else the light icon on an Onyx Boox and the standard one elsewhere. */
-    fun lightIcon(stored: Boolean?, onyx: Boolean): Boolean = stored ?: onyx
 }
 
 /**

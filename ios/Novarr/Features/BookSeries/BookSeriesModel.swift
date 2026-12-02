@@ -69,7 +69,8 @@ final class BookSeriesModel {
         for book in books {
             let parts = book.audiobookParts.map { part in
                 AudiobookSummary(id: part.id, novelId: book.id, title: part.title ?? book.name, author: book.author,
-                                 coverUrl: book.coverUrl, durationMs: part.durationMs)
+                                 coverUrl: book.coverUrl, durationMs: part.durationMs,
+                                 foreignLanguage: part.foreignLanguage)
             }
             covered.formUnion(parts.map(\.id))
             entries.append((BookSeriesEntry(position: book.seriesIndex, title: book.name, author: book.author,

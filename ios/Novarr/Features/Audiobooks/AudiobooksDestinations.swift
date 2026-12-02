@@ -36,23 +36,32 @@ struct NovelAudiobookActions: View {
                         .accessibilityAddTraits(.isHeader)
                     ForEach(Array(parts.enumerated()), id: \.element.id) { offset, part in
                         NavigationLink(value: PlayerRoute(id: part.id)) {
-                            Label(AudiobookRef.partLabel(title: part.title, durationMs: part.durationMs,
-                                                         position: offset + 1),
-                                  systemImage: "headphones")
-                                .font(.ui(.subheadline, .semibold))
-                                .frame(maxWidth: .infinity, minHeight: 44)
+                            HStack(spacing: 8) {
+                                Label(AudiobookRef.partLabel(title: part.title, durationMs: part.durationMs,
+                                                             position: offset + 1),
+                                      systemImage: "headphones")
+                                if let language = part.foreignLanguage { LanguageBadge(name: language) }
+                            }
+                            .font(.ui(.subheadline, .semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
                         }
                         .buttonStyle(.bordered)
-                        .accessibilityLabel(AudiobookRef.partAccessibilityLabel(
-                            title: part.title, durationMs: part.durationMs, position: offset + 1))
+                        .accessibilityLabel([
+                            AudiobookRef.partAccessibilityLabel(title: part.title, durationMs: part.durationMs,
+                                                                position: offset + 1),
+                            part.foreignLanguage.map(ForeignLanguage.accessibilityLabel),
+                        ].compactMap { $0 }.joined(separator: ", "))
                     }
                 }
             } else if let audiobook = parts.first {
                 NavigationLink(value: PlayerRoute(id: audiobook.id)) {
-                    Label(audiobook.durationMs > 0 ? "Listen · \(ListeningSync.length(audiobook.durationMs))" : "Listen",
-                          systemImage: "headphones")
-                        .font(.ui(.subheadline, .semibold))
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                    HStack(spacing: 8) {
+                        Label(audiobook.durationMs > 0 ? "Listen · \(ListeningSync.length(audiobook.durationMs))" : "Listen",
+                              systemImage: "headphones")
+                        if let language = audiobook.foreignLanguage { LanguageBadge(name: language) }
+                    }
+                    .font(.ui(.subheadline, .semibold))
+                    .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.bordered)
             } else if summary.isBook {

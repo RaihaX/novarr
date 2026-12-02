@@ -116,7 +116,6 @@ fun SettingsScreen(nav: NavController) {
     val eink = LocalEink.current
     val volumeKeys by app.prefs.volumeKeys.collectAsStateWithLifecycle(null)
     val sleepCover by app.prefs.sleepCover.collectAsStateWithLifecycle(false)
-    val lightIcon by app.prefs.lightIcon.collectAsStateWithLifecycle(null)
     val audiobooksOffered by app.audiobooksOffered.collectAsStateWithLifecycle()
     val listeningPrefs by app.prefs.listening.collectAsStateWithLifecycle(ListeningPrefs())
     val audiobookRevision by app.listening.downloadsRevision.collectAsStateWithLifecycle()
@@ -237,11 +236,6 @@ fun SettingsScreen(nav: NavController) {
                 if (app.sleepCover.supported) {
                     SwitchRow("Book cover when asleep", sleepCover) { on -> app.sleepCover.setEnabled(on) }
                     Note("The Boox shows the cover of the book you're reading when it sleeps, from the next book you open. To go back, switch this off and choose a screensaver in the Boox's settings.")
-                }
-                // On a Boox (and in debug builds, to try it out); elsewhere the standard icon stays.
-                if (onyx || BuildConfig.DEBUG) {
-                    SwitchRow("Light app icon", Eink.lightIcon(lightIcon, onyx)) { on -> scope.launch { app.prefs.setLightIcon(on) } }
-                    Note("The same icon on white, to sit with the Boox's own light icons. The icon changes a moment after you leave the app.")
                 }
 
                 Section("Notifications")
