@@ -207,6 +207,7 @@ Route::post('/audiobooks/manage/{id}/match', [\App\Http\Controllers\AudiobookCon
 Route::post('/audiobooks/manage/{id}/lookup', [\App\Http\Controllers\AudiobookController::class, 'lookup'])->whereNumber('id')->name('audiobooks.manage.lookup');
 Route::post('/audiobooks/manage/requests/{id}/ready', [\App\Http\Controllers\AudiobookController::class, 'requestReady'])->whereNumber('id')->name('audiobooks.manage.request_ready');
 Route::post('/audiobooks/manage/{id}/language', [\App\Http\Controllers\AudiobookController::class, 'language'])->whereNumber('id')->name('audiobooks.manage.language');
+Route::post('/audiobooks/manage/{id}/remove', [\App\Http\Controllers\AudiobookController::class, 'remove'])->whereNumber('id')->name('audiobooks.manage.remove');
 Route::get('/audiobooks/{id}', [\App\Http\Controllers\AudiobookController::class, 'show'])->whereNumber('id')->name('audiobooks.show');
 // Readers upload an audiobook (chunked through /api/v1/audiobook-uploads); the owner reviews it.
 Route::get('/audiobooks/upload', [\App\Http\Controllers\AudiobookUploadController::class, 'create'])->name('audiobooks.upload');

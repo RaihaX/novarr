@@ -7,6 +7,10 @@ with the APK (the update prompt in the app, the download page and the
 "new version" email show it) and refuses to release while the section is
 missing or still says "Notes to come".
 
+## 1.31 (32)
+
+- Reading: the foot of the page shows how far you are through the whole book, at the bottom right.
+
 ## 1.30 (31)
 
 - Reading: search the chapter list in the reader to jump to a chapter by number or title.

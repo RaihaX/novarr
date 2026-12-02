@@ -1,7 +1,7 @@
 @extends('layouts.app')
 
 {{--
-    Discover (DiscoverController::index(), the owner's): one page, four kinds
+    Discover (DiscoverController::index(), the owner's): one page, five kinds
     (App\Http\Helpers\DiscoverKind), switched by real links (?kind=):
       Web Novels  the novel sources: Popular / New / Random / Completed,
                   search, Add, Manual add (the script at the end)
@@ -9,17 +9,16 @@
                   resources/js/requests-find.js), Upload a book
       Audiobooks  Audible's catalogue (resources/js/discover-audiobooks.js,
                   DiscoverAudiobooksController)
-      Comics      a second switch: Manga (the manga sources, as Web Novels)
-                  or Comics (the Find panel for comics), Manage comics
+      Manga       the manga sources, as Web Novels, Manual add
+      Comics      the Find panel for comics, Manage comics
 --}}
 
 @php
     $kind ??= \App\Http\Helpers\DiscoverKind::NOVEL;
     $medium ??= \App\Novel::MEDIUM_NOVEL;
     $kinds ??= [\App\Http\Helpers\DiscoverKind::NOVEL];
-    $comicCatalogues ??= false;
     $heading = \App\Http\Helpers\DiscoverKind::heading($kind);
-    // The source-browsing kinds (Web Novels, Comics' Manga).
+    // The source-browsing kinds (Web Novels, Manga).
     $browsesSources = in_array($medium, [\App\Novel::MEDIUM_NOVEL, \App\Novel::MEDIUM_MANGA], true);
     $mediumNoun = $medium === 'audiobook' ? 'audiobook' : \App\Http\Helpers\LibraryMedium::noun($medium);
     $manualUrl = $browsesSources ? route('novels.create', ['medium' => $medium]) : null;
@@ -69,16 +68,6 @@
         @endforeach
     </div>
 </nav>
-
-@if($kind === \App\Http\Helpers\DiscoverKind::COMIC)
-{{-- Comics: the manga sources, or the comic catalogues. --}}
-<div class="btn-group segmented btn-group-sm discover-subkinds mb-3" role="group" aria-label="Comics" id="discoverComicKinds">
-    <a href="{{ \App\Http\Helpers\DiscoverKind::url('comic', 'manga') }}" class="btn btn-secondary{{ $medium === 'manga' ? ' active' : '' }}" data-medium="manga"@if($medium === 'manga') aria-current="page"@endif>Manga</a>
-    @if($comicCatalogues)
-    <a href="{{ \App\Http\Helpers\DiscoverKind::url('comic', 'comic') }}" class="btn btn-secondary{{ $medium === 'comic' ? ' active' : '' }}" data-medium="comic"@if($medium === 'comic') aria-current="page"@endif>Comics</a>
-    @endif
-</div>
-@endif
 
 @if(in_array($medium, [\App\Novel::MEDIUM_BOOK, \App\Novel::MEDIUM_COMIC], true))
 {{-- Books / Comics: the Requests page's Find panel, its medium fixed. --}}

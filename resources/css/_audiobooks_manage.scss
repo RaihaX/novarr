@@ -33,6 +33,20 @@
 // A request the library already has: its audiobook, linked.
 .ab-row .ab-in-library a { font-weight: 500; }
 
+// Duplicate copies (the Inbox tab): one block per audiobook held twice, its
+// copies as ordinary rows under its title.
+.ab-dup-group {
+    & + & { margin-top: $s-5; }
+
+    .ab-list { margin-top: $s-2; }
+}
+
+.ab-dup-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+}
+
 // The seeding torrents, folded into one quiet line at the bottom of the inbox.
 .ab-seeding {
     color: $text-muted;
@@ -50,8 +64,10 @@
 }
 
 // ---- An audiobook's language (App\Audiobooks\AudiobookLanguage) -------------
-// The badge of one in another language than the library's (tile, table row,
-// player page), and the owner's Language form on the player page.
+// The language tag (tile, table row, series page, player page): one in
+// another language than the library's ("German"), or one in the library's
+// language whose book also has one in another ("English"); and the owner's
+// Language form on the player page.
 .ab-lang {
     // A quiet filled tag ("German"), not a second button: it sits inside or
     // beside the thing it describes and never stretches to a row's height.
@@ -79,4 +95,10 @@
     margin: 0 0 $s-4;
 
     .form-select { width: auto; }
+}
+
+// The owner's "Remove from the library" on the player page (or the line
+// saying it is a duplicate copy), under the Language form.
+.ab-remove-line {
+    margin: 0 0 $s-4;
 }

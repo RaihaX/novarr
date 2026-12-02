@@ -21,9 +21,10 @@ use Tests\Support\UsesAccounts;
 use Tests\TestCase;
 
 /**
- * Discover's four kinds (App\Http\Helpers\DiscoverKind, DiscoverController,
+ * Discover's five kinds (App\Http\Helpers\DiscoverKind, DiscoverController,
  * resources/views/novels/discover.blade.php): the switch and its URLs, the
- * remembered kind, the library links (?medium=), Books and Comics as the
+ * remembered kind, the library links (?medium=) and the old Comics → Manga
+ * bookmarks, Manga as the manga sources, Books and Comics as the
  * Requests page's Find panel, and the Audiobooks kind on Audible's catalogue
  * (App\Audiobooks\AudibleCatalogue, DiscoverAudiobooksController): lists,
  * genres, search, the language filter, the cache, the marks and "Get
@@ -139,7 +140,8 @@ class DiscoverKindsTest extends TestCase
             'novel' => ['Discover web novels', 'id="discoverSource"'],
             'book' => ['Discover books', 'data-fixed-medium="book"'],
             'audiobook' => ['Discover audiobooks', 'data-discover-audiobooks'],
-            'comic' => ['Discover comics', 'id="discoverComicKinds"'],
+            'manga' => ['Discover manga', 'const MEDIUM = "manga";'],
+            'comic' => ['Discover comics', 'data-fixed-medium="comic"'],
         ];
         foreach ($cases as $kind => [$heading, $marker]) {
             $html = $this->get(route('novels.discover', ['kind' => $kind]))->assertOk()->getContent();
@@ -147,9 +149,17 @@ class DiscoverKindsTest extends TestCase
             $this->assertStringContainsString("<h1 class=\"page-title mb-0\">{$heading}</h1>", $html, $kind);
             $this->assertStringContainsString($marker, $html, $kind);
             $this->assertSame($kind, self::currentKind($html), $kind);
-            // All four, in order, as real links; the switch is a labelled group.
-            $this->assertMatchesRegularExpression('#role="group" aria-label="Kind" id="discoverKinds">\s*<a href="[^"]*kind=novel"[^>]*>Web Novels</a>\s*<a href="[^"]*kind=book"[^>]*>Books</a>\s*<a href="[^"]*kind=audiobook"[^>]*>Audiobooks</a>\s*<a href="[^"]*kind=comic"[^>]*>Comics</a>#', $html);
+            // All five, in order, as real links in a labelled nav; one marked as shown.
+            $this->assertStringContainsString('<nav class="req-tabs-bar discover-kinds-bar mb-3" aria-label="What to discover">', $html);
+            $this->assertMatchesRegularExpression('#role="group" aria-label="Kind" id="discoverKinds">\s*<a href="[^"]*kind=novel"[^>]*>Web Novels</a>\s*<a href="[^"]*kind=book"[^>]*>Books</a>\s*<a href="[^"]*kind=audiobook"[^>]*>Audiobooks</a>\s*<a href="[^"]*kind=manga"[^>]*>Manga</a>\s*<a href="[^"]*kind=comic"[^>]*>Comics</a>\s*</div>#', $html);
             $this->assertSame(1, substr_count($html, 'aria-current="page">' . DiscoverKind::label($kind) . '</a>'), $kind);
+            $switch = substr($html, strpos($html, 'aria-label="What to discover"'));
+            $switch = substr($switch, 0, strpos($switch, '</nav>'));
+            $this->assertSame(1, substr_count($switch, 'aria-current="page"'), "{$kind}: only the shown kind is current");
+            // The Comics sub-switch is gone everywhere.
+            $this->assertStringNotContainsString('discoverComicKinds', $html, $kind);
+            $this->assertStringNotContainsString('discover-subkinds', $html, $kind);
+            $this->assertStringNotContainsString('data-medium="manga" aria-current', $html, $kind);
         }
         // Rendering the page never asks Audible (the script does).
         $this->assertSame([], $this->asked);
@@ -164,15 +174,13 @@ class DiscoverKindsTest extends TestCase
         $this->assertStringContainsString('href="' . route('books.upload') . '" class="btn btn-secondary" id="discoverUploadBook">Upload a book</a>', $books);
         $this->assertStringNotContainsString('id="reqMine"', $books, 'only the Find panel, not the Requests page');
 
-        // Comics: Manga first (the manga sources), Comics the comic catalogues with Manage comics.
-        $manga = $this->get(route('novels.discover', ['kind' => 'comic']))->getContent();
-        $this->assertMatchesRegularExpression('#data-medium="manga" aria-current="page">Manga</a>#', $manga);
-        $this->assertStringContainsString('const MEDIUM = "manga";', $manga);
-        $comics = $this->get(route('novels.discover', ['kind' => 'comic', 'medium' => 'comic']))->getContent();
-        $this->assertMatchesRegularExpression('#data-medium="comic" aria-current="page">Comics</a>#', $comics);
+        // Comics: the comic catalogues (the Find panel fixed to comics) with Manage comics, no source browsing.
+        $comics = $this->get(route('novels.discover', ['kind' => 'comic']))->getContent();
         $this->assertStringContainsString('data-fixed-medium="comic"', $comics);
+        $this->assertStringNotContainsString('id="reqMedium"', $comics);
         $this->assertStringContainsString('id="discoverManageComics">Manage comics</a>', $comics);
         $this->assertStringNotContainsString('id="discoverSource"', $comics);
+        $this->assertStringNotContainsString('>Manual add</a>', $comics);
 
         // Audiobooks: the lists, the genre picker (filled by the script), the search, the status line.
         $audio = $this->get(route('novels.discover', ['kind' => 'audiobook']))->getContent();
@@ -184,9 +192,24 @@ class DiscoverKindsTest extends TestCase
         $this->assertStringContainsString('id="abRetry"', $audio);
     }
 
+    public function test_manga_is_its_own_kind_browsing_the_manga_sources(): void
+    {
+        $manga = $this->get(route('novels.discover', ['kind' => 'manga']))->assertOk()->getContent();
+        $this->assertStringContainsString('<title>Discover manga · ', $manga);
+        $this->assertStringContainsString('<h1 class="page-title mb-0">Discover manga</h1>', $manga);
+        $this->assertStringContainsString('<option value="mangadex">', $manga);
+        $this->assertStringNotContainsString('<option value="novelarrow">', $manga);
+        $this->assertStringContainsString('const MEDIUM = "manga";', $manga);
+        $this->assertStringContainsString('data-type="popular"', $manga);
+        $this->assertStringContainsString('href="' . e(route('novels.create', ['medium' => 'manga'])) . '" class="btn btn-secondary">Manual add</a>', $manga);
+        $this->assertStringNotContainsString('data-fixed-medium', $manga);
+        $this->assertStringNotContainsString('id="discoverManageComics"', $manga);
+        $this->assertSame('manga', session(DiscoverKind::SESSION_KEY));
+    }
+
     public function test_library_medium_links_map_to_kinds_and_the_old_redirects_are_gone(): void
     {
-        $map = ['novel' => ['novel', 'discoverSource'], 'manga' => ['comic', 'discoverSource'], 'book' => ['book', 'data-fixed-medium="book"'], 'comic' => ['comic', 'data-fixed-medium="comic"']];
+        $map = ['novel' => ['novel', 'discoverSource'], 'manga' => ['manga', '<option value="mangadex">'], 'book' => ['book', 'data-fixed-medium="book"'], 'comic' => ['comic', 'data-fixed-medium="comic"']];
         foreach ($map as $medium => [$kind, $marker]) {
             $html = $this->get(route('novels.discover', ['medium' => $medium]))->assertOk()->getContent();
             $this->assertSame($kind, self::currentKind($html), $medium);
@@ -194,9 +217,25 @@ class DiscoverKindsTest extends TestCase
             // An explicit library is remembered as the library, as Discover always did.
             $this->assertSame($medium, session(LibraryMedium::SESSION_KEY));
         }
-        $manga = $this->get(route('novels.discover', ['medium' => 'manga']))->getContent();
+    }
+
+    public function test_old_comics_bookmarks_land_on_manga_or_comics(): void
+    {
+        // Comics → Manga, as it was bookmarked: the medium wins.
+        $manga = $this->get(route('novels.discover', ['kind' => 'comic', 'medium' => 'manga']))->assertOk()->getContent();
+        $this->assertSame('manga', self::currentKind($manga));
         $this->assertStringContainsString('<option value="mangadex">', $manga);
-        $this->assertMatchesRegularExpression('#data-medium="manga" aria-current="page">Manga</a>#', $manga);
+        $this->assertStringContainsString('<h1 class="page-title mb-0">Discover manga</h1>', $manga);
+
+        // Comics → Comics, and Comics alone: Comics.
+        foreach ([['kind' => 'comic', 'medium' => 'comic'], ['kind' => 'comic']] as $query) {
+            $comics = $this->get(route('novels.discover', $query))->assertOk()->getContent();
+            $this->assertSame('comic', self::currentKind($comics), http_build_query($query));
+            $this->assertStringContainsString('data-fixed-medium="comic"', $comics);
+        }
+
+        // Another kind with a medium: the kind asked for, as before.
+        $this->assertSame('book', self::currentKind($this->get(route('novels.discover', ['kind' => 'book', 'medium' => 'manga']))->getContent()));
     }
 
     public function test_the_chosen_kind_is_remembered(): void
@@ -204,21 +243,47 @@ class DiscoverKindsTest extends TestCase
         $this->get(route('novels.discover', ['kind' => 'audiobook']))->assertOk();
         $this->assertSame('audiobook', self::currentKind($this->get(route('novels.discover'))->getContent()));
 
-        // Comics remembers Manga or Comics too.
-        $this->get(route('novels.discover', ['kind' => 'comic', 'medium' => 'comic']))->assertOk();
-        $this->get(route('novels.discover', ['kind' => 'book']))->assertOk();
-        $comics = $this->get(route('novels.discover', ['kind' => 'comic']))->getContent();
+        // Manga and Comics are remembered as themselves.
+        $this->get(route('novels.discover', ['kind' => 'manga']))->assertOk();
+        $this->assertSame('manga', self::currentKind($this->get(route('novels.discover'))->getContent()));
+        $this->get(route('novels.discover', ['kind' => 'comic']))->assertOk();
+        $comics = $this->get(route('novels.discover'))->getContent();
+        $this->assertSame('comic', self::currentKind($comics));
         $this->assertStringContainsString('data-fixed-medium="comic"', $comics);
 
         // A fresh session with nothing remembered: the library last shown, else Web Novels.
         $this->flushSession();
         $this->assertSame('novel', self::currentKind($this->get(route('novels.discover'))->getContent()));
-        $this->flushSession();
-        $this->withSession([LibraryMedium::SESSION_KEY => 'book']);
-        $this->assertSame('book', self::currentKind($this->get(route('novels.discover'))->getContent()));
+        foreach (['book' => 'book', 'manga' => 'manga', 'comic' => 'comic', 'novel' => 'novel'] as $library => $kind) {
+            $this->flushSession();
+            $this->withSession([LibraryMedium::SESSION_KEY => $library]);
+            $this->assertSame($kind, self::currentKind($this->get(route('novels.discover'))->getContent()), $library);
+        }
 
         // Junk is ignored.
+        $this->flushSession();
+        $this->withSession([LibraryMedium::SESSION_KEY => 'book']);
         $this->assertSame('book', self::currentKind($this->get(route('novels.discover', ['kind' => 'films']))->getContent()));
+    }
+
+    public function test_an_old_session_from_the_comics_sub_switch_does_not_error(): void
+    {
+        // Before Manga was a kind: Comics remembered, with its Manga | Comics choice.
+        $this->withSession([DiscoverKind::SESSION_KEY => 'comic', 'discover_comic_medium' => 'manga']);
+        $html = $this->get(route('novels.discover'))->assertOk()->getContent();
+        $this->assertSame('comic', self::currentKind($html));
+        $this->assertStringContainsString('data-fixed-medium="comic"', $html);
+
+        // Junk in either key is ignored too.
+        $this->flushSession();
+        $this->withSession([DiscoverKind::SESSION_KEY => ['comic'], 'discover_comic_medium' => 42, LibraryMedium::SESSION_KEY => 'manga']);
+        $this->assertSame('manga', self::currentKind($this->get(route('novels.discover'))->assertOk()->getContent()));
+
+        // Without requests the old Comics session falls back as any kind not offered.
+        config(['novarr.requests.enabled' => false]);
+        $this->flushSession();
+        $this->withSession([DiscoverKind::SESSION_KEY => 'comic', 'discover_comic_medium' => 'comic']);
+        $this->assertSame('novel', self::currentKind($this->get(route('novels.discover'))->assertOk()->getContent()));
     }
 
     public function test_web_novels_and_manga_list_their_sources_as_before(): void
@@ -230,7 +295,7 @@ class DiscoverKindsTest extends TestCase
         $this->assertStringContainsString('href="' . e(route('novels.create', ['medium' => 'novel'])) . '" class="btn btn-secondary">Manual add</a>', $novel);
         $this->assertStringContainsString('data-type="popular"', $novel);
 
-        $manga = $this->get(route('novels.discover', ['kind' => 'comic', 'medium' => 'manga']))->assertOk()->getContent();
+        $manga = $this->get(route('novels.discover', ['kind' => 'manga']))->assertOk()->getContent();
         $this->assertStringContainsString('<option value="mangadex">', $manga);
         $this->assertStringNotContainsString('<option value="novelarrow">', $manga);
         $this->assertStringContainsString('href="' . e(route('novels.create', ['medium' => 'manga'])) . '" class="btn btn-secondary">Manual add</a>', $manga);
@@ -262,13 +327,23 @@ class DiscoverKindsTest extends TestCase
             config(['novarr.requests.enabled' => true, 'novarr.audiobooks.sources' => ['audible', 'itunes']]);
         }
 
-        // Without requests, Books and the comic catalogues go too (they ask through requests).
+        // Without requests, Books and Comics go too (they ask through requests); Manga stays.
         config(['novarr.requests.enabled' => false]);
-        $html = $this->get(route('novels.discover', ['medium' => 'comic']))->assertOk()->getContent();
-        $this->assertSame(['novel', 'comic'], DiscoverKind::offered());
-        $this->assertStringNotContainsString('data-kind="book"', $html);
-        $this->assertStringNotContainsString('data-fixed-medium', $html);
-        $this->assertStringContainsString('<option value="mangadex">', $html);
+        $this->assertSame(['novel', 'manga'], DiscoverKind::offered());
+        foreach ([['kind' => 'comic'], ['medium' => 'comic'], ['kind' => 'book'], ['medium' => 'book']] as $query) {
+            $html = $this->get(route('novels.discover', $query))->assertOk()->getContent();
+            $this->assertSame('novel', self::currentKind($html), http_build_query($query) . ' falls back to Web Novels');
+            $this->assertStringNotContainsString('data-kind="book"', $html);
+            $this->assertStringNotContainsString('data-kind="comic"', $html);
+            $this->assertStringContainsString('data-kind="manga"', $html);
+            $this->assertStringNotContainsString('data-fixed-medium', $html);
+        }
+        // Manga still works, the old Comics → Manga bookmark included.
+        foreach ([['kind' => 'manga'], ['medium' => 'manga'], ['kind' => 'comic', 'medium' => 'manga']] as $query) {
+            $html = $this->get(route('novels.discover', $query))->assertOk()->getContent();
+            $this->assertSame('manga', self::currentKind($html), http_build_query($query));
+            $this->assertStringContainsString('<option value="mangadex">', $html);
+        }
     }
 
     // ---- Audible's lists ---------------------------------------------------------

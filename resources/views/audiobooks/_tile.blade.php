@@ -28,7 +28,7 @@
             @endif
         </div>
         <span class="home-tile-title">{{ $abTitle }}</span>
-        @include('audiobooks._language', ['language' => $a->language])
+        @include('audiobooks._language', ['language' => $a->language, 'novelId' => $a->novel_id])
         @if($abSeries)
             <span class="home-tile-meta ab-tile-series">{{ $abSeries }}</span>
         @endif

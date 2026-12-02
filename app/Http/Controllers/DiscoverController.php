@@ -13,7 +13,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Discover (the owner's): four kinds (index()). Its Web Novels and Manga
+ * Discover (the owner's): five kinds (index()). Its Web Novels and Manga
  * are the Sonarr-style "Add Novel" discovery: search and browse the
  * registered sources that list themselves for Discover
  * (Source::discoverLists(); by default NovelPing — source key "novelarrow"
@@ -24,11 +24,11 @@ class DiscoverController extends Controller
 {
 
     /**
-     * Discover: one page, four kinds (App\Http\Helpers\DiscoverKind: Web
-     * Novels, Books, Audiobooks, Comics; ?kind=, or a library's ?medium=).
-     * Web Novels and Comics' Manga browse that medium's sources as before;
-     * Books and Comics' Comics are the Requests page's Find panel with the
-     * medium fixed (requests/_find, resources/js/requests-find.js);
+     * Discover: one page, five kinds (App\Http\Helpers\DiscoverKind: Web
+     * Novels, Books, Audiobooks, Manga, Comics; ?kind=, or a library's
+     * ?medium=). Web Novels and Manga browse that medium's sources as before;
+     * Books and Comics are the Requests page's Find panel with the medium
+     * fixed (requests/_find, resources/js/requests-find.js);
      * Audiobooks browses Audible (DiscoverAudiobooksController,
      * resources/js/discover-audiobooks.js).
      */
@@ -40,7 +40,6 @@ class DiscoverController extends Controller
             'kind' => $kind,
             'medium' => $medium,
             'kinds' => DiscoverKind::offered(),
-            'comicCatalogues' => DiscoverKind::comicCataloguesOffered(),
             'sources' => [],
             'allHidden' => false,
             'sourceHosts' => [],

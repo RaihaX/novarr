@@ -527,7 +527,7 @@ class ComicsTest extends TestCase
             ->assertJsonPath('reading_mode', 'ltr')->assertJsonCount(3, 'pages');
         $this->get(route('novels.download_epub', $novel->id))->assertNotFound();
         $this->get(route('novels.create', ['medium' => 'comic']))->assertRedirect(route('comics.manage'));
-        // Discover's Comics kind with Comics chosen: the comic catalogues (the Requests page's Find panel).
+        // Discover's Comics kind: the comic catalogues (the Requests page's Find panel).
         $this->get(route('novels.discover', ['medium' => 'comic']))->assertOk()->assertSee('data-fixed-medium="comic"', false);
     }
 

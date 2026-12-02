@@ -160,6 +160,32 @@
 
 @include('requests._find_templates')
 
+{{-- A request row (my requests, review, decided): cloned by requests.js. --}}
+<template id="reqRowTpl">
+    <li class="req-row">
+        <div class="req-row-cover">
+            <x-cover :novel="['name' => 'Title']" size="sm" decorative />
+        </div>
+        <div class="req-row-body">
+            <p class="req-row-who"></p>
+            <div class="req-row-head">
+                <span class="req-row-title"></span>
+                <span class="badge badge-muted req-medium"></span>
+                <span class="badge req-status-badge"></span>
+            </div>
+            <p class="req-row-meta"></p>
+            <p class="req-row-joined"></p>
+            <p class="req-row-also"></p>
+            <p class="req-row-detail"></p>
+            <p class="disc-synopsis req-row-synopsis"></p>
+            <p class="req-row-note"></p>
+            <p class="req-row-link"></p>
+            <div class="req-row-decide"></div>
+            <div class="req-row-actions"></div>
+        </div>
+    </li>
+</template>
+
 {{-- Decline (admin): an optional reason, shown to the reader. --}}
 {{-- The owner fulfils an audiobook request with an audiobook already in the
      library (POST approve {audiobook_id}); those of its title come first. --}}

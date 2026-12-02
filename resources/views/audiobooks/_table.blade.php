@@ -78,7 +78,7 @@
                     </td>
                     <td class="ab-table-title">
                         <a href="{{ route('audiobooks.show', $a->id) }}">{{ $rowTitle }}</a>
-                        @include('audiobooks._language', ['language' => $a->language])
+                        @include('audiobooks._language', ['language' => $a->language, 'novelId' => $a->novel_id])
                         @if($rowSeries)
                             <span class="ab-table-muted">{{ $rowSeries }}</span>
                         @endif

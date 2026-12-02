@@ -152,8 +152,8 @@
                                     <a href="{{ route('audiobooks.show', $a->id) }}" class="series-work" data-work="audiobook">
                                         <x-icon name="headphones" :size="14" /> <span>Listen</span>
                                         @if(count($entry['audiobooks']) > 1 || $novel === null || $abTitle !== $entry['title'])<span class="series-work-name">{{ $abTitle }}</span>@endif
-                                        {{-- Another language than the library's: its tag inside its own Listen link, so it is clear which copy it describes. --}}
-                                        @include('audiobooks._language', ['language' => $a->language])
+                                        {{-- Its language tag (another language, or the library's beside one in another) inside its own Listen link, so it is clear which copy it describes. --}}
+                                        @include('audiobooks._language', ['language' => $a->language, 'novelId' => $a->novel_id])
                                         <span class="series-work-state">{{ $state }}</span>
                                         <span class="visually-hidden">: the audiobook of {{ $entry['title'] }}</span>
                                     </a>

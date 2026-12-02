@@ -3,11 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Audiobook;
+use App\Audiobooks\AudiobookDuplicates;
 use App\Audiobooks\AudiobookEnricher;
 use App\Audiobooks\AudiobookInbox;
 use App\Audiobooks\AudiobookLibrary;
 use App\Audiobooks\AudiobookMatcher;
+use App\Audiobooks\AudiobookRemoval;
 use App\Audiobooks\ListeningProgress;
+use App\Audiobooks\RemovalRefused;
 use App\Http\Controllers\Api\V1\AudiobookController as ApiAudiobooks;
 use App\Http\Controllers\Api\V1\AudiobookPresenter;
 use App\Jobs\ScanAudiobooks;
@@ -22,7 +25,8 @@ use Illuminate\Http\Request;
  *   /audiobooks/{id}      every reader: the player (resources/js/audiobook-
  *                         player.js); it saves through /api/v1/audiobooks…
  *   /audiobooks/manage    the owner: "Scan now" and totals, then three tabs:
- *                         Inbox (waiting, failed + Retry), Asked for (the
+ *                         Inbox (waiting, failed + Retry, and Duplicate
+ *                         copies with "Remove this copy"), Asked for (the
  *                         audiobook requests waiting, "mark ready" for one the
  *                         library has) and Find a download (?request= for
  *                         one of them); ?for= is only the match panel of one
@@ -109,6 +113,8 @@ class AudiobookController extends Controller
             'bookParts' => $book !== null ? count(AudiobookLibrary::novelParts()[(int) $book->id] ?? []) : 0,
             'seriesLabel' => \App\Books\BookSeries::label(...array_values($audiobook->effectiveSeries())),
             'seriesName' => $audiobook->effectiveSeries()['series'],
+            // The owner's Remove: a duplicate copy is removed from Manage's Duplicate copies instead.
+            'duplicateGroup' => \Illuminate\Support\Facades\Gate::allows('admin') ? app(AudiobookDuplicates::class)->groupOf($audiobook) : null,
         ]);
     }
 
@@ -179,6 +185,8 @@ class AudiobookController extends Controller
         }
 
         $downloads = \App\Downloads\Downloads::enabled();
+        // Copies of one audiobook held twice (AudiobookDuplicates), with where each came from.
+        $duplicates = app(AudiobookDuplicates::class)->groups();
 
         return view('audiobooks.manage', $page + [
             'tab' => self::manageTab($request->query('tab'), $requestFor !== null || $wanted > 0, $downloads),
@@ -191,6 +199,8 @@ class AudiobookController extends Controller
             'requestBookId' => $requestRow?->novel_id,
             // The audiobooks waiting for the owner to say which book they are (the shelf's "No book").
             'unmatchedCount' => Audiobook::where('status', Audiobook::STATUS_UNMATCHED)->count(),
+            'duplicates' => $duplicates,
+            'duplicateDetails' => AudiobookDuplicates::details(array_merge([], ...$duplicates)),
         ]);
     }
 
@@ -335,6 +345,39 @@ class AudiobookController extends Controller
             \App\Audiobooks\AudiobookLanguage::isForeign($audiobook) => "“{$audiobook->title}” is " . \App\Audiobooks\ForeignAudiobooks::note($audiobook) . '.',
             default => "“{$audiobook->title}” is in {$name}.",
         });
+    }
+
+    /**
+     * Remove an audiobook from the library (App\Audiobooks\AudiobookRemoval):
+     * keep= names the copy kept when it is a duplicate (Manage's Duplicate
+     * copies: the listeners' places move to it; back to Manage), none for
+     * the audiobook page's "Remove from the library" (back to the shelf).
+     * The row is soft-deleted and its files deleted; the flash says what
+     * happened.
+     */
+    public function remove(Request $request, AudiobookRemoval $removal, int $id)
+    {
+        $data = $request->validate(['keep' => 'nullable|integer|min:1']);
+        $keepId = isset($data['keep']) ? (int) $data['keep'] : null;
+        $back = $keepId !== null
+            ? redirect()->to(route('audiobooks.manage') . '#duplicates')
+            : redirect()->route('audiobooks.index');
+        $audiobook = Audiobook::find($id);
+        if ($audiobook === null) {
+            return $back->with('error', 'That audiobook is no longer in the library.');
+        }
+        $keep = $keepId !== null ? Audiobook::find($keepId) : null;
+        if ($keepId !== null && $keep === null) {
+            return $back->with('error', 'The copy to keep is no longer in the library: nothing was removed.');
+        }
+
+        try {
+            $report = $removal->remove($audiobook, $keep);
+        } catch (RemovalRefused $e) {
+            return $back->with('error', $e->getMessage());
+        }
+
+        return $back->with($report['files_left'] !== null ? 'error' : 'success', AudiobookRemoval::message($report));
     }
 
     public function match(Request $request, AudiobookMatcher $matcher, int $id)
