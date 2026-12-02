@@ -171,7 +171,7 @@ class BookUploadsTest extends TestCase
 
         $book = Novel::books()->sole();
         // Nothing else waiting: back to the Requests page, with a link to the book.
-        $response->assertRedirect('/requests')->assertSessionHas('success_link', route('novels.show', $book->id));
+        $response->assertRedirect('/requests?tab=review')->assertSessionHas('success_link', route('novels.show', $book->id));
         $this->assertSame('The Real Title', $book->name);
         $this->assertSame('Real Author', $book->author);
         $this->assertSame('The catalogue description.', $book->description);
@@ -210,7 +210,7 @@ class BookUploadsTest extends TestCase
         $path = BookUploads::pendingPath($request);
 
         $this->asSignedIn($this->owner)->post("/books/review/{$request->id}/decline", ['reason' => 'Wrong book'])
-            ->assertRedirect('/requests');
+            ->assertRedirect('/requests?tab=review');
 
         $request->refresh();
         $this->assertSame(NovelRequest::STATUS_DECLINED, $request->status);

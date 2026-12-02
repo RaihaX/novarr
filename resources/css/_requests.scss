@@ -44,6 +44,56 @@
     color: $text-muted;
 }
 
+// --- The page's tabs (Find / My requests / To review) --------------------------
+// The segmented control (_dashboard) as an ARIA tablist. On a narrow screen
+// it scrolls sideways inside itself instead of wrapping or widening the page.
+// The padding keeps the focus ring inside the scroller (which clips).
+.req-tabs-bar {
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: auto;
+    padding: $s-1;
+    margin: (-$s-1);
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar { display: none; }
+}
+
+.req-tabs {
+    flex-wrap: nowrap;
+
+    .btn {
+        flex: 0 0 auto;
+        height: 36px;
+        display: inline-flex;
+        align-items: center;
+        gap: $s-2;
+        white-space: nowrap;
+
+        &[hidden] { display: none; }
+    }
+}
+
+.req-tab-badge {
+    font-family: $font-mono;
+    font-size: $fs-mono;
+    color: $text-muted;
+
+    .active > & { color: $text; }
+}
+
+// A tab's panel: the areas it holds, spaced as the page.
+.req-panel {
+    display: flex;
+    flex-direction: column;
+    gap: $s-9;
+    min-width: 0;
+    border-radius: $radius;
+    @include focus-ring;
+
+    &[hidden] { display: none; }
+}
+
 // --- A. Search ---------------------------------------------------------------
 .req-search {
     // The field takes the row; the switch and the button keep their size and
@@ -668,5 +718,6 @@
     .req-card-action .req-action-alt { min-height: 44px; }
     .req-discover-tabs .btn { height: 44px; }
     .req-mine-filters .btn { height: 44px; }
+    .req-tabs .btn { height: 44px; }
     .req-shelf-card.req-card .req-card-action .req-action { min-height: max(44px, calc(2.5em + 10px)); }
 }

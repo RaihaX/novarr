@@ -526,7 +526,7 @@ class ReaderRequestsTest extends TestCase
 
         $this->assertSame(['Sam requested Wanted Series (manga)'], $this->webhook->messages);
         Mail::assertSent(RequestCreated::class, fn(RequestCreated $m) => $m->hasTo('owner@example.test')
-            && $m->buttonUrl === rtrim(config('app.url'), '/') . '/requests');
+            && $m->buttonUrl === rtrim(config('app.url'), '/') . '/requests?tab=review');
         $this->assertSame(1, RequestNotification::whereNull('user_id')->where('kind', 'request_new')->count());
 
         // The admin's own requests tell nobody.

@@ -190,6 +190,137 @@ class RequestsPageTest extends TestCase
             ->assertDontSee('data-requests-badge', false);
     }
 
+    // ---- The tabs (Find / My requests / To review) --------------------------------
+
+    /** The opening tag of the element with this id. */
+    private function tagOf(string $html, string $id): string
+    {
+        $this->assertSame(1, preg_match_all('/<[a-z0-9]+\b[^>]*\bid="' . preg_quote($id, '/') . '"[^>]*>/', $html, $m), "#{$id} exactly once");
+
+        return $m[0][0];
+    }
+
+    private function assertTabShown(string $html, string $shown): void
+    {
+        foreach (['find', 'mine', 'review'] as $key) {
+            $tab = $this->tagOf($html, "reqTab-{$key}");
+            $panel = $this->tagOf($html, "reqPanel-{$key}");
+            $on = $key === $shown;
+            $this->assertStringContainsString('aria-selected="' . ($on ? 'true' : 'false') . '"', $tab, "{$key} tab");
+            $this->assertStringContainsString('tabindex="' . ($on ? '0' : '-1') . '"', $tab, "{$key} tab: roving tabindex");
+            $this->assertSame(!$on, (bool) preg_match('/\shidden[\s>]/', $panel), "{$key} panel " . ($on ? 'shown' : 'hidden'));
+        }
+    }
+
+    public function test_the_page_is_three_tabs_with_find_shown_by_default(): void
+    {
+        $html = $this->asSignedIn($this->reader)->get('/requests')->assertOk()->getContent();
+
+        // An ARIA tablist under the page head, labelled; the flash area and head stay above it.
+        $list = $this->tagOf($html, 'reqTabs');
+        $this->assertStringContainsString('role="tablist"', $list);
+        $this->assertStringContainsString('aria-label="Requests"', $list);
+        $this->assertTrue(strpos($html, 'id="reqUploadBook"') < strpos($html, 'id="reqTabs"'), 'the page head sits above the tabs');
+
+        foreach (['find' => 'Find', 'mine' => 'My requests', 'review' => 'To review'] as $key => $label) {
+            $tab = $this->tagOf($html, "reqTab-{$key}");
+            $this->assertStringContainsString('role="tab"', $tab);
+            $this->assertStringContainsString('aria-controls="reqPanel-' . $key . '"', $tab);
+            $this->assertMatchesRegularExpression('/id="reqTab-' . $key . '"[^>]*>' . preg_quote($label, '/') . '/', $html);
+            $panel = $this->tagOf($html, "reqPanel-{$key}");
+            $this->assertStringContainsString('role="tabpanel"', $panel);
+            $this->assertStringContainsString('aria-labelledby="reqTab-' . $key . '"', $panel);
+            $this->assertStringContainsString('tabindex="0"', $panel);
+        }
+        $this->assertTabShown($html, 'find');
+        // A plain reader: the To review tab is hidden (requests.js shows it on can_decide).
+        $this->assertMatchesRegularExpression('/\shidden[\s>]/', $this->tagOf($html, 'reqTab-review'));
+        $this->assertDoesNotMatchRegularExpression('/\shidden[\s>]/', $this->tagOf($html, 'reqTab-mine'));
+
+        // Each area in its panel; every id the page had, once.
+        foreach (['reqReview', 'reqReviewList', 'reqReviewCount', 'reqSearchForm', 'reqQuery', 'reqMedium', 'reqResults', 'reqDiscover',
+            'reqRail', 'reqRailPrev', 'reqRailNext', 'reqMine', 'reqMineFilters', 'reqMineStatus', 'reqMineMore', 'reqPendingUsed',
+            'reqFindTitle', 'reqMineTitle', 'reqReviewTitle', 'reqUploadBook', 'reqNoteDialog', 'reqFreeDialog'] as $id) {
+            $this->tagOf($html, $id);
+        }
+        $find = strpos($html, 'id="reqPanel-find"');
+        $mine = strpos($html, 'id="reqPanel-mine"');
+        $review = strpos($html, 'id="reqPanel-review"');
+        $this->assertTrue($find < strpos($html, 'id="reqSearchForm"') && strpos($html, 'id="reqRail"') < $mine, 'search and Discover in Find');
+        $this->assertTrue($mine < strpos($html, 'id="reqMine"') && strpos($html, 'id="reqMine"') < $review, 'My requests in its panel');
+        $this->assertTrue($review < strpos($html, 'id="reqReview"') && strpos($html, 'id="reqReview"') < strpos($html, 'id="reqResultTpl"'), 'review in its panel');
+
+        // Headings that repeat their tab are kept for screen readers but hidden; the others show.
+        $this->assertStringContainsString('class="req-section-title visually-hidden" id="reqMineTitle"', $html);
+        $this->assertStringContainsString('class="req-section-title visually-hidden" id="reqReviewTitle"', $html);
+        $this->assertStringContainsString('class="req-section-title" id="reqFindTitle"', $html);
+        $this->assertStringContainsString('class="req-section-title" id="reqDiscoverTitle"', $html);
+        $this->assertStringContainsString('data-initial-tab="find"', $html);
+    }
+
+    public function test_tab_mine_in_the_url_paints_my_requests(): void
+    {
+        $html = $this->asSignedIn($this->reader)->get('/requests?tab=mine')->assertOk()->getContent();
+
+        $this->assertTabShown($html, 'mine');
+        $this->assertStringContainsString('data-initial-tab="mine"', $html);
+    }
+
+    public function test_an_unknown_tab_or_review_for_a_reader_paints_find(): void
+    {
+        foreach (['/requests?tab=nope', '/requests?tab=', '/requests?tab[]=mine', '/requests?tab=review', '/requests?tab=review&medium=comic'] as $url) {
+            $html = $this->asSignedIn($this->reader)->get($url)->assertOk()->getContent();
+            $this->assertTabShown($html, 'find');
+            $this->assertStringContainsString('data-initial-tab="find"', $html, $url);
+        }
+    }
+
+    public function test_the_owner_at_home_gets_find_painted_and_the_review_tab_left_to_the_script(): void
+    {
+        $this->pending($this->reader, 'Waiting');
+
+        // At home the server does not decide for review: requests.js switches once the list answers can_decide.
+        $html = $this->asSignedIn($this->owner)->get('/requests?tab=review')->assertOk()->getContent();
+        $this->assertTabShown($html, 'find');
+        $this->assertMatchesRegularExpression('/\shidden[\s>]/', $this->tagOf($html, 'reqTab-review'));
+        $this->assertStringNotContainsString('id="reqAway"', $html);
+    }
+
+    public function test_the_owner_on_the_public_address_gets_the_review_tab_with_the_explanation(): void
+    {
+        config(['novarr.public_hosts' => [self::PUBLIC_HOST], 'novarr.public_url' => null]);
+        $tunnel = ['REMOTE_ADDR' => '192.168.1.50'];
+        $away = fn(string $path) => $this->asSignedIn($this->owner, 'http://' . self::PUBLIC_HOST, fn($t) => $t->withServerVariables($tunnel)->withHeaders(['X-Forwarded-Proto' => 'https']))
+            ->get('http://' . self::PUBLIC_HOST . $path)->assertOk()->getContent();
+
+        // The tab is there from the start (the server knows); find opens unless the URL says review.
+        $html = $away('/requests');
+        $this->assertDoesNotMatchRegularExpression('/\shidden[\s>]/', $this->tagOf($html, 'reqTab-review'));
+        $this->assertTabShown($html, 'find');
+
+        $html = $away('/requests?tab=review');
+        $this->assertTabShown($html, 'review');
+        $review = strpos($html, 'id="reqPanel-review"');
+        $this->assertTrue($review < strpos($html, 'id="reqAway"') && strpos($html, 'id="reqAway"') < strpos($html, 'id="reqResultTpl"'), '#reqAway in the review panel');
+        $this->assertStringContainsString('class="req-section-title visually-hidden" id="reqAwayTitle"', $html);
+        $this->tagOf($html, 'reqAway');
+    }
+
+    public function test_the_readers_uploaded_audiobooks_are_in_my_requests(): void
+    {
+        \App\AudiobookUpload::forceCreate([
+            'user_id' => $this->reader->id, 'status' => 'declined', 'title' => 'Sent Book', 'decline_reason' => 'Wrong book.',
+            'dir' => 'x', 'chunk_size' => 1024, 'total_bytes' => 10, 'received_bytes' => 10, 'files' => [['name' => 'a.m4b', 'size' => 10]],
+        ]);
+
+        $html = $this->asSignedIn($this->reader)->get('/requests')->assertOk()->getContent();
+
+        $this->tagOf($html, 'reqAudiobookUploads');
+        $mine = strpos($html, 'id="reqPanel-mine"');
+        $uploads = strpos($html, 'id="reqAudiobookUploads"');
+        $this->assertTrue($mine < $uploads && $uploads < strpos($html, 'id="reqPanel-review"'), 'the uploads in My requests');
+    }
+
     public function test_with_sign_in_off_the_owner_gets_the_page(): void
     {
         \App\Support\AuthMode::store(false);

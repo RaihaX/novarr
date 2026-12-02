@@ -241,7 +241,7 @@ class BookInbox
         $forOwner = $user->isAdmin();
         $button = $forOwner && count($sent) === 1
             ? RequestNotifier::adminBase() . URL::route('books.review', $sent[0]->id, false)
-            : ($forOwner ? RequestNotifier::requestsPageUrl() : RequestNotifier::readerBase() . '/requests');
+            : ($forOwner ? RequestNotifier::requestsPageUrl() : RequestNotifier::readerBase() . '/requests?tab=mine');
         $cover = collect($sent)->pluck('cover_url')->filter()->first();
         // Covers are stored under the home address; the reader may be away from home.
         if (is_string($cover) && str_starts_with($cover, RequestNotifier::adminBase() . '/')) {

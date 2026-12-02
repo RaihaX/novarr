@@ -67,7 +67,7 @@ class BookUploadController extends Controller
         if ($sent !== [] && $user->isAdmin() && Gate::allows('admin')) {
             $redirect = count($sent) === 1 && $refused === []
                 ? redirect()->route('books.review', $sent[0]->id)
-                : redirect()->route('requests.index');
+                : redirect()->route('requests.index', ['tab' => 'review']);
 
             return $refused === [] ? $redirect : $redirect->withErrors(['epub' => $refused]);
         }

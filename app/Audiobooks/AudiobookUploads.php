@@ -959,7 +959,7 @@ class AudiobookUploads
             $upload->displayTitle(),
             null,
             $upload->decline_reason ?: null,
-            RequestNotifier::readerBase() . '/requests',
+            RequestNotifier::readerBase() . '/requests?tab=mine',
         ));
     }
 

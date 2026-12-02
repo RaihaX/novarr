@@ -291,7 +291,7 @@ class BookReviewController extends Controller
             return redirect()->route('books.review', $next->id)->with($flash + ['queue_left' => $left]);
         }
 
-        return redirect()->route('requests.index')->with($flash);
+        return redirect()->route('requests.index', ['tab' => 'review'])->with($flash);
     }
 
     private function find(int $id): NovelRequest

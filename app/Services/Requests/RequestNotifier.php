@@ -111,7 +111,7 @@ class RequestNotifier
                     $request->mediumLabel(),
                     RequestCoverController::url($request->cover_url, (int) $user->id, static::readerBase()),
                     $reason,
-                    static::readerBase() . '/requests',
+                    static::readerBase() . '/requests?tab=mine',
                 ));
             }
         }
@@ -124,7 +124,7 @@ class RequestNotifier
         $path = match (true) {
             $audiobook && $request->audiobook_id !== null => route('audiobooks.show', (int) $request->audiobook_id, false),
             $request->novel_id !== null => '/novels/' . (int) $request->novel_id,
-            default => '/requests',
+            default => '/requests?tab=mine',
         };
         foreach ($this->recipients($request, false) as $user) {
             $this->feed((int) $user->id, RequestNotification::KIND_AVAILABLE, $audiobook ? 'Ready to listen' : 'Ready to read',
@@ -183,12 +183,12 @@ class RequestNotifier
         return array_values($users);
     }
 
-    /** The web Requests page (config novarr.requests.page_url, else APP_URL/requests). */
+    /** The web Requests page, on its To review tab (config novarr.requests.page_url, else APP_URL/requests?tab=review). */
     public static function requestsPageUrl(): string
     {
         $url = trim((string) config('novarr.requests.page_url', ''));
 
-        return $url !== '' ? $url : static::adminBase() . '/requests';
+        return $url !== '' ? $url : static::adminBase() . '/requests?tab=review';
     }
 
     /** Where the owner reads and decides: the home address (APP_URL). */

@@ -869,3 +869,59 @@ export function audiobookApproveError(status, data) {
     if (code === 'not_pending' || status === 404) return { text: message || 'This request has been decided already.', reload: true };
     return { text: message || 'The request was not approved.', reload: false };
 }
+
+// ---- The page's tabs (Find / My requests / To review) -------------------------------
+
+/** The page's tabs, in their order; the first is the default (no ?tab= in the URL). */
+export const PAGE_TABS = ['find', 'mine', 'review'];
+
+/**
+ * The tab to show. Called once at load, then again when the list call (and,
+ * for the owner, the first review load) has answered.
+ *   tab, medium      the URL's ?tab= and ?medium= (null when absent)
+ *   reviewAvailable  true: the page has a To review tab (ownerAway, or the list
+ *                    answered can_decide); false: it has none; null: not known
+ *                    yet (the list call has not answered)
+ *   pendingReview    requests waiting for review (0 until known)
+ *   interacted       the reader clicked a tab or typed in the search since
+ *                    the page opened: then null, keep the tab on screen
+ * Rules, first match wins:
+ *   1. ?tab=find|mine, or ?tab=review once review is available
+ *      (review while not known yet: find for now; an unknown value, or
+ *      review when there is none, falls through);
+ *   2. a ?medium= means find;
+ *   3. review available with at least one request waiting: review;
+ *   4. find.
+ */
+export function chooseTab({ tab = null, medium = null, reviewAvailable = null, pendingReview = 0, interacted = false } = {}) {
+    if (interacted) return null;
+    if (tab === 'find' || tab === 'mine') return tab;
+    if (tab === 'review') {
+        if (reviewAvailable === true) return 'review';
+        if (reviewAvailable === null) return 'find';
+    }
+    if (typeof medium === 'string' && medium.trim() !== '') return 'find';
+    if (reviewAvailable === true && (Number(pendingReview) || 0) > 0) return 'review';
+    return 'find';
+}
+
+/**
+ * A tab's badge and accessible name: {badge, label}. badge is the number
+ * shown ('' for none); label is the tab's name in words ("To review, 3
+ * waiting"), the badge being hidden from screen readers.
+ */
+export function tabBadge(key, count) {
+    const n = Math.max(0, Math.floor(Number(count) || 0));
+    const name = { find: 'Find', mine: 'My requests', review: 'To review' }[key] || String(key);
+    if (n === 0 || key === 'find') return { badge: '', label: name };
+    const words = key === 'mine' ? 'in progress' : 'waiting';
+    return { badge: String(n), label: `${name}, ${n} ${words}` };
+}
+
+/** The page URL for a tab: ?tab= set (find, the default, removes it), every other parameter kept. */
+export function tabUrl(href, key) {
+    const url = new URL(href);
+    if (key === 'find' || !PAGE_TABS.includes(key)) url.searchParams.delete('tab');
+    else url.searchParams.set('tab', key);
+    return url.toString();
+}
