@@ -14,8 +14,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import studio.visns.novarr.api.ChapterListItem
 import studio.visns.novarr.api.ReadingPosition
 import studio.visns.novarr.app.AppModel
+import studio.visns.novarr.domain.ChapterList
 import studio.visns.novarr.domain.LatestPosition
 import studio.visns.novarr.domain.ProgressTracker
 import studio.visns.novarr.domain.ReadMark
@@ -116,11 +118,17 @@ abstract class BaseReaderViewModel(
     var isBook by mutableStateOf(false)
         private set
 
+    /** The series' name per the saved library listing (the page reader's chapters carry none); empty when unknown. */
+    var seriesName by mutableStateOf("")
+        private set
+
     init {
         // A look-up holds positions from the start; only [endLookup] lets go.
         if (lookingUp) tracker.hold()
         viewModelScope.launch {
-            isBook = app.cached(OfflineStore.Key.novels)?.firstOrNull { it.id == novelId }?.isBook == true
+            val summary = app.cached(OfflineStore.Key.novels)?.firstOrNull { it.id == novelId }
+            isBook = summary?.isBook == true
+            seriesName = summary?.name.orEmpty()
         }
     }
 
@@ -274,6 +282,8 @@ abstract class BaseReaderViewModel(
         sendJob?.cancel()
         if (!tracker.reachedEnd()) return
         onMarkedRead()
+        readHere += chapterId
+        chapterList = chapterList?.let { ChapterList.withReadHere(it, setOf(chapterId)) }
         write(WriteKind.Progress(chapterId, 100, true, lookup = lookingUp))
         if (latestOffer != null) {
             latestOffer = null
@@ -324,6 +334,68 @@ abstract class BaseReaderViewModel(
             }
         }
     }
+
+    // Chapter list (the Chapters sheet)
+
+    /**
+     * The series' chapters in reading order, for the Chapters sheet: null
+     * until the sheet is first opened. The same list and offline copy as the
+     * book page (OfflineStore.Key.chapters, ApiClient.chapters), so either
+     * screen refreshes it for the other.
+     */
+    var chapterList by mutableStateOf<List<ChapterListItem>?>(null)
+        private set
+
+    /** Why the list couldn't be loaded, shown only while there is no list at all. */
+    var chapterListError by mutableStateOf<String?>(null)
+        private set
+
+    /** Chapters with an offline copy on this device (the book page's "Available offline"). */
+    var offlineChapterIds by mutableStateOf<Set<Int>>(emptySet())
+        private set
+
+    /** Chapters finished in this reader: shown read even if the server's list is older than the queued mark. */
+    private val readHere = mutableSetOf<Int>()
+
+    /** The server's list has been fetched in this reader (a failed fetch is tried again on the next opening). */
+    private var chapterListFetched = false
+    private var chapterListJob: Job? = null
+
+    /**
+     * The sheet was opened (or Retry pressed): the offline copy at once, then
+     * the server's list quietly in its place, once per reader. Each opening
+     * re-reads which chapters are offline (a cheap directory listing, off the
+     * main thread), since the reader may have saved some meanwhile.
+     */
+    fun loadChapterList() {
+        if (chapterListJob?.isActive == true) return
+        chapterListJob = viewModelScope.launch {
+            offlineChapterIds = app.active?.store?.cachedChapterIds(novelId).orEmpty()
+            if (chapterListFetched) return@launch
+            chapterListError = null
+            val key = OfflineStore.Key.chapters(novelId)
+            if (chapterList == null) app.cached(key)?.let { chapterList = ChapterList.withReadHere(it, readHere) }
+            val result = app.load(key) { it.chapters(novelId) }
+            result.value?.let { chapterList = ChapterList.withReadHere(it, readHere) }
+            chapterListFetched = result.error == null
+            if (chapterList == null) chapterListError = result.error?.userMessage ?: "Couldn't load the chapters."
+        }
+    }
+
+    /**
+     * A chapter opened here had a previous or a next chapter. Kept once true
+     * (a book doesn't lose chapters), so the button stays while the next
+     * chapter loads or fails to: the list is how to get away from it.
+     */
+    private var hasNeighbours by mutableStateOf(false)
+
+    /** Implementations call this with each chapter they show. */
+    protected fun sawNeighbours(hasPrevious: Boolean, hasNext: Boolean) {
+        if (hasPrevious || hasNext) hasNeighbours = true
+    }
+
+    /** Whether the reader offers the Chapters button: there is another chapter to go to (ChapterList.offered). */
+    val offersChapterList: Boolean get() = ChapterList.offered(hasNeighbours, chapterList?.size)
 
     override fun onCleared() {
         // The scope is already cancelled: settle a running check here (no

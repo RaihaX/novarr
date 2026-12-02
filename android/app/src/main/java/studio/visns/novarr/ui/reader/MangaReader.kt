@@ -190,6 +190,7 @@ class MangaReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateH
         // The layout must be known before the first page is shown.
         server?.let { override = app.prefs.mangaMode(it, novelId).first() }
         pages = chapter
+        sawNeighbours(chapter.prev != null, chapter.next != null)
         val progress = forced ?: chapter.chapter.progress
         val restore = if (progress != null && (forced != null || progress < 100)) LatestPosition.itemIndex(progress, chapter.pages.size) else null
         currentPage = restore ?: 0
@@ -221,6 +222,9 @@ fun MangaReaderScreen(nav: NavController, route: ReaderRoute) {
     val colors = if (eink) ReaderColors.Eink else ReaderTheme.BLACK.colors().copy(text = Color(0xFFE6E6E6))
     val settings by app.prefs.readerSettings.collectAsStateWithLifecycle(ReaderSettings())
     var chromeHidden by rememberSaveable { mutableStateOf(false) }
+    var showChapters by remember { mutableStateOf(false) }
+    // The Chapters button and the tappable title, unless the series has no other chapter to go to.
+    val openChapters: (() -> Unit)? = if (model.offersChapterList) ({ showChapters = true }) else null
 
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { model.stopped() }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { model.started() }
@@ -256,6 +260,7 @@ fun MangaReaderScreen(nav: NavController, route: ReaderRoute) {
                 colors,
                 model.showingCache,
                 actions = { ModeMenu(model, colors) },
+                onChapters = openChapters,
             ) { nav.popBackStack() }
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -267,7 +272,7 @@ fun MangaReaderScreen(nav: NavController, route: ReaderRoute) {
                 enter = if (eink) EnterTransition.None else fadeIn() + slideInVertically { it },
                 exit = if (eink) ExitTransition.None else fadeOut() + slideOutVertically { it },
             ) {
-                ReaderBottomBar(colors, model.pages?.prev, model.pages?.next, onOpen = { model.open(it.id) }) {
+                ReaderBottomBar(colors, model.pages?.prev, model.pages?.next, onOpen = { model.open(it.id) }, onChapters = openChapters) {
                     val total = model.pages?.pages?.size ?: 0
                     if (total > 0) {
                         Text(
@@ -280,6 +285,10 @@ fun MangaReaderScreen(nav: NavController, route: ReaderRoute) {
                 }
             }
         }
+    }
+
+    if (showChapters) {
+        ChapterListSheet(model, model.seriesName) { showChapters = false }
     }
 }
 

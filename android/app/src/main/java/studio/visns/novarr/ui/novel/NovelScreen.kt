@@ -715,7 +715,7 @@ private fun ChapterRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            subtitle(chapter)?.let {
+            chapterSubtitle(chapter)?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -741,7 +741,8 @@ private fun ChapterRow(
     }
 }
 
-private fun subtitle(chapter: ChapterListItem): String? {
+/** A chapter row's second line (note, not downloaded, length); shared with the reader's chapter list. */
+internal fun chapterSubtitle(chapter: ChapterListItem): String? {
     val parts = buildList {
         if (chapter.note) add("Note")
         if (!chapter.downloaded) add(chapter.reason?.takeIf { it.isNotBlank() } ?: "Not downloaded yet")
