@@ -125,6 +125,7 @@ import studio.visns.novarr.api.ChapterRef
 import studio.visns.novarr.api.Highlight
 import studio.visns.novarr.api.rethrowIfCancellation
 import studio.visns.novarr.app.AppModel
+import studio.visns.novarr.domain.BookProgress
 import studio.visns.novarr.domain.Highlights
 import studio.visns.novarr.domain.LatestPosition
 import studio.visns.novarr.domain.PageReaderRedirect
@@ -262,6 +263,8 @@ class TextReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateHa
         anchorOffset = passageOffset ?: restore?.let(offsets::paragraphStart) ?: 0
         if (chapter.downloaded) app.downloads.contentChanged()
         prefetch(chapter.next)
+        // The status line's whole-book percentage (no wait: it appears once the list is in).
+        primeChapterList()
         loaded(chapter.read, chapter.readProgress, restore, toEnd, restoreOffset = passageOffset)
     }
 
@@ -692,6 +695,11 @@ private fun ScrollChapterText(
     val percent by remember(content.id, paragraphCount) {
         derivedStateOf { if (content.hasText) scrollPercent(list, HEADER_ITEMS + paragraphCount) else null }
     }
+    // The whole book: the chapters before this one plus the same chapter fraction (BookProgress).
+    val span by rememberBookSpan(model, content.id)
+    val bookPercent by remember(content.id, paragraphCount) {
+        derivedStateOf { span?.let { BookProgress.percent(it, (percent ?: 0) / 100.0) } }
+    }
     Column(Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalClipboard provides clipboard) {
             SelectionContainer(
@@ -752,7 +760,7 @@ private fun ScrollChapterText(
             }
         }
         if (statusLine) {
-            ScrollStatusStrip(colors, bars.calculateBottomPadding(), settings.width.maxWidthDp.dp, margin, percent = { percent })
+            ScrollStatusStrip(colors, bars.calculateBottomPadding(), settings.width.maxWidthDp.dp, margin, percent = { percent }, bookPercent = { bookPercent })
         }
     }
 }

@@ -77,6 +77,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import studio.visns.novarr.BuildConfig
 import studio.visns.novarr.api.ChapterContent
+import studio.visns.novarr.domain.BookProgress
 import studio.visns.novarr.domain.FullRefresh
 import studio.visns.novarr.domain.Pagination
 import studio.visns.novarr.domain.TapAction
@@ -213,6 +214,8 @@ internal fun PagedChapterText(
         }
         var measured by remember(content.id) { mutableStateOf<MeasuredChapter?>(null) }
         var page by remember(content.id) { mutableIntStateOf(0) }
+        // Where this chapter sits in the book, for the status line's whole-book percentage.
+        val span by rememberBookSpan(model, content.id)
 
         LaunchedEffect(spec) {
             val started = SystemClock.elapsedRealtime()
@@ -375,16 +378,22 @@ internal fun PagedChapterText(
         }
 
         // A quiet "12 / 48" at the foot of the page.
-        Text(
-            "${page.coerceAtMost(textPages - 1) + 1} / $textPages",
-            style = statusStyle(colors),
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bars.calculateBottomPadding() + 14.dp).clearAndSetSemantics { },
-        )
-        // "Clock and progress": the time on the same line, at the text column's start edge.
+        val pageCount = { "${page.coerceAtMost(textPages - 1) + 1} / $textPages" }
         if (statusLine) {
-            Box(Modifier.align(Alignment.BottomCenter).width(column).padding(horizontal = margin).padding(bottom = bars.calculateBottomPadding() + 14.dp)) {
-                ReaderClock(colors)
-            }
+            // "Clock and progress": the time at the text column's start edge, the page
+            // count in the middle and the whole book's percentage at the end (StatusRow).
+            StatusRow(
+                colors,
+                centre = pageCount,
+                bookPercent = { span?.let { BookProgress.percent(it, BookProgress.pageFraction(page, textPages, it.last)) } },
+                modifier = Modifier.align(Alignment.BottomCenter).width(column).padding(horizontal = margin).padding(bottom = bars.calculateBottomPadding() + 14.dp),
+            )
+        } else {
+            Text(
+                pageCount(),
+                style = statusStyle(colors),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bars.calculateBottomPadding() + 14.dp).clearAndSetSemantics { },
+            )
         }
     }
 }
