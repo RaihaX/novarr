@@ -374,7 +374,8 @@ class ComingSoonRequestsTest extends TestCase
         // A day ahead: held until then.
         $json = $this->asToken($this->ownerToken)->putJson($url, ['release_date' => '2027-03-12'])->assertOk()->json('request');
         $this->assertSame(['2027-03-12', true, true], [$json['release_date'], $json['unreleased'], $json['release_date_by_owner']]);
-        $this->assertSame('release_date_by_owner', array_key_last($json));
+        // Added after everything the apps knew, with only library_novel_id (the owner's list, later) behind it.
+        $this->assertSame(['release_date_by_owner', 'library_novel_id'], array_slice(array_keys($json), -2));
         $this->assertTrue($row->fresh()->next_search_at->equalTo($this->day('2027-03-12')));
 
         // "It's out": cleared, searched soon (the job queued), never held.

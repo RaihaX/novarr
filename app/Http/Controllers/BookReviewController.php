@@ -158,12 +158,13 @@ class BookReviewController extends Controller
      * The library's book a request asked for by title names, or null: the
      * same title and author (BookLibrary::existing(), which also knows the
      * books moved to Novels), else the book the request matcher finds
-     * (Requests::libraryBookFor(): a trailing series note apart).
+     * (Requests::libraryBooksFor(): a trailing series note apart, the
+     * authors not contradicting).
      */
     private function inLibrary(NovelRequest $bookRequest): ?Novel
     {
         $existing = \App\Books\BookLibrary::existing($bookRequest->title, $bookRequest->author);
-        if ($existing === null && ($id = app(\App\Services\Requests\Requests::class)->libraryBookFor($bookRequest)) !== null) {
+        if ($existing === null && ($id = app(\App\Services\Requests\Requests::class)->libraryBooksFor([$bookRequest])[(int) $bookRequest->id] ?? null) !== null) {
             $existing = Novel::with('file')->find($id);
         }
 

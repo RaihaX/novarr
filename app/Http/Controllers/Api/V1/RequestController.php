@@ -99,8 +99,11 @@ class RequestController extends Controller
         $followers = RequestPresenter::followers($pageRows);
         $categories = RequestCategories::forReader((int) $user->id, $pageRows->pluck('id')->map(fn($id) => (int) $id)->all());
 
+        // The owner's list says which wanted books the library already has (one library query, none without such a request).
+        $libraryBooks = $admin ? app(Requests::class)->libraryBooksFor($pageRows) : [];
+
         return response()->json([
-            'requests' => $pageRows->map(fn(NovelRequest $r) => RequestPresenter::request($r, $user, $admin, $requesters, $followers, $categories))->values()->all(),
+            'requests' => $pageRows->map(fn(NovelRequest $r) => RequestPresenter::request($r, $user, $admin, $requesters, $followers, $categories, $libraryBooks))->values()->all(),
             'page' => $page,
             'has_more' => $rows->count() > self::PER_PAGE,
             'can_decide' => $admin,
@@ -358,8 +361,11 @@ class RequestController extends Controller
      * manage_url}: it is added when its audiobook is downloaded or dropped
      * into the audiobooks inbox. 422 unknown_audiobook: no such audiobook.
      * (The web Requests page's "Use one in the library" sends this too.)
+     * A book request approved with {novel_id} of a book is available at
+     * once (the book is there to read): the web Requests page's "It's in
+     * the library: mark ready" sends the request's library_novel_id.
      * 409 not_pending: decided already. The request object as everywhere
-     * (release_date, unreleased, release_date_by_owner last).
+     * (release_date, unreleased, release_date_by_owner, library_novel_id last).
      */
     public function approve(Request $http, int $id, Requests $requests): JsonResponse
     {

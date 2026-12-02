@@ -169,7 +169,7 @@ class RequestReleaseDatesTest extends TestCase
         $request = $this->ask('Ada Wren');
 
         // The request object: the release keys, last.
-        $this->assertSame(['release_date', 'unreleased', 'release_date_by_owner'], array_slice(array_keys($request), -3));
+        $this->assertSame(['release_date', 'unreleased', 'release_date_by_owner', 'library_novel_id'], array_slice(array_keys($request), -4));
         $this->assertFalse($request['release_date_by_owner']);
         $this->assertSame(['2027-03-12', true], [$request['release_date'], $request['unreleased']]);
         $model = NovelRequest::findOrFail($request['id']);

@@ -48,7 +48,7 @@
 import { Modal } from 'bootstrap';
 import {
     POLL_MS, resultAction, sourceLine, skippedLine, searchingLine, statusLabel,
-    pendingUsedLine, showsReviewLink, orderCandidates, defaultCandidate, selectable, candidateDetail,
+    pendingUsedLine, showsReviewLink, libraryBookId, libraryBookBody, orderCandidates, defaultCandidate, selectable, candidateDetail,
     rankingInProgress, retryAfterSeconds, relativeTime, oldestFirst, decidedOnly,
     isFollower, mineAction, alsoWantedLine, requestedAfterLeaving,
     browseUrl, browseState, browseLoadingLine, shelfMetaLine, newResults, requestBody,
@@ -1840,6 +1840,24 @@ export function initRequestsPage() {
             decline.type = 'button';
             decline.setAttribute('aria-label', `Decline ${req.title}`);
             decline.addEventListener('click', () => openDecline(req, decline), { signal });
+            // A wanted book the library already has: say so, and close the
+            // request with that book in one click; its page (the upload) is
+            // still there for a different book or edition.
+            const bookId = libraryBookId(req);
+            if (bookId !== null) {
+                const have = el('p', 'req-row-inlibrary', '');
+                const open = el('a', '', 'Open the book');
+                open.href = `/novels/${bookId}`;
+                open.setAttribute('aria-label', `Open the library's book for ${req.title}`);
+                have.append(el('strong', '', 'Already in the library.'), ' ', open);
+                decide.before(have);
+                const ready = el('button', 'btn btn-sm btn-primary', 'It’s in the library: mark ready');
+                ready.type = 'button';
+                ready.setAttribute('aria-label', `${req.title} is in the library: mark the request ready`);
+                ready.addEventListener('click', () => markInLibrary(req, row, ready, errorBox), { signal });
+                actions.append(ready);
+                review.className = 'btn btn-sm btn-secondary';
+            }
             // (Not "Find the audiobook" under Coming soon: nothing is searched before its day.)
             if (showsReviewLink(req)) actions.append(review);
             // An audiobook request: or fulfil it with an audiobook already here.
@@ -2099,6 +2117,39 @@ export function initRequestsPage() {
             if (!signal.aborted) {
                 btn.disabled = false;
                 btn.setAttribute('aria-busy', 'false');
+            }
+        }
+    }
+
+    /** "It's in the library: mark ready": the request is approved with the library's book, and its readers are told. */
+    async function markInLibrary(req, row, btn, errorBox) {
+        const body = libraryBookBody(req);
+        if (!body) return;
+        errorBox.hidden = true;
+        errorBox.textContent = '';
+        btn.disabled = true;
+        btn.setAttribute('aria-busy', 'true');
+        try {
+            const r = await api('POST', `/api/v1/requests/${req.id}/approve`, body, signal);
+            if (r.ok) {
+                toast(`Marked ready: “${req.title}” was already in the library.`, 'success');
+                removePending(req.id, row);
+                if (mine.some((m) => m.id === req.id)) loadMine(1);
+                return;
+            }
+            errorBox.textContent = messageOf(r, 'The request was not marked ready');
+            errorBox.hidden = false;
+            // Decided elsewhere, or the book went: the list is out of date.
+            if (r.status === 409 || r.status === 404 || (r.data && r.data.code === 'unknown_novel')) loadReview();
+        } catch (err) {
+            if (!signal.aborted) {
+                errorBox.textContent = networkMessage(err, 'The request was not marked ready');
+                errorBox.hidden = false;
+            }
+        } finally {
+            if (!signal.aborted && btn.isConnected) {
+                btn.disabled = false;
+                btn.removeAttribute('aria-busy');
             }
         }
     }

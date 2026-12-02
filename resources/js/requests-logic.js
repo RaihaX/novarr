@@ -461,6 +461,24 @@ export function reviewLabel(request) {
 }
 
 /**
+ * The library's book a pending book request asked for by title already
+ * names (library_novel_id, the owner's view), or null: the owner's row then
+ * says "Already in the library" and closes the request with that book
+ * instead of asking for an ePub.
+ */
+export function libraryBookId(request) {
+    if (!request || request.status !== 'pending' || request.medium !== 'book' || !request.wanted) return null;
+    const id = Number(request.library_novel_id);
+    return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+/** approve's body for "It's in the library: mark ready"; null when the request names no library book. */
+export function libraryBookBody(request) {
+    const id = libraryBookId(request);
+    return id === null ? null : { novel_id: id };
+}
+
+/**
  * Show the owner's review_url link? Not "Find the audiobook" for an
  * audiobook request under Coming soon: it is a search, and nothing is
  * searched for before its day (the server refuses it). A book's "Upload

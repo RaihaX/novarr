@@ -380,6 +380,15 @@
 
 .req-row-note { white-space: pre-line; }
 
+// The owner's row for a wanted book the library already has.
+.req-row-inlibrary {
+    margin: 0;
+    font-size: 13px;
+    color: $text;
+
+    strong { color: var(--nv-warning); font-weight: 600; }
+}
+
 .req-link-text { font-family: $font-mono; font-size: $fs-mono; }
 
 .req-open-link { white-space: nowrap; }

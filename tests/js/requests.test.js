@@ -369,3 +369,25 @@ test('a result read from a link shows its series and number', () => {
     assert.equal(seriesLine({ title: 'Dune' }), '');
     assert.equal(seriesLine(null), '');
 });
+
+test('a wanted book the library already has is closed with that book', async () => {
+    const { libraryBookId, libraryBookBody } = await import('../../resources/js/requests-logic.js');
+    const wanted = { id: 59, status: 'pending', medium: 'book', wanted: true, library_novel_id: 3817 };
+    assert.equal(libraryBookId(wanted), 3817);
+    assert.deepEqual(libraryBookBody(wanted), { novel_id: 3817 });
+
+    // Nothing to offer: not in the library, decided, an uploaded file (matched on its page), another medium, a reader's view.
+    for (const request of [
+        { ...wanted, library_novel_id: null },
+        { ...wanted, library_novel_id: undefined },
+        { ...wanted, library_novel_id: 0 },
+        { ...wanted, status: 'approved' },
+        { ...wanted, wanted: false },
+        { ...wanted, medium: 'audiobook' },
+        { ...wanted, medium: 'comic' },
+        null,
+    ]) {
+        assert.equal(libraryBookId(request), null);
+        assert.equal(libraryBookBody(request), null);
+    }
+});

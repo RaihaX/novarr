@@ -558,9 +558,9 @@ class Requests
      *
      * @return ?array{id: int, by: string}
      */
-    private function libraryMatch(array $fields, string $medium): ?array
+    private function libraryMatch(array $fields, string $medium, ?array $library = null): ?array
     {
-        $library = $this->discover->libraryIndex();
+        $library ??= $this->discover->libraryIndex();
         $author = isset($fields['author']) && trim((string) $fields['author']) !== '' ? (string) $fields['author'] : null;
         foreach ((array) ($fields['candidates'] ?? []) as $candidate) {
             $match = $this->discover->libraryMatch(['name' => $candidate['title'], 'url' => $candidate['url'], 'author' => $author], $library, $medium);
@@ -582,6 +582,44 @@ class Requests
         $match = $this->libraryMatch(['title' => (string) $request->title, 'author' => $request->author, 'candidates' => $request->candidateList()], Novel::MEDIUM_BOOK);
 
         return $match !== null ? (int) $match['id'] : null;
+    }
+
+    /**
+     * The library's book each of these requests already names: only for a
+     * pending book asked for by title (NovelRequest::isWantedBook(): no ePub
+     * yet), matched as a new request is (libraryMatch(): the same title, a
+     * trailing series note apart) and only when the authors do not
+     * contradict (App\Books\AuthorNames::compatible()), since a title alone
+     * can be two books. One library query for the whole page; none when no
+     * request qualifies. The owner's request list and a request's own page
+     * say "Already in the library" from it.
+     *
+     * @param  iterable<NovelRequest>  $requests
+     * @return array<int, int>  request id => novel id
+     */
+    public function libraryBooksFor(iterable $requests): array
+    {
+        $wanted = [];
+        foreach ($requests as $request) {
+            if ($request->isPending() && $request->isWantedBook()) {
+                $wanted[] = $request;
+            }
+        }
+        if ($wanted === []) {
+            return [];
+        }
+
+        $library = $this->discover->libraryIndex();
+        $found = [];
+        foreach ($wanted as $request) {
+            $match = $this->libraryMatch(['title' => (string) $request->title, 'author' => $request->author, 'candidates' => $request->candidateList()], Novel::MEDIUM_BOOK, $library);
+            $book = $match !== null ? ($library['books'][(int) $match['id']] ?? null) : null;
+            if ($book !== null && \App\Books\AuthorNames::compatible($request->author, $book['author'])) {
+                $found[(int) $request->id] = (int) $match['id'];
+            }
+        }
+
+        return $found;
     }
 
     /**
@@ -851,7 +889,14 @@ class Requests
                 throw new RequestRefused(422, 'That series is not in the library.', 'unknown_novel');
             }
 
-            return ['request' => $this->markApproved($request, $admin, $novel), 'novel' => $novel, 'created' => false];
+            $request = $this->markApproved($request, $admin, $novel);
+            if ($request->isUpload() && $novel->isBook()) {
+                // A book is complete the moment it is there: its readers are told now.
+                $this->markAvailableNow($request);
+                $request = $request->refresh();
+            }
+
+            return ['request' => $request, 'novel' => $novel, 'created' => false];
         }
 
         if (isset($data['url'])) {
