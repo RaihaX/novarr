@@ -183,6 +183,10 @@ data class NovelSummary(
      * instead, which falls back to [audiobook] then.
      */
     @Serializable(with = AudiobookRefListOrNull::class) val audiobooks: List<AudiobookRef>? = null,
+    /** A book's book series ("Skyward"); null for other media, a book outside a series, or an older server. */
+    @Serializable(with = LooseString::class) val series: String? = null,
+    /** The book's number in [series] (1, 2.5); null when unknown. */
+    @SerialName("series_index") @Serializable(with = DoubleOrNull::class) val seriesIndex: Double? = null,
 ) {
     /**
      * The book's audiobooks in listening order, on any server: `audiobooks`

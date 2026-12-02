@@ -54,7 +54,11 @@ data class DuplicatePrompt(val request: ReaderRequest, val message: String)
  * A running search is polled every [Requests.POLL_MS] only while the screen
  * is started ([setVisible]); returning picks the polling up again.
  */
-class RequestsViewModel(private val app: AppModel, initial: Section) : ViewModel() {
+/**
+ * [initialQuery]: opened to find one book (a book series' missing book): the
+ * Search part, Books, that title already searched for.
+ */
+class RequestsViewModel(private val app: AppModel, initial: Section, initialQuery: String = "") : ViewModel() {
     private val sessionId = app.active?.id
     private val client: ApiClient? get() = app.active?.takeIf { it.id == sessionId }?.client
 
@@ -212,7 +216,19 @@ class RequestsViewModel(private val app: AppModel, initial: Section) : ViewModel
     init {
         // The same session's last search, as it was left.
         val memory = app.requestSearchMemory?.takeIf { it.first == sessionId }?.second
-        if (memory != null) {
+        val asked = Requests.searchText(initialQuery)
+        if (asked.isNotEmpty()) {
+            // A book series' missing book: search Books for it straight away (the reader's
+            // saved medium is left as it was; a wait after a 429 still applies).
+            section = Section.SEARCH
+            query = asked
+            medium = Medium.BOOK
+            mediumChosen = true
+            blockedUntil = memory?.blockedUntil?.takeIf { it > SystemClock.elapsedRealtime() }
+            searchError = memory?.blockedMessage.takeIf { blockedUntil != null }
+            loadBrowse()
+            startSearch()
+        } else if (memory != null) {
             query = memory.query
             medium = memory.medium
             mediumChosen = true

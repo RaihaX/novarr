@@ -222,6 +222,13 @@ class AppModel(private val context: Context) {
     /** The Requests screen's search, per session (Session.Active.id), so it survives leaving the screen. */
     var requestSearchMemory: Pair<String, Requests.SearchMemory>? = null
 
+    /**
+     * The members of the book series tile last tapped (Library, Listen), by
+     * [studio.visns.novarr.domain.BookSeries.key], so its page opens with them
+     * at once. In memory only: after a restart the page reads the saved lists.
+     */
+    val bookSeriesSeeds = mutableMapOf<String, Pair<List<studio.visns.novarr.api.NovelSummary>, List<studio.visns.novarr.api.AudiobookSummary>>>()
+
     /** The audiobook player (its ExoPlayer lives in playback.PlaybackService). */
     val listening: ListeningModel = ListeningModel(context, this)
 

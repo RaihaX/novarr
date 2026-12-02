@@ -7,6 +7,11 @@ with the APK (the update prompt in the app, the download page and the
 "new version" email show it) and refuses to release while the section is
 missing or still says "Notes to come".
 
+## 1.27 (28)
+
+- Books and audiobooks of a series are grouped: one tile for the series, which opens it with its books in reading order.
+- A series shows what it is about, how many books it has, which ones are in the library (with their audiobooks) and which are missing, with a Request button for those.
+
 ## 1.26 (27)
 
 - Reading: "Clock and progress" shows the time and how far through the chapter you are, at the foot of the page. It's on in e-ink mode; switch it in the reading settings.

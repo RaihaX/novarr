@@ -9,6 +9,7 @@ import studio.visns.novarr.api.AudiobookDetail
 import studio.visns.novarr.api.AudiobookSummary
 import studio.visns.novarr.api.AudiobooksPage
 import studio.visns.novarr.api.AuthUser
+import studio.visns.novarr.api.BookSeriesDetail
 import studio.visns.novarr.api.BrowsePage
 import studio.visns.novarr.api.ChapterContent
 import studio.visns.novarr.api.ChapterListItem
@@ -22,6 +23,7 @@ import studio.visns.novarr.api.ReadingList
 import studio.visns.novarr.api.ReadingStats
 import studio.visns.novarr.api.ServerUrl
 import studio.visns.novarr.api.WantToReadEnvelope
+import studio.visns.novarr.domain.BookSeries
 
 /**
  * On-disk cache for one (server, user): list responses as JSON plus chapter
@@ -66,6 +68,15 @@ class OfflineStore(val root: File) {
 
             /** The last Stats answer per range (30, 90, 365), so the screen and Home's card show offline. */
             fun stats(range: Int) = Key("stats/$range.json", ReadingStats.serializer())
+
+            /**
+             * A book series' page as last fetched, by its name compared as the
+             * grouping compares it (case and spacing ignored), so it shows offline.
+             */
+            fun bookSeries(name: String) = Key(
+                "book-series/${Integer.toHexString(BookSeries.key(name).orEmpty().hashCode())}.json",
+                BookSeriesDetail.serializer(),
+            )
 
             /** An audiobook as last fetched (its part URLs may have expired: local files or a fresh fetch play). */
             fun audiobook(id: Int) = Key("audiobooks/$id/detail.json", AudiobookDetail.serializer())

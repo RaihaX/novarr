@@ -64,6 +64,9 @@ data class AudiobookSummary(
 
     /** "Series #N" (or just the series); null without one. */
     val seriesLabel: String? get() = studio.visns.novarr.domain.Requests.seriesLabel(series, seriesIndex)
+
+    /** [seriesIndex] as a number (it travels as text); null when missing or not a number. */
+    val seriesNumber: Double? get() = seriesIndex?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() }
     val narratorOrNull: String? get() = narrator?.takeIf { it.isNotBlank() }
 
     /** 0..1 through the book; finished counts as all of it. */

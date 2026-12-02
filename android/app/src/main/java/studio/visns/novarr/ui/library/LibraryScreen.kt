@@ -98,11 +98,13 @@ import studio.visns.novarr.api.ReadingList
 import studio.visns.novarr.domain.ReadingLists
 import studio.visns.novarr.ui.lists.seriesCount
 import studio.visns.novarr.app.AppModel
+import studio.visns.novarr.domain.BookSeries
 import studio.visns.novarr.domain.LibraryFilter
 import studio.visns.novarr.domain.LibraryFilter.Filter
 import studio.visns.novarr.domain.LibraryFilter.Shelf
 import studio.visns.novarr.domain.LibraryFilter.Sort
 import studio.visns.novarr.store.OfflineStore
+import studio.visns.novarr.ui.BookSeriesRoute
 import studio.visns.novarr.ui.HighlightsRoute
 import studio.visns.novarr.ui.NovelRoute
 import studio.visns.novarr.ui.components.isWide
@@ -116,6 +118,7 @@ import studio.visns.novarr.ui.components.OriginBadge
 import studio.visns.novarr.ui.components.readableWidth
 import studio.visns.novarr.domain.Origin
 import studio.visns.novarr.ui.components.ProgressLine
+import studio.visns.novarr.ui.series.BookSeriesTile
 
 class LibraryViewModel(private val app: AppModel) : ViewModel() {
     var novels by mutableStateOf<List<NovelSummary>>(emptyList())
@@ -207,6 +210,19 @@ class LibraryViewModel(private val app: AppModel) : ViewModel() {
     val originOffered: Boolean get() = shelf != Shelf.BOOKS && Origin.offered(novels)
     val origin: Origin.Filter get() = if (originOffered) Origin.effective(originChoice, novels) else Origin.Filter.ALL
     fun visible(list: ReadingList?): List<NovelSummary> = LibraryFilter.apply(onShelf, filter, sort, search, list, origin)
+
+    /**
+     * Books of one book series are one tile on the Books shelf, unless a
+     * search or a status filter hides part of the shelf (a group would show
+     * only some of its books) or a multi-select is on (books are selected one
+     * by one). A category tab keeps grouping: it is the reader's own shelf.
+     */
+    val groupsBookSeries: Boolean
+        get() = shelf == Shelf.BOOKS && search.isBlank() && filter == Filter.ALL && origin == Origin.Filter.ALL && !selection.active
+
+    /** The grid's tiles: [visible] grouped by book series when [groupsBookSeries], else one per series. */
+    fun tiles(visible: List<NovelSummary>): List<BookSeries.Tile<NovelSummary>> =
+        if (groupsBookSeries) BookSeries.books(visible) else visible.map { BookSeries.Tile.Single(it) }
     fun count(filter: Filter, list: ReadingList?) = LibraryFilter.count(onShelf, list, filter, origin)
     fun count(origin: Origin.Filter, list: ReadingList?) = LibraryFilter.count(onShelf, list, filter, origin)
     fun count(shelf: Shelf, list: ReadingList?) = ReadingLists.filter(LibraryFilter.shelf(novels, shelf), list).size
@@ -263,6 +279,7 @@ fun LibraryScreen(nav: NavController) {
         if (listsLoaded && listsOffered && model.tab(listsState.lists) == null) model.select(Categories.Tab.All)
     }
     val visible = model.visible(list)
+    val tiles = model.tiles(visible)
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -418,12 +435,33 @@ fun LibraryScreen(nav: NavController) {
                         }
                         model.novels.isEmpty() && !model.loaded -> item(span = full) { CenteredProgress() }
                         visible.isEmpty() -> item(span = full) { LibraryEmpty(model, list) }
-                        else -> items(visible, key = { it.id }) { novel ->
-                            LibraryCell(
-                                novel,
-                                selected = novel.id in selection.selection,
-                                onLongClick = { longPress(novel.id) },
-                            ) { if (!selection.tap(novel.id)) nav.navigate(NovelRoute(novel.id)) }
+                        else -> items(tiles, key = { tile ->
+                            when (tile) {
+                                is BookSeries.Tile.Single -> tile.item.id
+                                is BookSeries.Tile.Group -> "book-series:${tile.key}"
+                            }
+                        }) { tile ->
+                            when (tile) {
+                                is BookSeries.Tile.Single -> {
+                                    val novel = tile.item
+                                    LibraryCell(
+                                        novel,
+                                        selected = novel.id in selection.selection,
+                                        onLongClick = { longPress(novel.id) },
+                                    ) { if (!selection.tap(novel.id)) nav.navigate(NovelRoute(novel.id)) }
+                                }
+                                is BookSeries.Tile.Group -> BookSeriesTile(
+                                    tile.name,
+                                    tile.items.first().coverUrl,
+                                    BookSeries.count(tile.items.size, "book"),
+                                    BookSeries.readProgress(tile.items),
+                                    // Selects every book of it; the grid then shows them one by one.
+                                    onLongClick = { selection.longPressAll(tile.items.map { it.id }) },
+                                ) {
+                                    app.bookSeriesSeeds[tile.key] = tile.items to emptyList()
+                                    nav.navigate(BookSeriesRoute(tile.name))
+                                }
+                            }
                         }
                     }
                 }
