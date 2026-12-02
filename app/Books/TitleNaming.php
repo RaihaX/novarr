@@ -17,30 +17,49 @@ use App\Services\DuplicateSeries;
  * the callers (App\Audiobooks\AudiobookNaming, BookLibrary's imports,
  * `library:titles`) decide what to keep.
  *
- * A NUMBER MARKER is book, bk, volume, vol, part, pt, novella, novelette,
- * story, episode, ep, no or "#" (an optional dot and space), then a number
- * as SeriesInference reads them (digits, a small roman numeral, a number
+ * The rule over all the others: leaving a long title alone is harmless,
+ * shortening one wrongly is harmful. When in doubt, the title stays.
+ *
+ * A NUMBER MARKER is book, bk, volume, vol, novella, novelette, story,
+ * episode, ep, no or "#" (an optional dot and space), then a number as
+ * SeriesInference reads them (digits, a small roman numeral, a number
  * word); or a bare trailing ", 3". A SERIES NOTE is:
  *   (a) a series name, then a number marker: "Skyward Flight: Novella 3",
- *       "Queen's Thief Book 6", "Mistborn #1", "The Stormlight Archive, 1";
- *   (b) a bare number marker: "Book 6", "#3" (only in trailing brackets);
- *   (c) when the work's series is already known: that series ("Mistborn"),
- *       "A Mistborn Novel" (novella, story, book, short story, tale,
- *       adventure), or text containing it with a number marker;
+ *       "Queen's Thief Book 6", "Mistborn #1", "The Stormlight Archive, 1".
+ *       After a separator, the series is the note's LAST ": " part: in
+ *       "Gonji: Red Blade From the East: The Deathwind Trilogy, Book One"
+ *       the series is "The Deathwind Trilogy" and the title "Gonji: Red
+ *       Blade From the East";
+ *   (b) a bare number marker, "(Book 6)", "(Volume 1)", ": Book 2": only
+ *       when the work's series is known, and never when what would be left
+ *       is that series' own name ("Dragonvein (Book One)" of the series
+ *       Dragonvein stays; its number is still returned). Without a known
+ *       series it is left alone and no series is invented;
+ *   (c) when the work's series is already known: that series ("Mistborn",
+ *       after a separator only a name of two or more words: "Chapterhouse:
+ *       Dune" is a title, "REV: REV Warriors" is not), "A Mistborn Novel"
+ *       (novella, story, book, short story, tale, adventure), or text
+ *       containing it with a number marker;
  *   (d) "A Novel" / "A Novella": a publication note, dropped.
- * Never a year ("2019") or the parts of one recording ("1 of 2", "Part 1
- * of 2": they tell two halves of one audiobook apart).
+ * Never a year ("2019"); never a part of one work ("Part 1", "Part 1 of
+ * 2", "1 of 2": two halves of one book or recording, "To Green Angel Tower
+ * (Part 1)"); never a bundle: several numbers, a range or a plural ("Books
+ * 4, 5, 6", "Books 1-3", "Volumes 1 to 3": "Sorcerer's Ring Bundle (Books
+ * 4, 5, 6)" is no place in a series).
  *
  * Where a note may sit: trailing brackets ("Title (note)", "Title [note]");
- * after the first ": " or " - " (only (a), (c) and (d): "Dune: Part Two" is
- * a title); or, only when the series is known, leading: "Mistborn 1: The
- * Final Empire", "Skyward Flight 03 - Evershore". At most one bracket and
- * one separator are taken off; what is left must still be a title.
+ * after the first ": " or " - " ("Dune: Part Two" is a title); or, only
+ * when the series is known, leading: "Mistborn 1: The Final Empire",
+ * "Skyward Flight 03 - Evershore". At most one bracket and one separator
+ * are taken off; what is left must still be a title.
  */
 final class TitleNaming
 {
     /** Words that number a work in its series, longest first. */
-    private const MARKER_WORDS = 'novelette|novella|episode|volume|story|book|part|vol|bk|pt|ep|no';
+    private const MARKER_WORDS = 'novelette|novella|episode|volume|story|book|vol|bk|ep|no';
+
+    /** The same words in the plural: a note with one is a bundle ("Books 4, 5, 6"). */
+    private const PLURAL_WORDS = 'novelettes|novellas|episodes|volumes|stories|books|parts|vols|bks|eps';
 
     /** "A Mistborn {word}": a description naming the series. */
     private const DESCRIBED = 'short\s+story|novella|novel|story|book|tale|adventure';
@@ -73,15 +92,33 @@ final class TitleNaming
         // 1. Trailing brackets: any kind of series note.
         $bracket = DuplicateSeries::splitNote($plain);
         if ($bracket !== null && ($note = self::note($bracket['note'], $known, true)) !== null) {
+            if ($note['kind'] === 'bare' && self::isSeries($bracket['title'], $known)) {
+                // "Dragonvein (Book One)" of the series Dragonvein: the title stays, the number is told.
+                return ['title' => $title, 'series' => null, 'series_index' => $note['index']];
+            }
             $plain = $bracket['title'];
             [$named, $index] = [$note['series'], $note['index']];
         }
 
-        // 2. After the first ": " / " - ": a named or known series, or "A Novel".
+        // 2. After the first ": " / " - ": a named or known series, a bare
+        // number (series known), or "A Novel".
         $cut = self::cut($plain);
         if ($cut !== null && ($note = self::note($cut['rest'], $known, false)) !== null) {
+            if ($note['kind'] === 'bare' && self::isSeries($cut['lead'], $known)) {
+                // "Dragonvein: Book 2" of the series Dragonvein: as above.
+                return ['title' => $title, 'series' => null, 'series_index' => $index ?? $note['index']];
+            }
             $plain = $cut['lead'];
-            $named ??= $note['series'];
+            $series = $note['series'];
+            // (a) "Red Blade From the East: The Deathwind Trilogy, Book One":
+            // the series is the last part; the parts before it stay in the title.
+            if ($note['kind'] === 'named' && $series !== null
+                && preg_match('/^(.*)(?::\s+|\s+[-–]\s+)(.+)$/su', $series, $m)
+                && DuplicateSeries::normalize($m[2]) !== '') {
+                $plain = $cut['lead'] . $cut['sep'] . trim($m[1]);
+                $series = trim($m[2]);
+            }
+            $named ??= $series;
             $index ??= $note['index'];
         } elseif ($cut !== null && $known !== null && ($lead = self::lead($cut['lead'], $known)) !== null) {
             // 3. Leading, only for a known series: "Mistborn 1: The Final Empire".
@@ -116,62 +153,117 @@ final class TitleNaming
     }
 
     /**
+     * Would two works look the same? A rename must never make two works by
+     * one author look alike ("Desire: A LitRPG Adventure (Volume 1)" and
+     * "(Volume 2)" would both be "Desire: A LitRPG Adventure"): true when
+     * the titles are equal without case and surrounding space and the
+     * authors are the same (AuthorNames::compatible(): they share a
+     * person). A work with no author (or "Unknown") is the same only as
+     * another with none.
+     */
+    public static function collides(string $title, ?string $author, string $otherTitle, ?string $otherAuthor): bool
+    {
+        if (self::titleKey($title) !== self::titleKey($otherTitle) || self::titleKey($title) === '') {
+            return false;
+        }
+        $none = AuthorNames::people((string) $author) === [];
+        $otherNone = AuthorNames::people((string) $otherAuthor) === [];
+
+        return $none || $otherNone ? $none && $otherNone : AuthorNames::compatible($author, $otherAuthor);
+    }
+
+    /** A title compared for collides(): lower case, surrounding space trimmed. */
+    public static function titleKey(string $title): string
+    {
+        return mb_strtolower(self::squash($title));
+    }
+
+    /**
      * The note's series and number when $text is a series note (see the
-     * class comment), else null. $bracketed: a bare number marker counts
-     * (only inside trailing brackets).
+     * class comment), else null. kind: 'named' (a), 'bare' (b), 'known'
+     * (c) or 'novel' (d). $bracketed: the note sits in trailing brackets
+     * (there the known series alone is a note even when it is one word:
+     * "Joshua's Walls (Jesse's)").
      *
-     * @return ?array{series: ?string, index: ?float}
+     * @return ?array{series: ?string, index: ?float, kind: string}
      */
     private static function note(string $text, ?string $known, bool $bracketed): ?array
     {
         $text = self::squash($text);
-        // The parts of one recording ("1 of 2", "Part 1 of 2") belong to the title.
-        if ($text === '' || preg_match('/\d+\s+of\s+\d+/iu', $text)) {
+        if ($text === '' || self::partOrBundle($text)) {
             return null;
         }
         // (d) A publication note: dropped, names nothing.
         if (preg_match('/^an?\s+novel(?:la)?$/iu', $text)) {
-            return ['series' => null, 'index' => null];
+            return ['series' => null, 'index' => null, 'kind' => 'novel'];
         }
         // (c) The series already known.
-        if ($known !== null && ($found = self::knownNote($text, $known)) !== null) {
-            return $found;
+        if ($known !== null && ($found = self::knownNote($text, $known, $bracketed)) !== null) {
+            return $found + ['kind' => 'known'];
         }
         $marker = self::marker();
         // (a) A series name, then a number marker.
         if (preg_match('/^(.+?)[\s,:\-–]+' . $marker . '$/iu', $text, $m)) {
             $series = trim($m[1], self::SEPARATORS);
             if (DuplicateSeries::normalize($series) !== '' && ($number = SeriesInference::number($m['num'])) !== null) {
-                return ['series' => $series, 'index' => $number];
+                return ['series' => $series, 'index' => $number, 'kind' => 'named'];
             }
         }
         // (a) "The Stormlight Archive, 1" (up to three digits: ", 2019" is a year).
         if (preg_match('/^(.+?)\s*,\s*(\d{1,3}(?:\.\d+)?)$/u', $text, $m)) {
             $series = trim($m[1], self::SEPARATORS);
             if (DuplicateSeries::normalize($series) !== '') {
-                return ['series' => $series, 'index' => (float) $m[2]];
+                return ['series' => $series, 'index' => (float) $m[2], 'kind' => 'named'];
             }
         }
-        // (b) A bare number marker, "Book 6", "#3".
-        if ($bracketed && preg_match('/^' . $marker . '$/iu', $text, $m) && ($number = SeriesInference::number($m['num'])) !== null) {
-            return ['series' => null, 'index' => $number];
+        // (b) A bare number marker, "Book 6", "#3": only for a known series.
+        if ($known !== null && preg_match('/^' . $marker . '$/iu', $text, $m) && ($number = SeriesInference::number($m['num'])) !== null) {
+            return ['series' => null, 'index' => $number, 'kind' => 'bare'];
         }
 
         return null;
     }
 
     /**
+     * Is $text a part of one work or a bundle, never a place in a series?
+     * "Part 1", "Pt. 2", "Part 1 of 2", "1 of 2" (two halves of one book or
+     * recording); a plural ("Books 4, 5, 6", "Volumes"); a range ("Book
+     * 1-3", "1 to 3"); or several numbers ("also 1, 2, 3 / 7, 8, 9").
+     */
+    private static function partOrBundle(string $text): bool
+    {
+        $number = SeriesInference::numberPattern();
+
+        return preg_match('/\d+\s+of\s+\d+/iu', $text)
+            || preg_match('/\b(?:part|pt)\b\.?\s*(?:' . $number . ')\b/iu', $text)
+            || preg_match('/\b(?:' . self::PLURAL_WORDS . ')\b/iu', $text)
+            || preg_match('/\d\s*(?:[-–&]|\bto\b|\bthrough\b|\bthru\b|\band\b)\s*\d/iu', $text)
+            || preg_match_all('/\d+(?:\.\d+)?/u', $text) >= 2;
+    }
+
+    /** Is $text the known series' own name (normalised)? */
+    private static function isSeries(string $text, ?string $known): bool
+    {
+        return $known !== null && DuplicateSeries::normalize($text) === DuplicateSeries::normalize($known);
+    }
+
+    /**
      * (c): $text names the known series: it is the series, "A {series}
      * Novel" (and the like), or contains it with a number marker at the end.
+     * The series alone, after a separator ($bracketed false), only when its
+     * name has two or more words: "REV: REV Warriors" is "REV", but
+     * "Chapterhouse: Dune" is a title.
      *
      * @return ?array{series: string, index: ?float}
      */
-    private static function knownNote(string $text, string $known): ?array
+    private static function knownNote(string $text, string $known, bool $bracketed): ?array
     {
         $series = DuplicateSeries::normalize($known);
         $normal = DuplicateSeries::normalize($text);
         if ($normal === $series) {
-            return ['series' => $known, 'index' => null];
+            $words = preg_match_all('/[\p{L}\p{N}]+/u', str_replace(["'", "\u{2019}"], '', $known));
+
+            return $bracketed || $words >= 2 ? ['series' => $known, 'index' => null] : null;
         }
         if (preg_match('/^an?\s+(.+?)\s+(?:' . self::DESCRIBED . ')$/iu', $text, $m) && DuplicateSeries::normalize($m[1]) === $series) {
             return ['series' => $known, 'index' => null];
@@ -209,19 +301,20 @@ final class TitleNaming
 
     /**
      * The title cut at its first ": " or " - " / " – ": ['lead' => before,
-     * 'rest' => after], or null without one (or nothing on a side).
+     * 'sep' => the separator, 'rest' => after], or null without one (or
+     * nothing on a side).
      *
-     * @return ?array{lead: string, rest: string}
+     * @return ?array{lead: string, sep: string, rest: string}
      */
     private static function cut(string $title): ?array
     {
-        if (!preg_match('/^(.*?)(?::\s+|\s+[-–]\s+)(.*)$/u', $title, $m)) {
+        if (!preg_match('/^(.*?)(:\s+|\s+[-–]\s+)(.*)$/u', $title, $m)) {
             return null;
         }
         $lead = trim($m[1]);
-        $rest = trim($m[2]);
+        $rest = trim($m[3]);
 
-        return $lead !== '' && $rest !== '' ? ['lead' => $lead, 'rest' => $rest] : null;
+        return $lead !== '' && $rest !== '' ? ['lead' => $lead, 'sep' => $m[2], 'rest' => $rest] : null;
     }
 
     /** A number marker at the end of a pattern; its number is the group "num". */

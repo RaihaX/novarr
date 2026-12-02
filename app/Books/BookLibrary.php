@@ -195,6 +195,23 @@ class BookLibrary
         return $out;
     }
 
+    /**
+     * Has another book by $author the plain title $plain already
+     * (TitleNaming::collides())? A book that also goes by $long (its name or
+     * an alternative title) is this very book coming in again, not another
+     * one: the import's duplicate check deals with it.
+     */
+    public static function plainTitleTaken(string $plain, string $long, ?string $author): bool
+    {
+        $long = DuplicateSeries::normalize($long);
+
+        return Novel::books()
+            ->whereRaw('LOWER(TRIM(name)) = ?', [TitleNaming::titleKey($plain)])
+            ->get(['id', 'name', 'author', 'alternative_titles'])
+            ->contains(fn(Novel $book) => TitleNaming::collides($plain, $author, (string) $book->name, $book->author)
+                && !in_array($long, array_map(fn($t) => DuplicateSeries::normalize((string) $t), (array) ($book->alternative_titles ?? [])), true));
+    }
+
     /** source_ref of a book imported from Calibre-Web: "calibre:{uuid}". */
     public const CALIBRE_REF = 'calibre:';
 
@@ -287,6 +304,13 @@ class BookLibrary
         if (empty($details['keep_title'])) {
             $named = self::naming($title, $metadata['series_source'] !== null ? $metadata['series'] : null,
                 $metadata['series_index'] ?? null, $metadata['series_source'], $metadata['alternative_titles'], false);
+            // Never two books by one author under one title: when another book
+            // by the same author already has the plain title (volume 1 of
+            // "Desire: A LitRPG Adventure (Volume 2)"), the long title is kept
+            // and nothing is renamed.
+            if ($named['name'] !== $title && self::plainTitleTaken($named['name'], $title, implode(', ', (array) ($metadata['authors'] ?? [])))) {
+                $named = ['name' => $title, 'alternative_titles' => $metadata['alternative_titles'], 'series_source' => null];
+            }
             $title = $named['name'];
             $metadata['alternative_titles'] = $named['alternative_titles'];
             if ($named['series_source'] !== null) {

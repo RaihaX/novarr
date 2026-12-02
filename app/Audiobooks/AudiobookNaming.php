@@ -20,6 +20,11 @@ use App\Books\TitleNaming;
  *     missing number is taken from the title when the title's series agrees
  *     (TitleNaming::seriesAgree()) or the title named only a number.
  *   - Never a number without a series.
+ *   - Never two audiobooks by one author under one title: when another
+ *     audiobook by the same author already has the plain title
+ *     (TitleNaming::collides()), nothing changes (the long title is kept:
+ *     "Desire: A LitRPG Adventure (Volume 2)" beside volume 1, renamed).
+ *     `library:titles` checks a whole run at once and passes $unique false.
  *
  * Runs on arrival (AudiobookImporter, after the Audible lookup and before
  * matching), after "Look up on Audible", in `audiobooks:enrich` and in
@@ -29,11 +34,13 @@ class AudiobookNaming
 {
     /**
      * What apply() would change: column => new value (empty when the
-     * audiobook is already named the library's way). Saves nothing.
+     * audiobook is already named the library's way, or when $unique and
+     * the new title is another audiobook's by the same author). Saves
+     * nothing.
      *
      * @return array<string, mixed>
      */
-    public function plan(Audiobook $audiobook): array
+    public function plan(Audiobook $audiobook, bool $unique = true): array
     {
         $title = (string) $audiobook->title;
         $series = trim((string) $audiobook->series);
@@ -59,7 +66,21 @@ class AudiobookNaming
             $changes['series_index'] = $index;
         }
 
+        if ($unique && isset($changes['title']) && $this->titleTaken($audiobook, $changes['title'])) {
+            return [];
+        }
+
         return $changes;
+    }
+
+    /** Has another audiobook by $audiobook's author the title $title already? */
+    public function titleTaken(Audiobook $audiobook, string $title): bool
+    {
+        return Audiobook::query()
+            ->whereKeyNot($audiobook->getKey())
+            ->whereRaw('LOWER(TRIM(title)) = ?', [TitleNaming::titleKey($title)])
+            ->get(['id', 'title', 'author'])
+            ->contains(fn(Audiobook $other) => TitleNaming::collides($title, $audiobook->author, (string) $other->title, $other->author));
     }
 
     /**
