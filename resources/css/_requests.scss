@@ -59,10 +59,10 @@
     &::-webkit-scrollbar { display: none; }
 }
 
-// Discover's kind switch (Web Novels · Books · Audiobooks · Comics: links,
-// each kind its own page) in the same scroller, and Comics' Manga | Comics.
-.discover-kinds,
-.discover-subkinds {
+// Discover's kind switch (Web Novels · Books · Audiobooks · Manga · Comics:
+// links, each kind its own page) in the same scroller: on a phone the five
+// scroll sideways in one row rather than wrap.
+.discover-kinds {
     flex-wrap: nowrap;
 
     .btn {

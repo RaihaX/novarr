@@ -275,16 +275,16 @@ class SeparateLibrariesTest extends TestCase
         $manga = $this->get(route('novels.discover', ['medium' => 'manga']))->assertOk()->getContent();
         $this->assertStringContainsString('<option value="mangadex">', $manga);
         $this->assertStringNotContainsString('<option value="novelarrow">', $manga);
-        // Manga is under Discover's Comics kind (DiscoverKind).
-        $this->assertStringContainsString('<title>Discover comics · ', $manga);
-        $this->assertStringContainsString('<h1 class="page-title mb-0">Discover comics</h1>', $manga);
+        // Manga is Discover's Manga kind (DiscoverKind).
+        $this->assertStringContainsString('<title>Discover manga · ', $manga);
+        $this->assertStringContainsString('<h1 class="page-title mb-0">Discover manga</h1>', $manga);
         $this->assertStringContainsString('href="' . e(route('novels.create', ['medium' => 'manga'])) . '" class="btn btn-secondary">Manual add</a>', $manga);
         $this->assertStringContainsString('<a href="' . e(route('novels.index', ['medium' => 'manga'])) . '" class="back-link">', $manga);
         $this->assertStringContainsString('const MEDIUM = "manga";', $manga);
         $this->assertSame('manga', session(LibraryMedium::SESSION_KEY));
 
         // Plain /novels/discover: the remembered library.
-        $this->get(route('novels.discover'))->assertOk()->assertSee('<option value="mangadex">', false)->assertSee('Discover comics');
+        $this->get(route('novels.discover'))->assertOk()->assertSee('<option value="mangadex">', false)->assertSee('Discover manga');
         // ... which the Library follows too.
         $this->get(route('novels.index'))->assertOk()->assertSee('<h1 class="page-title mb-0">Manga</h1>', false);
 
