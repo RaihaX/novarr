@@ -241,7 +241,7 @@ fun SettingsScreen(nav: NavController) {
                 // On a Boox (and in debug builds, to try it out); elsewhere the standard icon stays.
                 if (onyx || BuildConfig.DEBUG) {
                     SwitchRow("Light app icon", Eink.lightIcon(lightIcon, onyx)) { on -> scope.launch { app.prefs.setLightIcon(on) } }
-                    Note("A white icon with a dark outline, like the Boox's own. The icon changes a moment after you leave the app.")
+                    Note("The same icon on white, to sit with the Boox's own light icons. The icon changes a moment after you leave the app.")
                 }
 
                 Section("Notifications")

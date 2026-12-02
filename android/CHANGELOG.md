@@ -7,6 +7,10 @@ with the APK (the update prompt in the app, the download page and the
 "new version" email show it) and refuses to release while the section is
 missing or still says "Notes to come".
 
+## 1.26 (27)
+
+- Onyx Boox: the light app icon keeps Novarr's own colours (the indigo and amber bars) on white, and has no outline.
+
 ## 1.25 (26)
 
 - Onyx Boox: the app's icon is now white with a dark outline, like the Boox's own icons. "Light app icon" in Settings (under E-ink mode) switches it back.

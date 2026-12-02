@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The light icon's ground (mipmap-anydpi-v26/ic_launcher_light): plain white, like the
-     Boox's own icons, whose tiles are white with a thin dark outline and a dark glyph. -->
+<!-- The light icon's ground (mipmap-anydpi-v26/ic_launcher_light): plain white, to sit
+     with the light icons of an Onyx Boox's apps screen. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
