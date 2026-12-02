@@ -28,7 +28,7 @@
     </div>
 
     @if($hasAudiobook)
-        <div class="alert alert-secondary" role="status">This book already has an audiobook. Upload another one only if it is a better recording (the owner decides which to keep).</div>
+        <div class="alert alert-secondary" role="status">This book already has an audiobook. Upload another one only if it is a better recording, or another part of the book (the owner decides).</div>
     @endif
 
     <div id="audiobookUpload" class="abu" data-config='@json($config)'>

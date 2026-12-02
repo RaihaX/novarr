@@ -4,15 +4,23 @@ import Foundation
 // older or newer server never breaks decoding. Mirrors android api/AudiobookModels.kt.
 
 /// `audiobook` on a novel payload: the book has an audiobook (nil: none, or an older server).
+/// Also each entry of `audiobooks`, the book's audiobooks in listening order, which
+/// carry their own title and place in the series.
 struct AudiobookRef: Codable, Hashable, Sendable {
     var id: Int
     var durationMs: Int64
+    /// The audiobook's own title ("Sunreach"); only sent in `audiobooks`.
+    var title: String?
+    /// Its number in the series (1, 2, 2.5); nil when it has none.
+    var seriesIndex: Double?
 
-    enum CodingKeys: String, CodingKey { case id, durationMs }
+    enum CodingKeys: String, CodingKey { case id, durationMs, title, seriesIndex }
 
-    init(id: Int, durationMs: Int64 = 0) {
+    init(id: Int, durationMs: Int64 = 0, title: String? = nil, seriesIndex: Double? = nil) {
         self.id = id
         self.durationMs = durationMs
+        self.title = title
+        self.seriesIndex = seriesIndex
     }
 
     init(from decoder: Decoder) throws {
@@ -22,6 +30,31 @@ struct AudiobookRef: Codable, Hashable, Sendable {
         }
         self.id = id
         durationMs = c.lenientInt64(.durationMs) ?? 0
+        title = c.lenientString(.title)
+        seriesIndex = c.lenientDouble(.seriesIndex)
+    }
+
+    /// The label of this audiobook's Listen row when a book has several:
+    /// "Sunreach · 6 h", or "Part 2 · 6 h" when it has no title (position counts from 1).
+    /// The length is left out when it is unknown (0).
+    static func partLabel(title: String?, durationMs: Int64, position: Int) -> String {
+        let name = partName(title: title, position: position)
+        return durationMs > 0 ? "\(name) · \(ListeningSync.length(durationMs))" : name
+    }
+
+    /// What VoiceOver reads for that row: "Listen to Sunreach, 6 hours".
+    static func partAccessibilityLabel(title: String?, durationMs: Int64, position: Int) -> String {
+        let name = "Listen to \(partName(title: title, position: position))"
+        guard durationMs > 0 else { return name }
+        let spoken = Duration.milliseconds(durationMs)
+            .formatted(.units(allowed: [.hours, .minutes], width: .wide))
+        return "\(name), \(spoken)"
+    }
+
+    /// The audiobook's title, or "Part N" when it has none.
+    static func partName(title: String?, position: Int) -> String {
+        let trimmed = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? "Part \(position)" : trimmed
     }
 }
 

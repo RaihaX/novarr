@@ -172,12 +172,20 @@
             <h2 class="req-section-title" id="decideTitle">Add it</h2>
             @if($chosen)
                 <p class="mb-2">As the audiobook of <strong>{{ $chosen->name }}</strong>{{ $chosen->author ? ' · ' . $chosen->author : '' }}.</p>
-                @if($bookAudiobook)
+                @if($bookAudiobooks->count() === 1)
                     <div class="alert alert-warning" role="status" id="bookHasAudiobook">
-                        “{{ $chosen->name }}” already has an audiobook: <a href="{{ route('audiobooks.show', $bookAudiobook->id) }}">{{ $bookAudiobook->title }}</a>{{ $bookAudiobook->trashed() ? ' (removed)' : '' }}.
-                        Replace it with this one (the old one is removed from the library, its files kept), or keep the existing one.
+                        “{{ $chosen->name }}” already has an audiobook: <a href="{{ route('audiobooks.show', $bookAudiobook->id) }}">{{ $bookAudiobook->title }}</a>.
+                        Replace it with this one (the old one is removed from the library, its files kept), add this one as another part (a collection whose stories each have an audiobook), or keep the existing one.
+                    </div>
+                @elseif($bookAudiobooks->count() > 1)
+                    <div class="alert alert-warning" role="status" id="bookHasAudiobook">
+                        “{{ $chosen->name }}” already has {{ $bookAudiobooks->count() }} audiobooks:
+                        @foreach($bookAudiobooks as $part)<a href="{{ route('audiobooks.show', $part->id) }}">{{ $part->title }}</a>{{ $loop->last ? '.' : ', ' }}@endforeach
+                        Add this one as another part, or keep one of them.
                     </div>
                 @endif
+                {{-- Replace only a book's one audiobook; with several, add another part or keep one. --}}
+                @if($bookAudiobooks->count() <= 1)
                 <form method="POST" action="{{ route('audiobooks.uploads.approve', $upload->id) }}" class="mb-2">
                     @csrf
                     <input type="hidden" name="novel_id" value="{{ $chosen->id }}">
@@ -188,11 +196,18 @@
                         <button type="submit" class="btn btn-primary" id="approveBtn">Add to the library</button>
                     @endif
                 </form>
-                @if($bookAudiobook && !$bookAudiobook->trashed())
+                @endif
+                @if($bookAudiobooks->isNotEmpty())
+                    <form method="POST" action="{{ route('audiobooks.uploads.approve', $upload->id) }}" class="mb-2">
+                        @csrf
+                        <input type="hidden" name="novel_id" value="{{ $chosen->id }}">
+                        <input type="hidden" name="add" value="1">
+                        <button type="submit" class="btn {{ $bookAudiobooks->count() > 1 ? 'btn-primary' : 'btn-secondary' }}" id="approveAdd">Add as another part</button>
+                    </form>
                     <form method="POST" action="{{ route('audiobooks.uploads.use_existing', $upload->id) }}" class="mb-2">
                         @csrf
                         <input type="hidden" name="audiobook_id" value="{{ $bookAudiobook->id }}">
-                        <button type="submit" class="btn btn-secondary btn-sm">Keep the existing one</button>
+                        <button type="submit" class="btn btn-secondary btn-sm">Keep the existing one{{ $bookAudiobooks->count() > 1 ? ' (' . $bookAudiobook->title . ')' : '' }}</button>
                     </form>
                 @endif
             @endif

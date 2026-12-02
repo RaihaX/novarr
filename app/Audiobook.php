@@ -14,9 +14,15 @@ use Illuminate\Support\Facades\Storage;
 /**
  * An audiobook: its files (parts) under config('novarr.audiobooks.path')/
  * {dir}, its chapters (whole-book positions) and, when matched, the book it
- * is the audiobook of (novel_id; App\Audiobooks\AudiobookMatcher). A
+ * is an audiobook of (novel_id; App\Audiobooks\AudiobookMatcher). A
  * standalone one (no book) still lists and plays, with the title, author
  * and cover from its own tags.
+ *
+ * A book can have several audiobooks: a collection in one ePub ("Skyward
+ * Flight: the Collection") with an audiobook per story ("Sunreach",
+ * "ReDawn", "Evershore"). A book's audiobooks are always listed in
+ * listening order (scopeListeningOrder()), and each then shows its own
+ * title, not the book's name (displayTitle()).
  *
  * Imported by App\Audiobooks\AudiobookImporter from the drop-in folder.
  * The listening state (ListeningProgress, bookmarks) is per reader.
@@ -43,6 +49,8 @@ class Audiobook extends Model
         'novel_id', 'title', 'author', 'narrator', 'description', 'year', 'duration_ms', 'size_bytes',
         'cover_path', 'dir', 'status', 'match_note', 'source_name', 'fingerprint', 'added_at',
         'asin', 'metadata_source', 'enriched_at', 'chapters_source', 'cover_source', 'series', 'series_index',
+        // What the files called it, when the library's naming changed the title (App\Books\TitleNaming).
+        'original_title',
     ];
 
     protected $casts = [
@@ -104,6 +112,21 @@ class Audiobook extends Model
         return $this->hasMany(AudiobookChapter::class)->orderBy('idx');
     }
 
+    /**
+     * Listening order, the one order a book's audiobooks are listed in:
+     * series_index ascending with the unnumbered ones last, then title,
+     * then id (so the order never depends on the database's whims).
+     */
+    public function scopeListeningOrder($query)
+    {
+        $index = $query->qualifyColumn('series_index');
+
+        return $query->orderByRaw("CASE WHEN {$index} IS NULL THEN 1 ELSE 0 END")
+            ->orderBy($index)
+            ->orderBy($query->qualifyColumn('title'))
+            ->orderBy($query->qualifyColumn('id'));
+    }
+
     public function isReady(): bool
     {
         return $this->status === self::STATUS_READY;
@@ -136,10 +159,33 @@ class Audiobook extends Model
         return null;
     }
 
-    /** The title shown: the matched book's name, else its own. */
+    /**
+     * The title shown: the matched book's name when it is that book's only
+     * audiobook, else its own (a part of a collection is "Sunreach", not
+     * "Skyward Flight: the Collection" three times). Never lazy-loads.
+     */
     public function displayTitle(): string
     {
-        return $this->relationLoaded('novel') && $this->novel !== null ? (string) $this->novel->name : (string) $this->title;
+        $book = $this->relationLoaded('novel') && $this->novel !== null ? (string) $this->novel->name : null;
+
+        return static::shownTitle($book !== null ? (int) $this->novel_id : null, $book, (string) $this->title);
+    }
+
+    /**
+     * The displayTitle() rule for rows read without the model (joined
+     * queries: $bookName is the matched book's name, null or '' for none):
+     * the book's name when it has this one audiobook only, else $ownTitle.
+     * "Only one" comes from the cached AudiobookLibrary::novelParts(), so
+     * a list pays no query per row.
+     */
+    public static function shownTitle(?int $novelId, ?string $bookName, string $ownTitle): string
+    {
+        $name = trim((string) $bookName);
+        if ($novelId === null || $name === '') {
+            return $ownTitle;
+        }
+
+        return count(AudiobookLibrary::novelParts()[$novelId] ?? []) > 1 ? $ownTitle : $name;
     }
 
     /** The author shown: the matched book's, else its own (tags). */

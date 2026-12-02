@@ -45,6 +45,109 @@
     margin-bottom: $s-5;
 }
 
+// ---- Shelf: toolbar, owner's notice, tiles' extras, table --------------------
+// The toolbar is the Books library's (.lib-toolbar / .lib-tools, _library.scss).
+
+.ab-toolbar .lib-tools .btn-ghost {
+    display: inline-flex;
+    align-items: center;
+    height: 34px;
+
+    @media (pointer: coarse) { height: 44px; }
+}
+
+// One quiet line above the toolbar (the owner's: audiobooks without a book).
+.ab-notice {
+    margin: 0 0 $s-4;
+    color: $text-muted;
+    font-size: 13px;
+
+    a { font-weight: 500; }
+}
+
+// The owner's flag on a cover: Unmatched (waiting) or No book (standalone).
+// Under the Audio chip, not beside it: a narrow tile has no room for both
+// on one line ("Unmatched" ran over the chip).
+.ab-badge {
+    position: absolute;
+    top: 30px;
+    left: 6px;
+    padding: 2px 6px;
+    border-radius: $radius;
+    background: $surface;
+    color: $text;
+    border: 1px solid $border;
+    font-size: $fs-micro;
+    font-weight: 600;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+}
+
+.ab-tile-series {
+    margin-top: -4px;
+}
+
+// "Match to a book": a sibling of the tile's link, under it.
+.ab-tile-match {
+    display: inline-block;
+    margin-top: $s-1;
+    font-size: $fs-caption;
+}
+
+.ab-item {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+// The table scrolls sideways in its own box, never the page.
+.ab-table-wrap {
+    max-width: 100%;
+    overflow-x: auto;
+    margin-bottom: $s-6;
+    border: 1px solid $border;
+    border-radius: $radius;
+
+    &:focus-visible { outline: 2px solid $accent; outline-offset: 2px; }
+}
+
+.ab-table {
+    min-width: 860px;
+    margin: 0;
+    font-size: 13px;
+
+    th { color: $text-muted; font-weight: 500; white-space: nowrap; }
+    th[aria-sort] { color: $text; }
+    td { vertical-align: middle; }
+
+    .ab-table-cover { width: 52px; }
+    .ab-table-nocover {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 36px;
+        height: 50px;
+        border-radius: $radius;
+        background: $surface-alt;
+        color: $text-muted;
+    }
+    .ab-table-title { min-width: 200px; }
+    .ab-table-title a { font-weight: 600; }
+    .ab-table-muted { display: block; color: $text-muted; font-size: $fs-caption; }
+    td > .ab-table-muted:only-child { display: inline; }
+    .mono-num { white-space: nowrap; }
+}
+
+// The player page: the book it belongs to, the owner's (re)match link.
+.ab-book-line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $s-2 $s-4;
+    margin-top: -$s-2;
+
+    .ab-book-match { font-size: $fs-caption; align-self: center; }
+}
+
 // ---- Player ---------------------------------------------------------------
 
 .ab-player {
@@ -252,6 +355,42 @@
     background: $surface;
 
     .nv-listen-meta { color: $text-muted; font-size: 13px; }
+}
+
+// A book with several audiobooks (the parts of a collection): a row each.
+.nv-listen-parts {
+    flex-direction: column;
+    align-items: stretch;
+    gap: $s-2;
+
+    .nv-listen-head {
+        display: flex;
+        align-items: center;
+        gap: $s-3;
+    }
+
+    .nv-listen-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+    }
+
+    .nv-listen-part {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: $s-3;
+        padding: $s-2 0;
+        border-top: 1px solid $border;
+    }
+
+    .nv-listen-part-body {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+    }
+
+    .nv-listen-part-title { font-weight: 600; }
 }
 
 // ---- Owner's page ---------------------------------------------------------

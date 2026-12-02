@@ -12,8 +12,13 @@ use Illuminate\Support\Facades\DB;
  * Who sets a series, strongest last (a weaker one never overwrites a
  * stronger one):
  *   inferred  SeriesInference, from titles and authors (re-run freely)
- *   hardcover Hardcover's series for a book that has none or only a
- *             guess (`books:series --hardcover`, each book asked once)
+ *   title     the series the book's own title named ("Evershore: Skyward
+ *             Flight: Novella 3"), taken off the title at import or by
+ *             `library:titles` (App\Books\TitleNaming); never cleared by
+ *             the inference
+ *   hardcover Hardcover's series for a book that has none, only a guess
+ *             or only its title's (`books:series --hardcover`, each book
+ *             asked once)
  *   epub      the ePub's own calibre:series / belongs-to-collection
  *   calibre   Calibre-Web's SERIES line, at import or by `books:series --calibre`
  *   manual    the owner, on the edit page; series '' = "no series", kept
@@ -24,6 +29,7 @@ class BookSeries
     public const EPUB = 'epub';
     public const INFERRED = 'inferred';
     public const HARDCOVER = 'hardcover';
+    public const TITLE = 'title';
     public const MANUAL = 'manual';
 
     /** Columns the inference reads. */
@@ -48,6 +54,23 @@ class BookSeries
         }
 
         return rtrim(rtrim(number_format($index, 2, '.', ''), '0'), '.');
+    }
+
+    /**
+     * A series and a work's number in it, as every list writes it (books,
+     * audiobooks, the review pages): "Skyward Flight #3", "Skyward Flight"
+     * without a number, null without a series. The one place this is
+     * spelled, so the kinds never drift apart.
+     */
+    public static function label(?string $series, float|int|string|null $index = null): ?string
+    {
+        $series = trim((string) $series);
+        if ($series === '') {
+            return null;
+        }
+        $number = self::formatIndex(self::index($index));
+
+        return $number !== null ? "{$series} #{$number}" : $series;
     }
 
     /**
@@ -121,8 +144,9 @@ class BookSeries
     }
 
     /**
-     * Series from Hardcover for the books without one (no series, or only
-     * a guess): at most $limit books not asked before (hardcover_checked_at
+     * Series from Hardcover for the books without one (no series, only a
+     * guess, or only the series their title named: all weaker than
+     * Hardcover's): at most $limit books not asked before (hardcover_checked_at
      * null), oldest first. A book Hardcover knows in a series gets it
      * (series_source 'hardcover'); asked, found or not, it is marked
      * checked; a request that failed leaves it for the next run. Never
@@ -139,7 +163,7 @@ class BookSeries
         }
         $books = Novel::books()
             ->whereNull('hardcover_checked_at')
-            ->where(fn($q) => $q->whereNull('series_source')->orWhere('series_source', '')->orWhere('series_source', self::INFERRED))
+            ->where(fn($q) => $q->whereNull('series_source')->orWhere('series_source', '')->orWhereIn('series_source', [self::INFERRED, self::TITLE]))
             ->orderBy('id')
             ->limit($limit)
             ->get(self::COLUMNS);

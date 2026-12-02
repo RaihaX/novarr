@@ -145,6 +145,9 @@ struct NovelSummary: Codable, Hashable, Sendable, Identifiable {
     var audiobook: AudiobookRef? = nil
     /// On the reader's "Favourites" (an older server sends none: false).
     var favourite: Bool = false
+    /// Every audiobook of the book, in listening order, as the server sent them
+    /// (empty from an older server). Read `audiobookParts`, not this.
+    var audiobooks: [AudiobookRef] = []
 }
 
 /// What a series is made of: text chapters (web novels, books) or page
@@ -179,7 +182,7 @@ extension NovelSummary {
         case id, name, author, coverUrl, coverLargeUrl, state, completed, paused, origin, tags
         case chaptersTotal, chaptersDownloaded, chaptersRead, chaptersNew
         case readPercent, downloadPercent, finished, lastReadAt, updatedAt, resumeChapterId, medium
-        case originCountry, wantToRead, audiobook, favourite
+        case originCountry, wantToRead, audiobook, favourite, audiobooks
     }
 
     var isManga: Bool { medium.lowercased() == Medium.manga }
@@ -221,7 +224,18 @@ extension NovelSummary {
         wantToRead = c.lenientBool(.wantToRead) ?? false
         audiobook = try? c.decodeIfPresent(AudiobookRef.self, forKey: .audiobook)
         favourite = c.lenientBool(.favourite) ?? false
+        audiobooks = c.lossyArray(AudiobookRef.self, .audiobooks)
     }
+
+    /// The book's audiobooks in listening order; empty when it has none. A server
+    /// before several audiobooks per book sends only `audiobook`: then it is that one.
+    var audiobookParts: [AudiobookRef] {
+        if !audiobooks.isEmpty { return audiobooks }
+        return audiobook.map { [$0] } ?? []
+    }
+
+    /// Whether the book has an audiobook at all.
+    var hasAudiobook: Bool { !audiobookParts.isEmpty }
 
     /// The short caption under a cover in the library grid.
     var caption: String {

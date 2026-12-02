@@ -66,6 +66,7 @@
                                 'calibre' => 'Set by Calibre',
                                 'epub' => "Set by the ePub's own metadata",
                                 'inferred' => 'Guessed from the titles of the author\'s books',
+                                'title' => 'Taken from the book\'s title',
                                 'manual' => (string) $novel->series === '' ? 'Set by you: no series (no guess will add one)' : 'Set by you',
                                 default => 'No series',
                             };

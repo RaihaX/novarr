@@ -775,7 +775,7 @@ private fun CoverShelf(
                     Cover(novel.coverUrl, novel.name)
                     Text(novel.name, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(
-                        listOfNotNull(mediumLabel(novel).uppercase(), if (novel.audiobook != null) "AUDIO" else null).joinToString(" · "),
+                        listOfNotNull(mediumLabel(novel).uppercase(), if (novel.hasAudiobook) "AUDIO" else null).joinToString(" · "),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

@@ -3,10 +3,13 @@ package studio.visns.novarr.api
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.descriptors.buildClassSerialDescriptor
+import kotlinx.serialization.descriptors.nullable
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonObject
@@ -15,11 +18,19 @@ import kotlinx.serialization.json.jsonObject
 // Audiobooks (API v1, meta `audiobooks: true`). Like the rest of the models,
 // only ids are required so an older or newer server never breaks decoding.
 
-/** `audiobook` on a novel payload: the book has an audiobook (null: none, or an older server). */
+/**
+ * One audiobook of a book on a novel payload: `audiobook` (the first, null
+ * without one or from an older server) and each entry of `audiobooks`.
+ * [title] and [seriesIndex] come only in `audiobooks`: the audiobook's own
+ * title ("Sunreach" of "Skyward Flight: the Collection") and its number in
+ * its series; both may be null.
+ */
 @Serializable
 data class AudiobookRef(
     val id: Int,
     @SerialName("duration_ms") val durationMs: Long = 0,
+    @Serializable(with = StringOrNull::class) val title: String? = null,
+    @SerialName("series_index") @Serializable(with = DoubleOrNull::class) val seriesIndex: Double? = null,
 )
 
 /** Where the reader is in an audiobook (whole-book position). */
@@ -176,6 +187,28 @@ object AudiobookBookmarkList : LossyListSerializer<AudiobookBookmark>(AudiobookB
 object InboxEntryList : LossyListSerializer<AudiobookInboxEntry>(AudiobookInboxEntry.serializer())
 object AudiobookProgressOrNull : OrNullSerializer<AudiobookProgress>(AudiobookProgress.serializer())
 object AudiobookRefOrNull : OrNullSerializer<AudiobookRef>(AudiobookRef.serializer())
+object AudiobookRefList : LossyListSerializer<AudiobookRef>(AudiobookRef.serializer())
+
+/**
+ * `audiobooks` on a novel payload: null when it is not a list (null, or
+ * anything else), so the older server's fallback applies; a list keeps its
+ * well-formed entries.
+ */
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+object AudiobookRefListOrNull : KSerializer<List<AudiobookRef>?> {
+    override val descriptor: SerialDescriptor = AudiobookRefList.descriptor.nullable
+
+    override fun deserialize(decoder: Decoder): List<AudiobookRef>? {
+        val json = decoder as? JsonDecoder ?: return AudiobookRefList.deserialize(decoder)
+        val element = json.decodeJsonElement() as? JsonArray ?: return null
+        return json.json.decodeFromJsonElement(AudiobookRefList, element)
+    }
+
+    override fun serialize(encoder: Encoder, value: List<AudiobookRef>?) {
+        if (value == null) encoder.encodeNull() else AudiobookRefList.serialize(encoder, value)
+    }
+}
+object DoubleOrNull : OrNullSerializer<Double>(Double.serializer())
 
 /** Reads and writes AudiobookDetail as one flat object, exactly as the server sends it. */
 object AudiobookDetailSerializer : KSerializer<AudiobookDetail> {

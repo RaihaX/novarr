@@ -1255,12 +1255,16 @@ class ReaderActivity
             ->whereNull('a.deleted_at');
     }
 
-    /** An audiobook row's title: its matched book's name (book_name), else its own (title). */
+    /**
+     * An audiobook row's title: its matched book's name (book_name) when it
+     * is that book's only audiobook, else its own (title); the rule of
+     * App\Audiobook::displayTitle().
+     */
     private static function bookTitle(object $row): string
     {
-        $name = isset($row->book_name) ? trim((string) $row->book_name) : '';
+        $novelId = isset($row->novel_id) && $row->novel_id !== null ? (int) $row->novel_id : null;
 
-        return $name !== '' ? $name : (string) ($row->title ?? '');
+        return Audiobook::shownTitle($novelId, isset($row->book_name) ? (string) $row->book_name : null, (string) ($row->title ?? ''));
     }
 
     /** The start of a listening hour bucket (app timezone, as ListeningTime writes them). */

@@ -10,7 +10,10 @@ use Illuminate\Support\Facades\Log;
  * Books from the owner's Calibre-Web into the Books library. Calibre's
  * metadata is already curated, so a book is added straight away (no review):
  * title, authors, description, tags and cover from Calibre, chapters from
- * its ePub. The book remembers where it came from (source_ref
+ * its ePub. Calibre's title is named the library's way like any import
+ * (BookLibrary::naming(): "Evershore: Skyward Flight: Novella 3" is stored
+ * as "Evershore", Calibre's own series winning over the title's). The
+ * book remembers where it came from (source_ref
  * "calibre:{uuid}"), so it is never imported twice, also when the owner
  * deleted it (deleted books stay skipped).
  *

@@ -42,7 +42,11 @@ class AudiobookController extends Controller
         return app(CurrentReader::class)->id();
     }
 
-    /** GET /api/v1/audiobooks?page=&search=&status= — by title. */
+    /**
+     * GET /api/v1/audiobooks?page=&search=&status= — by title. search
+     * matches the title, author, narrator, series, original_title and the
+     * book's name and author.
+     */
     public function index(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -59,6 +63,9 @@ class AudiobookController extends Controller
                 $q->where(fn($w) => $w->where('title', 'like', $like)
                     ->orWhere('author', 'like', $like)
                     ->orWhere('narrator', 'like', $like)
+                    // The series, and the files' title before the library's naming.
+                    ->orWhere('series', 'like', $like)
+                    ->orWhere('original_title', 'like', $like)
                     ->orWhereHas('novel', fn($n) => $n->where('name', 'like', $like)->orWhere('author', 'like', $like)));
             })
             ->when(isset($data['status']), fn($q) => $q->where('status', $data['status']))

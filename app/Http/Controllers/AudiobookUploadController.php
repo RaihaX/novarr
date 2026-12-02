@@ -22,7 +22,8 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  *                                                through the chunk API /api/v1/audiobook-uploads)
  *   GET  /audiobooks/uploads/{id}                the owner's review: tags, length, chapters, cover,
  *                                                a sample player, the suggested book, duplicates
- *   POST /audiobooks/uploads/{id}/approve        {novel_id|null, standalone?, replace?}
+ *   POST /audiobooks/uploads/{id}/approve        {novel_id|null, standalone?, replace?, add?}
+ *                                                (add: another part of a book that has audiobooks)
  *   POST /audiobooks/uploads/{id}/use-existing   {audiobook_id}: it is one the library has
  *   POST /audiobooks/uploads/{id}/decline        {reason?}
  *   GET  /audiobooks/uploads/{id}/sample/{index} the pending file, streamed with Range (owner only)
@@ -70,12 +71,15 @@ class AudiobookUploadController extends Controller
         // "Change the book": a search (?q=), prefilled with the files' title.
         $q = trim((string) $request->query('q', ''));
         $results = $q !== '' ? AudiobookMatcher::searchBooks($q) : collect();
-        $linked = $results->isEmpty() ? [] : Audiobook::whereIn('novel_id', $results->pluck('id'))->pluck('id', 'novel_id')->all();
+        // Books that have audiobooks (the cached map: no query per result).
+        $linked = $results->isEmpty() ? [] : array_intersect_key(AudiobookLibrary::novelMap(), array_flip($results->pluck('id')->all()));
         $chosenId = (int) $request->query('novel_id', $suggested?->id ?? 0);
         $chosen = $chosenId > 0 ? Novel::with('file')->find($chosenId) : null;
 
         $duplicate = !empty($probe['duplicate_of']) ? Audiobook::withTrashed()->with('novel')->find($probe['duplicate_of']) : null;
-        $bookAudiobook = $chosen !== null ? Audiobook::withTrashed()->where('novel_id', $chosen->id)->first() : null;
+        // The chosen book's audiobooks in the library (listening order): replace
+        // the one it has, add this one as another part, or keep one of them.
+        $bookAudiobooks = $chosen !== null ? AudiobookLibrary::allForNovel((int) $chosen->id) : collect();
 
         return view('audiobooks.upload_review', [
             'upload' => $upload,
@@ -88,7 +92,8 @@ class AudiobookUploadController extends Controller
             'results' => $results,
             'linked' => $linked,
             'duplicate' => $duplicate,
-            'bookAudiobook' => $bookAudiobook,
+            'bookAudiobooks' => $bookAudiobooks,
+            'bookAudiobook' => $bookAudiobooks->first(),
             'cover' => !empty($probe['cover_path']) ? \App\Http\Controllers\Api\V1\Presenter::url(\Illuminate\Support\Facades\Storage::disk('public')->url($probe['cover_path'])) : null,
             'audioFiles' => collect((array) $upload->files)->map(fn($f, $i) => $f + ['index' => (int) $i])->filter(fn($f) => !empty($f['audio']))
                 ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)->values(),
@@ -104,6 +109,7 @@ class AudiobookUploadController extends Controller
             'novel_id' => ['nullable', 'integer', 'min:1'],
             'standalone' => ['sometimes', 'boolean'],
             'replace' => ['sometimes', 'boolean'],
+            'add' => ['sometimes', 'boolean'],
         ]);
         $novelId = !empty($data['standalone']) ? null : (isset($data['novel_id']) ? (int) $data['novel_id'] : null);
         if ($novelId === null && empty($data['standalone'])) {
@@ -111,13 +117,19 @@ class AudiobookUploadController extends Controller
         }
 
         try {
-            $audiobook = $uploads->approve($upload, $reader->user(), $novelId, (bool) ($data['replace'] ?? false));
+            $audiobook = $uploads->approve($upload, $reader->user(), $novelId, (bool) ($data['replace'] ?? false), (bool) ($data['add'] ?? false));
         } catch (UploadRefused $e) {
             return back()->withErrors(['approve' => $e->getMessage()]);
         }
         $audiobook->load('novel');
+        $count = $audiobook->novel ? count(AudiobookLibrary::novelParts()[(int) $audiobook->novel_id] ?? []) : 0;
+        $as = match (true) {
+            $audiobook->novel === null => ' (standalone).',
+            $count > 1 => " as one of the {$count} audiobooks of “{$audiobook->novel->name}”.",
+            default => " as the audiobook of “{$audiobook->novel->name}”.",
+        };
 
-        return $this->next($upload, "“{$audiobook->displayTitle()}” is in the library" . ($audiobook->novel ? " as the audiobook of “{$audiobook->novel->name}”." : ' (standalone).'), route('audiobooks.show', $audiobook->id));
+        return $this->next($upload, "“{$audiobook->displayTitle()}” is in the library" . $as, route('audiobooks.show', $audiobook->id));
     }
 
     public function useExisting(Request $request, int $id, AudiobookUploads $uploads, CurrentReader $reader): RedirectResponse

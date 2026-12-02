@@ -49,7 +49,7 @@
                     <span class="book-match-title">{{ $e['title'] }}</span>
                     <span class="book-match-meta">
                         {{ implode(', ', $e['authors']) ?: 'Unknown author' }}
-                        @if($e['series']) · {{ $e['series'] }}{{ $e['series_index'] ? ' #' . rtrim(rtrim(number_format($e['series_index'], 1), '0'), '.') : '' }}@endif
+                        @if($e['series']) · {{ \App\Books\BookSeries::label($e['series'], $e['series_index'] ?: null) }}@endif
                         @if($e['year']) · {{ $e['year'] }}@endif
                     </span>
                     @if($e['tags'])<span class="book-match-meta">{{ implode(' · ', array_slice($e['tags'], 0, 6)) }}</span>@endif

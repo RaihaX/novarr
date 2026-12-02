@@ -2,17 +2,36 @@
 
 @section('title', 'Audiobooks')
 
-{{-- Every audiobook (books' and standalone ones), by title, and the
-     reader's Continue listening first (App\Http\Controllers\AudiobookController::index()). --}}
+{{-- Every audiobook (books' and standalone ones) and the reader's Continue
+     listening first (App\Http\Controllers\AudiobookController::index(),
+     App\Audiobooks\AudiobookShelf): filter chips with counts, a search, a
+     sort and a grid / table toggle, in the Books library's pattern. --}}
+@php
+    // Every link keeps the others' state (search, filter, sort, view; sort
+    // and view explicit so a link never depends on the session) and drops
+    // the page.
+    $shelfState = ['q' => $q, 'filter' => $filter === 'all' ? null : $filter, 'sort' => $sort, 'view' => $view];
+    $shelfUrl = fn(array $over = []) => route('audiobooks.index', array_filter(array_merge($shelfState, $over), fn($v) => $v !== null && $v !== ''));
+    $narrowed = $q !== '' || $filter !== 'all';
+    $chips = ['all' => 'All', 'listening' => 'Listening', 'unstarted' => 'Not started', 'finished' => 'Finished'];
+    if ($isOwner) {
+        $chips['nobook'] = 'No book';
+    }
+@endphp
+
 @section('content')
-<div class="ab-page">
+<div class="ab-page" data-view="{{ $view }}" data-filter="{{ $filter }}">
 <div class="page-head">
     <div class="page-head-titles">
         <span class="page-head-kicker">Books · Listen</span>
         <h1 class="page-title mb-0">Audiobooks</h1>
-        <p class="page-head-sub mb-0">
+        <p class="page-head-sub mb-0" id="audiobooksCount">
             @if($total > 0)
-                <span class="mono-num">{{ number_format($total) }}</span> {{ Str::plural('audiobook', $total) }}.
+                @if($narrowed)
+                    <span class="mono-num">{{ number_format($shown) }}</span> of <span class="mono-num">{{ number_format($total) }}</span> {{ Str::plural('audiobook', $total) }}.
+                @else
+                    <span class="mono-num">{{ number_format($total) }}</span> {{ Str::plural('audiobook', $total) }}.
+                @endif
             @else
                 Audiobooks the owner adds show here, with the book they belong to.
             @endif
@@ -57,18 +76,74 @@
     </section>
 @endif
 
-<form method="GET" action="{{ route('audiobooks.index') }}" class="ab-search" role="search">
-    <input type="search" name="q" class="form-control" placeholder="Title, author or narrator" aria-label="Search audiobooks" value="{{ $q }}">
-    <button type="submit" class="btn btn-secondary">Search</button>
-    @if($q !== '')
-        <a href="{{ route('audiobooks.index') }}" class="btn btn-ghost">All</a>
-    @endif
-</form>
+{{-- The owner's one quiet line: audiobooks not linked to a book (the whole library), and how many wait for a decision. --}}
+@if($isOwner && $nobook > 0 && $filter !== 'nobook')
+    <p class="ab-notice" id="audiobooksNoBookNotice">
+        @if($nobook === 1)
+            1 audiobook is not linked to a book.
+        @else
+            {{ number_format($nobook) }} audiobooks are not linked to a book.
+        @endif
+        @if($unmatched > 0)
+            @if($nobook === 1)
+                It is waiting for you to decide.
+            @else
+                {{ number_format($unmatched) }} of them {{ $unmatched === 1 ? 'is' : 'are' }} waiting for you to decide.
+            @endif
+        @endif
+        <a href="{{ $shelfUrl(['filter' => 'nobook', 'q' => null]) }}">Show {{ $nobook === 1 ? 'it' : 'them' }}</a>
+    </p>
+@endif
+
+{{-- Chips, search, sort and view: the Books library's toolbar (.lib-toolbar). --}}
+<div class="lib-toolbar ab-toolbar mb-4">
+    <nav class="lib-chips" aria-label="Filter audiobooks">
+        @foreach($chips as $key => $label)
+            <a href="{{ $shelfUrl(['filter' => $key === 'all' ? null : $key]) }}" class="lib-chip {{ $filter === $key ? 'is-on' : '' }}" data-chip="{{ $key }}"
+               @if($filter === $key) aria-current="page" @endif>
+                {{ $label }}
+                <span class="lib-chip-count">{{ number_format($counts[$key] ?? 0) }}</span>
+            </a>
+        @endforeach
+    </nav>
+
+    <form method="GET" action="{{ route('audiobooks.index') }}" class="lib-tools" role="search">
+        @foreach(['filter' => $filter === 'all' ? null : $filter, 'view' => $view] as $k => $v)
+            @if($v !== null)
+                <input type="hidden" name="{{ $k }}" value="{{ $v }}">
+            @endif
+        @endforeach
+        <input type="search" name="q" class="form-control lib-search" placeholder="Search audiobooks…" aria-label="Search audiobooks: title, author, narrator or series" value="{{ $q }}">
+        @if($q !== '')
+            <a href="{{ $shelfUrl(['q' => null]) }}" class="btn btn-ghost" aria-label="All: clear the search">All</a>
+        @endif
+        <label class="lib-sort">
+            <span class="visually-hidden">Sort by</span>
+            <select name="sort" class="form-select" id="audiobooksSort" onchange="this.form.requestSubmit()">
+                @foreach(\App\Audiobooks\AudiobookShelf::SORTS as $key => $label)
+                    <option value="{{ $key }}" @selected($sort === $key)>Sort: {{ Str::lower($label) }}</option>
+                @endforeach
+            </select>
+        </label>
+        <noscript><button type="submit" class="btn btn-secondary">Apply</button></noscript>
+        <div class="btn-group segmented lib-viewtoggle" role="group" aria-label="View">
+            <a href="{{ $shelfUrl(['view' => 'grid']) }}" data-view-choice="grid"
+               class="btn btn-secondary {{ $view === 'grid' ? 'active' : '' }}" @if($view === 'grid') aria-current="true" @endif>
+                <x-icon name="layout-grid" :size="14" /> Grid
+            </a>
+            <a href="{{ $shelfUrl(['view' => 'table']) }}" data-view-choice="table"
+               class="btn btn-secondary {{ $view === 'table' ? 'active' : '' }}" @if($view === 'table') aria-current="true" @endif>
+                <x-icon name="list" :size="14" /> Table
+            </a>
+        </div>
+    </form>
+</div>
 
 @if($audiobooks->isEmpty())
     <div class="ab-empty" id="audiobooksEmpty">
-        @if($q !== '')
-            <p>No audiobook matches “{{ $q }}”.</p>
+        @if($total > 0)
+            {{-- A search or a chip with no hits. --}}
+            <p>No audiobook matches. <a href="{{ $shelfUrl(['q' => null, 'filter' => null]) }}">Clear filters</a></p>
         @else
             <p>No audiobooks yet.
                 @can('admin')
@@ -78,18 +153,23 @@
         @endif
     </div>
 @else
-    <ul class="ab-grid" role="list" id="audiobooksGrid">
-        @foreach($audiobooks as $a)
-            @include('audiobooks._tile', ['a' => $a, 'p' => $progress[(int) $a->id] ?? null])
-        @endforeach
-    </ul>
+    @if($view === 'table')
+        @include('audiobooks._table')
+    @else
+        <ul class="ab-grid" role="list" id="audiobooksGrid">
+            @foreach($audiobooks as $a)
+                @include('audiobooks._tile', ['a' => $a, 'p' => $progress[(int) $a->id] ?? null, 'isOwner' => $isOwner])
+            @endforeach
+        </ul>
+    @endif
+    {{-- Pages keep the search, filter, sort and view. --}}
     @if($page > 1 || $has_more)
         <nav class="d-flex gap-2" aria-label="Pages">
             @if($page > 1)
-                <a class="btn btn-secondary" href="{{ route('audiobooks.index', array_filter(['q' => $q, 'page' => $page - 1 > 1 ? $page - 1 : null])) }}">Previous</a>
+                <a class="btn btn-secondary" rel="prev" href="{{ $shelfUrl(['page' => $page - 1 > 1 ? $page - 1 : null]) }}">Previous</a>
             @endif
             @if($has_more)
-                <a class="btn btn-secondary" href="{{ route('audiobooks.index', array_filter(['q' => $q, 'page' => $page + 1])) }}">Next</a>
+                <a class="btn btn-secondary" rel="next" href="{{ $shelfUrl(['page' => $page + 1]) }}">Next</a>
             @endif
         </nav>
     @endif

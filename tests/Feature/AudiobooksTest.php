@@ -420,10 +420,11 @@ class AudiobooksTest extends TestCase
         $this->assertSame('The Real Title', $json['title']); // the book's
         $this->assertSame([$book->id, Audiobook::STATUS_READY], [$audiobook->fresh()->novel_id, $audiobook->fresh()->status]);
 
-        // Another audiobook cannot take the same book.
+        // Another audiobook can take the same book too, as another part of it
+        // (each then shows its own title).
         $other = $this->imported('Other Thing', null, 'x');
-        $this->postJson("/api/v1/audiobooks/{$other->id}/match", ['novel_id' => $book->id])->assertStatus(422)
-            ->assertJsonPath('message', 'That book already has an audiobook (“Unknown Thing”).');
+        $this->postJson("/api/v1/audiobooks/{$other->id}/match", ['novel_id' => $book->id])->assertOk()
+            ->assertJsonPath('audiobook.novel_id', $book->id)->assertJsonPath('audiobook.title', 'Other Thing');
         // Not a book.
         $novel = Novel::create(['name' => 'A Web Novel', 'status' => 0, 'group_id' => 1]);
         $this->postJson("/api/v1/audiobooks/{$other->id}/match", ['novel_id' => $novel->id])->assertStatus(422);
@@ -781,10 +782,12 @@ class AudiobooksTest extends TestCase
         $audiobook = $this->imported();
 
         $novels = collect($this->getJson('/api/v1/novels?medium=book')->assertOk()->json('novels'))->keyBy('id');
-        // Right before `favourite`, the summary's last key.
-        $this->assertSame(['audiobook', 'favourite'], array_slice(array_keys($novels[$book->id]), -2));
+        // Right before `favourite`; `audiobooks` (all of them) is the summary's last key.
+        $this->assertSame(['audiobook', 'favourite', 'audiobooks'], array_slice(array_keys($novels[$book->id]), -3));
         $this->assertSame(['id' => $audiobook->id, 'duration_ms' => 600000], $novels[$book->id]['audiobook']);
+        $this->assertSame([['id' => $audiobook->id, 'duration_ms' => 600000, 'title' => 'The Final Empire', 'series_index' => null]], $novels[$book->id]['audiobooks']);
         $this->assertNull($novels[$plain->id]['audiobook']);
+        $this->assertSame([], $novels[$plain->id]['audiobooks']);
 
         $this->getJson("/api/v1/novels/{$book->id}")->assertOk()->assertJsonPath('novel.audiobook', ['id' => $audiobook->id, 'duration_ms' => 600000]);
 

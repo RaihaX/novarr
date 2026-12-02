@@ -34,7 +34,23 @@
                 @if($detail['narrator']) · read by {{ $detail['narrator'] }}@endif
                 · {{ $abDuration }}
                 @if($detail['year']) · {{ $detail['year'] }}@endif
+                @if($seriesLabel ?? null) · <span data-ab-series>{{ $seriesLabel }}</span>@endif
             </p>
+            {{-- The book it belongs to, and the owner's way to (re)match it from here. --}}
+            @if(($book ?? null) !== null || \Illuminate\Support\Facades\Gate::allows('admin'))
+                <p class="ab-meta ab-book-line" id="audiobookBookLine">
+                    @if(($book ?? null) !== null)
+                        @if(($bookParts ?? 0) > 1)
+                            One of {{ $bookParts }} audiobooks of <a href="{{ route('novels.show', $book->id) }}">“{{ $book->name }}”</a>
+                        @else
+                            Audiobook of <a href="{{ route('novels.show', $book->id) }}">“{{ $book->name }}”</a>
+                        @endif
+                    @endif
+                    @can('admin')
+                        <a href="{{ route('audiobooks.manage', ['for' => $detail['id'], 'return' => 'shelf']) }}#matchPanel" class="ab-book-match" data-ab-match>{{ ($book ?? null) !== null ? 'Change book' : 'Match to a book' }}</a>
+                    @endcan
+                </p>
+            @endif
 
             <audio data-ab-audio preload="metadata"></audio>
 

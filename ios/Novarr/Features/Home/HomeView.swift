@@ -390,7 +390,7 @@ private struct CoverShelf: View {
                                 VStack(alignment: .leading, spacing: 6) {
                                     CoverView(url: novel.coverUrl, title: novel.name, targetWidth: 120)
                                     Text(novel.name).font(.ui(.footnote, .medium)).lineLimit(2)
-                                    Text([Medium.label(novel.medium).uppercased(), novel.audiobook != nil ? "AUDIO" : nil]
+                                    Text([Medium.label(novel.medium).uppercased(), novel.hasAudiobook ? "AUDIO" : nil]
                                         .compactMap { $0 }.joined(separator: " · "))
                                         .font(.ui(.caption2, .semibold))
                                         .foregroundStyle(.secondary)

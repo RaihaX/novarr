@@ -197,8 +197,9 @@
         @endif
     </div>
 
-    {{-- Listen: the book's audiobook (App\Audiobook), where the reader is in it, and the player. --}}
-    @if(!empty($audiobook))
+    {{-- Listen: the book's audiobooks (App\Audiobook, in listening order), where the reader is in each, and the player.
+         One renders as a single line; several (the parts of a collection) as a row each. --}}
+    @if(!empty($audiobook) && count($audiobook['items']) === 1)
         @php
             $ab = $audiobook['audiobook'];
             $abProgress = $audiobook['progress'];
@@ -216,6 +217,71 @@
                 <x-icon name="play" :size="13" /> {{ $abStarted ? 'Continue listening' : 'Listen' }}
             </a>
         </div>
+    @elseif(!empty($audiobook))
+        @php
+            $abRows = array_map(function ($item) {
+                $a = $item['audiobook'];
+                $p = $item['progress'];
+                $finished = $p && $p->finished_at !== null;
+                $started = $p && (int) $p->position_ms > 0 && !$finished;
+
+                return $item + [
+                    'finished' => $finished,
+                    'started' => $started,
+                    'percent' => $started && $a->duration_ms > 0 ? (int) min(100, round($p->position_ms / $a->duration_ms * 100)) : 0,
+                ];
+            }, $audiobook['items']);
+            // The first one not finished is where to go on: its button is the primary one.
+            $abNext = null;
+            foreach ($abRows as $i => $row) {
+                if (!$row['finished']) {
+                    $abNext = $i;
+                    break;
+                }
+            }
+            $abTotal = array_sum(array_map(fn ($row) => (int) $row['audiobook']->duration_ms, $abRows));
+        @endphp
+        <div class="nv-listen nv-listen-parts" id="listenPanel">
+            <div class="nv-listen-head">
+                <x-icon name="headphones" :size="16" />
+                <span class="nv-listen-meta">Audiobook · {{ count($abRows) }} parts · {{ \App\Audiobooks\AudiobookLibrary::humanDuration($abTotal) }}</span>
+            </div>
+            <ol class="nv-listen-list">
+                @foreach($abRows as $i => $row)
+                    @php $ab = $row['audiobook']; @endphp
+                    <li class="nv-listen-part">
+                        <span class="nv-listen-part-body">
+                            <span class="nv-listen-part-title">{{ $ab->title }}</span>
+                            <span class="nv-listen-meta">
+                                {{ \App\Audiobooks\AudiobookLibrary::humanDuration((int) $ab->duration_ms) }}@if($ab->narrator) · read by {{ $ab->narrator }}@endif
+                                @if($row['finished']) · finished @elseif($row['started']) · {{ $row['percent'] }}% listened, {{ \App\Audiobooks\AudiobookLibrary::humanDuration(max(0, (int) $ab->duration_ms - (int) $row['progress']->position_ms)) }} left @endif
+                            </span>
+                        </span>
+                        <a href="{{ route('audiobooks.show', $ab->id) }}" class="btn {{ $i === $abNext ? 'btn-primary' : 'btn-secondary' }} btn-sm ms-auto" data-audiobook="{{ $ab->id }}">
+                            <x-icon name="play" :size="13" /> {{ $row['started'] ? 'Continue listening' : 'Listen' }}
+                        </a>
+                    </li>
+                @endforeach
+            </ol>
+        </div>
+    @endif
+
+    {{-- The owner looks for another part of a book that has audiobooks (a
+         collection whose stories each have one). A grab made here is linked
+         to this book as one more (App\Audiobooks\AudiobookMatcher::expected()). --}}
+    @if($isBook && !empty($audiobook) && $isAdmin && \App\Downloads\Downloads::enabled())
+        <details class="nv-find-audiobook" id="findAudiobookPart">
+            <summary><x-icon name="headphones" :size="14" /> Find another part of the audiobook</summary>
+            @include('downloads._finder', [
+                'kind' => 'audiobook',
+                'query' => \App\Downloads\DownloadSearch::defaultQuery(null, $data),
+                'requestId' => null,
+                'novelId' => $data->id,
+                'grabs' => \App\DownloadGrab::where('kind', 'audiobook')->where('novel_id', $data->id)->orderByDesc('id')->limit(10)->get(),
+                'heading' => 'Search Usenet & torrents for another part',
+                'finderId' => 'audiobookPartFinder',
+            ])
+        </details>
     @endif
 
     {{-- A comic series (App\Comics): the owner finds more issues / volumes on

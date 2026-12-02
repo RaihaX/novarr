@@ -67,7 +67,7 @@ struct NovelBookActions: View {
     @State private var notice: String?
 
     private var showsSend: Bool { !summary.isPaged }
-    private var showsAsk: Bool { app.serverMeta?.audiobooks == true && summary.audiobook == nil && summary.isBook }
+    private var showsAsk: Bool { app.serverMeta?.audiobooks == true && !summary.hasAudiobook && summary.isBook }
 
     var body: some View {
         if showsSend || showsAsk {

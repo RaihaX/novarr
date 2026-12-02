@@ -1181,32 +1181,37 @@ class NovelController extends Controller
             'want_to_read' => \App\Services\ReadingLists::isWanted(app(\App\Support\CurrentReader::class)->id(), (int) $data->id),
             // In the reader's "Favourites" (the header's heart button).
             'favourite' => \App\Services\ReadingLists::isFavourite(app(\App\Support\CurrentReader::class)->id(), (int) $data->id),
-            // Its audiobook and where the reader is in it (the Listen panel), or null.
+            // Its audiobooks and where the reader is in each (the Listen panel), or null.
             'audiobook' => $this->audiobookPanel((int) $data->id),
         ]);
     }
 
     /**
-     * The book page's Listen panel: its audiobook (App\Audiobook) and the
-     * reader's progress row, or null when it has none. Read from the
-     * cached novel map first, so a book without one costs no query.
+     * The book page's Listen panel: its audiobooks (App\Audiobook), in
+     * listening order, each with the reader's progress row (null when not
+     * started): `items`; `audiobook` / `progress` are the first of them (a
+     * book with one renders as it always has). Null when it has none: read
+     * from the cached novel map first, so such a book costs no query; one
+     * for the audiobooks and one for all their progress otherwise.
      *
-     * @return array{audiobook: \App\Audiobook, progress: ?object}|null
+     * @return array{audiobook: \App\Audiobook, progress: ?object, items: list<array{audiobook: \App\Audiobook, progress: ?object}>}|null
      */
     private function audiobookPanel(int $novelId): ?array
     {
         if (!isset(\App\Audiobooks\AudiobookLibrary::novelMap()[$novelId])) {
             return null;
         }
-        $audiobook = \App\Audiobooks\AudiobookLibrary::forNovel($novelId);
-        if ($audiobook === null) {
+        $audiobooks = \App\Audiobooks\AudiobookLibrary::allForNovel($novelId);
+        if ($audiobooks->isEmpty()) {
             return null;
         }
+        $progress = app(\App\Audiobooks\ListeningProgress::class)->forMany(
+            app(\App\Support\CurrentReader::class)->id(),
+            $audiobooks->map(fn($a) => (int) $a->id)->all()
+        );
+        $items = $audiobooks->map(fn($a) => ['audiobook' => $a, 'progress' => $progress[(int) $a->id] ?? null])->values()->all();
 
-        return [
-            'audiobook' => $audiobook,
-            'progress' => app(\App\Audiobooks\ListeningProgress::class)->get(app(\App\Support\CurrentReader::class)->id(), (int) $audiobook->id),
-        ];
+        return $items[0] + ['items' => $items];
     }
 
     /**

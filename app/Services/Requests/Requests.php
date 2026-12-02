@@ -624,8 +624,10 @@ class Requests
 
     /**
      * Every audiobook of the library (not removed) by normalised title
-     * (Discover::normalizeName()): its own title and, when it is matched,
-     * its book's name; every audiobook of a title, the oldest first, each
+     * (Discover::normalizeName()): its own title, its original_title (the
+     * files' long form before the library's naming: a request for
+     * "Evershore: Skyward Flight: Novella 3" still finds "Evershore") and,
+     * when it is matched, its book's name; every audiobook of a title, the oldest first, each
      * with its author (its book's, else its own: audiobookAuthor(), what
      * audiobookFor() compares). One statement.
      *
@@ -637,10 +639,11 @@ class Requests
         $rows = Audiobook::query()
             ->leftJoin('novels', 'novels.id', '=', 'audiobooks.novel_id')
             ->orderBy('audiobooks.id')
-            ->get(['audiobooks.id', 'audiobooks.title', 'audiobooks.author', 'novels.name as novel_name', 'novels.author as novel_author']);
+            ->get(['audiobooks.id', 'audiobooks.title', 'audiobooks.original_title', 'audiobooks.author', 'novels.name as novel_name', 'novels.author as novel_author']);
         foreach ($rows as $row) {
             $entry = ['id' => (int) $row->id, 'author' => static::audiobookAuthor($row->author, $row->novel_author)];
-            foreach (array_unique([Discover::normalizeName((string) $row->title), Discover::normalizeName((string) $row->novel_name)]) as $key) {
+            $keys = [Discover::normalizeName((string) $row->title), Discover::normalizeName((string) $row->original_title), Discover::normalizeName((string) $row->novel_name)];
+            foreach (array_unique($keys) as $key) {
                 if ($key !== '') {
                     $index[$key][] = $entry;
                 }
@@ -1145,7 +1148,7 @@ class Requests
      * approve with audiobook_id): every PENDING audiobook request it answers
      * is approved and available in one step — the one $requestId names (its
      * grab's, the owner's choice), those of the same normalised title as
-     * the audiobook's own or its book's name whose author does not
+     * the audiobook's own (or its original_title) or its book's name whose author does not
      * contradict the audiobook's (App\Books\AuthorNames::compatible(): its
      * book's author, else its own), and those whose wanted row is bound to
      * its book (whatever their author, as $requestId's). Each gets audiobook_id, novel_id (its book, or
@@ -1181,6 +1184,7 @@ class Requests
         $book = $audiobook->novel_id !== null ? Novel::find($audiobook->novel_id) : null;
         $titles = array_values(array_unique(array_filter([
             Discover::normalizeName((string) $audiobook->title),
+            Discover::normalizeName((string) $audiobook->original_title),
             $book !== null ? Discover::normalizeName((string) $book->name) : '',
         ])));
         $bound = $book !== null

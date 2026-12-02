@@ -458,6 +458,58 @@ class AudiobookUploadsTest extends TestCase
         $this->post("/audiobooks/uploads/{$other->id}/approve", ['standalone' => 1])->assertSessionHasErrors('approve');
     }
 
+    public function test_approving_onto_a_book_that_has_audiobooks_needs_add_or_replace(): void
+    {
+        $sam = $this->reader();
+        $uploads = app(AudiobookUploads::class);
+        $book = $this->book('Skyward Flight: the Collection');
+        $sunreach = Audiobook::create(['title' => 'Sunreach', 'novel_id' => $book->id, 'status' => Audiobook::STATUS_READY, 'dir' => 'x', 'duration_ms' => 1, 'fingerprint' => 'sunreach', 'series_index' => 1]);
+        // A removed one still pointing at the book neither blocks nor is touched.
+        $removed = Audiobook::create(['title' => 'Removed', 'novel_id' => $book->id, 'status' => Audiobook::STATUS_READY, 'dir' => 'x', 'duration_ms' => 1, 'fingerprint' => 'removed']);
+        $removed->delete();
+        $upload = $this->pendingUpload($sam, ['ReDawn.m4b' => $this->audio(600000, ['title' => 'ReDawn', 'artist' => 'Brandon Sanderson'], 'r')]);
+
+        // Neither flag: refused, with the first one.
+        try {
+            $uploads->approve($upload, $this->owner(), $book->id);
+            $this->fail('approved without add or replace');
+        } catch (\App\Audiobooks\UploadRefused $e) {
+            $this->assertSame([409, 'book_has_audiobook', ['audiobook_id' => $sunreach->id]], [$e->status, $e->errorCode, $e->extra]);
+            $this->assertSame('“Skyward Flight: the Collection” already has an audiobook (“Sunreach”): use that one, replace it, or add this one as another part.', $e->getMessage());
+        }
+
+        // The review page offers adding it as another part beside replacing.
+        $this->get("/audiobooks/uploads/{$upload->id}?novel_id={$book->id}")->assertOk()
+            ->assertSee('id="approveReplace"', false)->assertSee('id="approveAdd"', false)->assertSee('Add as another part');
+
+        // add: linked as another, nothing removed.
+        $this->post("/audiobooks/uploads/{$upload->id}/approve", ['novel_id' => $book->id, 'add' => 1])->assertRedirect()
+            ->assertSessionHas('success', fn($m) => str_contains($m, 'as one of the 2 audiobooks of “Skyward Flight: the Collection”.'));
+        $redawn = Audiobook::findOrFail($upload->fresh()->audiobook_id);
+        $this->assertSame([$book->id, $book->id], [$sunreach->fresh()->novel_id, $redawn->novel_id]);
+        $this->assertFalse($sunreach->fresh()->trashed());
+        $this->assertSame($book->id, Audiobook::withTrashed()->find($removed->id)->novel_id);
+
+        // Two now: replace is refused, the message names the count.
+        $third = $this->pendingUpload($sam, ['Evershore.m4b' => $this->audio(600000, ['title' => 'Evershore', 'artist' => 'Brandon Sanderson'], 'e')]);
+        try {
+            $uploads->approve($third, $this->owner(), $book->id, true);
+            $this->fail('replaced one of several');
+        } catch (\App\Audiobooks\UploadRefused $e) {
+            $this->assertSame([422, 'book_has_audiobooks'], [$e->status, $e->errorCode]);
+            $this->assertSame('“Skyward Flight: the Collection” has 2 audiobooks: add this one as another part, or remove one first.', $e->getMessage());
+        }
+        try {
+            $uploads->approve($third, $this->owner(), $book->id);
+            $this->fail('approved without add');
+        } catch (\App\Audiobooks\UploadRefused $e) {
+            $this->assertSame('“Skyward Flight: the Collection” already has 2 audiobooks: add this one as another part, or use one of them.', $e->getMessage());
+        }
+        $this->get("/audiobooks/uploads/{$third->id}?novel_id={$book->id}")->assertOk()
+            ->assertDontSee('id="approveReplace"', false)->assertSee('id="approveAdd"', false);
+        $this->assertSame(AudiobookUpload::STATUS_PENDING, $third->fresh()->status);
+    }
+
     public function test_the_same_files_as_an_audiobook_in_the_library_are_flagged_and_can_be_closed_as_it(): void
     {
         $sam = $this->reader();

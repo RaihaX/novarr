@@ -53,7 +53,7 @@ class Presenter
      * the caches the Library page uses (plus the resume map): a fixed number
      * of statements when cold, none when warm.
      *
-     * @return array{reading: array, totals: array, aggregates: array, attention: array<int, true>, resume: array<int, int>, want_to_read: array<int, true>, favourites: array<int, true>, audiobooks: array<int, array{id: int, duration_ms: int}>}
+     * @return array{reading: array, totals: array, aggregates: array, attention: array<int, true>, resume: array<int, int>, want_to_read: array<int, true>, favourites: array<int, true>, audiobooks: array<int, array{id: int, duration_ms: int}>, audiobook_parts: array<int, list<array{id: int, title: string, duration_ms: int, series_index: ?float}>>}
      */
     public static function context(): array
     {
@@ -71,8 +71,10 @@ class Presenter
             'resume' => static::resumeChapterIds($userId),
             'want_to_read' => $builtIn[\App\ReadingList::KIND_WANT_TO_READ],
             'favourites' => $builtIn[\App\ReadingList::KIND_FAVOURITES],
-            // Books' audiobooks: novel id => {id, duration_ms} (cached until an audiobook changes).
+            // Books' first audiobook: novel id => {id, duration_ms} (cached until an audiobook changes).
             'audiobooks' => \App\Audiobooks\AudiobookLibrary::novelMap(),
+            // Books' audiobooks, all of them in listening order (cached with the map above).
+            'audiobook_parts' => \App\Audiobooks\AudiobookLibrary::novelParts(),
         ];
     }
 
@@ -115,10 +117,18 @@ class Presenter
             'series_index' => (string) $novel->series !== '' && $novel->series_index !== null ? (float) $novel->series_index : null,
             // On the reader's "Want to read" (the built-in reading list).
             'want_to_read' => isset($context['want_to_read'][$id]),
-            // Its audiobook (App\Audiobook), or null: {id, duration_ms}.
+            // Its first audiobook in listening order (App\Audiobook), or null: {id, duration_ms}.
             'audiobook' => ($context['audiobooks'] ?? \App\Audiobooks\AudiobookLibrary::novelMap())[$id] ?? null,
             // In the reader's "Favourites" (the built-in reading list, the heart).
             'favourite' => isset($context['favourites'][$id]),
+            // All its audiobooks in listening order (the parts of a collection
+            // have one each): [{id, duration_ms, title, series_index}], [] for none.
+            'audiobooks' => array_map(fn(array $p) => [
+                'id' => $p['id'],
+                'duration_ms' => $p['duration_ms'],
+                'title' => $p['title'],
+                'series_index' => $p['series_index'],
+            ], ($context['audiobook_parts'] ?? \App\Audiobooks\AudiobookLibrary::novelParts())[$id] ?? []),
         ];
     }
 

@@ -18,16 +18,36 @@ extension View {
     }
 }
 
-/// The series screen's audiobook controls: Listen (when the book has one)
-/// and, for a book without one, Upload the audiobook. ("Ask for the
-/// audiobook" belongs to the Requests area.)
+/// The series screen's audiobook controls: Listen (when the book has one),
+/// one Listen row per audiobook when it has several, and, for a book without
+/// one, Upload the audiobook. ("Ask for the audiobook" belongs to the Requests area.)
 struct NovelAudiobookActions: View {
     @Environment(AppModel.self) private var app
     let summary: NovelSummary
 
     var body: some View {
         if app.serverMeta?.audiobooks == true {
-            if let audiobook = summary.audiobook {
+            let parts = summary.audiobookParts
+            if parts.count > 1 {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Audiobook · \(parts.count) parts")
+                        .font(.ui(.subheadline, .semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(Array(parts.enumerated()), id: \.element.id) { offset, part in
+                        NavigationLink(value: PlayerRoute(id: part.id)) {
+                            Label(AudiobookRef.partLabel(title: part.title, durationMs: part.durationMs,
+                                                         position: offset + 1),
+                                  systemImage: "headphones")
+                                .font(.ui(.subheadline, .semibold))
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityLabel(AudiobookRef.partAccessibilityLabel(
+                            title: part.title, durationMs: part.durationMs, position: offset + 1))
+                    }
+                }
+            } else if let audiobook = parts.first {
                 NavigationLink(value: PlayerRoute(id: audiobook.id)) {
                     Label(audiobook.durationMs > 0 ? "Listen · \(ListeningSync.length(audiobook.durationMs))" : "Listen",
                           systemImage: "headphones")

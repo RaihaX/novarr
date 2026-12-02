@@ -25,8 +25,13 @@ use Illuminate\Support\Str;
  * `unmatched` with a note saying why, for the owner to decide on the
  * Audiobooks page (match()): a book, or standalone (no book).
  *
- * A book has at most one audiobook (v1): a second one for a book already
- * linked stays unmatched ("this book already has an audiobook").
+ * A book can have several audiobooks (the stories of a collection), but
+ * only the owner links more than one: an import that confidently matches a
+ * book which already has an audiobook stays unmatched ("this book already
+ * has an audiobook": it is probably another edition of the same recording),
+ * and the owner decides (match(): "Add as another part"). suggestions()
+ * points the owner at the collection an audiobook is probably a part of
+ * (a book named after its series); it is never applied by itself.
  */
 class AudiobookMatcher
 {
@@ -35,6 +40,9 @@ class AudiobookMatcher
     public const NOTE_NO_BOOK = 'no book in the library has this title and author';
 
     public const NOTE_NO_AUTHOR = 'a book has this title, but the author could not be compared';
+
+    /** The Books library as suggestions() reads it (id, name, author), once per matcher. */
+    private ?\Illuminate\Support\Collection $suggestionBooks = null;
 
     /**
      * Link $audiobook to its book when confident, else mark it unmatched
@@ -59,8 +67,9 @@ class AudiobookMatcher
     /**
      * The expected book for this inbox entry: the owner grabbed the download
      * for $novelId (App\Downloads\AudiobookGrabs), so it is linked to that
-     * book without guessing. When that cannot be (the book is gone, or
-     * already has an audiobook) it is matched as any other import
+     * book without guessing, also when the book already has audiobooks (the
+     * owner went looking for another part of it). When that cannot be (the
+     * book is gone, or is not a book) it is matched as any other import
      * (autoMatch()).
      */
     public function expected(Audiobook $audiobook, int $novelId, array $hints = []): Audiobook
@@ -122,7 +131,8 @@ class AudiobookMatcher
 
     /**
      * The (title, author) pairs tried, best first: the cleaned title with
-     * the tags' author, then the catalogue's title / author (hints
+     * the tags' author (the import's raw title, the stored title, then
+     * original_title, the files' own before the library renamed it), then the catalogue's title / author (hints
      * catalogue_title / catalogue_author: Audible's, AudiobookEnricher),
      * then an "Author - Title" name read both ways.
      *
@@ -134,6 +144,8 @@ class AudiobookMatcher
         $titles = array_values(array_unique(array_filter([
             static::cleanTitle((string) ($hints['title'] ?? $audiobook->title)),
             static::cleanTitle((string) $audiobook->title),
+            // What the files called it before the library's naming (AudiobookNaming).
+            static::cleanTitle((string) $audiobook->original_title),
         ])));
 
         $out = [];
@@ -182,7 +194,8 @@ class AudiobookMatcher
 
     /**
      * Link $audiobook to the book $novelId, or leave it standalone (null).
-     * Either way it is the owner's decision: status ready.
+     * Either way it is the owner's decision: status ready. A book that
+     * already has audiobooks takes this one as another part of it.
      *
      * @return ?string  null when done, else why not (plain words)
      */
@@ -198,16 +211,100 @@ class AudiobookMatcher
         if ($book === null || !$book->hasLibraryFile()) {
             return 'That is not a book in the library.';
         }
-        $other = Audiobook::withTrashed()->where('novel_id', $novelId)->whereKeyNot($audiobook->id)->first();
-        if ($other !== null) {
-            return $other->trashed()
-                ? 'That book is linked to a removed audiobook (#' . $other->id . ').'
-                : 'That book already has an audiobook (“' . $other->title . '”).';
-        }
 
         $audiobook->forceFill(['novel_id' => (int) $book->id, 'status' => Audiobook::STATUS_READY, 'match_note' => null])->save();
 
         return null;
+    }
+
+    /**
+     * Books $audiobook is probably a PART of (a collection or omnibus in one
+     * ePub, named after the audiobook's series): shown to the owner, never
+     * applied by itself. A book is suggested when:
+     *   - the audiobook has a series (Audible's or its tags'), which
+     *     normalised (DuplicateSeries::normalize(), a leading "the" ignored)
+     *     has 4 characters or more;
+     *   - the book is in the Books library (searchBooks()'s scope) with its
+     *     file;
+     *   - its normalised name IS that series, or starts with it as whole
+     *     words ("Skyward Flight: the Collection" for the series "Skyward
+     *     Flight"). Being in the same series is not enough: that would
+     *     suggest every sibling volume;
+     *   - its name is not the audiobook's own cleaned title (that is the
+     *     book it is the whole of, matched the usual way);
+     *   - the authors do not contradict (both named: they must agree, as
+     *     App\Books\BookLibrary::existing() compares them).
+     * By name, at most $limit. Two statements, whatever the library's size
+     * (one per further call on the same matcher: the books are read once).
+     *
+     * @return \Illuminate\Support\Collection<int, Novel>
+     */
+    public function suggestions(Audiobook $audiobook, int $limit = 3)
+    {
+        $series = static::comparable((string) $audiobook->series);
+        if (mb_strlen($series) < 4 || $limit < 1) {
+            return collect();
+        }
+        $own = static::comparable(static::cleanTitle((string) $audiobook->title));
+        $author = trim((string) $audiobook->author);
+
+        // The Books library, read once per matcher (a page asking for many
+        // audiobooks' suggestions reads it once).
+        $this->suggestionBooks ??= Novel::query()
+            ->where(fn($w) => $w->where('medium', Novel::MEDIUM_BOOK)->orWhere('translator_url', 'like', BookLibrary::URL_PREFIX . '%'))
+            ->orderBy('name')->orderBy('id')
+            ->get(['id', 'name', 'author', 'medium', 'translator_url']);
+        $ids = $this->suggestionBooks
+            ->filter(function (Novel $book) use ($series, $own, $author) {
+                if (!$book->hasLibraryFile() || static::comparable((string) $book->name) === $own) {
+                    return false;
+                }
+                if (!static::namedAfter((string) $book->name, $series)) {
+                    return false;
+                }
+                $theirs = trim((string) $book->author);
+
+                return $author === '' || $theirs === '' || BookLibrary::authorsAgree($author, $theirs);
+            })
+            ->take($limit)
+            ->pluck('id')
+            ->all();
+        if ($ids === []) {
+            return collect();
+        }
+
+        return Novel::with('file')->whereIn('id', $ids)->orderBy('name')->orderBy('id')->get()->values();
+    }
+
+    /**
+     * A title in the form suggestions() compares: DuplicateSeries::normalize()
+     * (which already ignores a leading "the", so "The Stormlight Archive"
+     * and "Stormlight Archive" agree).
+     */
+    private static function comparable(string $title): string
+    {
+        return DuplicateSeries::normalize($title);
+    }
+
+    /**
+     * Is $name the series $series (normalised), or does it start with it as
+     * whole words? normalize() drops the spaces, so the name's leading
+     * words are compared one more at a time: "Skyward Flight: the
+     * Collection" is tried as "Skyward", "Skyward Flight" (a hit), …
+     */
+    private static function namedAfter(string $name, string $series): bool
+    {
+        $words = preg_split('/\s+/u', trim($name)) ?: [];
+        $prefix = '';
+        foreach ($words as $word) {
+            $prefix = trim($prefix . ' ' . $word);
+            $key = static::comparable($prefix);
+            if ($key === $series) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

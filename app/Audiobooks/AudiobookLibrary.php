@@ -3,13 +3,16 @@
 namespace App\Audiobooks;
 
 use App\Audiobook;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Cache;
 
 /**
  * Where audiobooks live and what counts as one: the library root and the
  * drop-in folder (config novarr.audiobooks), the formats streamed as they
- * are, and the books' "has an audiobook" map that every novel payload reads
- * (`audiobook` on the API's novel summaries).
+ * are, and the books' audiobook maps that every novel payload reads
+ * (`audiobook` and `audiobooks` on the API's novel summaries): a book can
+ * have several audiobooks (the parts of a collection), always in listening
+ * order (App\Audiobook::scopeListeningOrder()).
  */
 final class AudiobookLibrary
 {
@@ -29,8 +32,8 @@ final class AudiobookLibrary
 
     public const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
 
-    /** The cache key of novelMap(); dropped by every App\Audiobook change. */
-    private const NOVEL_MAP_KEY = 'audiobooks.novel_map.v1';
+    /** The cache key of novelMap() and novelParts() (built together); dropped by every App\Audiobook change. */
+    private const NOVEL_MAP_KEY = 'audiobooks.novel_map.v2';
 
     public static function root(): string
     {
@@ -59,21 +62,55 @@ final class AudiobookLibrary
     }
 
     /**
-     * Every book's audiobook: novel_id => {id, duration_ms} (soft-deleted
-     * audiobooks left out). Cached until an audiobook changes, so a novel
-     * listing pays nothing for it once warm (one statement cold).
+     * Every book's first audiobook in listening order: novel_id => {id,
+     * duration_ms} (soft-deleted audiobooks left out). Released apps read
+     * it as a novel's `audiobook`, so it keeps this shape with one per book.
+     * Cached until an audiobook changes, so a novel listing pays nothing
+     * for it once warm (one statement cold).
      *
      * @return array<int, array{id: int, duration_ms: int}>
      */
     public static function novelMap(): array
     {
+        return self::maps()['first'];
+    }
+
+    /**
+     * Every book's audiobooks, in listening order: novel_id => list of {id,
+     * title (the audiobook's own), duration_ms, series_index (float or
+     * null)}; soft-deleted ones left out. Cached with novelMap().
+     *
+     * @return array<int, list<array{id: int, title: string, duration_ms: int, series_index: ?float}>>
+     */
+    public static function novelParts(): array
+    {
+        return self::maps()['parts'];
+    }
+
+    /**
+     * Both maps from one statement, cached forever (forgetNovelMap() drops them).
+     *
+     * @return array{first: array<int, array{id: int, duration_ms: int}>, parts: array<int, list<array{id: int, title: string, duration_ms: int, series_index: ?float}>>}
+     */
+    private static function maps(): array
+    {
         return Cache::rememberForever(self::NOVEL_MAP_KEY, function () {
-            $map = [];
-            foreach (Audiobook::query()->whereNotNull('novel_id')->get(['id', 'novel_id', 'duration_ms']) as $row) {
-                $map[(int) $row->novel_id] = ['id' => (int) $row->id, 'duration_ms' => (int) $row->duration_ms];
+            $first = [];
+            $parts = [];
+            $rows = Audiobook::query()->whereNotNull('novel_id')->listeningOrder()
+                ->get(['id', 'novel_id', 'title', 'duration_ms', 'series_index']);
+            foreach ($rows as $row) {
+                $novelId = (int) $row->novel_id;
+                $first[$novelId] ??= ['id' => (int) $row->id, 'duration_ms' => (int) $row->duration_ms];
+                $parts[$novelId][] = [
+                    'id' => (int) $row->id,
+                    'title' => (string) $row->title,
+                    'duration_ms' => (int) $row->duration_ms,
+                    'series_index' => $row->series_index !== null ? (float) $row->series_index : null,
+                ];
             }
 
-            return $map;
+            return ['first' => $first, 'parts' => $parts];
         });
     }
 
@@ -82,10 +119,20 @@ final class AudiobookLibrary
         Cache::forget(self::NOVEL_MAP_KEY);
     }
 
-    /** The audiobook of a book (not soft-deleted), or null. */
+    /** A book's first audiobook in listening order (not soft-deleted), or null. */
     public static function forNovel(int $novelId): ?Audiobook
     {
-        return Audiobook::where('novel_id', $novelId)->first();
+        return Audiobook::where('novel_id', $novelId)->listeningOrder()->first();
+    }
+
+    /**
+     * Every audiobook of a book (not soft-deleted), in listening order.
+     *
+     * @return \Illuminate\Database\Eloquent\Collection<int, Audiobook>
+     */
+    public static function allForNovel(int $novelId): Collection
+    {
+        return Audiobook::where('novel_id', $novelId)->listeningOrder()->get();
     }
 
     /** "41234000" ms → "11 h 27 min" (under an hour: "27 min"; under a minute: "45 s"). */
