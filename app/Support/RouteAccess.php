@@ -260,8 +260,8 @@ final class RouteAccess
         'books.calibre', 'books.calibre.import', 'books.calibre.cover',
         // A book series: refresh from Hardcover, the description
         'series.refresh', 'series.description',
-        // Audiobooks: the inbox, matching, "Scan now"
-        'audiobooks.manage', 'audiobooks.manage.scan', 'audiobooks.manage.retry', 'audiobooks.manage.match', 'audiobooks.manage.lookup', 'audiobooks.manage.request_ready', 'audiobooks.manage.language',
+        // Audiobooks: the inbox, matching, "Scan now", removing one (a duplicate copy)
+        'audiobooks.manage', 'audiobooks.manage.scan', 'audiobooks.manage.retry', 'audiobooks.manage.match', 'audiobooks.manage.lookup', 'audiobooks.manage.request_ready', 'audiobooks.manage.language', 'audiobooks.manage.remove',
         'comics.manage', 'comics.manage.scan', 'comics.manage.retry', 'comics.lookup',
         'api.v1.audiobooks.inbox', 'api.v1.audiobooks.match', 'api.v1.audiobooks.scan',
         // Reviewing readers' audiobook uploads (the sample streams the pending file)

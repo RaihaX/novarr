@@ -1142,7 +1142,8 @@ class StorageUsage
 
     /**
      * Every audiobook, soft-deleted ones too (their files stay on disk until
-     * the owner removes the folder): its parts' bytes as they are on disk (a
+     * the owner removes the folder; one removed with its files, by
+     * AudiobookRemoval, has no folder and is left out): its parts' bytes as they are on disk (a
      * part whose file is gone counts nothing and is told in missing_parts;
      * audiobook_parts' recorded sizes kept beside), its cover (the original
      * and both thumbnails on the public disk), part count, length and book.
@@ -1169,6 +1170,11 @@ class StorageUsage
 
                 foreach ($chunk as $audiobook) {
                     $dir = $audiobook->directory();
+                    // Removed from the library with its files (App\Audiobooks\AudiobookRemoval):
+                    // nothing left on disk to measure, and its parts are not "missing".
+                    if ($audiobook->deleted_at !== null && !is_dir($dir)) {
+                        continue;
+                    }
                     $partsBytes = 0;
                     $recorded = 0;
                     $present = 0;

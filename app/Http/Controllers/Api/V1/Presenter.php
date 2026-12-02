@@ -123,8 +123,10 @@ class Presenter
             'favourite' => isset($context['favourites'][$id]),
             // All its audiobooks in listening order (the parts of a collection
             // have one each): [{id, duration_ms, title, series_index, foreign_language}],
-            // [] for none. foreign_language: "German" for one in another language
-            // than the library's (AudiobookPresenter::foreignLanguage()), else null.
+            // [] for none. foreign_language: the language tag to show
+            // (AudiobookPresenter::foreignLanguage()): "German" for one in another
+            // language than the library's, the library's own ("English") for one
+            // in its language when the book also has one in another, else null.
             'audiobooks' => array_map(fn(array $p) => [
                 'id' => $p['id'],
                 'duration_ms' => $p['duration_ms'],

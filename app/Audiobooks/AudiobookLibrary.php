@@ -32,8 +32,13 @@ final class AudiobookLibrary
 
     public const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
 
-    /** The cache key of novelMap() and novelParts() (built together); dropped by every App\Audiobook change. */
-    private const NOVEL_MAP_KEY = 'audiobooks.novel_map.v3';
+    /**
+     * The cache key of novelMap(), novelParts() and booksWithForeignAudiobook()
+     * (built together); dropped by every App\Audiobook change (save, soft
+     * delete, restore). v4: parts' foreign_language is the language tag
+     * (AudiobookLanguage::tag()), and the foreign set was added.
+     */
+    private const NOVEL_MAP_KEY = 'audiobooks.novel_map.v4';
 
     public static function root(): string
     {
@@ -78,9 +83,11 @@ final class AudiobookLibrary
     /**
      * Every book's audiobooks, in listening order: novel_id => list of {id,
      * title (the audiobook's own), duration_ms, series_index (float or
+     * null), foreign_language (its language tag, AudiobookLanguage::tag():
+     * "German", or "English" beside a German one on the same book, else
      * null)}; soft-deleted ones left out. Cached with novelMap().
      *
-     * @return array<int, list<array{id: int, title: string, duration_ms: int, series_index: ?float}>>
+     * @return array<int, list<array{id: int, title: string, duration_ms: int, series_index: ?float, foreign_language: ?string}>>
      */
     public static function novelParts(): array
     {
@@ -88,9 +95,22 @@ final class AudiobookLibrary
     }
 
     /**
-     * Both maps from one statement, cached forever (forgetNovelMap() drops them).
+     * The books that have an audiobook (not soft-deleted) in another known
+     * language than the library's: novel_id => true. Their audiobooks in
+     * the library's language show its name as their tag
+     * (AudiobookLanguage::tagCode()). Cached with novelMap().
      *
-     * @return array{first: array<int, array{id: int, duration_ms: int}>, parts: array<int, list<array{id: int, title: string, duration_ms: int, series_index: ?float, foreign_language: ?string}>>}
+     * @return array<int, true>
+     */
+    public static function booksWithForeignAudiobook(): array
+    {
+        return self::maps()['foreign_books'];
+    }
+
+    /**
+     * The maps from one statement, cached forever (forgetNovelMap() drops them).
+     *
+     * @return array{first: array<int, array{id: int, duration_ms: int}>, parts: array<int, list<array{id: int, title: string, duration_ms: int, series_index: ?float, foreign_language: ?string}>>, foreign_books: array<int, true>}
      */
     private static function maps(): array
     {
@@ -99,18 +119,28 @@ final class AudiobookLibrary
             $parts = [];
             $rows = Audiobook::query()->whereNotNull('novel_id')->listeningOrder()
                 ->get(['id', 'novel_id', 'title', 'duration_ms', 'series_index', 'language']);
+            // First the books with an audiobook in another language: the tag
+            // of each of their audiobooks depends on it.
+            $foreignBooks = [];
+            foreach ($rows as $row) {
+                if (AudiobookLanguage::foreignCode($row->language) !== null) {
+                    $foreignBooks[(int) $row->novel_id] = true;
+                }
+            }
             // Books whose "first" so far is in another language than the library's.
             $foreignFirst = [];
             foreach ($rows as $row) {
                 $novelId = (int) $row->novel_id;
-                // "German" for one not in the library's language (the apps' tag), else null.
-                $foreign = AudiobookLanguage::name(AudiobookLanguage::foreignCode($row->language));
+                $foreign = AudiobookLanguage::foreignCode($row->language) !== null;
+                // The tag the apps show: "German" for one in another language,
+                // "English" beside it on the same book, else null.
+                $tag = AudiobookLanguage::tag($row->language, $novelId, $foreignBooks);
                 // The book's Listen button opens its first audiobook: one in the
                 // library's language when it has one, not a German copy that
                 // happens to sort first.
-                if (!isset($first[$novelId]) || (isset($foreignFirst[$novelId]) && $foreign === null)) {
+                if (!isset($first[$novelId]) || (isset($foreignFirst[$novelId]) && !$foreign)) {
                     $first[$novelId] = ['id' => (int) $row->id, 'duration_ms' => (int) $row->duration_ms];
-                    if ($foreign !== null) {
+                    if ($foreign) {
                         $foreignFirst[$novelId] = true;
                     } else {
                         unset($foreignFirst[$novelId]);
@@ -121,11 +151,11 @@ final class AudiobookLibrary
                     'title' => (string) $row->title,
                     'duration_ms' => (int) $row->duration_ms,
                     'series_index' => $row->series_index !== null ? (float) $row->series_index : null,
-                    'foreign_language' => $foreign,
+                    'foreign_language' => $tag,
                 ];
             }
 
-            return ['first' => $first, 'parts' => $parts];
+            return ['first' => $first, 'parts' => $parts, 'foreign_books' => $foreignBooks];
         });
     }
 

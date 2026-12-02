@@ -30,6 +30,11 @@ use Illuminate\Database\Eloquent\Builder;
  *      TEXT_MIN_VOTES votes in all, the winner with at least TEXT_SHARE of
  *      them and twice as many as the next; source text.
  * Pure (no queries): factsFor() gathers the facts of a stored audiobook.
+ *
+ * tagCode() / tag() are the one rule for the language tag an audiobook
+ * shows (web and API): its language when foreign, the library's when its
+ * book also has one in another language, else none. They read the cached
+ * set of such books (AudiobookLibrary) unless given it.
  */
 final class AudiobookLanguage
 {
@@ -79,6 +84,46 @@ final class AudiobookLanguage
         $code = strtolower(trim((string) $code));
 
         return $code !== '' && $code !== self::wanted() ? $code : null;
+    }
+
+    /**
+     * The language tag an audiobook shows (the web's .ab-lang chip, the
+     * API's foreign_language), as a code:
+     *  - its own language when that is another than the library's ("de");
+     *  - else the library's language ("en") when its book ($novelId) also
+     *    has an audiobook, not trashed, in another known language: with a
+     *    German and an English one side by side, both say which they are
+     *    (an unknown language counts as the library's here too);
+     *  - else null: a book with audiobooks in the library's language only
+     *    shows no tag, as before.
+     *
+     * $foreignBooks: novel_id => true for every book that has an audiobook in
+     * another language; by default the cached map (AudiobookLibrary::
+     * booksWithForeignAudiobook(), no query once warm). Pure when given.
+     *
+     * @param  array<int, true>|null  $foreignBooks
+     */
+    public static function tagCode(?string $language, ?int $novelId, ?array $foreignBooks = null): ?string
+    {
+        if (($foreign = self::foreignCode($language)) !== null) {
+            return $foreign;
+        }
+        if ($novelId === null) {
+            return null;
+        }
+        $foreignBooks ??= AudiobookLibrary::booksWithForeignAudiobook();
+
+        return isset($foreignBooks[$novelId]) ? self::wanted() : null;
+    }
+
+    /**
+     * tagCode() as the name shown ("German", "English"), or null.
+     *
+     * @param  array<int, true>|null  $foreignBooks
+     */
+    public static function tag(?string $language, ?int $novelId, ?array $foreignBooks = null): ?string
+    {
+        return self::name(self::tagCode($language, $novelId, $foreignBooks));
     }
 
     /** Audiobooks in the library's language (or unknown): those that answer for a book or a request. */

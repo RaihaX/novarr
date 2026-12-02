@@ -20,6 +20,11 @@ use App\Support\SignedUrls;
  * series / series_index are the effective BOOK series (Audiobook::
  * effectiveSeries()): its book's, else the audiobook's own.
  *
+ * language is the code ("de", null for unknown); foreign_language is the
+ * language TAG to show (foreignLanguage()): its language's name when it is
+ * another than the library's, or the library's own when the same book also
+ * has an audiobook in another language; null otherwise.
+ *
  * author / cover are the matched book's when it has one (the audiobook's
  * own tags otherwise); title is the book's name when this is the book's
  * only audiobook, its own when the book has several (the parts of a
@@ -66,6 +71,8 @@ class AudiobookPresenter
             'series_index' => $series['series_index'],
             // ISO 639-1 ("de"), null when unknown (counts as the library's): App\Audiobooks\AudiobookLanguage.
             'language' => $audiobook->language ?: null,
+            // The language tag to show ("German"; "English" beside one in another
+            // language on the same book; else null): foreignLanguage().
             'foreign_language' => static::foreignLanguage($audiobook),
         ];
     }
@@ -121,13 +128,16 @@ class AudiobookPresenter
     }
 
     /**
-     * "German" for an audiobook in another language than the library's, null
-     * for one in its language or unknown: what the apps' language tag shows,
-     * so they need not know which language the library wants
-     * (App\Audiobooks\AudiobookLanguage, as the web's audiobooks._language).
+     * The language tag to show (the key keeps its old name, foreign_language,
+     * for the released apps, which show it as a badge as it is): "German"
+     * for an audiobook in another language than the library's; the
+     * library's own ("English") for one in its language (or unknown) whose
+     * book also has an audiobook in another language, so the two can be
+     * told apart; else null. AudiobookLanguage::tag(), as the web's
+     * audiobooks._language; the set of such books is cached (no query).
      */
     public static function foreignLanguage(Audiobook $audiobook): ?string
     {
-        return AudiobookLanguage::name(AudiobookLanguage::foreignCode($audiobook->language));
+        return AudiobookLanguage::tag($audiobook->language, $audiobook->novel_id !== null ? (int) $audiobook->novel_id : null);
     }
 }
