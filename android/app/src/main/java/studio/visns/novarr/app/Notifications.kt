@@ -12,7 +12,7 @@ import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import studio.visns.novarr.MainActivity
+import studio.visns.novarr.RootActivity
 import studio.visns.novarr.R
 import studio.visns.novarr.api.FeedItem
 import studio.visns.novarr.domain.ChapterUpdates
@@ -58,7 +58,7 @@ object Notifications {
     /** An audiobook upload's progress (and its result): this plus a number from the upload's local id. */
     const val AUDIOBOOK_UPLOAD_BASE_ID = 3_000_000
 
-    /** MainActivity's action for the playback notification: the full-screen player. */
+    /** RootActivity's action for the playback notification: the full-screen player. */
     const val ACTION_OPEN_PLAYER = "studio.visns.novarr.action.OPEN_PLAYER"
 
     /** The summary of several request notifications (one per item: [RequestFeed.notificationId]). */
@@ -70,12 +70,12 @@ object Notifications {
     /** Request notifications are bundled under this group. */
     const val REQUESTS_GROUP = "studio.visns.novarr.requests"
 
-    /** MainActivity's action for a tapped notification: show Home. */
+    /** RootActivity's action for a tapped notification: show Home. */
     const val ACTION_OPEN_HOME = "studio.visns.novarr.action.OPEN_HOME"
 
-    /** MainActivity's action for a tapped request notification: the Requests screen ([EXTRA_SECTION], maybe [EXTRA_NOVEL_ID] or [EXTRA_AUDIOBOOK_ID]). */
+    /** RootActivity's action for a tapped request notification: the Requests screen ([EXTRA_SECTION], maybe [EXTRA_NOVEL_ID] or [EXTRA_AUDIOBOOK_ID]). */
     const val ACTION_OPEN_REQUESTS = "studio.visns.novarr.action.OPEN_REQUESTS"
-    /** MainActivity's action for the tapped new-chapters notification with one series: that series ([EXTRA_NOVEL_ID]). */
+    /** RootActivity's action for the tapped new-chapters notification with one series: that series ([EXTRA_NOVEL_ID]). */
     const val ACTION_OPEN_SERIES = "studio.visns.novarr.action.OPEN_SERIES"
 
     /** Marks an intent as coming from the new-chapters notification: tapping it clears what was pending. */
@@ -227,7 +227,7 @@ object Notifications {
 
     /** Brings the app to the front on the Requests screen; a distinct [requestCode] per notification keeps each one's extras. */
     private fun openRequests(context: Context, requestCode: Int, target: RequestFeed.Target): PendingIntent {
-        val intent = Intent(context, MainActivity::class.java)
+        val intent = Intent(context, RootActivity::class.java)
             .setAction(ACTION_OPEN_REQUESTS)
             .putExtra(EXTRA_SECTION, target.section.name)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -238,7 +238,7 @@ object Notifications {
 
     /** Brings the app to the front on Home; the Home banner offers the update from there. */
     private fun openHome(context: Context, fromNewChapters: Boolean = false): PendingIntent {
-        val intent = Intent(context, MainActivity::class.java)
+        val intent = Intent(context, RootActivity::class.java)
             .setAction(ACTION_OPEN_HOME)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         if (fromNewChapters) intent.putExtra(EXTRA_FROM_NEW_CHAPTERS, true)
@@ -249,7 +249,7 @@ object Notifications {
 
     /** Brings the app to the front on one series (over Home). */
     private fun openSeries(context: Context, novelId: Int): PendingIntent {
-        val intent = Intent(context, MainActivity::class.java)
+        val intent = Intent(context, RootActivity::class.java)
             .setAction(ACTION_OPEN_SERIES)
             .putExtra(EXTRA_NOVEL_ID, novelId)
             .putExtra(EXTRA_FROM_NEW_CHAPTERS, true)

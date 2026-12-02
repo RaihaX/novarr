@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The light launcher icon (the .MainActivityLight alias, both icon and round icon), for an
+     Onyx Boox: the Boox's own icons are white tiles with a thin dark outline and a dark glyph,
+     and the standard dark tile stands out among them as a black block. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_light_background" />
+    <foreground android:drawable="@drawable/ic_launcher_light_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
+</adaptive-icon>

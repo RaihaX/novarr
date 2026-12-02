@@ -25,7 +25,7 @@ import studio.visns.novarr.ui.theme.LocalEink
 import studio.visns.novarr.ui.theme.NovarrTheme
 
 /** The single activity: everything else is Compose navigation. */
-class MainActivity : ComponentActivity() {
+class RootActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)

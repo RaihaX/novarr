@@ -18,6 +18,7 @@ import org.junit.Test
 import studio.visns.novarr.domain.Eink
 import studio.visns.novarr.domain.EinkMode
 import studio.visns.novarr.domain.FullRefresh
+import studio.visns.novarr.domain.LauncherIcon
 import studio.visns.novarr.domain.SharpText
 import studio.visns.novarr.domain.PageKeyMap
 import studio.visns.novarr.domain.TextReadingMode
@@ -271,6 +272,52 @@ class EinkPrefsTest {
         assertEquals(false, chosen.statusLine)
         assertEquals(true, chosen.sharper)
         assertEquals(10, chosen.refreshEvery)
+    }
+
+    @Test
+    fun lightIconFollowsTheDeviceUntilChosen() {
+        assertTrue(Eink.lightIcon(null, onyx = true))
+        assertFalse(Eink.lightIcon(null, onyx = false))
+        assertFalse(Eink.lightIcon(false, onyx = true))
+        assertTrue(Eink.lightIcon(true, onyx = false))
+    }
+
+    @Test
+    fun launcherIconSwitchesOnlyWhenItDiffers() {
+        // Already as wanted: nothing to call.
+        assertNull(LauncherIcon.plan(light = false, standardEnabled = true, lightEnabled = false))
+        assertNull(LauncherIcon.plan(light = true, standardEnabled = false, lightEnabled = true))
+        // To light, and back: the wanted one is enabled, the other disabled.
+        assertEquals(
+            LauncherIcon.Switch(enable = LauncherIcon.LIGHT, disable = LauncherIcon.STANDARD),
+            LauncherIcon.plan(light = true, standardEnabled = true, lightEnabled = false),
+        )
+        assertEquals(
+            LauncherIcon.Switch(enable = LauncherIcon.STANDARD, disable = LauncherIcon.LIGHT),
+            LauncherIcon.plan(light = false, standardEnabled = false, lightEnabled = true),
+        )
+        // A half-done switch (both on, or both off) is repaired.
+        assertEquals(
+            LauncherIcon.Switch(enable = LauncherIcon.LIGHT, disable = LauncherIcon.STANDARD),
+            LauncherIcon.plan(light = true, standardEnabled = true, lightEnabled = true),
+        )
+        assertEquals(
+            LauncherIcon.Switch(enable = LauncherIcon.STANDARD, disable = LauncherIcon.LIGHT),
+            LauncherIcon.plan(light = false, standardEnabled = false, lightEnabled = false),
+        )
+        assertEquals(
+            LauncherIcon.Switch(enable = LauncherIcon.STANDARD, disable = LauncherIcon.LIGHT),
+            LauncherIcon.plan(light = false, standardEnabled = true, lightEnabled = true),
+        )
+    }
+
+    @Test
+    fun lightIconIsUnsetUntilChosen() = withPrefs { prefs ->
+        assertNull(prefs.lightIcon.first())
+        prefs.setLightIcon(false)
+        assertEquals(false, prefs.lightIcon.first())
+        prefs.setLightIcon(true)
+        assertEquals(true, prefs.lightIcon.first())
     }
 
     @Test

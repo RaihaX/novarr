@@ -29,6 +29,35 @@ object Eink {
 
     /** Reader's "Sharper text": the reader's choice, else on in e-ink mode only. */
     fun sharperText(stored: Boolean?, eink: Boolean): Boolean = stored ?: eink
+
+    /** Settings' "Light app icon": the owner's choice, else the light icon on an Onyx Boox and the standard one elsewhere. */
+    fun lightIcon(stored: Boolean?, onyx: Boolean): Boolean = stored ?: onyx
+}
+
+/**
+ * The launcher entries: two activity-aliases of RootActivity, one enabled at a
+ * time. [STANDARD] (".MainActivity", the dark icon, enabled in the manifest) and
+ * [LIGHT] (".MainActivityLight", the Boox-style white icon, disabled in the manifest).
+ */
+object LauncherIcon {
+    const val STANDARD = ".MainActivity"
+    const val LIGHT = ".MainActivityLight"
+
+    /** What to do to the package manager: enable [enable] first, then disable [disable]. */
+    data class Switch(val enable: String, val disable: String)
+
+    /**
+     * The switch that gives the [light] icon (or the standard one), given whether
+     * each alias is enabled now; null when it already matches (nothing to call).
+     * Both enabled or both disabled count as not matching, so it is repaired.
+     */
+    fun plan(light: Boolean, standardEnabled: Boolean, lightEnabled: Boolean): Switch? {
+        val wanted = if (light) LIGHT else STANDARD
+        val other = if (light) STANDARD else LIGHT
+        val wantedOn = if (light) lightEnabled else standardEnabled
+        val otherOn = if (light) standardEnabled else lightEnabled
+        return if (wantedOn && !otherOn) null else Switch(enable = wanted, disable = other)
+    }
 }
 
 /**
