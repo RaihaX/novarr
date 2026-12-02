@@ -358,6 +358,18 @@ $oneServer(Schedule::command('comics:scan')
     ->withoutOverlapping(60)
     ->runInBackground());
 
+// Which Comic Vine run each comic series is (App\Comics\ComicIdentity):
+// daily, the series never checked, 20 a run (one Comic Vine search each,
+// well under its hourly limit). A series added is identified a few minutes
+// after the add (App\Jobs\IdentifyComic); this catches the rest (Comic Vine
+// down then, series from before). Off without NOVARR_COMICVINE_API_KEY.
+$oneServer(Schedule::command('comics:identify --limit=20')
+    ->dailyAt('04:40')
+    ->when(fn() => \App\Comics\ComicVine::enabled())
+    ->name('comics_identify')
+    ->withoutOverlapping(60)
+    ->runInBackground());
+
 // Whether the comics, audiobooks and books inboxes can be read
 // (App\Services\InboxHealth): every five minutes, the result for Health and
 // Downloads, and the owner told once when one cannot be read (a stale

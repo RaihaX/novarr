@@ -126,6 +126,9 @@ class Novel extends Model
         // Comics (App\Comics).
         'start_year' => 'integer',
         'comicvine_checked_at' => 'datetime',
+        // Which Comic Vine run it is (App\Comics\ComicIdentity).
+        'comicvine_issues' => 'integer',
+        'comicvine_candidates' => 'array',
         // A dead series address moved (App\Scraping\SeriesRehome).
         'rehome_checked_at' => 'datetime',
         'rehomed_at' => 'datetime',
@@ -160,6 +163,20 @@ class Novel extends Model
         // the series is deleted (soft or hard): the request stays as history.
         static::deleted(function (self $novel) {
             NovelRequest::where('novel_id', $novel->id)->update(['novel_id' => null]);
+        });
+        // A comic series added by any path (a reader source, an approved
+        // request; the importer identifies its own) is identified against
+        // Comic Vine a few minutes later, queued after the commit: the add
+        // never waits for Comic Vine (App\Jobs\IdentifyComic).
+        static::created(function (self $novel) {
+            if ($novel->isComic()) {
+                \App\Jobs\IdentifyComic::queueFor($novel);
+            }
+        });
+        static::updated(function (self $novel) {
+            if ($novel->isComic() && $novel->wasChanged('medium')) {
+                \App\Jobs\IdentifyComic::queueFor($novel);
+            }
         });
     }
 

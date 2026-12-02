@@ -2,7 +2,6 @@
 
 namespace App\Comics;
 
-use App\Downloads\ComicIssueFinder;
 use App\Books\BookLookup;
 use App\Novel;
 use App\NovelRequest;
@@ -20,10 +19,16 @@ use Illuminate\Support\Facades\Storage;
  * In order, each filling only the gaps the one before left:
  *
  *   1. the file's ComicInfo.xml (writers, publisher, summary, year);
- *   2. Comic Vine (with a key, App\Comics\ComicVine): the series of the
- *      same name (and start year when known) — description, publisher,
- *      start year, cover; its id is kept (comicvine_id). Asked once per
- *      series (comicvine_checked_at) unless forced;
+ *   2. Comic Vine (with a key, App\Comics\ComicVine): the run the series
+ *      is (App\Comics\ComicIdentity: by name, start year, issue count,
+ *      publisher and writer; ambiguous = nothing filled, the owner
+ *      chooses) — description, publisher, start year, author, cover; its id
+ *      and issue count are kept (comicvine_id, comicvine_issues). Asked
+ *      once per series (comicvine_checked_at) unless forced; Comic Vine not
+ *      answering leaves it unchecked, to be tried again. A series already
+ *      identified is refreshed from its run by id. The owner's own choice
+ *      (applyVolume() with $owner) overwrites publisher, start year and
+ *      issue count;
  *   3. without a Comic Vine match: the book catalogues (App\Books\BookLookup)
  *      for a graphic novel — results that are comics / graphic novels
  *      ("Comics & Graphic Novels") of the same title;
@@ -32,20 +37,21 @@ use Illuminate\Support\Facades\Storage;
  */
 class ComicMetadata
 {
-    public function __construct(private ComicVine $comicVine)
+    public function __construct(private ComicVine $comicVine, private ComicIdentity $identity)
     {
     }
 
-    /** $issue: the year and number of an issue of the series just imported (['year', 'number']): match()'s hint. */
+    /**
+     * $issue: the year and number of an issue of the series just imported
+     * (['year', 'number']): ComicIdentity's hint. The decision is in
+     * $done['identity'] when Comic Vine was asked (identified | ambiguous |
+     * none | refreshed), 'unanswered' when it could not answer.
+     */
     public function fill(Novel $novel, ?array $info = null, ?string $firstPage = null, bool $isNew = false, ?NovelRequest $request = null, bool $force = false, ?array $issue = null): array
     {
         $done = [];
         $set = function (string $field, mixed $value) use ($novel, &$done) {
-            if ($value === null || $value === '' || $value === []) {
-                return;
-            }
-            if ($novel->{$field} === null || $novel->{$field} === '') {
-                $novel->{$field} = is_string($value) ? mb_substr($value, 0, $field === 'description' ? 65000 : 250) : $value;
+            if ($this->setGap($novel, $field, $value)) {
                 $done[$field] = true;
             }
         };
@@ -62,18 +68,30 @@ class ComicMetadata
         $coverUrl = null;
         $matched = false;
         if (ComicVine::enabled() && ($force || $novel->comicvine_checked_at === null)) {
-            $volume = $novel->comicvine_id ? $this->comicVine->volume((int) $novel->comicvine_id) : $this->match($novel, $issue);
+            $volume = null;
+            if ($novel->comicvine_id) {
+                // Already identified (by Novarr or the owner): its run, by id.
+                $volume = $this->comicVine->volume((int) $novel->comicvine_id);
+                $done['identity'] = $volume !== null ? 'refreshed' : 'unanswered';
+                if ($volume !== null) {
+                    $novel->comicvine_checked_at = now();
+                }
+            } elseif ($force || $novel->comicvine_status !== ComicIdentity::REJECTED) {
+                $decision = $this->identity->decide($novel, $issue);
+                if ($decision === null) {
+                    $done['identity'] = 'unanswered';
+                } else {
+                    $done['identity'] = $decision['status'];
+                    ComicIdentity::record($novel, $decision);
+                    $volume = $decision['volume'];
+                }
+            }
             if ($volume !== null) {
                 $matched = true;
-                $novel->comicvine_id = (string) $volume['id'];
-                $set('description', $volume['description']);
-                $set('publisher', $volume['publisher']);
-                $set('start_year', $volume['start_year']);
-                $set('author', $volume['people'] !== [] ? implode(', ', array_slice($volume['people'], 0, 3)) : null);
-                $coverUrl = $volume['cover_url'];
+                $done += $this->fromVolume($novel, $volume, false);
+                $coverUrl = $volume['cover_url'] ?? null;
                 $done['comicvine'] = true;
             }
-            $novel->comicvine_checked_at = now();
         }
 
         // 3. The book catalogues, for a graphic novel.
@@ -108,45 +126,108 @@ class ComicMetadata
     }
 
     /**
-     * Comic Vine's series for this one: the same normalised name, the same
-     * start year when both are known. Start year unknown: of the runs that
-     * can carry the issue just imported ($issue: its year and number,
-     * ComicIssueFinder::yearFits(): "Secret Wars" #0 dated 2015 is the 2015
-     * run, not the longer 1985 one); several runs of the name and none that
-     * can carry it: no guess. Several left either way: the most issues, then
-     * the lower Comic Vine id.
+     * The owner's choice ("This one", a pasted Comic Vine link): the series
+     * is this run. Authoritative: publisher, start year and issue count are
+     * the run's; description, author and cover fill gaps as always.
+     */
+    public function choose(Novel $novel, array $volume): array
+    {
+        $candidates = array_values(array_filter((array) ($novel->comicvine_candidates ?? []), fn($c) => (int) ($c['id'] ?? 0) !== (int) $volume['id']));
+        array_unshift($candidates, array_intersect_key($volume, array_flip(['id', 'name', 'start_year', 'publisher', 'issues', 'url', 'cover_url', 'people'])) + ['evidence' => []]);
+        $novel->forceFill([
+            'comicvine_status' => ComicIdentity::CHOSEN,
+            'comicvine_candidates' => array_slice($candidates, 0, ComicIdentity::MAX_CANDIDATES),
+            'comicvine_checked_at' => now(),
+        ]);
+        $done = $this->fromVolume($novel, $volume, true);
+        $novel->save();
+        if (!$this->hasCover($novel) && $novel->cover_source !== 'manual' && !empty($volume['cover_url']) && $this->storeCoverFromUrl($novel, (string) $volume['cover_url'])) {
+            $done['cover'] = 'found';
+        }
+        \App\Http\Helpers\CacheHelper::clearNovelCache((int) $novel->id);
+
+        return $done;
+    }
+
+    /** "None of these": no run; not asked again until forced. Its candidates stay for "Change". */
+    public function reject(Novel $novel): void
+    {
+        $novel->forceFill([
+            'comicvine_status' => ComicIdentity::REJECTED,
+            'comicvine_id' => null,
+            'comicvine_issues' => null,
+            'comicvine_checked_at' => now(),
+        ])->save();
+        \App\Http\Helpers\CacheHelper::clearNovelCache((int) $novel->id);
+    }
+
+    /**
+     * The run's facts onto the series (not saved): its id and issue count
+     * always; publisher and start year over what is there only for the
+     * owner's choice; description and author into gaps.
+     */
+    private function fromVolume(Novel $novel, array $volume, bool $owner): array
+    {
+        $done = [];
+        $novel->comicvine_id = (string) $volume['id'];
+        if (isset($volume['issues']) && $volume['issues'] !== null) {
+            $novel->comicvine_issues = (int) $volume['issues'];
+        }
+        if ($novel->comicvine_status === null || $novel->comicvine_status === '' || in_array($novel->comicvine_status, [ComicIdentity::AMBIGUOUS, ComicIdentity::NONE, ComicIdentity::REJECTED], true)) {
+            $novel->comicvine_status = $owner ? ComicIdentity::CHOSEN : ComicIdentity::IDENTIFIED;
+        }
+        foreach (['publisher', 'start_year'] as $field) {
+            $value = $volume[$field] ?? null;
+            if ($owner && $value !== null && $value !== '') {
+                if ($novel->{$field} != $value) {
+                    $novel->{$field} = $value;
+                    $done[$field] = true;
+                }
+            } elseif ($this->setGap($novel, $field, $value)) {
+                $done[$field] = true;
+            }
+        }
+        if ($this->setGap($novel, 'description', $volume['description'] ?? null)) {
+            $done['description'] = true;
+        }
+        $people = (array) ($volume['people'] ?? []);
+        if ($this->setGap($novel, 'author', $people !== [] ? implode(', ', array_slice($people, 0, 3)) : null)) {
+            $done['author'] = true;
+        }
+
+        return $done;
+    }
+
+    /** Set a field that is empty; true when it was set. */
+    private function setGap(Novel $novel, string $field, mixed $value): bool
+    {
+        if ($value === null || $value === '' || $value === []) {
+            return false;
+        }
+        if ($novel->{$field} === null || $novel->{$field} === '') {
+            $novel->{$field} = is_string($value) ? mb_substr($value, 0, $field === 'description' ? 65000 : 250) : $value;
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Comic Vine's run for this series when it can be told with confidence
+     * (ComicIdentity's rule: one rule, the same as fill()'s), else null.
      */
     public function match(Novel $novel, ?array $issue = null): ?array
     {
-        $key = DuplicateSeries::normalize((string) $novel->name);
-        $year = $novel->start_year ? (int) $novel->start_year : null;
-        $volumes = $this->comicVine->searchVolumes((string) $novel->name, $year);
-        $same = array_values(array_filter($volumes, fn($v) => DuplicateSeries::normalize($v['name']) === $key));
-        if ($same === []) {
-            return null;
-        }
-        // Of several: the most issues (the main series, not a one-shot), then
-        // the one Comic Vine listed first (the lower id: the original run is
-        // entered before its foreign editions, "Secret Wars" (2015) by Marvel
-        // before Panini España's of the same year and length).
-        $best = function (array $volumes): ?array {
-            usort($volumes, fn($a, $b) => [(int) $b['issues'], (int) $a['id']] <=> [(int) $a['issues'], (int) $b['id']]);
+        return $this->identity->decide($novel, $issue)['volume'] ?? null;
+    }
 
-            return $volumes[0] ?? null;
-        };
-        if ($year !== null) {
-            return $best(array_values(array_filter($same, fn($v) => $v['start_year'] === $year)));
-        }
-        if (is_numeric($issue['year'] ?? null)) {
-            $number = is_numeric($issue['number'] ?? null) ? (float) $issue['number'] : 1.0;
-            $fits = array_values(array_filter($same, fn($v) => $v['start_year'] !== null && ComicIssueFinder::yearFits((int) $v['start_year'], $number, (int) $issue['year'])));
-            if ($fits === [] && count($same) > 1) {
-                return null;
-            }
-            $same = $fits ?: $same;
-        }
+    /** The first page of the series' first issue on disk (the cover when nothing better is found), or null. */
+    public static function firstPage(Novel $novel): ?string
+    {
+        $first = \App\ChapterPage::whereIn('novel_chapter_id', $novel->chapters()->orderBy('chapter')->limit(1)->pluck('id'))->orderBy('page')->value('path');
 
-        return $best($same);
+        return $first !== null ? \App\ChapterPage::disk()->path($first) : null;
     }
 
     /** A catalogue result that is a comic / graphic novel of this title, or null. */

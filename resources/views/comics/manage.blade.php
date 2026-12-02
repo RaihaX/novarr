@@ -35,6 +35,7 @@
     </div>
     <div class="page-head-actions">
         <a href="{{ route('novels.index', ['medium' => 'comic']) }}" class="btn btn-secondary">Comics</a>
+        <a href="{{ route('comics.upload') }}" class="btn btn-secondary" id="uploadComicBtn"><x-icon name="upload" :size="14" /> Upload a comic</a>
         <form method="POST" action="{{ route('comics.manage.scan') }}">
             @csrf
             <button type="submit" class="btn btn-primary" id="scanComicsNow"><x-icon name="refresh-cw" :size="14" /> Scan now</button>
@@ -95,6 +96,25 @@
                 @if(\App\Downloads\Downloads::enabled() && !$req->isUnreleased())
                     <a class="btn btn-sm btn-secondary" href="{{ route('downloads.index', ['tab' => 'wanted']) }}">Find it</a>
                 @endif
+            </li>
+        @endforeach
+    </ul>
+</section>
+@endif
+
+@if($choose->isNotEmpty())
+{{-- Series Comic Vine has several runs of, nothing telling them apart (App\Comics\ComicIdentity): the owner chooses on the series page. --}}
+<section aria-labelledby="comicChooseTitle" class="mb-4">
+    <h2 class="panel-title" id="comicChooseTitle">Which comic is this? <span class="count-chip">{{ $choose->count() }}</span></h2>
+    <p class="ab-empty">Comic Vine has more than one series of these names and nothing in the library tells them apart. Choose on each series' page.</p>
+    <ul class="ab-list" id="comicChoose">
+        @foreach($choose as $series)
+            <li class="ab-row">
+                <div class="ab-row-body">
+                    <a class="ab-row-title" href="{{ route('novels.show', $series->id) }}#comicIdentity">{{ \App\Comics\ComicLibrary::label($series) }}</a>
+                    <span class="ab-row-meta">{{ count((array) $series->comicvine_candidates) }} series of this name on Comic Vine @if($series->author) · {{ $series->author }}@endif</span>
+                </div>
+                <a class="btn btn-sm btn-secondary" href="{{ route('novels.show', $series->id) }}#comicIdentity">Choose<span class="visually-hidden">: {{ $series->name }}</span></a>
             </li>
         @endforeach
     </ul>

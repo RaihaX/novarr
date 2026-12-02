@@ -253,20 +253,36 @@ class ComicIssueFillTest extends TestCase
         $this->drop('Secret Wars 000 - FCBD (2015) (digital)/Secret Wars 000 - FCBD (2015) (digital).cbz', 'FAKE:3');
         app(ComicInbox::class)->scan();
 
+        // #0 dated 2015 rules out the 1985 run, but the original and its Spanish
+        // edition (same year, same length) cannot be told apart: the owner chooses
+        // (App\Comics\ComicIdentity). Before, the lower Comic Vine id was taken.
         $this->assertSame(1, (int) $zero->refresh()->status);
         $wars->refresh();
-        $this->assertSame('81833', $wars->comicvine_id, '#0 dated 2015 is of the run started in 2015: the original, not its Spanish edition');
+        $this->assertNull($wars->comicvine_id);
+        $this->assertSame(\App\Comics\ComicIdentity::AMBIGUOUS, $wars->comicvine_status);
+        $this->assertSame([84347, 81833, 51453], array_map(fn($c) => (int) $c['id'], $wars->comicvine_candidates), 'the 1985 run last: contradicted');
+        $this->assertNull($wars->publisher, 'nothing filled while it is ambiguous');
+
+        // Its publisher named among its tags tells them apart.
+        $wars->tags()->attach(\App\Tag::create(['name' => 'Marvel'])->id);
+        app(\App\Comics\ComicMetadata::class)->fill($wars->refresh(), null, null, false, null, true, ['year' => 2015, 'number' => 0.0]);
+        $wars->refresh();
+        $this->assertSame('81833', $wars->comicvine_id, 'the original, not its Spanish edition');
+        $this->assertSame(\App\Comics\ComicIdentity::IDENTIFIED, $wars->comicvine_status);
         $this->assertSame(2015, (int) $wars->start_year);
         $this->assertSame('Marvel', $wars->publisher);
+        $this->assertSame(9, $wars->comicvine_issues);
 
         // Two runs of the name and neither can carry the issue: no guess.
         $metadata = app(\App\Comics\ComicMetadata::class);
         $other = $this->series('Secret Wars');
         $this->assertNull($metadata->match($other, ['year' => 2002, 'number' => 3.0]));
-        $this->assertSame(2015, $metadata->match($other, ['year' => 2016, 'number' => 8.0])['start_year'], '#8 of a 2015 run can be dated 2016');
-        $this->assertSame(1985, $metadata->match($other)['start_year'], 'nothing to go by: the most issues, as before');
-        $other->forceFill(['start_year' => 2015])->save();
-        $this->assertSame(81833, (int) $metadata->match($other)['id'], 'the start year known: the same tie-break');
+        // Deliberately changed: several runs left (the two 2015 ones, or all three
+        // with nothing to go by) is no longer settled by "the most issues" or the lower id.
+        $this->assertNull($metadata->match($other, ['year' => 2016, 'number' => 8.0]), '#8 dated 2016 fits both 2015 runs');
+        $this->assertNull($metadata->match($other), 'nothing to go by: ambiguous');
+        $other->forceFill(['start_year' => 1985])->save();
+        $this->assertSame(51453, (int) $metadata->match($other)['id'], 'the start year known and one run of it: identified');
     }
 
     public function test_a_grab_bound_to_the_series_fills_only_the_rows_of_its_numbers(): void

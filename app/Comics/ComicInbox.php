@@ -26,7 +26,8 @@ use Illuminate\Support\Facades\Log;
  * imported once unchanged for novarr.comics.settle_seconds (download
  * leftovers keep it waiting); a grabbed download (App\Downloads\ComicGrabs)
  * waits while it downloads and is imported for the series / request it was
- * grabbed for; a torrent's files are only read (it keeps seeding) and
+ * grabbed for; an upload of the owner's (App\Comics\ComicUploads) is
+ * imported for the series it was uploaded to; a torrent's files are only read (it keeps seeding) and
  * skipped while they stay. After a usenet or dropped-in import the entry is
  * deleted (its pages are the library copy now); what could not be imported
  * goes to {inbox}/_failed with a "{name}.reason.txt" (a torrent's stays,
@@ -42,6 +43,8 @@ class ComicInbox
     private const SCAN_LOCK = 'comics_scan';
 
     public const LAST_SCAN_KEY = 'comics.last_scan';
+
+    private const SEEN_PREFIX = 'comics.inbox.seen.';
 
     public const COPYING = 'copying';
     public const SETTLING = 'settling';
@@ -110,13 +113,15 @@ class ComicInbox
                     continue;
                 }
 
-                $options = ComicGrabs::options($entry['name']);
+                // A grab's binding, else an upload's ("Upload issues" on a series page: ComicUploads).
+                $options = ComicGrabs::options($entry['name']) ?: ComicUploads::options($entry['name']);
                 try {
                     $result = $this->importer->import($entry, $options);
                 } catch (ComicImportFailed $e) {
                     if (!ComicGrabs::failed($entry['name'], $e->getMessage())) {
                         $this->fail($entry['path'], $e->getMessage());
                     }
+                    ComicUploads::failed($entry['name'], $e->getMessage());
                     $this->forget($entry['name']);
                     $counts['failed']++;
                     $say($entry['name'], 'failed', $e->getMessage());
@@ -124,6 +129,7 @@ class ComicInbox
                     continue;
                 }
                 ComicGrabs::imported($entry['name'], $result['novels'][0] ?? null);
+                ComicUploads::imported($entry['name'], $result);
                 $this->forget($entry['name']);
                 $counts['imported']++;
                 if (empty($options['copy'])) {
@@ -309,7 +315,7 @@ class ComicInbox
 
     private function seenKey(string $name): string
     {
-        return 'comics.inbox.seen.' . sha1($name);
+        return self::SEEN_PREFIX . sha1($name);
     }
 
     /** Move to {inbox}/_failed with its reason beside it; never deletes. */
@@ -374,12 +380,22 @@ class ComicInbox
             return 'It could not be moved back into the inbox (check the folder’s permissions).';
         }
         @unlink($from . self::REASON_SUFFIX);
-        $entry = is_dir($to) ? self::describeFolder(basename($to), $to) : self::describeFile(basename($to), $to);
-        if ($entry !== null) {
-            Cache::put($this->seenKey($entry['name']), ['signature' => $entry['signature'], 'since' => 0], 86400 * 7);
-        }
+        self::markSettled(basename($to));
 
         return null;
+    }
+
+    /**
+     * An entry known to be complete (put back by Retry, an upload that has
+     * all its bytes): ready for the next scan, without waiting to settle.
+     */
+    public static function markSettled(string $name): void
+    {
+        $path = ComicLibrary::inbox() . '/' . $name;
+        $entry = is_dir($path) ? self::describeFolder($name, $path) : self::describeFile($name, $path);
+        if ($entry !== null) {
+            Cache::put(self::SEEN_PREFIX . sha1($entry['name']), ['signature' => $entry['signature'], 'since' => 0], 86400 * 7);
+        }
     }
 
     /** What the Manage comics page shows. */

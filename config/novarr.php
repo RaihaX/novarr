@@ -269,6 +269,8 @@ return [
     |                 then 7z) and PDF (pdftoppm, at pdf_dpi). CBZ and CBT
     |                 need none.
     | max_page_mb     a page image larger than this is refused.
+    | upload_max_mb   the owner's "Upload issues" / "Upload a comic": the
+    |                 largest one file may be (sent in chunks into the inbox).
     | comicvine       metadata (App\Comics\ComicVine): an API key from
     |                 comicvine.gamespot.com/api (free account). Without one,
     |                 the file's ComicInfo.xml, the book catalogues and the
@@ -307,6 +309,8 @@ return [
         'pdf_dpi' => (int) env('NOVARR_COMICS_PDF_DPI', 150),
         'extract_timeout' => (int) env('NOVARR_COMICS_EXTRACT_TIMEOUT', 600),
         'max_page_mb' => (int) env('NOVARR_COMICS_MAX_PAGE_MB', 60),
+        // The owner's own comic files uploaded from the web (App\Comics\ComicUploads): the largest one file may be.
+        'upload_max_mb' => (int) env('NOVARR_COMICS_UPLOAD_MAX_MB', 2048),
         'comicvine' => [
             'api_key' => trim((string) env('NOVARR_COMICVINE_API_KEY', '')),
             'url' => rtrim((string) env('NOVARR_COMICVINE_URL', 'https://comicvine.gamespot.com/api'), '/'),

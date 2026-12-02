@@ -43,8 +43,10 @@
     if ($data->isManga()) $metaItems[] = ['text' => 'Manga'];
     if ($isBook) $metaItems[] = ['text' => 'Book'];
     if ($data->isComic()) $metaItems[] = ['text' => 'Comic'];
-    if ($data->isComic() && $data->publisher) $metaItems[] = ['text' => $data->publisher];
-    if ($data->isComic() && $data->start_year) $metaItems[] = ['text' => (string) $data->start_year];
+    // A comic identified on Comic Vine says its publisher and start year in its identity line (comics._identity), not twice.
+    $comicIdentified = $data->isComic() && in_array(\App\Comics\ComicIdentity::state($data), [\App\Comics\ComicIdentity::IDENTIFIED, \App\Comics\ComicIdentity::CHOSEN], true);
+    if ($data->isComic() && !$comicIdentified && $data->publisher) $metaItems[] = ['text' => $data->publisher];
+    if ($data->isComic() && !$comicIdentified && $data->start_year) $metaItems[] = ['text' => (string) $data->start_year];
     if ($originLabel = $data->originLabel()) $metaItems[] = ['text' => $originLabel];
     if ($data->group && $data->group->label) $metaItems[] = ['text' => $data->group->label];
     if ($data->language && $data->language->label) $metaItems[] = ['text' => $data->language->label];
@@ -138,6 +140,10 @@
                 @endisset
             @endforeach
         </p>
+        {{-- A comic's Comic Vine run (App\Comics\ComicIdentity): the line, or the owner's "Which comic is this?". --}}
+        @if($data->isComic())
+            @include('comics._identity', ['novel' => $data, 'isAdmin' => $isAdmin])
+        @endif
         {{-- Moved from Books by books:webnovel-check (App\Books\WebNovelCheck): why, and the owner's Undo. --}}
         @if($data->wasConvertedFromBook())
             <p class="nv-moved" id="movedFromBooks">
@@ -285,21 +291,33 @@
         </details>
     @endif
 
-    {{-- A comic series (App\Comics): the owner finds more issues / volumes on
-         Usenet & torrents; finished downloads come in through comics:scan. --}}
-    @if($data->isComic() && $isAdmin && \App\Downloads\Downloads::enabled())
-        <details class="nv-find-audiobook" id="findComics">
-            <summary><x-icon name="download" :size="14" /> Find more issues</summary>
-            @include('downloads._finder', [
-                'kind' => 'comic',
-                'query' => \App\Downloads\DownloadSearch::defaultQuery(null, $data, 'comic'),
-                'requestId' => null,
-                'novelId' => $data->id,
-                'grabs' => \App\DownloadGrab::where('kind', 'comic')->where('novel_id', $data->id)->orderByDesc('id')->limit(10)->get(),
-                'heading' => 'Search Usenet & torrents for more of it',
-                'finderId' => 'comicFinder',
-            ])
-        </details>
+    {{-- A comic series (App\Comics), the owner's: find more issues / volumes on
+         Usenet & torrents (finished downloads come in through comics:scan), each
+         result with what it brings or why the automation would not take it; and
+         upload issues he has (App\Comics\ComicUploads), bound to this series.
+         One block in the hero grid. --}}
+    @if($data->isComic() && $isAdmin)
+        <div class="nv-comic-tools">
+            @if(\App\Downloads\Downloads::enabled())
+                <details class="nv-find-audiobook" id="findComics">
+                    <summary><x-icon name="download" :size="14" /> Find more issues</summary>
+                    @include('downloads._finder', [
+                        'kind' => 'comic',
+                        'query' => \App\Downloads\DownloadSearch::defaultQuery(null, $data, 'comic'),
+                        'requestId' => null,
+                        'novelId' => $data->id,
+                        'grabs' => \App\DownloadGrab::where('kind', 'comic')->where('novel_id', $data->id)->orderByDesc('id')->limit(10)->get(),
+                        'heading' => 'Search Usenet & torrents for more of it',
+                        'finderId' => 'comicFinder',
+                    ])
+                </details>
+            @endif
+            @php $comicUploads = \App\ComicUpload::where('novel_id', $data->id)->orderByDesc('id')->limit(10)->get(); @endphp
+            <details class="nv-find-audiobook" id="uploadIssues" @if($comicUploads->contains(fn ($u) => $u->status === \App\ComicUpload::STATUS_WAITING)) open @endif>
+                <summary><x-icon name="upload" :size="14" /> Upload issues</summary>
+                @include('comics._upload', ['novel' => $data, 'config' => \App\Http\Controllers\ComicUploadController::config((int) $data->id), 'uploads' => $comicUploads])
+            </details>
+        </div>
     @endif
 
     {{-- No audiobook yet (App\Downloads): the owner finds it or has Novarr look

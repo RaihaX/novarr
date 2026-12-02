@@ -138,6 +138,11 @@ class DownloadController extends Controller
             return response()->json(['message' => $e->getMessage()], 422);
         }
         $wanted = DownloadSearch::wanted($bookRequest, $novel);
+        // "Find more issues" on a comic series: each result's line from the
+        // automatic finder's own rule (ComicIssueFinder::explain()): what it
+        // brings, or why it would not be grabbed by itself.
+        $comic = $novel !== null && $novel->isComic() && $found['kind'] === DownloadGrab::KIND_COMIC
+            ? \App\Downloads\ComicIssueFinder::context($novel) : null;
 
         return response()->json([
             'search_id' => $found['id'],
@@ -161,8 +166,16 @@ class DownloadController extends Controller
                 'blocklisted' => $r['blocklisted'],
                 // Would the automation grab it alone? (its reason when not)
                 'auto' => DownloadProfile::refusal($r, $found['kind'], $wanted) ?? 'ok',
-            ], $found['results']),
+            ] + ($comic !== null ? ['verdict' => self::verdictOf((string) $r['title'], $comic)] : []), $found['results']),
         ]);
+    }
+
+    /** {ok, text, warning}: a comic release against the series' context (ComicIssueFinder::explain()). */
+    private static function verdictOf(string $title, array $context): array
+    {
+        $v = \App\Downloads\ComicIssueFinder::explain($title, $context);
+
+        return ['ok' => $v['ok'], 'reason' => $v['reason'], 'text' => $v['text'], 'warning' => $v['warning']];
     }
 
     public function grab(Request $request, Grabber $grabber, CurrentReader $reader): JsonResponse

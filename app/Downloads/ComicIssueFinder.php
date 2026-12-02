@@ -647,7 +647,7 @@ class ComicIssueFinder
 
     /**
      * What a release would bring the series, or null when it may not be
-     * grabbed for it (class doc 3.). Pure.
+     * grabbed for it (class doc 3.): verdict()'s fill. Pure.
      *
      * @param  list<string>  $seriesKeys  seriesKeys()
      * @param  list<float>  $missing  the set-aside issues
@@ -656,51 +656,148 @@ class ComicIssueFinder
      */
     public static function acceptable(string $release, array $seriesKeys, ?int $year, array $missing, array $own): ?array
     {
+        return self::verdict($release, $seriesKeys, $year, $missing, $own)['fill'];
+    }
+
+    /**
+     * acceptable()'s decision and why, in plain words (the one source of
+     * truth: acceptable() is its fill). Accepted: what it brings ("Issues
+     * 1–3 of this run (1985)"). Refused (reason):
+     *
+     *   different_series  its series name is another comic's
+     *   pack_size         a pack of over 1,000 numbers
+     *   volume            a volume, volumes, or a collected edition / one-shot
+     *                     with no issue number: this series is grabbed in issues
+     *   not_missing       none of its numbers is one the series is missing
+     *   pack_year         a pack without the run's start year
+     *   year              a single issue whose year the run cannot carry
+     *   not_own           start year unknown: a number the series does not list
+     *   pack_larger       start year unknown: a pack larger than the series
+     *
+     * warning (never a refusal): it names an issue past the run's Comic Vine
+     * issue count ($runIssues): "#5: this run has 3 issues". Pure.
+     *
+     * @return array{ok: bool, reason: string, text: string, warning: ?string, series: string, fill: ?array{numbers: list<float>, covers: list<float>, pack: bool, year: ?int}}
+     */
+    public static function verdict(string $release, array $seriesKeys, ?int $year, array $missing, array $own, ?int $runIssues = null): array
+    {
         // A bare format word at the end ("… (Digital) cbz") is not part of the name.
         $release = preg_replace('/\s+(?:cbz|cbr|cb7|cbt|pdf)\s*$/i', '', trim($release)) ?? $release;
         $parsed = ComicName::parse($release);
+        $no = fn(string $reason, string $text, ?string $warning = null) => ['ok' => false, 'reason' => $reason, 'text' => $text, 'warning' => $warning, 'series' => $parsed['series'], 'fill' => null];
+        $text = fn(float $n) => rtrim(rtrim(number_format($n, 2, '.', ''), '0'), '.');
+
         $key = DuplicateSeries::normalize($parsed['series']);
         if ($key === '' || !in_array($key, $seriesKeys, true)) {
-            return null;
+            return $no('different_series', 'A different comic: “' . ($parsed['series'] !== '' ? $parsed['series'] : $release) . '”' . self::describeRelease($release, $parsed));
         }
         if ($parsed['pack'] !== null) {
-            if ($parsed['pack']['kind'] !== 'issue' || $parsed['pack']['to'] - $parsed['pack']['from'] > 1000) {
-                return null;
+            if ($parsed['pack']['kind'] !== 'issue') {
+                return $no('volume', 'Volumes ' . $text($parsed['pack']['from']) . '–' . $text($parsed['pack']['to']) . ' (collected editions): this series is in issues');
+            }
+            if ($parsed['pack']['to'] - $parsed['pack']['from'] > 1000) {
+                return $no('pack_size', 'A pack of more than 1,000 issues: not taken');
             }
             $numbers = array_map('floatval', range((int) $parsed['pack']['from'], (int) $parsed['pack']['to']));
             $pack = true;
         } elseif ($parsed['issue'] !== null && $parsed['volume'] === null) {
             $numbers = [(float) $parsed['issue']];
             $pack = false;
+        } elseif ($parsed['volume'] !== null) {
+            return $no('volume', 'Volume ' . $text($parsed['volume']) . ' (a collected edition): this series is in issues');
         } else {
-            return null; // a volume, a TPB, no number: not the series' issues
+            return $no('volume', ($parsed['tpb'] || $parsed['omnibus'] ? 'A collected edition' : 'No issue number (a collected edition or a one-shot)') . ': this series is in issues');
+        }
+
+        // The soft signal: past the run's issue count on Comic Vine (a warning, never a refusal).
+        $warning = null;
+        if ($runIssues !== null && $runIssues > 0 && max($numbers) > $runIssues) {
+            $warning = '#' . $text(max($numbers)) . ': this run has ' . $runIssues . ' ' . ($runIssues === 1 ? 'issue' : 'issues');
         }
 
         $in = fn(float $n, array $list) => array_filter($list, fn($m) => abs($m - $n) < MangaFallback::NUMBER_EPSILON) !== [];
         $covers = array_values(array_filter($missing, fn($m) => $in($m, $numbers)));
+        $what = $pack ? 'Issues ' . $text($numbers[0]) . '–' . $text(end($numbers)) : self::numbersText($numbers);
         if ($covers === []) {
-            return null;
+            return $no('not_missing', "{$what}: no issue this series is missing", $warning);
         }
 
         if ($year !== null) {
-            if ($pack && ($parsed['year'] === null || (int) $parsed['year'] !== $year)) {
-                return null; // a pack: of the run's start year, never without a year
+            if ($pack && $parsed['year'] === null) {
+                return $no('pack_year', "A pack with no year: this run began in {$year}", $warning);
+            }
+            if ($pack && (int) $parsed['year'] !== $year) {
+                return $no('pack_year', "{$parsed['year']}: this run began in {$year}", $warning);
             }
             if (!$pack && $parsed['year'] !== null && !self::yearFits($year, $numbers[0], (int) $parsed['year'])) {
-                return null; // another run of the same name
+                return $no('year', "{$parsed['year']}: this run began in {$year}" . ($numbers[0] > 1 ? " (#{$text($numbers[0])} cannot be dated {$parsed['year']})" : ''), $warning);
             }
         } else {
             foreach ($numbers as $n) {
                 if (!$in($n, $own)) {
-                    return null;
+                    return $no('not_own', '#' . $text($n) . ' is not one of this series’ issues (its start year is not known)', $warning);
                 }
             }
             if (count($numbers) > count($own)) {
-                return null;
+                return $no('pack_larger', 'A pack of ' . count($numbers) . ' issues: this series lists ' . count($own) . ' (its start year is not known)', $warning);
             }
         }
 
-        return ['numbers' => $numbers, 'covers' => $covers, 'pack' => $pack, 'year' => $parsed['year']];
+        $of = $year !== null ? " of this run ({$year})" : ($parsed['year'] !== null ? " ({$parsed['year']})" : '');
+        $fills = count($covers) < count($numbers) ? ': fills ' . self::numbersText($covers) : '';
+
+        return ['ok' => true, 'reason' => 'ok', 'text' => ($pack ? $what : 'Issue ' . $what) . $of . $fills, 'warning' => $warning, 'series' => $parsed['series'],
+            'fill' => ['numbers' => $numbers, 'covers' => $covers, 'pack' => $pack, 'year' => $parsed['year']]];
+    }
+
+    /** ", a graphic novel in volumes, 2020": what a release of another comic looks like (verdict()'s words). */
+    private static function describeRelease(string $release, array $parsed): string
+    {
+        $graphic = (bool) preg_match('/\bgraphic\s+novels?\b|\bogn\b/i', $release);
+        $volumes = $parsed['volume'] !== null || ($parsed['pack']['kind'] ?? null) === 'volume' || preg_match('/\b(?:volumes|vols?\.?)\s*\d/i', $release);
+        $kind = match (true) {
+            $graphic && $volumes => 'a graphic novel in volumes',
+            $graphic => 'a graphic novel',
+            $volumes => 'in volumes',
+            $parsed['tpb'] || $parsed['omnibus'] => 'a collected edition',
+            $parsed['issue'] !== null => '#' . rtrim(rtrim(number_format((float) $parsed['issue'], 2, '.', ''), '0'), '.'),
+            default => null,
+        };
+        $year = $parsed['year'];
+        if ($year === null && preg_match('/\((?:19|20)\d{2}\s*[-–]\s*((?:19|20)\d{2})\)/', $release, $m)) {
+            $year = (int) $m[1];
+        }
+        $parts = array_values(array_filter([$kind, $year !== null ? (string) $year : null]));
+
+        return $parts === [] ? '' : ', ' . implode(', ', $parts);
+    }
+
+    /**
+     * What a series' "Find more issues" line and the upload name check judge
+     * against: its keys, start year (its own or its name's), the issues it
+     * lists but has not got (pending, not blacklisted: what the importer
+     * fills), every issue it lists, and its run's Comic Vine issue count.
+     *
+     * @return array{keys: list<string>, year: ?int, missing: list<float>, own: list<float>, run_issues: ?int}
+     */
+    public static function context(Novel $novel): array
+    {
+        $missing = NovelChapter::where('novel_id', $novel->id)->where('status', 0)->where('blacklist', 0)->pluck('chapter')
+            ->map(fn($n) => (float) $n)->filter(fn(float $n) => $n >= 0)->unique()->sort()->values()->all();
+
+        return [
+            'keys' => self::seriesKeys($novel),
+            'year' => MangaFallback::comicYear($novel, self::titles($novel)),
+            'missing' => $missing,
+            'own' => self::ownNumbers((int) $novel->id),
+            'run_issues' => $novel->comicvine_issues !== null ? (int) $novel->comicvine_issues : null,
+        ];
+    }
+
+    /** verdict() for a release name against a series' context(). Pure. */
+    public static function explain(string $release, array $context): array
+    {
+        return self::verdict($release, $context['keys'], $context['year'], $context['missing'], $context['own'], $context['run_issues'] ?? null);
     }
 
     /**

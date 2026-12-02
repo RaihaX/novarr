@@ -62,6 +62,10 @@ export function grabButton(result) {
     if (result.blocklisted) {
         return { disabled: false, label: 'Grab anyway', title: 'Blocklisted (it failed before): grab it only if you are sure.' };
     }
+    // "Find more issues": a release the automatic finder would refuse can still be chosen by hand.
+    if (result.verdict && result.verdict.ok === false) {
+        return { disabled: false, label: 'Grab anyway', title: `${result.verdict.text}: grab it only if you are sure.` };
+    }
     return { disabled: false, label: 'Grab', title: `Send it to ${result.protocol === 'torrent' ? 'Transmission' : 'NZBGet'}` };
 }
 
@@ -100,4 +104,19 @@ export function eta(seconds) {
     const h = Math.floor(s / 3600);
     const m = Math.round((s % 3600) / 60);
     return `ETA ${h} h${m ? ` ${m} min` : ''}`;
+}
+
+/**
+ * A comic result's line on "Find more issues" (the server's verdict,
+ * App\Downloads\ComicIssueFinder::explain()): {text, ok, warning}, or null
+ * when the search was not for a comic series.
+ */
+export function verdictLine(result) {
+    const v = result && result.verdict;
+    if (!v || typeof v.text !== 'string' || v.text === '') return null;
+    return {
+        ok: v.ok === true,
+        text: v.ok === true ? v.text : `Not for this series by itself: ${v.text}`,
+        warning: typeof v.warning === 'string' && v.warning !== '' ? v.warning : null,
+    };
 }
