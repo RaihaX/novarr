@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+    libraryGroups,
     fuzzyScore, parseCommand, serverQuery, buildGroups, flatten, groupJump, pushRecent, highlight, novelMeta,
 } from '../../resources/js/palette.js';
 import { resolve, nextPref } from '../../resources/js/theme.js';
@@ -133,4 +134,27 @@ test('novel rows show the origin label after the author', () => {
     const groups = buildGroups('ascending', { novels: [{ ...novel, origin_label: 'Translated · Chinese' }], chapters: [] });
     const item = groups.find((g) => g.id === 'novels').items[0];
     assert.equal(item.meta, 'Feng · Translated · Chinese');
+});
+
+test('library matches sit under their own kind, not all under Web Novels', () => {
+    const data = {
+        novels: [
+            { id: 1, name: 'Return of the Thief', author: 'Megan Whalen Turner', medium: 'book', url: '/novels/1', progress: 0 },
+            { id: 2, name: 'The Thief of the Rose', author: 'R22', medium: 'novel', url: '/novels/2', progress: 0 },
+            { id: 3, name: 'The Thief', author: 'Megan Whalen Turner', medium: 'book', url: '/novels/3', progress: 0 },
+            { id: 4, name: 'Thief Girl', author: null, medium: 'manga', url: '/novels/4', progress: 0 },
+            { id: 5, name: 'Thief of Thieves', author: null, medium: 'comic', url: '/novels/5', progress: 0 },
+            { id: 6, name: 'Old Thief', author: null, url: '/novels/6', progress: 0 },
+        ],
+        chapters: [],
+    };
+    const groups = buildGroups('thief', data).filter((g) => ['novels', 'books', 'manga', 'comics'].includes(g.id));
+    // The kind of the best match first; each group keeps the server's order.
+    assert.deepEqual(groups.map((g) => [g.id, g.label, g.items.map((i) => i.title)]), [
+        ['books', 'Books', ['Return of the Thief', 'The Thief']],
+        ['novels', 'Web Novels', ['The Thief of the Rose', 'Old Thief']],
+        ['manga', 'Manga', ['Thief Girl']],
+        ['comics', 'Comics', ['Thief of Thieves']],
+    ]);
+    assert.deepEqual(libraryGroups([], []), []);
 });

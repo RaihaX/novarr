@@ -552,21 +552,24 @@ class Requests
     /**
      * The library series a request's work is, in $medium: one of its
      * candidates (same source page, else same title), else its title
-     * (DuplicateSeries); null when the library does not have it.
+     * (DuplicateSeries; a book also across a trailing series note, when the
+     * request's author does not contradict the book's); null when the
+     * library does not have it.
      *
      * @return ?array{id: int, by: string}
      */
     private function libraryMatch(array $fields, string $medium): ?array
     {
         $library = $this->discover->libraryIndex();
+        $author = isset($fields['author']) && trim((string) $fields['author']) !== '' ? (string) $fields['author'] : null;
         foreach ((array) ($fields['candidates'] ?? []) as $candidate) {
-            $match = $this->discover->libraryMatch(['name' => $candidate['title'], 'url' => $candidate['url']], $library, $medium);
+            $match = $this->discover->libraryMatch(['name' => $candidate['title'], 'url' => $candidate['url'], 'author' => $author], $library, $medium);
             if ($match !== null) {
                 return $match;
             }
         }
 
-        return app(DuplicateSeries::class)->match($library, $medium, [(string) $fields['title']]);
+        return app(DuplicateSeries::class)->match($library, $medium, [(string) $fields['title']], null, $author);
     }
 
     /**
@@ -576,7 +579,7 @@ class Requests
      */
     public function libraryBookFor(NovelRequest $request): ?int
     {
-        $match = $this->libraryMatch(['title' => (string) $request->title, 'candidates' => $request->candidateList()], Novel::MEDIUM_BOOK);
+        $match = $this->libraryMatch(['title' => (string) $request->title, 'author' => $request->author, 'candidates' => $request->candidateList()], Novel::MEDIUM_BOOK);
 
         return $match !== null ? (int) $match['id'] : null;
     }

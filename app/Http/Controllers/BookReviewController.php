@@ -26,7 +26,14 @@ class BookReviewController extends Controller
 
         // Asked for by title: nothing to match until the owner uploads the ePub.
         if ($bookRequest->isWanted()) {
+            // A book the library already has under this title (a catalogue's
+            // "Title (Series Book 6)" is the library's "Title"): said first,
+            // with the one-click way out, instead of a search for an ePub.
+            $existing = $bookRequest->isPending() && $bookRequest->isWantedBook() ? $this->inLibrary($bookRequest) : null;
+
             return view('books.wanted', [
+                'existing' => $existing,
+                'existingCover' => $existing?->coverUrl('sm'),
                 'book' => $bookRequest,
                 'requester' => $bookRequest->requester,
                 'followers' => \App\NovelRequestFollower::where('novel_request_id', $bookRequest->id)->count(),
@@ -145,6 +152,22 @@ class BookReviewController extends Controller
         }
 
         return $this->next($bookRequest, "“{$novel->name}” is in the library.", route('novels.show', $novel->id));
+    }
+
+    /**
+     * The library's book a request asked for by title names, or null: the
+     * same title and author (BookLibrary::existing(), which also knows the
+     * books moved to Novels), else the book the request matcher finds
+     * (Requests::libraryBookFor(): a trailing series note apart).
+     */
+    private function inLibrary(NovelRequest $bookRequest): ?Novel
+    {
+        $existing = \App\Books\BookLibrary::existing($bookRequest->title, $bookRequest->author);
+        if ($existing === null && ($id = app(\App\Services\Requests\Requests::class)->libraryBookFor($bookRequest)) !== null) {
+            $existing = Novel::with('file')->find($id);
+        }
+
+        return $existing;
     }
 
     /** It is a book the library already has: the request is closed as that book (the reader can read it now). */

@@ -37,7 +37,9 @@ class RequestPresenter
 
     /**
      * Result groups with the live flags: in_library (Discover / DuplicateSeries
-     * matching, one library query) and requested (one requests query), then,
+     * matching, one library query; a book result also matches a library book
+     * apart from a trailing series note, when the group's author does not
+     * contradict the book's) and requested (one requests query), then,
      * for the viewer's categories (greyed-out cards in Browse):
      * in_categories (the viewer's lists holding the series, when it is in
      * the library) and requested_categories (those the viewer chose on the
@@ -92,7 +94,7 @@ class RequestPresenter
         $shown = array_map(function (array $group) use ($library, $discover, $requested, $myRequest, $chosen, $audiobooks, $bookAudiobooks, $audiobookAuthors) {
             $novelId = null;
             foreach ($group['hits'] as $hit) {
-                $novelId = $discover->match(['name' => $hit['title'], 'url' => $hit['url']], $library, $group['medium']);
+                $novelId = $discover->match(['name' => $hit['title'], 'url' => $hit['url'], 'author' => $group['author'] ?? null], $library, $group['medium']);
                 if ($novelId !== null) {
                     break;
                 }
