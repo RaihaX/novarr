@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Books\AuthorNames;
 use App\Novel;
 use App\Sources\SourceResolver;
 
@@ -16,7 +17,16 @@ use App\Sources\SourceResolver;
  *   - its title, or one of its alternative titles, normalises (normalize())
  *     to the title of a series of the same medium — `by` "title".
  *
- * Exact match on the normalised form only, never similarity: "Solo
+ * Books also match through a trailing series note (seriesNote()): a
+ * catalogue's "Return of the Thief (Queen's Thief Book 6)" is the library's
+ * "Return of the Thief" (and the other way round) when the note is a series
+ * note for that book (isSeriesNote(): a numbered position, the book's own
+ * series, or "A Novel") and the authors do not contradict
+ * (App\Books\AuthorNames::compatible(); an unknown author never does).
+ * Only one side may carry the note: "X (Book 1)" and "X (Book 2)" stay apart,
+ * as do "Title (2019)" and "Title". Novels, manga and comics never use it.
+ *
+ * Otherwise exact match on the normalised form only, never similarity: "Solo
  * Leveling" and "Solo Leveling: Ragnarok" stay different works. Two works
  * can still share a title, so a title match is a warning the add paths let
  * the user override (force); a source match is the same page and is not.
@@ -78,15 +88,20 @@ class DuplicateSeries
      * The library, for any number of match() calls from one query: per-source
      * slugs (Source::librarySlug()), normalised URLs, and normalised titles
      * per medium, each mapping to a novel id. The lowest id wins a shared key.
+     * For the series-note pass (books only): each book's author, series and
+     * own note ("books": id => {author, series, note}), the books without a
+     * note by normalised name ("bare": name => ids) and the books whose name
+     * ends in a bracketed note by their normalised bare name ("noted":
+     * bare name => ids); ids lowest first.
      *
-     * @return array{slugs: array<string, array<string, int>>, urls: array<string, int>, titles: array<string, array<string, int>>}
+     * @return array{slugs: array<string, array<string, int>>, urls: array<string, int>, titles: array<string, array<string, int>>, books: array<int, array{author: ?string, series: ?string, note: ?string}>, bare: array<string, list<int>>, noted: array<string, list<int>>}
      */
     public function index(): array
     {
-        $index = ['slugs' => [], 'urls' => [], 'titles' => []];
+        $index = ['slugs' => [], 'urls' => [], 'titles' => [], 'books' => [], 'bare' => [], 'noted' => []];
         $sources = SourceResolver::all();
 
-        foreach (Novel::query()->orderBy('id')->get(['id', 'name', 'translator_url', 'medium']) as $novel) {
+        foreach (Novel::query()->orderBy('id')->get(['id', 'name', 'translator_url', 'medium', 'author', 'series']) as $novel) {
             $id = (int) $novel->id;
             $url = (string) $novel->translator_url;
             if ($url !== '') {
@@ -103,6 +118,20 @@ class DuplicateSeries
             if ($title !== '') {
                 $index['titles'][(string) ($novel->medium ?: Novel::MEDIUM_NOVEL)][$title] ??= $id;
             }
+
+            if ($novel->medium === Novel::MEDIUM_BOOK && $title !== '') {
+                $split = self::noteOf((string) $novel->name);
+                $index['books'][$id] = [
+                    'author' => trim((string) $novel->author) !== '' ? (string) $novel->author : null,
+                    'series' => trim((string) $novel->series) !== '' ? (string) $novel->series : null,
+                    'note' => $split['note'] ?? null,
+                ];
+                if ($split !== null) {
+                    $index['noted'][self::normalize($split['title'])][] = $id;
+                } else {
+                    $index['bare'][$title][] = $id;
+                }
+            }
         }
 
         return $index;
@@ -110,13 +139,16 @@ class DuplicateSeries
 
     /**
      * The library series a candidate is, against an index(): the same source
-     * page first, then a title (or alternative title) of the same medium.
-     * A null medium compares titles across both libraries.
+     * page first, then a title (or alternative title) of the same medium,
+     * then, for a book, a title that differs only by a trailing series note
+     * (seriesNoteMatch(); $author, when known, must not contradict the
+     * library book's). A null medium compares titles across both libraries
+     * (exact titles only).
      *
      * @param  string[]  $titles  the title, then any alternative titles
      * @return ?array{id: int, by: string}
      */
-    public function match(array $index, ?string $medium, array $titles, ?string $url = null): ?array
+    public function match(array $index, ?string $medium, array $titles, ?string $url = null, ?string $author = null): ?array
     {
         $url = trim((string) $url);
         if ($url !== '') {
@@ -145,7 +177,114 @@ class DuplicateSeries
             }
         }
 
+        if ($medium === Novel::MEDIUM_BOOK) {
+            foreach ($titles as $title) {
+                $id = $this->seriesNoteMatch($index, (string) $title, $author);
+                if ($id !== null) {
+                    return ['id' => $id, 'by' => self::BY_TITLE];
+                }
+            }
+        }
+
         return null;
+    }
+
+    /**
+     * The library book (lowest id) this book title is apart from a trailing
+     * series note on one side only: "Return of the Thief (Queen's Thief
+     * Book 6)" against the library's "Return of the Thief", or "Return of the
+     * Thief" against the library's "Return of the Thief (Book 6)". The note
+     * must be a series note for that book (isSeriesNote()) and the authors
+     * must not contradict. Null when none.
+     */
+    private function seriesNoteMatch(array $index, string $title, ?string $author): ?int
+    {
+        $books = $index['books'] ?? [];
+        $split = self::noteOf($title);
+        if ($split !== null) {
+            // (a) The title carries the note; the library book has none.
+            $note = $split['note'];
+            $ids = $index['bare'][self::normalize($split['title'])] ?? [];
+        } else {
+            // (b) The library book carries the note; the title has none.
+            $note = null;
+            $ids = $index['noted'][self::normalize($title)] ?? [];
+        }
+
+        foreach ($ids as $id) {
+            $book = $books[$id] ?? null;
+            if ($book === null || ($note ?? $book['note']) === null) {
+                continue;
+            }
+            if (self::isSeriesNote($note ?? $book['note'], $book['series']) && AuthorNames::compatible($author, $book['author'])) {
+                return (int) $id;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * splitNote(), when the note is more than a publication tag (TAGS, which
+     * normalize() already drops: "Dune (Novel)" is plain "Dune") and the
+     * bare title has a comparable form; else null.
+     *
+     * @return ?array{title: string, note: string}
+     */
+    private static function noteOf(string $title): ?array
+    {
+        $split = self::splitNote($title);
+        if ($split === null) {
+            return null;
+        }
+        $bare = self::normalize($split['title']);
+
+        return $bare !== '' && $bare !== self::normalize($title) ? $split : null;
+    }
+
+    /**
+     * A title's trailing bracketed note, "(...)" or "[...]" at the very end:
+     * ['title' => the bare title before it, 'note' => the text inside],
+     * both trimmed. Null when the title does not end in one, or nothing is
+     * left on either side.
+     *
+     * @return ?array{title: string, note: string}
+     */
+    public static function splitNote(string $title): ?array
+    {
+        if (!preg_match('/^(.*?)\s*(?:\(([^()]*)\)|\[([^\[\]]*)\])\s*$/su', trim($title), $m)) {
+            return null;
+        }
+        $bare = trim($m[1]);
+        $note = trim(($m[2] ?? '') !== '' ? $m[2] : ($m[3] ?? ''));
+
+        return $bare !== '' && $note !== '' ? ['title' => $bare, 'note' => $note] : null;
+    }
+
+    /**
+     * Is a bracketed note a series note for a book of this series? It gives
+     * a numbered position ("Book 6", "Bk. 2", "Volume 3", "Vol 1", "Part 2",
+     * "#1", "Dune #1", "The Stormlight Archive, 1"); or it names the book's
+     * series (normalised, the series at least 3 characters: "Tales of the
+     * Frostborn Short Story" for "Frostborn"); or it is "A Novel". A year
+     * ("2019") is not.
+     */
+    public static function isSeriesNote(string $note, ?string $series = null): bool
+    {
+        $note = trim($note);
+        if ($note === '') {
+            return false;
+        }
+        if (preg_match('/^a\s+novel$/iu', $note)) {
+            return true;
+        }
+        if (preg_match('/(?:\b(?:book|bk|volume|vol|part)\.?\s*|#\s*)\d+(?:\.\d+)?\b/iu', $note)
+            || preg_match('/,\s*\d+(?:\.\d+)?$/u', $note)) {
+            return true;
+        }
+        $series = self::normalize((string) $series);
+
+        return mb_strlen($series) >= 3 && str_contains(self::normalize($note), $series);
     }
 
     /**

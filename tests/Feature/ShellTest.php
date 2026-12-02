@@ -64,12 +64,26 @@ class ShellTest extends TestCase
                     'id' => $novel->id,
                     'name' => 'Ascending the Nine Heavens',
                     'author' => 'Feng Qingyang',
+                    'medium' => 'novel',
                     'origin_label' => null,
                     'url' => route('novels.show', $novel->id),
                     'progress' => 50,
                 ]],
                 'chapters' => [],
             ]);
+    }
+
+    public function test_palette_says_what_kind_each_series_is(): void
+    {
+        $book = $this->novel('Return of the Thief', 'Megan Whalen Turner');
+        $book->forceFill(['medium' => \App\Novel::MEDIUM_BOOK])->save();
+        $this->novel('The Thief of the Rose');
+
+        $response = $this->getJson('/palette?q=thief')->assertOk()->assertJsonCount(2, 'novels');
+        $this->assertSame(
+            ['Return of the Thief' => 'book', 'The Thief of the Rose' => 'novel'],
+            collect($response->json('novels'))->pluck('medium', 'name')->all(),
+        );
     }
 
     public function test_palette_matches_author_and_every_word(): void

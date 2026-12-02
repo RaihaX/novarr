@@ -70,6 +70,8 @@ class SearchController extends Controller
                 'id' => $n->id,
                 'name' => $n->name,
                 'author' => $n->author,
+                // novel | book | manga | comic: the palette's group ("Books", not "Web Novels").
+                'medium' => $n->medium ?: Novel::MEDIUM_NOVEL,
                 // "Translated · Korean" / "Original · English" / null.
                 'origin_label' => $n->originLabel(),
                 'url' => route('novels.show', $n->id),
@@ -109,7 +111,7 @@ class SearchController extends Controller
             ->orderBy('name')
             ->orderBy('id')
             ->limit($limit)
-            ->get(['id', 'name', 'author', 'origin', 'origin_language']);
+            ->get(['id', 'name', 'author', 'medium', 'origin', 'origin_language']);
     }
 
     /**

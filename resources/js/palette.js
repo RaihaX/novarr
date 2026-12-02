@@ -105,6 +105,34 @@ function escapeRegExp(s) {
 }
 
 /** A novel row's subline: author, then its origin ("Translated · Korean") when known. */
+/** The palette's groups of library series, by medium: [group id, heading]. */
+export const LIBRARY_GROUPS = {
+    novel: ['novels', 'Web Novels'],
+    book: ['books', 'Books'],
+    manga: ['manga', 'Manga'],
+    comic: ['comics', 'Comics'],
+};
+
+/**
+ * The library matches as groups by medium (LIBRARY_GROUPS; an unknown or
+ * missing medium is a web novel), in the order each medium first appears
+ * in the server's ranking, the items of a group in that ranking too.
+ *
+ * @param {Array<{medium?: string}>} novels  the server's matches, best first
+ * @param {Array} items  their palette items, same order
+ * @returns {Array<{id: string, label: string, items: Array}>}
+ */
+export function libraryGroups(novels, items) {
+    const groups = [];
+    novels.forEach((n, i) => {
+        const [id, label] = LIBRARY_GROUPS[n.medium] || LIBRARY_GROUPS.novel;
+        let group = groups.find((g) => g.id === id);
+        if (!group) groups.push(group = { id, label, items: [] });
+        group.items.push(items[i]);
+    });
+    return groups;
+}
+
 export function novelMeta(n) {
     return [n.author, n.origin_label].filter(Boolean).join(' · ');
 }
@@ -192,7 +220,10 @@ export function buildGroups(query, data, { nav = [], recents = [], searchUrl = '
         .map(({ t }) => ({ id: `theme:${t.value}`, kind: 'theme', value: t.value, title: t.title, icon: t.icon }));
 
     if (chapterItems.length) push('chapters', 'Chapters', chapterItems);
-    push('novels', 'Web Novels', novelItems);
+    // One group per kind of series, each under its own name (a book is not
+    // a web novel), in the order the server ranked them: the kind of the
+    // best match comes first.
+    libraryGroups(parsed ? [] : novels, novelItems).forEach((g) => push(g.id, g.label, g.items));
     push('commands', 'Commands', commandItems);
     if (!parsed) {
         push('nav', 'Go to', navItems(true).filter((_, i) => i < 6));

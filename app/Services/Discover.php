@@ -199,9 +199,11 @@ class Discover
 
     /**
      * The library novel a result item (['name', 'url', optional
-     * 'alt_titles', …]) is: the same source page, else the same title in
-     * the medium (DuplicateSeries::match()); null when it isn't in the
-     * library. The item URL's source decides the medium when not given.
+     * 'alt_titles', 'author', …]) is: the same source page, else the same
+     * title in the medium (DuplicateSeries::match(); a book also across a
+     * trailing series note when the author does not contradict); null when
+     * it isn't in the library. The item URL's source decides the medium
+     * when not given.
      */
     public function match(array $item, array $library, ?string $medium = null): ?int
     {
@@ -219,7 +221,9 @@ class Discover
         $medium ??= $url !== '' ? SourceResolver::forUrl($url)->medium() : null;
         $titles = array_merge([(string) ($item['name'] ?? '')], array_map('strval', (array) ($item['alt_titles'] ?? [])));
 
-        return app(DuplicateSeries::class)->match($library, $medium, $titles, $url);
+        $author = isset($item['author']) && trim((string) $item['author']) !== '' ? (string) $item['author'] : null;
+
+        return app(DuplicateSeries::class)->match($library, $medium, $titles, $url, $author);
     }
 
     /** Scheme, "www.", case and a trailing "/" or "_" don't make a different novel. */

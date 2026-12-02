@@ -154,7 +154,10 @@ class RequestController extends Controller
      * Refusals: 409 in_library {novel_id} (an audiobook request: {audiobook_id,
      * novel_id}, novel_id the audiobook's book or null: the audiobook is in
      * the library already, by its title or as the audiobook of the matching
-     * library book); 409 already_requested {by_me, status, request_id};
+     * library book); a book's title matches the library exactly, or apart
+     * from a trailing series note on one side ("Return of the Thief (Queen's
+     * Thief Book 6)" is the library's "Return of the Thief") when the authors
+     * do not contradict (DuplicateSeries); 409 already_requested {by_me, status, request_id};
      * 429 pending_limit {limit} (audiobook requests count with the other
      * title requests; a request not out yet, Coming soon, does not count
      * while its day is ahead, and a new one whose release day is known and

@@ -500,6 +500,41 @@ hr { border-top-color: $border; }
 }
 textarea.form-control { min-height: 96px; padding-top: 8px; padding-bottom: 8px; }
 
+// A file input keeps the one height too, but not by losing its padding:
+// Bootstrap draws the "Choose file" button with the control's own vertical
+// padding and pulls it back out with negative margins, so with the padding
+// at 0 the button sat 7px high, left a gap under it, and the file name hung
+// off-centre. The padding is given back, sized so the control is exactly
+// the height of the buttons and inputs beside it, and the button follows.
+.form-control[type='file'] {
+    --nv-file-height: 36px;
+    --nv-file-pad: calc((var(--nv-file-height) - #{2 * $hairline} - 1.5em) / 2);
+    padding: var(--nv-file-pad) #{$s-4};
+    line-height: 1.5;
+    overflow: hidden;
+    cursor: pointer;
+
+    &::file-selector-button {
+        margin: calc(-1 * var(--nv-file-pad)) #{$s-4} calc(-1 * var(--nv-file-pad)) #{-$s-4};
+        padding: var(--nv-file-pad) #{$s-4};
+        border: 0 solid $border;
+        border-inline-end-width: $hairline;
+        border-radius: 0;
+        background-color: $surface-alt;
+        color: $text;
+        font: inherit;
+        font-weight: 500;
+        line-height: 1.5;
+        cursor: pointer;
+        transition: $transition-base;
+    }
+
+    &:hover:not(:disabled)::file-selector-button { background-color: $border; }
+    &:disabled { cursor: not-allowed; }
+}
+.form-control-sm[type='file'] { --nv-file-height: 32px; }
+.form-control-lg[type='file'] { --nv-file-height: 44px; }
+
 .btn-primary {
     // Runtime fill tokens: #4F5CE6 dark / #4A58E8 light (white label ≥ 4.5:1).
     --#{$prefix}btn-bg: var(--nv-accent);
