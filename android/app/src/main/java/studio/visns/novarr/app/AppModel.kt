@@ -148,8 +148,8 @@ class AppModel(private val context: Context) {
     /** Settings' "Book cover when asleep": the book being read as an Onyx Boox's sleep image. */
     val sleepCover = SleepCoverPublisher(context, prefs, scope)
 
-    /** Settings' "Light app icon": the launcher alias, switched when the app goes to the background. */
-    val appIcon = AppIcon(context, prefs, scope)
+    /** The launcher entry's icon (light on an Onyx Boox), set when the app goes to the background. */
+    val appIcon = AppIcon(context, scope)
     val checks = ChapterChecks(onChaptersChanged = { libraryChanged() })
 
     val active: Session.Active? get() = _session.value as? Session.Active

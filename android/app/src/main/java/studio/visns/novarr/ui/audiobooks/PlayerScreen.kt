@@ -1,5 +1,7 @@
 package studio.visns.novarr.ui.audiobooks
 
+import studio.visns.novarr.ui.components.LanguageBadge
+import studio.visns.novarr.ui.components.NovarrBottomSheet
 import studio.visns.novarr.domain.AudiobookMarks
 import android.os.SystemClock
 import androidx.compose.foundation.clickable
@@ -54,7 +56,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -273,6 +274,7 @@ private fun PlayerBody(
         Cover(summary.coverUrl, summary.title, Modifier.widthIn(max = 280.dp).fillMaxWidth(0.72f), corner = 12.dp)
         Spacer(Modifier.height(4.dp))
         Text(summary.title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        LanguageBadge(summary.foreignLanguage)
         summary.seriesLabel?.let {
             Text(it, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -426,7 +428,7 @@ fun speedLabel(speed: Float): String {
 @Composable
 private fun SpeedSheet(speed: Float, onSpeed: (Float) -> Unit, onDismiss: () -> Unit) {
     var value by remember { mutableFloatStateOf(speed) }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    NovarrBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Playback speed", style = MaterialTheme.typography.titleMedium)
             Text(speedLabel(value), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.CenterHorizontally))
@@ -456,7 +458,7 @@ private fun SpeedSheet(speed: Float, onSpeed: (Float) -> Unit, onDismiss: () -> 
 @Composable
 private fun SleepSheet(now: NowPlaying, onDismiss: () -> Unit) {
     val listening = LocalApp.current.listening
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    NovarrBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(bottom = 28.dp)) {
             Text("Sleep timer", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
             if (now.sleep != SleepTimer.Off) {
@@ -489,7 +491,7 @@ private fun ChaptersSheet(now: NowPlaying, onDismiss: () -> Unit) {
     val listening = LocalApp.current.listening
     val current = now.chapterIndex
     val list = rememberLazyListState(initialFirstVisibleItemIndex = (current - 2).coerceAtLeast(0))
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    NovarrBottomSheet(onDismissRequest = onDismiss) {
         Text("Chapters", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         LazyColumn(state = list, contentPadding = PaddingValues(bottom = 28.dp)) {
             items(now.timeline.chapters, key = { it.index }) { chapter ->
@@ -523,7 +525,7 @@ private fun BookmarksSheet(now: NowPlaying, snackbar: SnackbarHostState, onDismi
     var note by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    NovarrBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Bookmarks", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(

@@ -229,10 +229,6 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
     val sleepCover: Flow<Boolean> = store.data.map { it[SLEEP_COVER] ?: false }
     suspend fun setSleepCover(on: Boolean) = store.edit { it[SLEEP_COVER] = on }
 
-    /** Settings' "Light app icon"; null until the owner chooses (domain.Eink.lightIcon: on for an Onyx Boox). */
-    val lightIcon: Flow<Boolean?> = store.data.map { it[LIGHT_ICON] }
-    suspend fun setLightIcon(on: Boolean) = store.edit { it[LIGHT_ICON] = on }
-
     /** The last sleep image handed to the Boox: its fingerprint (domain.SleepCover) and file name; nulls: none. */
     suspend fun sleepCoverLast(): Pair<String?, String?> = snapshot().let { it[SLEEP_COVER_PRINT] to it[SLEEP_COVER_FILE] }
     suspend fun setSleepCoverLast(fingerprint: String?, fileName: String?) = store.edit {
@@ -407,7 +403,6 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
         val SLEEP_COVER = booleanPreferencesKey("eink.sleepCover")
         val SLEEP_COVER_PRINT = stringPreferencesKey("eink.sleepCover.fingerprint")
         val SLEEP_COVER_FILE = stringPreferencesKey("eink.sleepCover.file")
-        val LIGHT_ICON = booleanPreferencesKey("eink.lightIcon")
         val VOLUME_KEYS = booleanPreferencesKey("reader.volumeKeys")
         val UPDATE_DISMISSED = intPreferencesKey("update.dismissedBuild")
         val UPDATE_NOTIFY = booleanPreferencesKey("update.notify")

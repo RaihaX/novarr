@@ -1,6 +1,7 @@
 package studio.visns.novarr.ui.reader
 
 import android.widget.Toast
+import studio.visns.novarr.ui.components.NovarrBottomSheet
 import studio.visns.novarr.ui.theme.BrandFonts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -61,6 +62,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.Button
@@ -71,11 +74,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -244,6 +245,7 @@ class TextReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateHa
         }
         offsets = TextOffsets(chapter.paragraphs.map { it.length })
         content = chapter
+        sawNeighbours(chapter.prev != null, chapter.next != null)
         updateHighlightRanges()
         val toEnd = forced == null && openAtEndId == id && chapter.paragraphs.isNotEmpty()
         openAtEndId = null
@@ -386,6 +388,7 @@ class TextReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateHa
         val latest = content ?: return@launch
         if (latest.id == fresh.id && fresh.next != latest.next) {
             content = latest.copy(next = fresh.next)
+            sawNeighbours(fresh.prev != null, fresh.next != null)
             prefetch(fresh.next)
         }
     }
@@ -418,6 +421,9 @@ fun TextReaderScreen(nav: NavController, route: ReaderRoute) {
     val colors = if (eink) ReaderColors.Eink else settings.theme.colors()
     var chromeHidden by rememberSaveable { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showChapters by remember { mutableStateOf(false) }
+    // The Chapters button and the tappable title, unless the book has no other chapter to go to.
+    val openChapters: (() -> Unit)? = if (model.offersChapterList) ({ showChapters = true }) else null
     /** The passage the highlight sheet is open for. */
     var highlightDraft by rememberSaveable { mutableStateOf<String?>(null) }
     val context = LocalContext.current
@@ -457,7 +463,13 @@ fun TextReaderScreen(nav: NavController, route: ReaderRoute) {
             exit = if (eink) ExitTransition.None else fadeOut() + slideOutVertically(),
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
-            ReaderTopBar(model.content?.title.orEmpty(), model.content?.novelName.orEmpty(), colors, showingCache = model.showingCache) { nav.popBackStack() }
+            ReaderTopBar(
+                model.content?.title.orEmpty(),
+                model.content?.novelName.orEmpty(),
+                colors,
+                showingCache = model.showingCache,
+                onChapters = openChapters,
+            ) { nav.popBackStack() }
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             model.latestOffer?.let { offer ->
@@ -473,19 +485,21 @@ fun TextReaderScreen(nav: NavController, route: ReaderRoute) {
                     prev = model.content?.prev,
                     next = model.content?.next,
                     onOpen = { model.open(it.id) },
+                    // Previous · Chapters · page count · Reading settings · Next.
+                    onChapters = openChapters,
+                    trailing = {
+                        IconButton(onClick = { showSettings = true }) {
+                            Icon(Icons.Outlined.TextFields, contentDescription = "Reading settings", tint = colors.text)
+                        }
+                    },
                     middle = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            model.pageLabel?.let { (page, total) ->
-                                Text(
-                                    "$page / $total",
-                                    color = colors.secondary,
-                                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = BrandFonts.GeistMono),
-                                    modifier = Modifier.padding(end = 4.dp).semantics { contentDescription = "Page $page of $total" },
-                                )
-                            }
-                            IconButton(onClick = { showSettings = true }) {
-                                Icon(Icons.Outlined.TextFields, contentDescription = "Reading settings", tint = colors.text)
-                            }
+                        model.pageLabel?.let { (page, total) ->
+                            Text(
+                                "$page / $total",
+                                color = colors.secondary,
+                                style = MaterialTheme.typography.labelLarge.copy(fontFamily = BrandFonts.GeistMono),
+                                modifier = Modifier.semantics { contentDescription = "Page $page of $total" },
+                            )
                         }
                     },
                 )
@@ -503,8 +517,12 @@ fun TextReaderScreen(nav: NavController, route: ReaderRoute) {
         }
     }
 
+    if (showChapters) {
+        ChapterListSheet(model, model.content?.novelName?.ifBlank { null } ?: model.seriesName) { showChapters = false }
+    }
+
     if (showSettings) {
-        ModalBottomSheet(onDismissRequest = { showSettings = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)) {
+        NovarrBottomSheet(onDismissRequest = { showSettings = false }) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
                 Text("Reading", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 16.dp))
                 ReaderSettingsForm()
@@ -892,6 +910,8 @@ fun ReaderTopBar(
     colors: ReaderColors,
     showingCache: Boolean = false,
     actions: @Composable () -> Unit = {},
+    /** Tapping the titles opens the chapter list; null when there is none to open. */
+    onChapters: (() -> Unit)? = null,
     onBack: () -> Unit,
 ) {
     // E-ink: a 1 dp black rule instead of a shadow.
@@ -904,7 +924,13 @@ fun ReaderTopBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = colors.text) }
-                Column(Modifier.weight(1f)) {
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .then(if (onChapters != null) Modifier.clickable(onClickLabel = "Chapters", role = Role.Button, onClick = onChapters) else Modifier),
+                    verticalArrangement = Arrangement.Center,
+                ) {
                     Text(title, color = colors.text, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val sub = listOfNotNull(subtitle.takeIf { it.isNotBlank() }, "offline copy".takeIf { showingCache }).joinToString(" · ")
                     if (sub.isNotEmpty()) Text(sub, color = colors.secondary, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -918,7 +944,17 @@ fun ReaderTopBar(
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun ReaderBottomBar(colors: ReaderColors, prev: ChapterRef?, next: ChapterRef?, onOpen: (ChapterRef) -> Unit, middle: @Composable () -> Unit) {
+fun ReaderBottomBar(
+    colors: ReaderColors,
+    prev: ChapterRef?,
+    next: ChapterRef?,
+    onOpen: (ChapterRef) -> Unit,
+    /** The Chapters button beside Previous; null hides it (a single-chapter book). */
+    onChapters: (() -> Unit)? = null,
+    /** Beside Next, balancing the Chapters button (the text reader's settings). */
+    trailing: @Composable () -> Unit = {},
+    middle: @Composable () -> Unit,
+) {
     Surface(color = colors.background, contentColor = colors.text, shadowElevation = if (colors.eink) 0.dp else 3.dp, modifier = Modifier.fillMaxWidth()) {
         Column {
             if (colors.eink) HorizontalDivider(thickness = 1.dp, color = colors.text)
@@ -936,9 +972,15 @@ fun ReaderBottomBar(colors: ReaderColors, prev: ChapterRef?, next: ChapterRef?, 
                 IconButton(onClick = { prev?.let(onOpen) }, enabled = prev != null, colors = iconColors) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous chapter")
                 }
+                onChapters?.let {
+                    IconButton(onClick = it, colors = iconColors) {
+                        Icon(Icons.AutoMirrored.Outlined.FormatListBulleted, contentDescription = "Chapters")
+                    }
+                }
                 Spacer(Modifier.weight(1f))
                 middle()
                 Spacer(Modifier.weight(1f))
+                trailing()
                 IconButton(onClick = { next?.let(onOpen) }, enabled = next != null, colors = iconColors) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next chapter")
                 }

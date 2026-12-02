@@ -1,5 +1,6 @@
 package studio.visns.novarr.ui.novel
 
+import studio.visns.novarr.ui.components.LanguageBadge
 import studio.visns.novarr.ui.theme.LocalEink
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -294,8 +295,10 @@ fun NovelScreen(nav: NavController, novelId: Int) {
                                                 Text(
                                                     AudiobookParts.buttonLabel(part, position),
                                                     style = MaterialTheme.typography.titleSmall,
-                                                    modifier = Modifier.clearAndSetSemantics { contentDescription = spoken },
+                                                    // Leaves room for the language badge after a long title.
+                                                    modifier = Modifier.weight(1f, fill = false).clearAndSetSemantics { contentDescription = spoken },
                                                 )
+                                                LanguageBadge(model.audiobookLanguage(part), Modifier.padding(start = 8.dp))
                                             }
                                         }
                                     }
@@ -309,6 +312,8 @@ fun NovelScreen(nav: NavController, novelId: Int) {
                                             if (audiobook.durationMs > 0) "Listen · ${ListeningSync.length(audiobook.durationMs)}" else "Listen",
                                             style = MaterialTheme.typography.titleSmall,
                                         )
+                                        // An audiobook not in the library's language: its language.
+                                        LanguageBadge(model.audiobookLanguage(audiobook), Modifier.padding(start = 8.dp))
                                     }
                                 }
                                 // A book without one: a reader can ask for its audiobook (the owner's wanted list).
@@ -715,7 +720,7 @@ private fun ChapterRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            subtitle(chapter)?.let {
+            chapterSubtitle(chapter)?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -741,7 +746,8 @@ private fun ChapterRow(
     }
 }
 
-private fun subtitle(chapter: ChapterListItem): String? {
+/** A chapter row's second line (note, not downloaded, length); shared with the reader's chapter list. */
+internal fun chapterSubtitle(chapter: ChapterListItem): String? {
     val parts = buildList {
         if (chapter.note) add("Note")
         if (!chapter.downloaded) add(chapter.reason?.takeIf { it.isNotBlank() } ?: "Not downloaded yet")

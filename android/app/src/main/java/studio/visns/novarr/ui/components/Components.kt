@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.SubcomposeAsyncImage
 import studio.visns.novarr.api.NovelSummary
 import studio.visns.novarr.app.AppModel
+import studio.visns.novarr.domain.AudiobookLanguage
 import studio.visns.novarr.domain.Origin
 import studio.visns.novarr.domain.CoverTitle
 import androidx.compose.runtime.remember
@@ -300,20 +301,37 @@ fun StateBadge(state: String, label: String) {
 @Composable
 fun OriginBadge(novel: NovelSummary, modifier: Modifier = Modifier, onCover: Boolean = false) {
     val country = Origin.country(novel) ?: return
-    val label = country.label(novel.isManga)
+    TextBadge(country.code, country.label(novel.isManga), modifier, onCover)
+}
+
+/**
+ * An audiobook's language when it isn't the library's ("German" beside
+ * English ones), drawn like [OriginBadge]; nothing when the server names no
+ * foreign language ([AudiobookLanguage.badge]). Read out as "In German".
+ */
+@Composable
+fun LanguageBadge(foreignLanguage: String?, modifier: Modifier = Modifier, onCover: Boolean = false) {
+    val language = AudiobookLanguage.badge(foreignLanguage) ?: return
+    TextBadge(language, AudiobookLanguage.description(language), modifier, onCover)
+}
+
+/** A short label in a pill, read out as [description]: [OriginBadge] and [LanguageBadge]. */
+@Composable
+private fun TextBadge(text: String, description: String, modifier: Modifier, onCover: Boolean) {
     val scheme = MaterialTheme.colorScheme
     val color = scheme.onSurfaceVariant
     val eink = LocalEink.current
     if (eink) {
         // Opaque white with a black outline: reads on any artwork and on the page.
         Text(
-            country.code,
+            text,
             style = MaterialTheme.typography.labelSmall,
             color = scheme.onSurface,
             maxLines = 1,
             softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             modifier = modifier
-                .clearAndSetSemantics { contentDescription = label }
+                .clearAndSetSemantics { contentDescription = description }
                 .clip(CircleShape)
                 .background(scheme.surface)
                 .border(1.dp, scheme.outline, CircleShape)
@@ -322,13 +340,14 @@ fun OriginBadge(novel: NovelSummary, modifier: Modifier = Modifier, onCover: Boo
         return
     }
     Text(
-        country.code,
+        text,
         style = MaterialTheme.typography.labelSmall,
         color = if (onCover) scheme.onSurface else color,
         maxLines = 1,
         softWrap = false,
+        overflow = TextOverflow.Ellipsis,
         modifier = modifier
-            .clearAndSetSemantics { contentDescription = label }
+            .clearAndSetSemantics { contentDescription = description }
             .clip(CircleShape)
             .background(if (onCover) scheme.surface.copy(alpha = 0.9f) else color.copy(alpha = 0.14f))
             // On a cover: a hairline so it stands out from pale artwork and the typographic placeholder too.

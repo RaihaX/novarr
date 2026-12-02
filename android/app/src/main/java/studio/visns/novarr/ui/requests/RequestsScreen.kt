@@ -1,5 +1,6 @@
 package studio.visns.novarr.ui.requests
 
+import studio.visns.novarr.ui.components.NovarrBottomSheet
 import studio.visns.novarr.ui.audiobooks.AudiobookUploadsList
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -54,7 +55,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
@@ -71,7 +71,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -1198,7 +1197,7 @@ private fun FormSheet(
     onDismiss: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    NovarrBottomSheet(onDismissRequest = onDismiss, skipPartiallyExpanded = true) {
         Column(
             Modifier
                 .readableWidth(640.dp)

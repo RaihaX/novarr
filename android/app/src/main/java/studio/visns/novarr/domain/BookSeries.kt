@@ -93,8 +93,11 @@ object BookSeries {
 
     // The series page
 
-    /** An audiobook a row offers: [title] is its own title when it has one ("Sunreach"). */
-    data class Listen(val audiobookId: Int, val title: String? = null)
+    /**
+     * An audiobook a row offers: [title] is its own title when it has one
+     * ("Sunreach"); [foreignLanguage] its language when not the library's.
+     */
+    data class Listen(val audiobookId: Int, val title: String? = null, val foreignLanguage: String? = null)
 
     /**
      * One book of a series page. In the library: [novelId] (null when only
@@ -129,8 +132,8 @@ object BookSeries {
     fun page(detail: BookSeriesDetail, name: String): Page {
         val rows = detail.entries.map { entry ->
             val novel = entry.novel
-            val audiobooks = entry.audiobooks.map { Listen(it.id, it.title.takeIf(String::isNotBlank)) }
-                .ifEmpty { novel?.audiobookParts.orEmpty().map { Listen(it.id, it.title?.takeIf(String::isNotBlank)) } }
+            val audiobooks = entry.audiobooks.map { Listen(it.id, it.title.takeIf(String::isNotBlank), it.foreignLanguage) }
+                .ifEmpty { novel?.audiobookParts.orEmpty().map { Listen(it.id, it.title?.takeIf(String::isNotBlank), it.foreignLanguage) } }
             val title = entry.title?.takeIf { it.isNotBlank() } ?: novel?.name ?: entry.audiobooks.firstOrNull()?.title ?: "Untitled"
             val author = entry.author?.takeIf { it.isNotBlank() } ?: novel?.authorOrNull ?: entry.audiobooks.firstOrNull()?.authorOrNull
             val held = novel != null || audiobooks.isNotEmpty()
@@ -169,11 +172,11 @@ object BookSeries {
         val bookIds = ours.mapNotNull { it.novelId }.toSet()
         val books = novels.filter { key(it.series) == key || it.id in bookIds }.distinctBy { it.id }
         val rows = books.map { novel ->
-            val listen = novel.audiobookParts.map { Listen(it.id, it.title?.takeIf(String::isNotBlank)) }
-                .ifEmpty { ours.filter { it.novelId == novel.id }.map { Listen(it.id, it.title.takeIf(String::isNotBlank)) } }
+            val listen = novel.audiobookParts.map { Listen(it.id, it.title?.takeIf(String::isNotBlank), it.foreignLanguage ?: ours.firstOrNull { o -> o.id == it.id }?.foreignLanguage) }
+                .ifEmpty { ours.filter { it.novelId == novel.id }.map { Listen(it.id, it.title.takeIf(String::isNotBlank), it.foreignLanguage) } }
             Row(novel.seriesIndex, novel.name, novel.authorOrNull, coverUrl = novel.coverUrl, novelId = novel.id, audiobooks = listen)
         } + ours.filter { item -> books.none { it.id == item.novelId } }.map { item ->
-            Row(item.seriesNumber, item.title, item.authorOrNull, coverUrl = item.coverUrl, audiobooks = listOf(Listen(item.id)))
+            Row(item.seriesNumber, item.title, item.authorOrNull, coverUrl = item.coverUrl, audiobooks = listOf(Listen(item.id, foreignLanguage = item.foreignLanguage)))
         }
         val authors = rows.mapNotNull { it.author?.trim()?.takeIf(String::isNotEmpty) }.distinctBy { it.lowercase(Locale.ROOT) }
         return Page(

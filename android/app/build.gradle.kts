@@ -38,8 +38,8 @@ android {
         applicationId = "studio.visns.novarr"
         minSdk = 26
         targetSdk = 36
-        versionCode = 28
-        versionName = "1.27"
+        versionCode = 31
+        versionName = "1.30"
         buildConfigField("String", "DEFAULT_SERVER", "\"" + (releaseProps.getProperty("defaultServer") ?: "") + "\"")
     }
 
