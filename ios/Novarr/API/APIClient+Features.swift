@@ -327,6 +327,22 @@ extension APIClient {
         try await call("GET", "audiobooks/\(id)", fresh: true, as: AudiobookEnvelope.self).audiobook
     }
 
+    // MARK: Book series
+
+    /// A book series by name (`GET /series?name=`): its books in order, with
+    /// what the library has of each. 404 (thrown) when the library has no
+    /// work of it, and from a server before series pages.
+    func bookSeries(name: String) async throws -> BookSeriesDetail {
+        var request = makeRequest("GET", "series", query: [URLQueryItem(name: "name", value: name)], fresh: true)
+        // A "+" in a query value is left as is, which the server reads as a space.
+        if let url = request.url, url.query?.contains("+") == true,
+           let fixed = URL(string: url.absoluteString.replacingOccurrences(of: "+", with: "%2B")) {
+            request.url = fixed
+        }
+        let data = try await perform(detailed: request)
+        return try decode(BookSeriesEnvelope.self, from: data).series
+    }
+
     /// Started and not finished, newest progress first (up to 12).
     func continueListening() async throws -> [AudiobookSummary] {
         try await call("GET", "audiobooks/continue", fresh: true, as: AudiobooksEnvelope.self).audiobooks

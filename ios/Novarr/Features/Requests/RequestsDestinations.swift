@@ -7,7 +7,7 @@ extension View {
     /// Requests and the ePub upload.
     func requestsDestinations() -> some View {
         navigationDestination(for: RequestsRoute.self) { route in
-            RequestsView(section: route.section)
+            RequestsView(section: route.section, query: route.query)
         }
         .navigationDestination(for: BookUploadRoute.self) { route in
             BookUploadView(route: route)

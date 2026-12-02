@@ -4,7 +4,8 @@ import SwiftUI
 /// category tabs (All · each category in order · Uncategorised), origin and
 /// status filters, search and sort, and the multi-select (a context menu's
 /// "Select", then taps) with Set categories, Mark read / unread (with Undo)
-/// and Download. Mirrors android ui/library/LibraryScreen.kt.
+/// and Download. On Books, a book series' books share one tile
+/// (`LibraryModel.groupsBookSeries`). Mirrors android ui/library/LibraryScreen.kt.
 struct LibraryView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -173,12 +174,29 @@ struct LibraryView: View {
             emptyState(list: list).padding(.top, 40)
         } else {
             LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
-                ForEach(visible) { novel in
-                    SelectableSeriesCell(novel: novel, selection: model.selection, categorise: listsOffered) { ids, read in
-                        model.markRead(read, ids: ids)
+                if model.groupsBookSeries(comics: comics) {
+                    // Books of one series (two or more listed) share a tile that opens the series.
+                    ForEach(BookSeriesGrouping.books(visible)) { entry in
+                        switch entry {
+                        case .single(let novel):
+                            cell(novel)
+                        case .group(let name, let books):
+                            BookSeriesLibraryTile(name: name, books: books, selection: model.selection,
+                                                  categorise: listsOffered) { ids, read in
+                                model.markRead(read, ids: ids)
+                            }
+                        }
                     }
+                } else {
+                    ForEach(visible) { novel in cell(novel) }
                 }
             }
+        }
+    }
+
+    private func cell(_ novel: NovelSummary) -> some View {
+        SelectableSeriesCell(novel: novel, selection: model.selection, categorise: listsOffered) { ids, read in
+            model.markRead(read, ids: ids)
         }
     }
 

@@ -71,6 +71,15 @@ final class LibraryModel {
                             origin: origin(comics: comics))
     }
 
+    /// The Books shelf shows a book series of two or more books as one tile
+    /// (`BookSeriesGrouping`), in All and in a category, but not while
+    /// searching, while a status filter (Reading, Finished…) hides part of
+    /// the shelf, or while selecting (selection is per book).
+    func groupsBookSeries(comics: Bool) -> Bool {
+        shelf(comics: comics) == .books && filter == .all && origin(comics: comics) == .all
+            && search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !selection.active
+    }
+
     func count(_ filter: LibraryFilter.Filter, list: ReadingList?, comics: Bool) -> Int {
         LibraryFilter.count(onShelf(comics: comics), list: list, filter: filter, origin: origin(comics: comics))
     }
