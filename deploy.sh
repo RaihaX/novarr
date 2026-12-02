@@ -35,7 +35,26 @@ fi
 SCRIPT_COPY="${BASH_SOURCE[0]}"
 
 APP_DIR=/var/www/novarr
+# Pre-deploy dumps and the rollback point. DEPLOY_BACKUP_DIR in .env (an
+# absolute path) moves them off the app's disk, e.g. onto the library disk.
+# Read with grep, not phpdotenv: this must work before vendor/ is usable and
+# must give --rollback the same answer whatever commit is checked out.
 BACKUP_DIR="$APP_DIR/storage/backups"
+if [[ -f "$APP_DIR/.env" ]]; then
+    custom_backup_dir="$(grep -E '^DEPLOY_BACKUP_DIR=' "$APP_DIR/.env" | tail -n 1 || true)"
+    custom_backup_dir="${custom_backup_dir#DEPLOY_BACKUP_DIR=}"
+    custom_backup_dir="${custom_backup_dir%$'\r'}"
+    custom_backup_dir="${custom_backup_dir#[\"\']}"
+    custom_backup_dir="${custom_backup_dir%[\"\']}"
+    if [[ "$custom_backup_dir" == /?* ]]; then
+        BACKUP_DIR="${custom_backup_dir%/}"
+    elif [[ -n "$custom_backup_dir" ]]; then
+        echo "!! DEPLOY_BACKUP_DIR in .env must be an absolute path (got '$custom_backup_dir'). Nothing was changed." >&2
+        rm -f -- "$SCRIPT_COPY"
+        exit 2
+    fi
+    unset custom_backup_dir
+fi
 KEEP_BACKUPS=5
 # Rollback point of the last run: previous commit + the dump taken before it.
 STATE_FILE="$BACKUP_DIR/last-deploy.state"
@@ -68,8 +87,9 @@ Usage: deploy.sh [--backup | --no-backup] [--rollback [--yes]]
                 the database on --rollback).
   --rollback    Return to the commit (and the database dump, when that
                 deploy took one) recorded by the last deploy
-                (storage/backups/last-deploy.state). With a dump the database
-                is restored: anything written since is lost.
+                (last-deploy.state in storage/backups, or in DEPLOY_BACKUP_DIR
+                when .env sets it). With a dump the database is restored:
+                anything written since is lost.
   --yes, -y     Do not ask for confirmation (--rollback only).
   --help, -h    Show this help.
 USAGE

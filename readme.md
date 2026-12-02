@@ -1058,6 +1058,8 @@ The dump needs the MySQL/MariaDB client tools where the backup runs: `apt instal
 
 `deploy.sh` keeps its own pre-deploy database dumps in `storage/backups/` (last five) for rollbacks; those are separate from these.
 
+**Disk space.** A run first writes the uncompressed database dump and builds the zip in a scratch folder (`storage/app/backup-temp`), then copies the zip to the backup disk and empties the scratch folder: it needs room for the dump plus the zip, every night, on the app's disk. When that disk is small or thin-provisioned, set `BACKUP_TEMP_DIRECTORY` in `.env` to a folder on a larger disk (absolute path, writable by the scheduler's user), and `DEPLOY_BACKUP_DIR` to move `deploy.sh`'s dumps and its rollback point (`last-deploy.state`) the same way. After changing `DEPLOY_BACKUP_DIR`, move the existing `novarr-*.sql.gz` files and `last-deploy.state` into the new folder and correct the `BACKUP_FILE=` path inside the state file, or the next `--rollback` will not find them.
+
 ### Where backups land
 
 Zips go to the filesystem disk named by `BACKUP_DISK` (default `local`), under `<disk root>/<APP_NAME>/`:
