@@ -11,6 +11,8 @@ missing or still says "Notes to come".
 
 - Books and audiobooks of a series are grouped: one tile for the series, which opens it with its books in reading order.
 - A series shows what it is about, how many books it has, which ones are in the library (with their audiobooks) and which are missing, with a Request button for those.
+- Reading: the clock and the page count at the foot of the page are larger, and black on e-ink.
+- Onyx Boox: the light app icon now reaches the Boox's own apps screen, which kept showing the dark one.
 
 ## 1.26 (27)
 

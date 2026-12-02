@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -41,13 +42,22 @@ import studio.visns.novarr.domain.ReadingStatus
 import studio.visns.novarr.domain.SharpText
 import studio.visns.novarr.ui.theme.BrandFonts
 
-/** The status line's text: as quiet as the paged reader's "12 / 48" (opaque on e-ink). */
+/**
+ * The status line's text (the clock, the scroll percentage and the paged
+ * reader's "12 / 48"): 14sp, large enough to read at arm's length on a 7"
+ * e-ink screen (it was the 11sp label size, which the owner found too small
+ * on a Boox). Quiet on a phone; the page's full text colour on e-ink, where
+ * grey text is dithered and looks faint.
+ */
 @Composable
 internal fun statusStyle(colors: ReaderColors): TextStyle =
-    MaterialTheme.typography.labelSmall.copy(
+    MaterialTheme.typography.labelLarge.copy(
         fontFamily = BrandFonts.GeistMono,
-        color = if (colors.eink) colors.secondary else colors.secondary.copy(alpha = 0.5f),
+        fontSize = STATUS_TEXT_SIZE,
+        color = if (colors.eink) colors.text else colors.secondary.copy(alpha = 0.6f),
     )
+
+private val STATUS_TEXT_SIZE = 14.sp
 
 /**
  * The time of day ("14:07" or "2:07 PM", following the device's 12/24-hour

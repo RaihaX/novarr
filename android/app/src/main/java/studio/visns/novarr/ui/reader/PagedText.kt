@@ -377,8 +377,7 @@ internal fun PagedChapterText(
         // A quiet "12 / 48" at the foot of the page.
         Text(
             "${page.coerceAtMost(textPages - 1) + 1} / $textPages",
-            color = if (colors.eink) colors.secondary else colors.secondary.copy(alpha = 0.5f),
-            style = MaterialTheme.typography.labelSmall.copy(fontFamily = BrandFonts.GeistMono),
+            style = statusStyle(colors),
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bars.calculateBottomPadding() + 14.dp).clearAndSetSemantics { },
         )
         // "Clock and progress": the time on the same line, at the text column's start edge.
