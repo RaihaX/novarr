@@ -3,45 +3,53 @@
 namespace App\Http\Helpers;
 
 use App\Audiobooks\AudibleCatalogue;
-use App\Novel;
 use Illuminate\Http\Request;
 
 /**
- * The four kinds of Discover (GET /novels/discover, the owner's): Web
+ * The five kinds of Discover (GET /novels/discover, the owner's): Web
  * Novels (the novel sources), Books (the book catalogues: the Requests
- * page's Find panel), Audiobooks (Audible's catalogue) and Comics (the manga
- * sources, or the comic catalogues: a second switch, Manga | Comics).
+ * page's Find panel), Audiobooks (Audible's catalogue), Manga (the manga
+ * sources) and Comics (the comic catalogues: the Find panel again).
  *
- * Which one a visit shows (resolve()):
- *   1. ?kind=novel|book|audiobook|comic (a kind the server offers);
- *      Comics then shows ?medium=manga|comic, else the last of the two
- *      chosen, else Manga;
- *   2. else ?medium=novel|manga|book|comic (the links the libraries and the
- *      older pages make): novel → Web Novels, manga → Comics with Manga,
- *      book → Books, comic → Comics with Comics;
+ * Each kind shows exactly one medium and is named after it (novel, book,
+ * audiobook, manga, comic), so a kind IS its medium: the library links'
+ * ?medium=novel|manga|book|comic name the kind to show as they are.
+ *
+ * Which one a visit shows (resolve()), among the kinds offered:
+ *   1. ?kind=; an old Comics → Manga bookmark (?kind=comic&medium=manga)
+ *      is Manga;
+ *   2. else ?medium= (the links the libraries and the older pages make);
  *   3. else the kind last shown (the session), else the library last shown
- *      (LibraryMedium::remembered()), read as in 2.
+ *      (LibraryMedium::remembered()).
+ * A medium (2, 3) whose kind is not offered falls back to Web Novels.
  * The kind shown is remembered for the next visit; an explicit ?medium=
  * is remembered as the library too (LibraryMedium), as Discover always did.
  *
  * Books and Comics ask the catalogues through the request feature, and
  * Audiobooks also needs Audible: a kind that cannot work here is not
- * offered (offered()) and falls back to Web Novels.
+ * offered (offered()): its tab is absent and asking for it falls back as above.
  */
 class DiscoverKind
 {
     public const NOVEL = 'novel';
     public const BOOK = 'book';
     public const AUDIOBOOK = 'audiobook';
+    public const MANGA = 'manga';
     public const COMIC = 'comic';
 
-    public const ALL = [self::NOVEL, self::BOOK, self::AUDIOBOOK, self::COMIC];
+    /** Every kind, in switch order. */
+    public const ALL = [self::NOVEL, self::BOOK, self::AUDIOBOOK, self::MANGA, self::COMIC];
 
-    /** The Comics kind's two: the manga sources, or the comic catalogues. */
-    public const COMIC_MEDIA = [Novel::MEDIUM_MANGA, Novel::MEDIUM_COMIC];
+    /** The switch's labels. */
+    private const LABELS = [
+        self::NOVEL => 'Web Novels',
+        self::BOOK => 'Books',
+        self::AUDIOBOOK => 'Audiobooks',
+        self::MANGA => 'Manga',
+        self::COMIC => 'Comics',
+    ];
 
     public const SESSION_KEY = 'discover_kind';
-    public const COMIC_SESSION_KEY = 'discover_comic_medium';
 
     /** The kinds this server offers, in switch order. */
     public static function offered(): array
@@ -49,47 +57,34 @@ class DiscoverKind
         $requests = (bool) config('novarr.requests.enabled', true);
 
         return array_values(array_filter(self::ALL, fn(string $kind) => match ($kind) {
-            self::BOOK => $requests,
+            self::BOOK, self::COMIC => $requests,
             self::AUDIOBOOK => AudibleCatalogue::enabled(),
             default => true,
         }));
     }
 
-    /** Can the Comics kind's Comics (the comic catalogues, through requests) be browsed here? */
-    public static function comicCataloguesOffered(): bool
-    {
-        return (bool) config('novarr.requests.enabled', true);
-    }
-
     /**
      * The kind and medium this visit shows (see the class comment), remembered.
+     * They are the same string (each kind is its medium); both are returned
+     * so callers read whichever they mean.
      *
-     * @return array{kind: string, medium: string}  medium: novel | book | audiobook | manga | comic
+     * @return array{kind: string, medium: string}  novel | book | audiobook | manga | comic
      */
     public static function resolve(Request $request): array
     {
         $offered = self::offered();
         $askedKind = $request->query('kind');
         $askedMedium = $request->query('medium');
+        $remembered = session(self::SESSION_KEY);
 
         if (is_string($askedKind) && in_array($askedKind, $offered, true)) {
-            $kind = $askedKind;
-            $medium = $kind === self::COMIC ? self::comicMedium($askedMedium) : $kind;
+            $kind = $askedKind === self::COMIC && $askedMedium === self::MANGA ? self::MANGA : $askedKind;
         } elseif (LibraryMedium::isValid($askedMedium)) {
-            [$kind, $medium] = self::fromMedium($askedMedium, $offered);
+            $kind = self::fromMedium($askedMedium, $offered);
+        } elseif (is_string($remembered) && in_array($remembered, $offered, true)) {
+            $kind = $remembered;
         } else {
-            $remembered = session(self::SESSION_KEY);
-            if (is_string($remembered) && in_array($remembered, $offered, true)) {
-                $kind = $remembered;
-                $medium = $kind === self::COMIC ? self::comicMedium(null) : $kind;
-            } else {
-                [$kind, $medium] = self::fromMedium(LibraryMedium::remembered(), $offered);
-            }
-        }
-
-        // The comic catalogues need requests: without them, Comics is Manga.
-        if ($medium === Novel::MEDIUM_COMIC && !self::comicCataloguesOffered()) {
-            $medium = Novel::MEDIUM_MANGA;
+            $kind = self::fromMedium(LibraryMedium::remembered(), $offered);
         }
 
         // An explicit library medium is remembered as the library too (as before).
@@ -97,63 +92,32 @@ class DiscoverKind
             session([LibraryMedium::SESSION_KEY => $askedMedium]);
         }
         session([self::SESSION_KEY => $kind]);
-        if ($kind === self::COMIC) {
-            session([self::COMIC_SESSION_KEY => $medium]);
-        }
-        LibraryMedium::share($medium === self::AUDIOBOOK ? null : $medium);
+        LibraryMedium::share($kind === self::AUDIOBOOK ? null : $kind);
 
-        return ['kind' => $kind, 'medium' => $medium];
+        return ['kind' => $kind, 'medium' => $kind];
     }
 
-    /** A library medium as a kind and medium (Web Novels when its kind is not offered). */
-    public static function fromMedium(string $medium, ?array $offered = null): array
+    /** The kind of a library medium: its own when offered, else Web Novels. */
+    public static function fromMedium(string $medium, ?array $offered = null): string
     {
-        $offered ??= self::offered();
-        [$kind, $shown] = match ($medium) {
-            Novel::MEDIUM_MANGA, Novel::MEDIUM_COMIC => [self::COMIC, $medium],
-            Novel::MEDIUM_BOOK => [self::BOOK, Novel::MEDIUM_BOOK],
-            default => [self::NOVEL, Novel::MEDIUM_NOVEL],
-        };
-
-        return in_array($kind, $offered, true) ? [$kind, $shown] : [self::NOVEL, Novel::MEDIUM_NOVEL];
+        return in_array($medium, $offered ?? self::offered(), true) ? $medium : self::NOVEL;
     }
 
-    /** Comics' medium: $asked when it is manga or comic, else the last chosen, else manga. */
-    private static function comicMedium(mixed $asked): string
-    {
-        if (in_array($asked, self::COMIC_MEDIA, true)) {
-            return $asked;
-        }
-        $remembered = session(self::COMIC_SESSION_KEY);
-
-        return in_array($remembered, self::COMIC_MEDIA, true) ? $remembered : Novel::MEDIUM_MANGA;
-    }
-
-    /** The switch's label: "Web Novels", "Books", "Audiobooks", "Comics". */
+    /** The switch's label: "Web Novels", "Books", "Audiobooks", "Manga", "Comics". */
     public static function label(string $kind): string
     {
-        return match ($kind) {
-            self::BOOK => 'Books',
-            self::AUDIOBOOK => 'Audiobooks',
-            self::COMIC => 'Comics',
-            default => 'Web Novels',
-        };
+        return self::LABELS[$kind] ?? self::LABELS[self::NOVEL];
     }
 
-    /** The page's title and heading: "Discover web novels", … */
+    /** The page's title and heading: "Discover web novels", "Discover manga", … */
     public static function heading(string $kind): string
     {
         return 'Discover ' . mb_strtolower(self::label($kind));
     }
 
-    /** The URL of a kind (and, for Comics, of Manga or Comics). */
-    public static function url(string $kind, ?string $medium = null): string
+    /** The URL of a kind. */
+    public static function url(string $kind): string
     {
-        $query = ['kind' => $kind];
-        if ($kind === self::COMIC && in_array($medium, self::COMIC_MEDIA, true)) {
-            $query['medium'] = $medium;
-        }
-
-        return route('novels.discover', $query);
+        return route('novels.discover', ['kind' => $kind]);
     }
 }

@@ -3,7 +3,7 @@
     Bestsellers / New & coming soon, a genre, a search, in the library's audiobook
     language, through GET /novels/discover/audiobooks; "Get audiobook" is
     POST /novels/discover/audiobooks {asin}. The cards are the request cards
-    (disc-grid, req-card) so the four kinds look like one page; the genres
+    (disc-grid, req-card) so the five kinds look like one page; the genres
     arrive with the first answer.
 --}}
 <section class="discover-audiobooks" data-discover-audiobooks
