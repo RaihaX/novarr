@@ -344,11 +344,16 @@ class Requests
      * list even while Prowlarr is not set up (as the book's own want always
      * was), so the binding is kept.
      *
+     * $details: what a catalogue knows of the recording (Discover's "Get
+     * audiobook": cover_url, description, link, release_date), kept on the
+     * request in place of the book's own when given.
+     *
+     * @param  array{cover_url?: ?string, description?: ?string, link?: ?string, release_date?: ?string}  $details
      * @return array{request: NovelRequest, joined: bool}
      *
      * @throws RequestRefused 422 not_a_book, 409 has_audiobook, or as create()
      */
-    public function createAudiobookForBook(User $user, Novel $novel): array
+    public function createAudiobookForBook(User $user, Novel $novel, array $details = []): array
     {
         if (!$novel->isBook()) {
             throw new RequestRefused(422, 'Only a book can have an audiobook.', 'not_a_book');
@@ -358,7 +363,8 @@ class Requests
             throw new RequestRefused(409, 'This book has its audiobook already.', 'has_audiobook');
         }
         $novel->loadMissing('file');
-        $made = $this->create($user, [
+        $details = array_filter(array_intersect_key($details, array_flip(['cover_url', 'description', 'link', 'release_date'])), fn($v) => $v !== null && $v !== '');
+        $made = $this->create($user, $details + [
             'medium' => static::mediumFor(Novel::MEDIUM_BOOK, self::FORMAT_AUDIOBOOK),
             'title' => (string) $novel->name,
             'author' => trim((string) $novel->author) !== '' ? (string) $novel->author : null,
@@ -379,6 +385,60 @@ class Requests
         }
 
         return $made;
+    }
+
+    /**
+     * Discover's "Get audiobook" (the owner, Audiobooks kind): an audiobook
+     * request for one product of Audible's catalogue (App\Audiobooks\
+     * AudibleCatalogue::item(), read from Audible by its ASIN, never from
+     * the page), made as a book result's audiobook is on the Requests page
+     * (create(): the same refusals, joining, limit and notification), with
+     * Audible's title, author, cover, description and release day (a day
+     * still ahead makes it a pre-order) and its store page as the link (the
+     * ASIN is in it). It goes on the wanted list, is searched and downloaded
+     * like any audiobook request, and is fulfilled when its audiobook
+     * arrives (audiobookArrived()).
+     *
+     * When the library has the BOOK of that title and author
+     * (BookLibrary::existing()), the request is the one that book's "Ask for
+     * the audiobook" makes (createAudiobookForBook(): bound to the book on
+     * the wanted list, its audiobook linked to it on arrival), with
+     * Audible's details kept.
+     *
+     * @param  array{title: string, author: ?string, cover_url: ?string, description: ?string, url: ?string, release_date: ?string}  $item
+     * @return array{request: NovelRequest, joined: bool, book_id: ?int}
+     *
+     * @throws RequestRefused 409 in_library {audiobook_id, novel_id}, or as create() / createAudiobookForBook()
+     */
+    public function createAudiobookFromCatalogue(User $user, array $item): array
+    {
+        $fields = [
+            'medium' => static::mediumFor(NovelRequest::MEDIUM_AUDIOBOOK, self::FORMAT_AUDIOBOOK),
+            'title' => (string) $item['title'],
+            'author' => isset($item['author']) && trim((string) $item['author']) !== '' ? (string) $item['author'] : null,
+            'cover_url' => $item['cover_url'] ?? null,
+            'description' => $item['description'] ?? null,
+            'note' => null,
+            'link' => $item['url'] ?? null,
+            'candidates' => [],
+            'release_date' => \App\Books\BookLookup::fullDate(isset($item['release_date']) ? (string) $item['release_date'] : null),
+        ];
+        // The audiobook in the library already: said as such (with its id), before anything is tied to a book.
+        $this->refuseIfAudiobookInLibrary($fields);
+
+        $book = \App\Books\BookLibrary::existing($fields['title'], $fields['author']);
+        if ($book !== null) {
+            $made = $this->createAudiobookForBook($user, $book, [
+                'cover_url' => $fields['cover_url'],
+                'description' => $fields['description'],
+                'link' => $fields['link'],
+                'release_date' => $fields['release_date'],
+            ]);
+
+            return $made + ['book_id' => (int) $book->id];
+        }
+
+        return $this->create($user, $fields) + ['book_id' => null];
     }
 
     /**

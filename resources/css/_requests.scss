@@ -59,6 +59,18 @@
     &::-webkit-scrollbar { display: none; }
 }
 
+// Discover's kind switch (Web Novels · Books · Audiobooks · Comics: links,
+// each kind its own page) in the same scroller, and Comics' Manga | Comics.
+.discover-kinds,
+.discover-subkinds {
+    flex-wrap: nowrap;
+
+    .btn {
+        flex: 0 0 auto;
+        white-space: nowrap;
+    }
+}
+
 .req-tabs {
     flex-wrap: nowrap;
 

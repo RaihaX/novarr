@@ -29,8 +29,12 @@ class CatalogueHttp
         return max(0, (int) round(((float) config('novarr.books.catalogue_cache_hours', 24)) * 3600));
     }
 
-    /** GET $url with $params as JSON, cached; null on any failure. */
-    public static function getJson(string $label, string $url, array $params = []): ?array
+    /**
+     * GET $url with $params as JSON, cached; null on any failure. $cacheSeconds:
+     * a shorter life than the catalogues' usual (a chart that changes through
+     * the day); never longer, and no caching when the owner turned it off.
+     */
+    public static function getJson(string $label, string $url, array $params = [], ?int $cacheSeconds = null): ?array
     {
         $key = 'catalogue_v1_' . sha1('GET|' . $url . '|' . json_encode($params));
 
@@ -54,7 +58,7 @@ class CatalogueHttp
             $json = $response->json();
 
             return is_array($json) ? $json : null;
-        });
+        }, $cacheSeconds);
     }
 
     /**
@@ -164,9 +168,9 @@ class CatalogueHttp
     }
 
     /** $fetch() through the cache: a null answer is not stored. A broken cache store still fetches. */
-    private static function cached(string $key, callable $fetch): ?array
+    private static function cached(string $key, callable $fetch, ?int $cacheSeconds = null): ?array
     {
-        $seconds = static::cacheSeconds();
+        $seconds = $cacheSeconds !== null ? max(0, min($cacheSeconds, static::cacheSeconds())) : static::cacheSeconds();
         try {
             $hit = $seconds > 0 ? Cache::get($key) : null;
         } catch (\Throwable) {

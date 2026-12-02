@@ -1,32 +1,94 @@
 @extends('layouts.app')
 
+{{--
+    Discover (DiscoverController::index(), the owner's): one page, four kinds
+    (App\Http\Helpers\DiscoverKind), switched by real links (?kind=):
+      Web Novels  the novel sources: Popular / New / Random / Completed,
+                  search, Add, Manual add (the script at the end)
+      Books       the Requests page's Find panel for books (requests/_find,
+                  resources/js/requests-find.js), Upload a book
+      Audiobooks  Audible's catalogue (resources/js/discover-audiobooks.js,
+                  DiscoverAudiobooksController)
+      Comics      a second switch: Manga (the manga sources, as Web Novels)
+                  or Comics (the Find panel for comics), Manage comics
+--}}
+
 @php
+    $kind ??= \App\Http\Helpers\DiscoverKind::NOVEL;
     $medium ??= \App\Novel::MEDIUM_NOVEL;
-    $mediumNoun = \App\Http\Helpers\LibraryMedium::noun($medium);
-    $manualUrl = route('novels.create', ['medium' => $medium]);
+    $kinds ??= [\App\Http\Helpers\DiscoverKind::NOVEL];
+    $comicCatalogues ??= false;
+    $heading = \App\Http\Helpers\DiscoverKind::heading($kind);
+    // The source-browsing kinds (Web Novels, Comics' Manga).
+    $browsesSources = in_array($medium, [\App\Novel::MEDIUM_NOVEL, \App\Novel::MEDIUM_MANGA], true);
+    $mediumNoun = $medium === 'audiobook' ? 'audiobook' : \App\Http\Helpers\LibraryMedium::noun($medium);
+    $manualUrl = $browsesSources ? route('novels.create', ['medium' => $medium]) : null;
     $chooseSourcesUrl = route('settings.index') . '#discover-sources';
     $allHidden ??= false;
+    $sources ??= [];
+    $backUrl = $medium === 'audiobook' ? route('audiobooks.index') : route('novels.index', ['medium' => $medium]);
+    $backLabel = $medium === 'audiobook' ? 'Audiobooks' : \App\Http\Helpers\LibraryMedium::title($medium);
+    $sub = match ($medium) {
+        \App\Novel::MEDIUM_BOOK => 'Search the book catalogues or browse their charts, and ask for a book, its audiobook or both: it is looked for and added when it arrives.',
+        \App\Novel::MEDIUM_COMIC => 'Search the comic catalogues or browse their charts, and ask for a comic: it is looked for and added when it arrives.',
+        'audiobook' => 'Audible’s bestsellers, and its newest and upcoming titles, in the library’s language. Get one and it is looked for and added when it arrives.',
+        default => 'Adding queues a background command that fetches metadata and the cover; scrape the table of contents from the ' . $mediumNoun . ' page afterwards.',
+    };
 @endphp
 
-@section('title', 'Add ' . $mediumNoun)
+@section('title', $heading)
 
 @section('content')
-<a href="{{ route('novels.index', ['medium' => $medium]) }}" class="back-link">
-    <x-icon name="chevron-left" :size="14" :stroke="1.5" /> {{ \App\Http\Helpers\LibraryMedium::title($medium) }}
+<a href="{{ $backUrl }}" class="back-link">
+    <x-icon name="chevron-left" :size="14" :stroke="1.5" /> {{ $backLabel }}
 </a>
 
 <div class="page-head">
     <div class="page-head-titles">
         <span class="page-head-kicker">Discover</span>
-        <h1 class="page-title mb-0">Add {{ $mediumNoun }}</h1>
-        <p class="page-head-sub mb-0">Adding queues a background command that fetches metadata and the cover; scrape the table of contents from the {{ $mediumNoun }} page afterwards.</p>
+        <h1 class="page-title mb-0">{{ $heading }}</h1>
+        <p class="page-head-sub mb-0">{{ $sub }}</p>
     </div>
     <div class="page-head-actions">
+        @if($manualUrl)
         <a href="{{ $manualUrl }}" class="btn btn-secondary">Manual add</a>
+        @elseif($medium === \App\Novel::MEDIUM_BOOK)
+        <a href="{{ route('books.upload') }}" class="btn btn-secondary" id="discoverUploadBook">Upload a book</a>
+        @elseif($medium === \App\Novel::MEDIUM_COMIC)
+        <a href="{{ route('comics.manage') }}" class="btn btn-secondary" id="discoverManageComics">Manage comics</a>
+        @endif
     </div>
 </div>
 
-@if($sources === [])
+{{-- The kind switch: real links (no script needed, bookmarkable); the one shown is aria-current. --}}
+<nav class="req-tabs-bar discover-kinds-bar mb-3" aria-label="What to discover">
+    <div class="btn-group segmented discover-kinds" role="group" aria-label="Kind" id="discoverKinds">
+        @foreach($kinds as $k)
+        <a href="{{ \App\Http\Helpers\DiscoverKind::url($k) }}" class="btn btn-secondary{{ $k === $kind ? ' active' : '' }}" data-kind="{{ $k }}"@if($k === $kind) aria-current="page"@endif>{{ \App\Http\Helpers\DiscoverKind::label($k) }}</a>
+        @endforeach
+    </div>
+</nav>
+
+@if($kind === \App\Http\Helpers\DiscoverKind::COMIC)
+{{-- Comics: the manga sources, or the comic catalogues. --}}
+<div class="btn-group segmented btn-group-sm discover-subkinds mb-3" role="group" aria-label="Comics" id="discoverComicKinds">
+    <a href="{{ \App\Http\Helpers\DiscoverKind::url('comic', 'manga') }}" class="btn btn-secondary{{ $medium === 'manga' ? ' active' : '' }}" data-medium="manga"@if($medium === 'manga') aria-current="page"@endif>Manga</a>
+    @if($comicCatalogues)
+    <a href="{{ \App\Http\Helpers\DiscoverKind::url('comic', 'comic') }}" class="btn btn-secondary{{ $medium === 'comic' ? ' active' : '' }}" data-medium="comic"@if($medium === 'comic') aria-current="page"@endif>Comics</a>
+    @endif
+</div>
+@endif
+
+@if(in_array($medium, [\App\Novel::MEDIUM_BOOK, \App\Novel::MEDIUM_COMIC], true))
+{{-- Books / Comics: the Requests page's Find panel, its medium fixed. --}}
+<div class="discover-find" data-request-find data-fixed-medium="{{ $medium }}" data-source-counts='@json($sourceCounts ?? [])'>
+    @include('requests._find', ['fixedMedium' => $medium])
+    @include('requests._find_templates')
+</div>
+@elseif($medium === 'audiobook')
+@include('novels._discover_audiobooks')
+@elseif($sources === [])
+
 {{-- No discoverable source of this medium (or every one is hidden in Settings): nothing to pick or browse. --}}
 <div class="novels-empty" id="discoverNoSources">
     @if($allHidden)
@@ -89,7 +151,7 @@
 @endif
 @endsection
 
-@if($sources !== [])
+@if($browsesSources && $sources !== [])
 @push('scripts')
 <script>
 (function(){

@@ -114,6 +114,9 @@ Route::get('/novels', [NovelController::class, 'index'])->name('novels.index');
 Route::get('/novels/create', [NovelController::class, 'create'])->name('novels.create');
 Route::get('/novels/discover', [DiscoverController::class, 'index'])->name('novels.discover');
 Route::get('/novels/discover/browse', [DiscoverController::class, 'browse'])->name('novels.discover.browse');
+// Discover's Audiobooks kind: Audible's lists and "Get audiobook" (owner-only, as the rest of Discover).
+Route::get('/novels/discover/audiobooks', [\App\Http\Controllers\DiscoverAudiobooksController::class, 'index'])->name('novels.discover.audiobooks');
+Route::post('/novels/discover/audiobooks', [\App\Http\Controllers\DiscoverAudiobooksController::class, 'store'])->name('novels.discover.audiobooks.store');
 Route::post('/novels', [NovelController::class, 'store'])->name('novels.store');
 Route::post('/novels/bulk', [NovelController::class, 'bulk'])->name('novels.bulk');
 Route::get('/novels/{id}', [NovelController::class, 'show'])->name('novels.show');

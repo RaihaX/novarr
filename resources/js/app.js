@@ -82,6 +82,11 @@ document.addEventListener('turbo:before-render', teardownPageTabs);
 // Reader requests page (search, my requests, review); re-initialised per visit.
 import { initRequestsPage } from './requests';
 document.addEventListener('turbo:load', initRequestsPage);
+// Discover's Books and Comics (the Requests page's Find panel, medium fixed) and Audiobooks (Audible).
+import { initDiscoverFind } from './requests-find';
+import { initDiscoverAudiobooks } from './discover-audiobooks';
+document.addEventListener('turbo:load', initDiscoverFind);
+document.addEventListener('turbo:load', initDiscoverAudiobooks);
 
 // Refresh the current page while keeping the scroll position — a drop-in
 // replacement for location.reload() on long pages (novel chapter tables).
