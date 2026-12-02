@@ -7,6 +7,10 @@ with the APK (the update prompt in the app, the download page and the
 "new version" email show it) and refuses to release while the section is
 missing or still says "Notes to come".
 
+## 1.29 (30)
+
+- Onyx Boox: the "Light app icon" switch is gone from Settings. The icon is light on a Boox without it, and the switch no longer changed anything there.
+
 ## 1.28 (29)
 
 - Reading: a Chapters button in the reader's bar (or tap the title) opens the chapter list, so you can jump to another chapter without leaving the book.

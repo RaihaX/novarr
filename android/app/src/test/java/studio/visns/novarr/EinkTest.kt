@@ -275,14 +275,6 @@ class EinkPrefsTest {
     }
 
     @Test
-    fun lightIconFollowsTheDeviceUntilChosen() {
-        assertTrue(Eink.lightIcon(null, onyx = true))
-        assertFalse(Eink.lightIcon(null, onyx = false))
-        assertFalse(Eink.lightIcon(false, onyx = true))
-        assertTrue(Eink.lightIcon(true, onyx = false))
-    }
-
-    @Test
     fun launcherIconSwitchesOnlyWhenItDiffers() {
         // Already as wanted: nothing to call.
         assertNull(LauncherIcon.plan(light = false, standardEnabled = true, lightEnabled = false))
@@ -309,15 +301,6 @@ class EinkPrefsTest {
             LauncherIcon.Switch(enable = LauncherIcon.STANDARD, disable = LauncherIcon.LIGHT),
             LauncherIcon.plan(light = false, standardEnabled = true, lightEnabled = true),
         )
-    }
-
-    @Test
-    fun lightIconIsUnsetUntilChosen() = withPrefs { prefs ->
-        assertNull(prefs.lightIcon.first())
-        prefs.setLightIcon(false)
-        assertEquals(false, prefs.lightIcon.first())
-        prefs.setLightIcon(true)
-        assertEquals(true, prefs.lightIcon.first())
     }
 
     @Test

@@ -8,35 +8,37 @@ import android.util.Log
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import studio.visns.novarr.domain.Eink
 import studio.visns.novarr.domain.LauncherIcon
-import studio.visns.novarr.store.AppPrefs
 
 /**
- * Settings' "Light app icon": enables the launcher alias with the wanted icon
- * and disables the other (domain.LauncherIcon has the rule). Called only when
+ * The launcher entry's icon: the light one on an Onyx Boox, whose own icons are
+ * light, and the standard one everywhere else. Nothing to choose: Settings had
+ * a "Light app icon" switch until 1.29, but the Boox's apps screen draws the
+ * application's icon (light for everyone since 1.27), so the switch changed
+ * nothing there. Enables the launcher alias with the wanted icon and disables
+ * the other (domain.LauncherIcon has the rule), which also puts back the
+ * standard entry on a phone where the old switch was on. Called only when
  * the app goes to the background, never while it is on screen: launchers and
  * some Android versions close an app whose launcher entry changes under it.
  * Never throws: on any failure it logs and gives up, and the icon stays as it was.
  */
 class AppIcon(
     private val context: Context,
-    private val prefs: AppPrefs,
     private val scope: CoroutineScope,
 ) {
     private val mutex = Mutex()
 
-    /** Reads the preference and the device, and switches the alias if it differs. */
+    /** Reads the device, and switches the alias if it differs. */
     fun applyInBackground() {
         scope.launch {
             try {
                 mutex.withLock {
-                    val light = Eink.lightIcon(prefs.lightIcon.first(), Eink.isOnyx(Build.MANUFACTURER, Build.BRAND))
+                    val light = Eink.isOnyx(Build.MANUFACTURER, Build.BRAND)
                     withContext(Dispatchers.IO) { apply(light) }
                 }
             } catch (e: CancellationException) {

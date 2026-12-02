@@ -72,9 +72,9 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- The light launcher entry for an Onyx Boox (Settings' "Light app icon"): white with a dark
-             outline, like the Boox's own icons. Off in the manifest; app.AppIcon enables it (and
-             disables .MainActivity) when the app goes to the background. -->
+        <!-- The light launcher entry for an Onyx Boox: the same icon on white, to sit with the Boox's
+             own light icons. Off in the manifest; on a Boox app.AppIcon enables it (and disables
+             .MainActivity) when the app goes to the background. -->
         <activity-alias
             android:name=".MainActivityLight"
             android:targetActivity=".RootActivity"
