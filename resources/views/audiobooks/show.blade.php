@@ -34,7 +34,7 @@
                 @if($detail['narrator']) · read by {{ $detail['narrator'] }}@endif
                 · {{ $abDuration }}
                 @if($detail['year']) · {{ $detail['year'] }}@endif
-                @include('audiobooks._language', ['language' => $detail['language'] ?? null])
+                @include('audiobooks._language', ['language' => $audiobook->language, 'novelId' => $audiobook->novel_id])
                 @if($seriesLabel ?? null) · <a href="{{ route('series.show', ['name' => $seriesName]) }}" class="ab-series-link"><span data-ab-series>{{ $seriesLabel }}</span></a>@endif
             </p>
             {{-- The book it belongs to, and the owner's way to (re)match it from here. --}}
@@ -54,6 +54,21 @@
             @endif
             @can('admin')
                 @include('audiobooks._language_form')
+                {{-- Removing it (AudiobookController::remove()): one of several copies of the same
+                     audiobook is removed from Manage's Duplicate copies, where the copy kept is named. --}}
+                @if(!empty($duplicateGroup))
+                    <p class="ab-notice ab-remove-line" id="audiobookDuplicate">
+                        This is one of {{ count($duplicateGroup) }} copies of the same audiobook in the library.
+                        <a href="{{ route('audiobooks.manage') }}#duplicates">Choose the one to keep under Duplicate copies.</a>
+                    </p>
+                @else
+                    <form method="POST" action="{{ route('audiobooks.manage.remove', $audiobook->id) }}" class="ab-remove-line" id="audiobookRemoveForm"
+                          data-confirm="Remove “{{ $detail['title'] }}” from the library? Its files ({{ \App\Audiobooks\AudiobookRemoval::size((int) $audiobook->size_bytes) }}) are deleted and cannot be brought back."
+                          data-confirm-title="Remove from the library?" data-confirm-text="Remove">
+                        @csrf
+                        <button type="submit" class="btn btn-sm btn-ghost">Remove from the library</button>
+                    </form>
+                @endif
             @endcan
 
             <audio data-ab-audio preload="metadata"></audio>

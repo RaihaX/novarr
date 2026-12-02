@@ -182,7 +182,8 @@ class AudiobookForeignLanguageTest extends TestCase
         $token = $this->tokenFor($this->owner());
         $summary = collect($this->asToken($token)->getJson('/api/v1/novels?medium=book')->assertOk()->json('novels'))->firstWhere('id', $book->id);
         $this->assertSame(['id' => $english->id, 'duration_ms' => 200], $summary['audiobook'], 'Listen opens the English one');
-        $this->assertSame([[$german->id, 'German'], [$english->id, null]], array_map(fn($a) => [$a['id'], $a['foreign_language']], $summary['audiobooks']));
+        // Both are tagged: the German one, and the English one beside it (AudiobookLanguage::tag()).
+        $this->assertSame([[$german->id, 'German'], [$english->id, 'English']], array_map(fn($a) => [$a['id'], $a['foreign_language']], $summary['audiobooks']));
 
         // Only a German one: it is the book's audiobook all the same.
         $english->delete();

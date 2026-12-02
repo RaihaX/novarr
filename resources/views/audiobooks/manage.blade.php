@@ -8,7 +8,7 @@
        (to the shelf with return=shelf); or
      - three tabs, the Requests page's tablist (.req-tabs…, resources/js/page-tabs.js;
        the server paints $tab, ?tab= keeps a choice): Inbox (waiting and failed
-       entries, the seeding ones folded away), Asked for (pending audiobook
+       entries, the duplicate copies with "Remove this copy", the seeding ones folded away), Asked for (pending audiobook
        requests, "mark ready" for one the library has: $inLibrary) and, with
        downloads on, Find a download (?request= for one request). --}}
 
@@ -158,7 +158,8 @@
 @php
     // The tabs, in order (AudiobookController::MANAGE_TABS); Find a download only with downloads on.
     // Each count is in the tab's name in words; the badge itself is hidden from screen readers.
-    $inboxCount = count($pending) + count($status['failed']);
+    // Duplicate copies count as something to look at (AudiobookDuplicates).
+    $inboxCount = count($pending) + count($status['failed']) + count($duplicates);
     $abTabs = array_filter([
         'inbox' => ['label' => 'Inbox', 'count' => $inboxCount, 'words' => $inboxCount . ' to look at'],
         'asked' => ['label' => 'Asked for', 'count' => $waiting->count(), 'words' => $waiting->count() . ' waiting'],
@@ -230,6 +231,58 @@
                 </li>
             @endforeach
         </ul>
+    </section>
+    @endif
+
+    @if(count($duplicates) > 0)
+    {{-- The same audiobook held twice (App\Audiobooks\AudiobookDuplicates): the same ASIN, or the same book and
+         length, in one language. "Remove this copy" deletes its files; the listeners' places move to the copy kept
+         (the group's oldest other copy, App\Audiobooks\AudiobookRemoval). --}}
+    <section aria-labelledby="duplicatesTitle" id="duplicates">
+        <h2 class="panel-title" id="duplicatesTitle">Duplicate copies <span class="count-chip">{{ count($duplicates) }}</span></h2>
+        <p class="ab-empty">The same audiobook is in the library more than once. Keep one copy: removing another deletes its files, and its listeners' places, bookmarks and listening time move to the copy kept.</p>
+        @foreach($duplicates as $group)
+            @php
+                $first = $group[0];
+                $groupLanguage = \App\Audiobooks\AudiobookLanguage::name(\App\Audiobooks\AudiobookDuplicates::language($first->language));
+            @endphp
+            <div class="ab-dup-group" data-duplicate-group="{{ implode(',', array_map(fn ($a) => $a->id, $group)) }}">
+                <h3 class="ab-dup-title">{{ $first->displayTitle() }}</h3>
+                <p class="ab-row-meta">{{ $first->displayAuthor() ?? 'Unknown author' }} · {{ $groupLanguage }} · {{ count($group) }} copies</p>
+                <ul class="ab-list">
+                    @foreach($group as $copy)
+                        @php
+                            $info = $duplicateDetails[$copy->id] ?? ['source' => 'from the inbox', 'listeners' => 0];
+                            // Kept: the group's oldest copy other than this one.
+                            $keeper = collect($group)->first(fn ($a) => $a->id !== $copy->id);
+                            $copySize = \App\Audiobooks\AudiobookRemoval::size((int) $copy->size_bytes);
+                            $copyParts = (int) ($copy->parts_count ?? 0);
+                        @endphp
+                        <li class="ab-row" data-duplicate-copy="{{ $copy->id }}">
+                            <div class="ab-row-body">
+                                <span class="ab-row-title"><a href="{{ route('audiobooks.show', $copy->id) }}">{{ $copy->title }}</a> <span class="ab-row-meta d-inline">#{{ $copy->id }}</span></span>
+                                <span class="ab-row-meta">
+                                    Added {{ $copy->added_at ? \App\Audiobooks\AudiobookRemoval::day($copy->added_at) : 'at an unknown time' }}, {{ $info['source'] }}@if($copy->source_name) (“{{ $copy->source_name }}”)@endif
+                                </span>
+                                <span class="ab-row-meta">
+                                    {{ $copySize }} · {{ $copyParts }} {{ Str::plural('part', $copyParts) }} · {{ $dur($copy->duration_ms) }}
+                                    · {{ $info['listeners'] === 0 ? 'no listener has a place in it' : ($info['listeners'] === 1 ? '1 listener has a place in it' : $info['listeners'] . ' listeners have a place in it') }}
+                                </span>
+                            </div>
+                            @if($keeper)
+                                <form method="POST" action="{{ route('audiobooks.manage.remove', $copy->id) }}" class="ab-row-actions"
+                                      data-confirm="Remove this copy of “{{ $copy->title }}” ({{ $copySize }})? Its files are deleted and cannot be brought back. Listening positions move to the other copy."
+                                      data-confirm-title="Remove this copy?" data-confirm-text="Remove">
+                                    @csrf
+                                    <input type="hidden" name="keep" value="{{ $keeper->id }}">
+                                    <button type="submit" class="btn btn-sm btn-secondary">Remove this copy</button>
+                                </form>
+                            @endif
+                        </li>
+                    @endforeach
+                </ul>
+            </div>
+        @endforeach
     </section>
     @endif
 
