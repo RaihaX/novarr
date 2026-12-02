@@ -7,6 +7,14 @@ with the APK (the update prompt in the app, the download page and the
 "new version" email show it) and refuses to release while the section is
 missing or still says "Notes to come".
 
+## 1.24 (25)
+
+- Reading: "Clock and progress" shows the time and how far through the chapter you are, at the foot of the page. It's on in e-ink mode; switch it in the reading settings.
+- E-ink: "Sharper text" hardens the edges of the letters so they read crisper on e-ink screens. It's on in e-ink mode; switch it in the reading settings.
+- Onyx Boox: "Book cover when asleep" (Settings, under E-ink mode) shows the cover of the book you're reading when the Boox sleeps.
+- Onyx Boox: "Full refresh" in the reading settings clears the ghosts of earlier pages every 5, 10 or 20 pages.
+- A book with several audiobooks (a collection whose stories were recorded one by one) has a Listen button for each, in order.
+
 ## 1.23 (24)
 
 - Requests that aren't out yet sit under "Coming soon" at the top of My requests, soonest first. Novarr starts looking for each one on the day it comes out.

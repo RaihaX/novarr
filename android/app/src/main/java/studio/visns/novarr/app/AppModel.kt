@@ -144,6 +144,9 @@ class AppModel(private val context: Context) {
 
     /** In-app update: downloads the server's APK and hands it to Android's installer. */
     val updater = AppUpdater(context, imageHttp, scope, prefs)
+
+    /** Settings' "Book cover when asleep": the book being read as an Onyx Boox's sleep image. */
+    val sleepCover = SleepCoverPublisher(context, prefs, scope)
     val checks = ChapterChecks(onChaptersChanged = { libraryChanged() })
 
     val active: Session.Active? get() = _session.value as? Session.Active
@@ -665,6 +668,22 @@ class AppModel(private val context: Context) {
     }
 
     suspend fun <T> cached(key: OfflineStore.Key<T>): T? = active?.store?.load(key)
+
+    /**
+     * A book was opened for reading: its cover becomes the Boox's sleep image
+     * when that is switched on. Title, author and cover come from what the app
+     * already saved (the series' page, else the library listing): no request.
+     */
+    fun bookOpened(novelId: Int) {
+        if (!sleepCover.supported) return
+        scope.launch {
+            if (!prefs.sleepCover.first()) return@launch
+            val summary = cached(OfflineStore.Key.novel(novelId))?.summary
+                ?: cached(OfflineStore.Key.novels)?.firstOrNull { it.id == novelId }
+                ?: return@launch
+            sleepCover.publish(novelId, summary.name, summary.authorOrNull, summary.coverLargeUrl ?: summary.coverUrl)
+        }
+    }
 
     // Writes
 

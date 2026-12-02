@@ -179,8 +179,16 @@ abstract class BaseReaderViewModel(
         tracker.reset(read, progress)
         scrollRequest = restoreIndex?.let { ScrollRequest(it, toEnd, restoreOffset) }
         phase = ReaderPhase.Loaded
+        // Once per opening, and not for a look-up (it isn't reading there).
+        if (!coverHandedOver && !lookingUp) {
+            coverHandedOver = true
+            app.bookOpened(novelId)
+        }
         evaluateLatestOffer()
     }
+
+    /** The book's cover has been offered as the sleep image for this opening (AppModel.bookOpened). */
+    private var coverHandedOver = false
 
     /** The forced "Go to latest" position for [id], if one is pending (consumed). */
     protected fun takeForcedProgress(id: Int): Int? =

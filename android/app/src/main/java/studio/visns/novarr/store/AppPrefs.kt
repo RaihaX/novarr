@@ -35,6 +35,12 @@ data class ReaderSettings(
     val mode: TextReadingMode = TextReadingMode.SCROLL,
     /** "Bolder text"; null until the reader chooses, so it follows e-ink mode (domain.Eink.bolderText). */
     val bolder: Boolean? = null,
+    /** "Clock and progress" at the foot of the text reader; null until chosen, so it follows e-ink mode (domain.Eink.statusLine). */
+    val statusLine: Boolean? = null,
+    /** "Sharper text" (steeper letter edges); null until chosen, so it follows e-ink mode (domain.Eink.sharperText). */
+    val sharper: Boolean? = null,
+    /** "Full refresh" every this many page turns on an Onyx Boox (domain.FullRefresh); 0 = never. */
+    val refreshEvery: Int = 0,
 ) {
     companion object {
         const val MIN_SIZE = 13f
@@ -219,6 +225,17 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
     val einkMode: Flow<EinkMode> = store.data.map { EinkMode.from(it[EINK_MODE]) }
     suspend fun setEinkMode(mode: EinkMode) = store.edit { it[EINK_MODE] = mode.name }
 
+    /** Settings' "Book cover when asleep" (Onyx Boox): the book being read as the sleep image. Off by default. */
+    val sleepCover: Flow<Boolean> = store.data.map { it[SLEEP_COVER] ?: false }
+    suspend fun setSleepCover(on: Boolean) = store.edit { it[SLEEP_COVER] = on }
+
+    /** The last sleep image handed to the Boox: its fingerprint (domain.SleepCover) and file name; nulls: none. */
+    suspend fun sleepCoverLast(): Pair<String?, String?> = snapshot().let { it[SLEEP_COVER_PRINT] to it[SLEEP_COVER_FILE] }
+    suspend fun setSleepCoverLast(fingerprint: String?, fileName: String?) = store.edit {
+        if (fingerprint == null) it.remove(SLEEP_COVER_PRINT) else it[SLEEP_COVER_PRINT] = fingerprint
+        if (fileName == null) it.remove(SLEEP_COVER_FILE) else it[SLEEP_COVER_FILE] = fileName
+    }
+
     /** Settings' "Volume keys turn pages"; null until touched (domain.PageKeyMap.volumeKeys). */
     val volumeKeys: Flow<Boolean?> = store.data.map { it[VOLUME_KEYS] }
     suspend fun setVolumeKeys(on: Boolean) = store.edit { it[VOLUME_KEYS] = on }
@@ -317,6 +334,9 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
             keepScreenOn = p[R_SCREEN_ON] ?: true,
             mode = TextReadingMode.from(p[R_MODE]),
             bolder = p[R_BOLDER],
+            statusLine = p[R_STATUS_LINE],
+            sharper = p[R_SHARPER],
+            refreshEvery = (p[R_REFRESH_EVERY] ?: 0).coerceAtLeast(0),
         )
     }
 
@@ -335,6 +355,9 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
             if (next.keepScreenOn != current.keepScreenOn || R_SCREEN_ON in it) it[R_SCREEN_ON] = next.keepScreenOn
             it[R_MODE] = next.mode.name
             if (next.bolder != null) it[R_BOLDER] = next.bolder else it.remove(R_BOLDER)
+            if (next.statusLine != null) it[R_STATUS_LINE] = next.statusLine else it.remove(R_STATUS_LINE)
+            if (next.sharper != null) it[R_SHARPER] = next.sharper else it.remove(R_SHARPER)
+            it[R_REFRESH_EVERY] = next.refreshEvery.coerceAtLeast(0)
         }
     }
 
@@ -372,8 +395,14 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
         val R_SCREEN_ON = booleanPreferencesKey("reader.keepScreenOn")
         val R_MODE = stringPreferencesKey("reader.mode")
         val R_BOLDER = booleanPreferencesKey("reader.bolder")
+        val R_STATUS_LINE = booleanPreferencesKey("reader.statusLine")
+        val R_SHARPER = booleanPreferencesKey("reader.sharper")
+        val R_REFRESH_EVERY = intPreferencesKey("reader.refreshEvery")
         val EINK_MODE = stringPreferencesKey("eink.mode")
         val EINK_APPLIED = booleanPreferencesKey("eink.defaultsApplied")
+        val SLEEP_COVER = booleanPreferencesKey("eink.sleepCover")
+        val SLEEP_COVER_PRINT = stringPreferencesKey("eink.sleepCover.fingerprint")
+        val SLEEP_COVER_FILE = stringPreferencesKey("eink.sleepCover.file")
         val VOLUME_KEYS = booleanPreferencesKey("reader.volumeKeys")
         val UPDATE_DISMISSED = intPreferencesKey("update.dismissedBuild")
         val UPDATE_NOTIFY = booleanPreferencesKey("update.notify")

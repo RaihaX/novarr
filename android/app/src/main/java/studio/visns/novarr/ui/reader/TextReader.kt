@@ -78,6 +78,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -128,6 +129,7 @@ import studio.visns.novarr.domain.LatestPosition
 import studio.visns.novarr.domain.PageReaderRedirect
 import studio.visns.novarr.domain.Pagination
 import studio.visns.novarr.domain.ReadMark
+import studio.visns.novarr.domain.ReadingStatus
 import studio.visns.novarr.domain.TextOffsets
 import studio.visns.novarr.domain.TextReadingMode
 import studio.visns.novarr.store.OfflineStore
@@ -181,6 +183,9 @@ class TextReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateHa
 
     /** "12 / 48" while paged; null while scrolling. */
     var pageLabel by mutableStateOf<Pair<Int, Int>?>(null)
+
+    /** Page turns since the last full e-ink refresh (domain.FullRefresh); kept across chapters. */
+    var refreshTurns = 0
 
     /** Open the chapter with this id at its end (paging back from the next chapter). */
     private var openAtEndId: Int? = null
@@ -521,7 +526,10 @@ private fun ChapterText(
 ) {
     val size = settings.fontSize.sp
     // Part of the style, so the paged layout re-measures when it changes.
-    val bolder = Eink.bolderText(settings.bolder, LocalEink.current)
+    val eink = LocalEink.current
+    val bolder = Eink.bolderText(settings.bolder, eink)
+    val statusLine = Eink.statusLine(settings.statusLine, eink)
+    val sharp = Eink.sharperText(settings.sharper, eink)
     val body = TextStyle(
         fontFamily = settings.font.family(),
         fontWeight = if (bolder) FontWeight.SemiBold else null,
@@ -532,9 +540,9 @@ private fun ChapterText(
     )
     val title = body.copy(fontSize = size * 1.45f, lineHeight = 1.25.em, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Start)
     if (settings.mode == TextReadingMode.PAGES && content.hasText) {
-        PagedChapterText(content, model, settings, colors, body, title, onTap, onBackToSeries, onTurn, onHighlight)
+        PagedChapterText(content, model, settings, colors, body, title, statusLine, sharp, onTap, onBackToSeries, onTurn, onHighlight)
     } else {
-        ScrollChapterText(content, model, settings, colors, body, title, onTap, onBackToSeries, onHighlight)
+        ScrollChapterText(content, model, settings, colors, body, title, statusLine, sharp, onTap, onBackToSeries, onHighlight)
     }
 }
 
@@ -553,6 +561,8 @@ private fun ScrollChapterText(
     colors: ReaderColors,
     body: TextStyle,
     titleStyle: TextStyle,
+    statusLine: Boolean,
+    sharp: Boolean,
     onTap: () -> Unit,
     onBackToSeries: () -> Unit,
     onHighlight: (String) -> Unit,
@@ -658,61 +668,92 @@ private fun ScrollChapterText(
     val clipboardScope = rememberCoroutineScope()
     val clipboard = remember(systemClipboard) { HighlightingClipboard(systemClipboard, clipboardScope) }
     val highlightSelection by rememberUpdatedState(onHighlight)
-    CompositionLocalProvider(LocalClipboard provides clipboard) {
-        SelectionContainer(
-            Modifier
-                .filterTextContextMenuComponents { component ->
-                    // Keeps everything; only notes the current menu's Copy.
-                    if (component is TextContextMenuItem && component.key == TextContextMenuKeys.CopyKey) clipboard.copyItem = component
-                    true
-                }
-                .appendTextContextMenuComponents {
-                    item(HighlightMenuItem, "Highlight") {
-                        clipboard.highlight(this) { text -> text.trim().takeIf { it.isNotEmpty() }?.let(highlightSelection) }
-                        close()
+    // The status line takes its own strip below the list (with the navigation bar's room), so the list ends above it.
+    val listBottom = if (statusLine) 96.dp else bars.calculateBottomPadding() + 96.dp
+    // Whole percent through the chapter; only recomposes the strip when the number changes.
+    val percent by remember(content.id, paragraphCount) {
+        derivedStateOf { if (content.hasText) scrollPercent(list, HEADER_ITEMS + paragraphCount) else null }
+    }
+    Column(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalClipboard provides clipboard) {
+            SelectionContainer(
+                Modifier
+                    .weight(1f)
+                    .filterTextContextMenuComponents { component ->
+                        // Keeps everything; only notes the current menu's Copy.
+                        if (component is TextContextMenuItem && component.key == TextContextMenuKeys.CopyKey) clipboard.copyItem = component
+                        true
                     }
-                },
-        ) {
-            LazyColumn(
-                state = list,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "Show or hide controls", onClick = onTap),
-                contentPadding = PaddingValues(top = bars.calculateTopPadding() + 64.dp, bottom = bars.calculateBottomPadding() + 96.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .appendTextContextMenuComponents {
+                        item(HighlightMenuItem, "Highlight") {
+                            clipboard.highlight(this) { text -> text.trim().takeIf { it.isNotEmpty() }?.let(highlightSelection) }
+                            close()
+                        }
+                    },
             ) {
-                item(key = "header") {
-                    DisableSelection {
-                        ChapterHeader(content, colors, titleStyle, Modifier.widthIn(max = settings.width.maxWidthDp.dp).fillMaxWidth().padding(horizontal = margin))
+                LazyColumn(
+                    state = list,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "Show or hide controls", onClick = onTap),
+                    contentPadding = PaddingValues(top = bars.calculateTopPadding() + 64.dp, bottom = listBottom),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    item(key = "header") {
+                        DisableSelection {
+                            ChapterHeader(content, colors, titleStyle, Modifier.widthIn(max = settings.width.maxWidthDp.dp).fillMaxWidth().padding(horizontal = margin), sharp = sharp)
+                        }
                     }
-                }
-                if (content.hasText) {
-                    itemsIndexed(content.paragraphs, key = { index, _ -> index }) { index, paragraph ->
-                        val ranges = highlightRanges[index]
-                        val text = remember(paragraph, ranges, tint) { highlighted(paragraph, ranges, tint) }
-                        // One node per paragraph, so TalkBack reads (and resumes) paragraph by paragraph.
-                        Text(
-                            text,
-                            style = body,
-                            onTextLayout = { layouts[index] = it },
-                            modifier = Modifier
-                                .widthIn(max = settings.width.maxWidthDp.dp)
-                                .fillMaxWidth()
-                                .padding(horizontal = margin)
-                                .padding(bottom = (settings.fontSize * 0.9f * fontScale).dp),
-                        )
+                    if (content.hasText) {
+                        itemsIndexed(content.paragraphs, key = { index, _ -> index }) { index, paragraph ->
+                            val ranges = highlightRanges[index]
+                            val text = remember(paragraph, ranges, tint) { highlighted(paragraph, ranges, tint) }
+                            // One node per paragraph, so TalkBack reads (and resumes) paragraph by paragraph.
+                            Text(
+                                text,
+                                style = body,
+                                onTextLayout = { layouts[index] = it },
+                                modifier = Modifier
+                                    .widthIn(max = settings.width.maxWidthDp.dp)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = margin)
+                                    .padding(bottom = (settings.fontSize * 0.9f * fontScale).dp)
+                                    // Inside the padding: the layer holds just the paragraph's lines.
+                                    .sharpText(sharp),
+                            )
+                        }
+                    } else {
+                        item(key = "missing") { DisableSelection { NotDownloaded(colors) } }
                     }
-                } else {
-                    item(key = "missing") { DisableSelection { NotDownloaded(colors) } }
-                }
-                item(key = "footer") {
-                    DisableSelection {
-                        Footer(content, model, colors, onBackToSeries, Modifier.widthIn(max = settings.width.maxWidthDp.dp).padding(horizontal = margin))
+                    item(key = "footer") {
+                        DisableSelection {
+                            Footer(content, model, colors, onBackToSeries, Modifier.widthIn(max = settings.width.maxWidthDp.dp).padding(horizontal = margin))
+                        }
                     }
                 }
             }
         }
+        if (statusLine) {
+            ScrollStatusStrip(colors, bars.calculateBottomPadding(), settings.width.maxWidthDp.dp, margin, percent = { percent })
+        }
     }
+}
+
+/**
+ * Whole percent through a scrolled chapter of [total] items (the heading
+ * and the paragraphs; the footer comes after them): where the top of the
+ * list area and the bottom of the screen fall, in items (ReadingStatus).
+ */
+private fun scrollPercent(list: androidx.compose.foundation.lazy.LazyListState, total: Int): Int {
+    val info = list.layoutInfo
+    val visible = info.visibleItemsInfo
+    if (visible.isEmpty()) return 0
+    fun positionAt(y: Int): Double {
+        val item = visible.firstOrNull { y < it.offset + it.size } ?: return visible.last().index + 1.0
+        return ReadingStatus.itemPosition(item.index, y - item.offset, item.size)
+    }
+    // Top: just below the top padding (0 is where the heading starts); bottom: the screen's edge.
+    return ReadingStatus.scrollPercent(positionAt(0), positionAt(info.viewportEndOffset), total)
 }
 
 /**
@@ -763,9 +804,12 @@ internal fun highlighted(paragraph: String, ranges: List<IntRange>?, tint: Color
     }
 }
 
-/** Series name, chapter title and a short rule; the paged layout measures the same pieces (HeaderMetrics). */
+/**
+ * Series name, chapter title and a short rule; the paged layout measures the same pieces (HeaderMetrics).
+ * [sharp]: "Sharper text" on the title (the chapter's text), not on the quieter series name.
+ */
 @Composable
-internal fun ChapterHeader(content: ChapterContent, colors: ReaderColors, titleStyle: TextStyle, modifier: Modifier) {
+internal fun ChapterHeader(content: ChapterContent, colors: ReaderColors, titleStyle: TextStyle, modifier: Modifier, sharp: Boolean = false) {
     Column(
         modifier.padding(top = HeaderMetrics.TOP.dp, bottom = HeaderMetrics.BOTTOM.dp).semantics(mergeDescendants = true) { heading() },
         verticalArrangement = Arrangement.spacedBy(HeaderMetrics.GAP.dp),
@@ -773,7 +817,7 @@ internal fun ChapterHeader(content: ChapterContent, colors: ReaderColors, titleS
         if (content.novelName.isNotEmpty()) {
             Text(content.novelName.uppercase(), style = MaterialTheme.typography.labelMedium, color = colors.secondary, maxLines = 2)
         }
-        Text(content.title, style = titleStyle, color = colors.text)
+        Text(content.title, style = titleStyle, color = colors.text, modifier = Modifier.sharpText(sharp))
         Box(Modifier.padding(top = 4.dp).width(36.dp).height(3.dp).background(MaterialTheme.colorScheme.primary))
     }
 }
