@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    isActive, searchBody, humanSize, ageOrSeeders, grabButton, autoNote, statusLine, pollDelay, eta,
+    isActive, searchBody, humanSize, ageOrSeeders, grabButton, autoNote, statusLine, pollDelay, eta, verdictLine,
 } from '../../resources/js/download-finder-logic.js';
 
 test('only unfinished grabs are polled', () => {
@@ -63,4 +63,21 @@ test('polling slows down, and ETAs read plainly', () => {
     assert.equal(eta(30), 'ETA under a minute');
     assert.equal(eta(600), 'ETA 10 min');
     assert.equal(eta(3600 * 2 + 600), 'ETA 2 h 10 min');
+});
+
+test('"Find more issues": each result says what it brings or why not, and a refused one is grabbed only "anyway"', () => {
+    const ok = { grabbable: true, protocol: 'usenet', verdict: { ok: true, reason: 'ok', text: 'Issue #1 of this run (1985)', warning: null } };
+    assert.deepEqual(verdictLine(ok), { ok: true, text: 'Issue #1 of this run (1985)', warning: null });
+    assert.equal(grabButton(ok).label, 'Grab');
+
+    const gn = { grabbable: true, protocol: 'usenet', verdict: { ok: false, reason: 'different_series', text: 'A different comic: “Dune - The Graphic Novel”, a graphic novel in volumes', warning: null } };
+    assert.deepEqual(verdictLine(gn), { ok: false, text: 'Not for this series by itself: A different comic: “Dune - The Graphic Novel”, a graphic novel in volumes', warning: null });
+    assert.deepEqual(grabButton(gn), { disabled: false, label: 'Grab anyway', title: 'A different comic: “Dune - The Graphic Novel”, a graphic novel in volumes: grab it only if you are sure.' });
+
+    const past = { grabbable: true, verdict: { ok: true, text: 'Issue #5 of this run (1985)', warning: '#5: this run has 3 issues' } };
+    assert.equal(verdictLine(past).warning, '#5: this run has 3 issues');
+    assert.equal(grabButton(past).label, 'Grab', 'a warning, never a refusal');
+
+    assert.equal(verdictLine({ grabbable: true }), null, 'no line outside a comic series');
+    assert.equal(verdictLine({ verdict: { ok: true, text: '' } }), null);
 });

@@ -223,6 +223,19 @@ Route::get('/comics/manage', [\App\Http\Controllers\ComicController::class, 'man
 Route::post('/comics/manage/scan', [\App\Http\Controllers\ComicController::class, 'scan'])->name('comics.manage.scan');
 Route::post('/comics/manage/retry', [\App\Http\Controllers\ComicController::class, 'retry'])->name('comics.manage.retry');
 Route::post('/comics/{id}/lookup', [\App\Http\Controllers\ComicController::class, 'lookup'])->whereNumber('id')->name('comics.lookup');
+// Which Comic Vine run a series is (App\Comics\ComicIdentity): the owner's choice.
+Route::post('/comics/{id}/identity', [\App\Http\Controllers\ComicController::class, 'choose'])->whereNumber('id')->name('comics.identity.choose');
+Route::post('/comics/{id}/identity/link', [\App\Http\Controllers\ComicController::class, 'chooseLink'])->whereNumber('id')->name('comics.identity.link');
+Route::post('/comics/{id}/identity/none', [\App\Http\Controllers\ComicController::class, 'none'])->whereNumber('id')->name('comics.identity.none');
+// The owner's own comic files, uploaded in chunks (App\Comics\ComicUploads): bound
+// to a series from its page ("Upload issues"), else imported by name.
+Route::get('/comics/upload', [\App\Http\Controllers\ComicUploadController::class, 'create'])->name('comics.upload');
+Route::post('/comics/uploads', [\App\Http\Controllers\ComicUploadController::class, 'store'])->name('comics.uploads.store');
+Route::get('/comics/uploads/{id}', [\App\Http\Controllers\ComicUploadController::class, 'show'])->whereNumber('id')->name('comics.uploads.show');
+Route::put('/comics/uploads/{id}/chunks/{n}', [\App\Http\Controllers\ComicUploadController::class, 'chunk'])->whereNumber(['id', 'n'])->name('comics.uploads.chunk');
+Route::post('/comics/uploads/{id}/complete', [\App\Http\Controllers\ComicUploadController::class, 'complete'])->whereNumber('id')->name('comics.uploads.complete');
+Route::delete('/comics/uploads/{id}', [\App\Http\Controllers\ComicUploadController::class, 'destroy'])->whereNumber('id')->name('comics.uploads.destroy');
+Route::post('/comics/{id}/uploads/check', [\App\Http\Controllers\ComicUploadController::class, 'check'])->whereNumber('id')->name('comics.uploads.check');
 
 // Searching Usenet & torrents and downloading (App\Downloads; owner only,
 // except a reader's "Ask for the audiobook"): App\Http\Controllers\DownloadController.

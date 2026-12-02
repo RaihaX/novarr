@@ -13,6 +13,7 @@ use App\Mail\AudiobookUploadDeclined;
 use App\Novel;
 use App\Services\AdminAlert;
 use App\Services\Requests\RequestNotifier;
+use App\Support\ChunkedFile;
 use App\User;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -264,63 +265,15 @@ class AudiobookUploads
         $expected = static::chunkLength($upload, $index, $n);
         $offset = $n * (int) $upload->chunk_size;
 
-        // Content-Range (optional) must name exactly this chunk.
-        if ($contentRange !== null && trim($contentRange) !== '') {
-            if (!preg_match('#^bytes\s+(\d+)-(\d+)/(\d+|\*)$#i', trim($contentRange), $m)
-                || (int) $m[1] !== $offset || (int) $m[2] !== $offset + $expected - 1
-                || ($m[3] !== '*' && (int) $m[3] !== (int) $files[$index]['size'])) {
-                throw new UploadRefused(422, "Content-Range does not match chunk {$n}: expected bytes {$offset}-" . ($offset + $expected - 1) . '/' . $files[$index]['size'] . '.', 'bad_range');
-            }
-        }
-
-        // Never trust the client's length: read one byte more than the chunk may be.
-        if (is_resource($body)) {
-            $data = (string) stream_get_contents($body, $expected + 1);
-        } else {
-            $data = substr((string) $body, 0, $expected + 1);
-        }
-        if (strlen($data) !== $expected) {
-            throw new UploadRefused(422, "Chunk {$n} should be {$expected} bytes; " . (strlen($data) > $expected ? 'more' : strlen($data)) . ' arrived.', 'chunk_size', ['expected' => $expected]);
-        }
-
+        // The shared chunk mechanics (App\Support\ChunkedFile, also the comic upload's).
+        ChunkedFile::checkRange($contentRange, $n, $offset, $expected, (int) $files[$index]['size']);
+        $data = ChunkedFile::readBody($body, $n, $expected);
         $dir = $upload->directory();
-        $part = "{$dir}/parts/{$index}.part";
-        $handle = @fopen($part, 'c+b'); // created when missing, never truncated
-        if ($handle === false) {
-            throw new UploadRefused(is_dir($dir) ? 500 : 409, is_dir($dir) ? 'The server could not store this chunk. Try again.' : 'This upload was cancelled.', is_dir($dir) ? 'storage_error' : 'not_uploading');
-        }
-        try {
-            if (fseek($handle, $offset) !== 0) {
-                throw new UploadRefused(500, 'The server could not store this chunk. Try again.', 'storage_error');
-            }
-            $written = 0;
-            while ($written < $expected) {
-                $w = fwrite($handle, $written === 0 ? $data : substr($data, $written));
-                if ($w === false || $w === 0) {
-                    throw new UploadRefused(500, 'The server could not store this chunk (is the disk full?). Try again.', 'storage_error');
-                }
-                $written += $w;
-            }
-            fflush($handle);
-        } finally {
-            fclose($handle);
-        }
-
-        // The marker is made once (exclusive create): only its maker counts the bytes.
-        $markerDir = "{$dir}/chunks/{$index}";
-        if (!is_dir($markerDir)) {
-            @mkdir($markerDir, 0775, true);
-        }
-        $marker = @fopen("{$markerDir}/{$n}", 'x');
-        if ($marker !== false) {
-            fwrite($marker, (string) $expected);
-            fclose($marker);
+        if (ChunkedFile::write("{$dir}/parts/{$index}.part", "{$dir}/chunks/{$index}", $n, $offset, $data)) {
             AudiobookUpload::whereKey($upload->id)->update([
                 'received_bytes' => DB::raw('received_bytes + ' . (int) $expected),
                 'updated_at' => now(),
             ]);
-        } elseif (!is_file("{$markerDir}/{$n}")) {
-            throw new UploadRefused(500, 'The server could not record this chunk. Try again.', 'storage_error');
         }
     }
 
@@ -337,13 +290,7 @@ class AudiobookUploads
             if (!empty($file['done'])) {
                 $have = range(0, max(0, (int) $file['chunks'] - 1));
             } else {
-                $dir = $upload->directory() . "/chunks/{$index}";
-                foreach (is_dir($dir) ? (scandir($dir) ?: []) : [] as $name) {
-                    if (ctype_digit($name) && (int) $name < (int) $file['chunks']) {
-                        $have[] = (int) $name;
-                    }
-                }
-                sort($have);
+                $have = ChunkedFile::received($upload->directory() . "/chunks/{$index}", (int) $file['chunks']);
             }
             $out[(int) $index] = $have;
         }

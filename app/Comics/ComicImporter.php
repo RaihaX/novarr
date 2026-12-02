@@ -450,7 +450,7 @@ class ComicImporter
     }
 
     /** A downloaded row of the series with the unit's number (issue / volume as in pendingRow()), or null. */
-    private static function downloadedRow(Novel $novel, array $what): ?NovelChapter
+    public static function downloadedRow(Novel $novel, array $what): ?NovelChapter
     {
         return self::sameNumber($novel, $what)?->where('status', 1)->orderBy('id')->first();
     }

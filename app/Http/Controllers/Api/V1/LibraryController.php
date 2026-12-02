@@ -175,7 +175,8 @@ class LibraryController extends Controller
     /** GET /api/v1/novels/{id} — a summary plus synopsis, source and parked chapters. */
     public function show($id): JsonResponse
     {
-        $novel = Presenter::loadNovels([(int) $id], ['description', 'translator_url', 'source_fail_streak', 'source_recheck_at'])
+        $novel = Presenter::loadNovels([(int) $id], ['description', 'translator_url', 'source_fail_streak', 'source_recheck_at',
+            'publisher', 'start_year', 'comicvine_id', 'comicvine_issues', 'comicvine_candidates'])
             ->get((int) $id);
         abort_if($novel === null, 404);
 
@@ -196,13 +197,23 @@ class LibraryController extends Controller
             }
         }
 
-        return response()->json([
-            'novel' => Presenter::summary($novel, Presenter::context()) + [
-                'description' => $synopsis === null ? null : static::plainText($synopsis),
-                'source_url' => $novel->translator_url ?: null,
-                'source_unavailable' => $unavailable,
-            ],
-        ]);
+        $body = Presenter::summary($novel, Presenter::context()) + [
+            'description' => $synopsis === null ? null : static::plainText($synopsis),
+            'source_url' => $novel->translator_url ?: null,
+            'source_unavailable' => $unavailable,
+        ];
+        if ($novel->isComic()) {
+            // A comic's run (App\Comics\ComicIdentity): only for comics, so other media keep their shape.
+            $body += [
+                'publisher' => $novel->publisher ?: null,
+                'start_year' => $novel->start_year ? (int) $novel->start_year : null,
+                // The run's issue count on Comic Vine (null: not identified).
+                'issue_count' => $novel->comicvine_issues !== null ? (int) $novel->comicvine_issues : null,
+                'comicvine_url' => \App\Comics\ComicIdentity::url($novel),
+            ];
+        }
+
+        return response()->json(['novel' => $body]);
     }
 
     /** GET /api/v1/novels/{id}/chapters — the whole list in reading order, blacklisted excluded. */

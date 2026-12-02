@@ -90,6 +90,71 @@ $amber-text: var(--nv-amber-ink);
     .nv-link-btn { min-height: 0; font-size: 12px; }
 }
 
+// A comic's Comic Vine run under its title ("Marvel · 1985 · 3 issues · Comic Vine ↗"),
+// and the owner's "Which “Dune” is this?" picker (comics/_identity*.blade.php).
+.nv-comic-id {
+    display: flex;
+    flex-direction: column;
+    gap: $s-2;
+    min-width: 0;
+}
+
+.nv-comic-id-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px $s-2;
+    margin: 0;
+    font-size: 13px;
+    color: $text;
+
+    .nv-sep { color: $btn-secondary-border; user-select: none; }
+    .nv-meta-link {
+        color: $text-muted;
+        text-decoration: underline;
+        text-decoration-color: $btn-secondary-border;
+        text-underline-offset: 3px;
+
+        &:hover { color: $link-hover; text-decoration-color: currentColor; }
+    }
+    &.is-quiet { color: $text-muted; }
+    .nv-link-btn { min-height: 0; }
+}
+
+.nv-comic-id-change > summary { list-style: none; cursor: pointer; width: fit-content; }
+.nv-comic-id-change > summary::-webkit-details-marker { display: none; }
+.nv-comic-id-change[open] > summary { margin-bottom: $s-2; }
+
+.nv-comic-pick {
+    padding: $s-3;
+    border: 1px solid $border;
+    border-radius: $radius;
+
+    .ab-list { margin-bottom: $s-3; }
+}
+
+.nv-comic-pick-title { margin: 0 0 $s-1; font-size: $fs-body; font-weight: 600; }
+
+.nv-comic-why {
+    &.is-ok { color: $success; }
+    &.is-off { color: $text-muted; }
+}
+
+.nv-comic-pick-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $s-2;
+}
+
+.nv-comic-pick-link {
+    display: flex;
+    flex: 1 1 320px;
+    gap: $s-2;
+
+    input { min-width: 0; }
+}
+
 // Tags: a quiet dotted line ("Action · Fantasy · …  Edit tags").
 .nv-tags {
     display: flex;

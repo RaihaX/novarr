@@ -76,6 +76,18 @@
     &.is-ok { color: $success; }
 }
 
+// "Find more issues" on a comic series: what a release brings, or why the
+// automation would not take it (ComicIssueFinder::explain()); a soft warning under it.
+.dl-verdict {
+    display: block;
+    font-size: $fs-caption;
+    color: $text-muted;
+    overflow-wrap: anywhere;
+
+    &.is-ok { color: $success; }
+    &.is-warning { color: $warning; }
+}
+
 .dl-badge {
     display: inline-block;
     padding: 1px 6px;

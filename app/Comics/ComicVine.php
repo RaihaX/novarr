@@ -40,9 +40,28 @@ class ComicVine
      */
     public function searchVolumes(string $name, ?int $year = null, int $limit = 10): array
     {
+        $volumes = $this->findVolumes($name, $limit) ?? [];
+        if ($year !== null) {
+            usort($volumes, fn($a, $b) => ((int) ($a['start_year'] === $year) <=> (int) ($b['start_year'] === $year)) * -1);
+        }
+
+        return $volumes;
+    }
+
+    /**
+     * Series of that name in Comic Vine's order, or null when Comic Vine
+     * could not answer (no key, unreachable, refused, over the hourly
+     * limit): "nothing of that name" ([]) and "no answer" (null) differ,
+     * so a series is only marked as checked on a real answer
+     * (App\Comics\ComicIdentity).
+     *
+     * @return ?list<array>
+     */
+    public function findVolumes(string $name, int $limit = 10): ?array
+    {
         $name = trim($name);
         if (!self::enabled() || $name === '') {
-            return [];
+            return null;
         }
         $json = $this->get('search', [
             'query' => $name,
@@ -50,14 +69,14 @@ class ComicVine
             'limit' => max(1, min(50, $limit)),
             'field_list' => self::FIELDS_VOLUME,
         ]);
+        if ($json === null) {
+            return null;
+        }
         $volumes = [];
         foreach ((array) ($json['results'] ?? []) as $row) {
             if (is_array($row) && ($volume = self::volumeFrom($row)) !== null) {
                 $volumes[] = $volume;
             }
-        }
-        if ($year !== null) {
-            usort($volumes, fn($a, $b) => ((int) ($a['start_year'] === $year) <=> (int) ($b['start_year'] === $year)) * -1);
         }
 
         return $volumes;
@@ -189,7 +208,8 @@ class ComicVine
             'cover_url' => self::imageUrl($row['image'] ?? null),
             'issues' => is_numeric($row['count_of_issues'] ?? null) ? (int) $row['count_of_issues'] : null,
             'url' => is_string($row['site_detail_url'] ?? null) && preg_match('#^https?://#i', $row['site_detail_url']) ? $row['site_detail_url'] : null,
-            'people' => array_slice(array_values(array_unique($people)), 0, 6),
+            // Enough to find the series' writer among them (ComicIdentity), not every letterer.
+            'people' => array_slice(array_values(array_unique($people)), 0, 12),
         ];
     }
 

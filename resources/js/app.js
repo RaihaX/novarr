@@ -64,6 +64,11 @@ document.addEventListener('turbo:load', initAudiobookUpload);
 document.addEventListener('turbo:before-render', teardownAudiobookUpload);
 document.addEventListener('turbo:before-cache', teardownAudiobookUpload);
 
+// Uploading comic files (owner: "Upload issues" on a comic series, /comics/upload); per visit.
+import { initComicUploads, teardownComicUploads } from './comic-upload';
+document.addEventListener('turbo:load', initComicUploads);
+document.addEventListener('turbo:before-render', teardownComicUploads);
+
 // "Search Usenet & torrents" (owner: wanted books, book pages, audiobooks, Downloads); per visit.
 import { initDownloadFinders, teardownDownloadFinders } from './download-finder';
 document.addEventListener('turbo:load', initDownloadFinders);

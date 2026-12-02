@@ -499,6 +499,26 @@
     &.is-done .abu-file-name { color: $text-muted; }
 }
 
+// The comic upload (comics/_upload.blade.php) on the same parts: per file its
+// name check before it goes up, "Upload anyway", its status after.
+.nv-comic-tools { min-width: 0; }
+
+.cu-file {
+    .cu-check,
+    .cu-status,
+    .cu-anyway { grid-column: 1 / -1; font-size: $fs-caption; color: $text-muted; }
+    .cu-check.is-ok { color: $success; }
+    .cu-check.is-wrong { color: $warning; }
+    .cu-anyway { display: inline-flex; align-items: center; gap: $s-1; color: $text; }
+    .cu-cancel { grid-column: 1 / -1; justify-self: start; }
+    &.is-failed .cu-status { color: $danger; }
+    &.is-done .cu-status { color: $success; }
+    &.is-skipped { color: $text-muted; display: block; }
+}
+
+.cu-recent-title { margin: $s-2 0 0; font-size: $fs-body; font-weight: 600; }
+.cu-recent .cu-failed { color: $danger; }
+
 .abu-sample {
     display: flex;
     flex-wrap: wrap;

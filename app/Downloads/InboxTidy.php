@@ -64,6 +64,12 @@ class InboxTidy
         } catch (\Throwable $e) {
             Log::warning('Downloads tidy-up: audiobook uploads not tidied: ' . $e->getMessage());
         }
+        // The owner's comic uploads left half-sent (App\Comics\ComicUploads).
+        try {
+            $deleted = array_merge($deleted, app(\App\Comics\ComicUploads::class)->tidy($dryRun));
+        } catch (\Throwable $e) {
+            Log::warning('Downloads tidy-up: comic uploads not tidied: ' . $e->getMessage());
+        }
 
         // Every torrent Transmission has, by name: never touched.
         $seeding = [];

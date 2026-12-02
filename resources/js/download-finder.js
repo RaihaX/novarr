@@ -18,7 +18,7 @@
  * Bound per Turbo visit (turbo:load); timers stop when the page goes.
  */
 import { api, messageOf, networkMessage } from './api';
-import { searchBody, humanSize, ageOrSeeders, grabButton, autoNote, statusLine, isActive, pollDelay, eta } from './download-finder-logic';
+import { searchBody, humanSize, ageOrSeeders, grabButton, autoNote, verdictLine, statusLine, isActive, pollDelay, eta } from './download-finder-logic';
 
 const toast = (msg, type = 'info') => window.Novarr?.showToast?.(msg, type);
 const timers = new Set();
@@ -111,6 +111,12 @@ function renderResults(root, data) {
         if (result.why) body.append(el('span', { class: 'dl-result-why' }, result.why));
         const auto = autoNote(result);
         if (auto) body.append(el('span', { class: `dl-auto ${result.auto === 'ok' ? 'is-ok' : ''}` }, auto));
+        // A comic series' "Find more issues": what it brings, or why the automation would not take it.
+        const verdict = verdictLine(result);
+        if (verdict) {
+            body.append(el('span', { class: `dl-verdict ${verdict.ok ? 'is-ok' : 'is-off'}`, 'data-verdict': verdict.ok ? 'ok' : 'refused' }, verdict.text));
+            if (verdict.warning) body.append(el('span', { class: 'dl-verdict is-warning', 'data-verdict-warning': true }, verdict.warning));
+        }
         li.append(body);
 
         const button = grabButton(result);

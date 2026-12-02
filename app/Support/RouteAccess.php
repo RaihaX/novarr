@@ -263,6 +263,11 @@ final class RouteAccess
         // Audiobooks: the inbox, matching, "Scan now", removing one (a duplicate copy)
         'audiobooks.manage', 'audiobooks.manage.scan', 'audiobooks.manage.retry', 'audiobooks.manage.match', 'audiobooks.manage.lookup', 'audiobooks.manage.request_ready', 'audiobooks.manage.language', 'audiobooks.manage.remove',
         'comics.manage', 'comics.manage.scan', 'comics.manage.retry', 'comics.lookup',
+        // A comic series' Comic Vine run (App\Comics\ComicIdentity)
+        'comics.identity.choose', 'comics.identity.link', 'comics.identity.none',
+        // The owner's own comic files (App\Comics\ComicUploads); readers cannot upload comics
+        'comics.upload', 'comics.uploads.store', 'comics.uploads.show', 'comics.uploads.chunk', 'comics.uploads.complete',
+        'comics.uploads.destroy', 'comics.uploads.check',
         'api.v1.audiobooks.inbox', 'api.v1.audiobooks.match', 'api.v1.audiobooks.scan',
         // Reviewing readers' audiobook uploads (the sample streams the pending file)
         'audiobooks.uploads.review', 'audiobooks.uploads.approve', 'audiobooks.uploads.use_existing',
