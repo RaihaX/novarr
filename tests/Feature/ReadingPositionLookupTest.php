@@ -122,16 +122,21 @@ class ReadingPositionLookupTest extends TestCase
         $this->assertNull($this->position());
     }
 
-    public function test_a_lookup_open_still_marks_an_unread_chapter_read(): void
+    public function test_a_lookup_chapter_is_still_marked_read_by_the_reader(): void
     {
         $this->novel();
         $looked = $this->chapter(1);
         $normal = $this->chapter(2);
 
+        // Opening marks neither; the reader JS's mark (automark.js, with
+        // `lookup` for the look-up) marks both.
         $this->get($this->lookupUrl($looked))->assertOk();
         $this->get(route('chapters.show', $normal->id))->assertOk();
+        $this->assertNull($this->readAtOf($normal));
+        $this->assertNull($this->readAtOf($looked));
 
-        // Mark-read-on-open behaves the same with or without the marker.
+        $this->post(route('chapters.progress', $looked->id), ['read' => true, 'lookup' => true])->assertOk();
+        $this->post(route('chapters.progress', $normal->id), ['read' => true])->assertOk();
         $this->assertNotNull($this->readAtOf($normal));
         $this->assertNotNull($this->readAtOf($looked));
     }

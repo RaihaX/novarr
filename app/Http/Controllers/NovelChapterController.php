@@ -50,14 +50,13 @@ class NovelChapterController extends Controller
 
         [$prev, $next] = static::neighbours($chapter);
 
-        // Opening a downloaded chapter marks it read — but only when a person
-        // actually opened it. Background fetches are skipped (see
-        // isBackgroundFetch); the page tells the reader JS via `deferRead` so it
-        // can mark the chapter once it is genuinely shown (a rendered Turbo
-        // prefetch, or an inline continuous-reading section scrolled into view).
+        // Opening a chapter does not mark it read: the reader JS does, once
+        // the chapter's end is reached and it has been on screen long enough
+        // to have been read (resources/js/reader/read-mark-logic.js), through
+        // chapters.progress. Background fetches (see isBackgroundFetch) are
+        // not recorded as the reading position either.
         $background = $this->isBackgroundFetch($request);
         $this->readState->get($chapter);
-        $unread = $chapter->status && !$chapter->isRead();
 
         // Where the series was read last BEFORE this open, so the page can
         // offer to jump there; then this open becomes the latest position
@@ -68,9 +67,6 @@ class NovelChapterController extends Controller
         // Where this read comes from (address, device), for the admin's
         // Readers pages; built from this request, never kept.
         $client = $background ? null : ReadingClient::from($request);
-        if (!$background && $unread) {
-            $this->readState->markOpened($chapter, lookup: $request->boolean('lookup'), client: $client);
-        }
         // A look-up (`?lookup=1`: a Highlights entry or a full-text search
         // hit) opens an old chapter to check a passage, not to read on from
         // it: it must not become the series' latest position, or the
@@ -96,9 +92,6 @@ class NovelChapterController extends Controller
                 'url' => route('chapters.show', $chapter->id),
                 'progress' => $chapter->readProgress(),
                 'read' => $chapter->isRead(),
-                // Served to a background fetch without being marked read: the
-                // client marks it when the chapter is actually displayed.
-                'deferRead' => $background && $unread,
                 // Opened as a look-up (see above): the reader JS posts no
                 // scroll position for this chapter (chapters it moves on to
                 // are tracked as usual).
@@ -279,12 +272,15 @@ class NovelChapterController extends Controller
      */
     public function progress(Request $request, $id)
     {
-        // `read` lets the reader mark a chapter read at the moment it is
-        // actually shown (continuous reading, a rendered prefetch) rather than
-        // when its HTML was fetched. Progress is then optional.
+        // `read` marks the chapter read now (the web reader's automatic mark,
+        // once its own rule holds). Progress is then optional.
+        // `auto_read: false` (the web reader's position writes): a position
+        // at the end does not mark the chapter read by itself. Absent (the
+        // apps), a finished position still marks it (ReadState::recordProgress).
         $data = $request->validate([
             'progress' => 'required_without:read|nullable|integer|min:0|max:100',
             'read' => 'sometimes|boolean',
+            'auto_read' => 'sometimes|boolean',
             // A look-up chapter's deferred mark-read-on-view (see show()):
             // mark it, but leave the series' latest position alone.
             'lookup' => 'sometimes|boolean',
@@ -304,7 +300,8 @@ class NovelChapterController extends Controller
             !empty($data['read']),
             $at,
             lookup: !empty($data['lookup']),
-            client: $client
+            client: $client,
+            finishMarksRead: (bool) ($data['auto_read'] ?? true)
         );
 
         // The series' latest position follows this write unless the write

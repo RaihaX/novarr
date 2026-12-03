@@ -1,29 +1,70 @@
-// ---- Offline auto-mark ----
-// The server marks a chapter read when it serves the page; offline the page
-// comes from the cache, so queue the read-mark here instead.
+// ---- Automatic read mark ----
+// The server never marks a text chapter read for opening it; this does, once
+// the rule in read-mark-logic.js holds: the chapter's end is reached and it
+// has been the chapter on screen (page visible) for its minimum time. Every
+// automatic mark goes through here — the opened chapter, chapters appended
+// by continuous reading, Scroll and Pages modes alike. Explicit marks
+// (readstate.js) do not wait.
 //
-// app.js is a module in <head> and this one is in <body>, so module order
-// guarantees window.Novarr exists by now; the `load` fallbacks below are kept
-// only for the case where app.js failed to evaluate.
+// The write is the progress endpoint's `read` flag through ctx.readFetch,
+// which queues it offline. Position writes (progress.js) send `auto_read:
+// false`, so the server does not mark a chapter finished from a 100%
+// position by itself.
+import { isLookupChapter } from './latest-position.js';
+import { createReadClock, shouldAutoMark, endReached, secondsLeft } from './read-mark-logic.js';
+
 export function initAutoMark(ctx) {
-    const { state, signal } = ctx;
+    const { state, signal, sections } = ctx;
+    const clock = createReadClock(() => Date.now(), document.visibilityState !== 'hidden');
+    const marked = new Set();
+    let timer = null;
 
-    if (!state.read) {
-        const offlineAutoMark = () => {
-            // A deferred page is marked by markReadOnView below instead.
-            if (state.deferRead || navigator.onLine || !window.Novarr?.queuedFetch) return;
-            window.Novarr.queuedFetch(state.bulkReadUrl, { method: 'POST', body: { ids: [state.id], read: true } });
-            ctx.setSectionRead(state.id, true);
-        };
-        if (window.Novarr?.queuedFetch) offlineAutoMark();
-        else window.addEventListener('load', offlineAutoMark, { once: true, signal });
+    function markRead(id) {
+        if (marked.has(id) || signal.aborted) return;
+        marked.add(id);
+        // A look-up chapter is marked read like any other, but `lookup` keeps
+        // it from becoming the series' latest position
+        // (NovelChapterController::progress).
+        const body = isLookupChapter(state, id) ? { read: true, lookup: true } : { read: true };
+        ctx.readFetch(`/chapters/${id}/progress`, body)
+            .then((data) => { if (data?.success) ctx.setSectionRead(id, true); })
+            .catch(() => marked.delete(id));
     }
 
-    // This page itself was served to a prefetch (e.g. Turbo hover prefetch)
-    // and is now actually being shown — mark it read now. If the app module
-    // isn't ready, wait for it so the write can be queued rather than lost.
-    if (state.deferRead) {
-        if (window.Novarr?.queuedFetch) ctx.markReadOnView(state.id);
-        else window.addEventListener('load', () => ctx.markReadOnView(state.id), { once: true, signal });
+    // Called on every progress update (scroll, page turn, resize) and when the
+    // minimum time runs out: decides for the chapter on screen now.
+    function check() {
+        if (signal.aborted) return;
+        clearTimeout(timer);
+        timer = null;
+        const cur = sections[ctx.currentIdx];
+        if (!cur) return;
+        clock.focus(cur.id);
+        if (cur.read || marked.has(cur.id) || !cur.hasContent) return;
+        if (document.visibilityState === 'hidden') return;
+        const atEnd = endReached(ctx.currentProgressPct());
+        if (!atEnd) return;
+        const seconds = clock.seconds(cur.id);
+        if (shouldAutoMark({ words: cur.words, visibleSeconds: seconds, endReached: atEnd })) {
+            markRead(cur.id);
+            return;
+        }
+        // At the end too early: look again when the time is up. If another
+        // chapter has become current by then, it stays unread.
+        timer = setTimeout(check, Math.ceil(secondsLeft(cur.words, seconds) * 1000) + 50);
     }
+    ctx.checkAutoMark = check;
+    // A chapter the reader marked unread by hand is left alone for the rest
+    // of this visit (readstate.js), or the next scroll would re-mark it.
+    ctx.skipAutoMark = (id) => marked.add(id);
+
+    document.addEventListener('visibilitychange', () => {
+        clock.setVisible(document.visibilityState !== 'hidden');
+        check();
+    }, { signal });
+    signal.addEventListener('abort', () => clearTimeout(timer));
+
+    // The opened chapter's clock starts now; progress.js's first update runs
+    // check() once the saved position is restored.
+    clock.focus(sections[ctx.currentIdx].id);
 }

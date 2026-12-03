@@ -280,9 +280,10 @@ class ReadState
      * marks the chapter read as if $markRead were set, so a client that lost
      * or never sent its read flag (Android before 1.17 moving on with Next
      * chapter) still ends up read. Look-ups never store a position, so they
-     * pass $progress = null and are unaffected.
+     * pass $progress = null and are unaffected. $finishMarksRead = false
+     * turns that off (the web reader, which decides the mark itself).
      */
-    public function recordProgress(NovelChapter $chapter, ?int $progress, bool $markRead, CarbonInterface $at, ?int $userId = null, bool $lookup = false, ?ReadingClient $client = null): bool
+    public function recordProgress(NovelChapter $chapter, ?int $progress, bool $markRead, CarbonInterface $at, ?int $userId = null, bool $lookup = false, ?ReadingClient $client = null, bool $finishMarksRead = true): bool
     {
         $userId = $this->userId($userId);
         $current = $this->get($chapter, $userId);
@@ -299,7 +300,7 @@ class ReadState
                 $stale = true;
             }
         }
-        $markRead = ($markRead || ($progress !== null && $progress >= self::FINISHED_PROGRESS))
+        $markRead = ($markRead || ($finishMarksRead && $progress !== null && $progress >= self::FINISHED_PROGRESS))
             && $chapter->status && $current?->read_at === null;
         if ($markRead) {
             $values['read_at'] = now();

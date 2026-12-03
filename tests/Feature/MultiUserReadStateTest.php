@@ -72,6 +72,13 @@ class MultiUserReadStateTest extends TestCase
         $this->actAsReader($this->reader);
     }
 
+    /** Open a chapter in the web reader, then its automatic read mark (resources/js/reader/automark.js). */
+    private function readInWebReader(NovelChapter $chapter): void
+    {
+        $this->get(route('chapters.show', $chapter->id))->assertOk();
+        $this->post(route('chapters.progress', $chapter->id), ['read' => true])->assertOk();
+    }
+
     /** The novel's chapter list from the API, as [chapter number => [read, read_progress]]. */
     private function apiChapters(): array
     {
@@ -87,13 +94,14 @@ class MultiUserReadStateTest extends TestCase
         // The owner reads chapters 1-2 and is 40 % into chapter 3 on a Kindle.
         $this->asOwner();
         $this->post(route('chapters.toggle_read', $this->chapters[1]->id))->assertOk()->assertJson(['read' => true]);
-        $this->get(route('chapters.show', $this->chapters[2]->id))->assertOk();
+        $this->readInWebReader($this->chapters[2]);
         $this->postJson("/api/v1/chapters/{$this->chapters[3]->id}/progress", ['progress' => 40], ['X-Novarr-Device' => 'kindle_0001'])->assertOk();
 
-        // The second reader opens chapter 4 only and is 70 % into chapter 1.
+        // The second reader reads chapter 4 only and is 70 % into chapter 1.
         $this->asReader();
         $this->get(route('chapters.show', $this->chapters[4]->id))->assertOk()
-            ->assertViewHas('readerState', fn($s) => $s['read'] === true && $s['latest_position'] === null);
+            ->assertViewHas('readerState', fn($s) => $s['read'] === false && $s['latest_position'] === null);
+        $this->post(route('chapters.progress', $this->chapters[4]->id), ['read' => true])->assertOk();
         $this->postJson("/api/v1/chapters/{$this->chapters[1]->id}/progress", ['progress' => 70], ['X-Novarr-Device' => 'iphone_0001'])
             ->assertOk()->assertJson(['read' => false]);
 
@@ -284,9 +292,9 @@ class MultiUserReadStateTest extends TestCase
         }
         $ownerLibrary = Cache::get(CacheHelper::libraryReadingKey($this->owner->id));
 
-        // The second reader opens chapter 2.
+        // The second reader reads chapter 2.
         $this->asReader();
-        $this->get(route('chapters.show', $this->chapters[2]->id))->assertOk();
+        $this->readInWebReader($this->chapters[2]);
 
         foreach ($this->readerKeys($this->reader) as $key) {
             $this->assertFalse(Cache::has($key), "{$key} should be forgotten");

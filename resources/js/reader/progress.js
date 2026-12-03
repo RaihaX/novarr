@@ -68,16 +68,19 @@ export function initProgress(ctx) {
         if (lastSynced.id === id && Math.abs(lastSynced.pct - pct) < 5 && pct < 98) return;
         lastSynced = { id, pct };
         noteWrite();
+        // `auto_read: false`: a position at the end does not mark the chapter
+        // read on the server; automark.js decides that (read-mark-logic.js).
         // A beacon survives the page going away, but offline it is simply
         // dropped: park the write in the offline queue instead.
         if (onPageHide && navigator.sendBeacon && navigator.onLine !== false) {
             const form = new FormData();
             form.append('progress', String(pct));
+            form.append('auto_read', '0');
             appendDeviceFields(form);
             navigator.sendBeacon(`/chapters/${id}/progress`, form);
             return;
         }
-        window.Novarr?.queuedFetch?.(`/chapters/${id}/progress`, { method: 'POST', body: { progress: pct } }).catch(() => {});
+        window.Novarr?.queuedFetch?.(`/chapters/${id}/progress`, { method: 'POST', body: { progress: pct, auto_read: false } }).catch(() => {});
     }
     ctx.syncProgress = syncProgress;
 
@@ -98,6 +101,7 @@ export function initProgress(ctx) {
 
         progressFill.style.transform = `scaleX(${pct / 100})`;
         updateMinutesLeft(pct);
+        ctx.checkAutoMark?.();
 
         clearTimeout(scrollSaveTimer);
         scrollSaveTimer = setTimeout(() => {
