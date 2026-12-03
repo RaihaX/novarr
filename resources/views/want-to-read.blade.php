@@ -19,16 +19,18 @@
             @endif
         </p>
     </div>
+    {{-- Empty: the empty state's action goes to the library, so not twice. --}}
+    @if($want_to_read['count'] > 0)
     <div class="page-head-actions">
         <a href="{{ route('novels.index') }}" class="btn btn-secondary">Library</a>
     </div>
+    @endif
 </div>
 
 @if($want_to_read['count'] === 0)
-    <div class="wtr-empty" id="wantToReadEmpty">
-        <p>Nothing here yet. Open a novel, manga or book and tap <strong><x-icon name="bookmark" :size="14" /> Want to read</strong> at the top of its page: it waits here (and on Home) until you get to it.</p>
-        <a href="{{ route('novels.index') }}" class="btn btn-primary">Browse the library</a>
-    </div>
+    <x-empty id="wantToReadEmpty" icon="bookmark" title="Nothing on Want to read yet" :action="['href' => route('novels.index'), 'label' => 'Browse the library']">
+        Open a novel, manga or book and tap <strong>Want to read</strong> at the top of its page: it waits here (and on Home) until you get to it.
+    </x-empty>
 @else
     <ul class="wtr-grid" id="wantToReadGrid" role="list">
         @foreach($want_to_read['items'] as $item)

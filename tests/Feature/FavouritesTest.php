@@ -361,8 +361,8 @@ class FavouritesTest extends TestCase
     public function test_the_favourites_page_lists_every_medium_or_explains(): void
     {
         $this->get('/favourites')->assertOk()
-            ->assertSee('id="favouritesEmpty"', false)
-            ->assertSee('Nothing here yet.', false);
+            ->assertSee('<div class="nv-empty" id="favouritesEmpty">', false)
+            ->assertSee('No favourites yet');
 
         $book = $this->novel('Loved Book', Novel::MEDIUM_BOOK);
         $manga = $this->novel('Loved Manga', Novel::MEDIUM_MANGA);

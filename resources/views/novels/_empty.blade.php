@@ -2,8 +2,8 @@
     Empty-state for the novels list. Distinguishes a genuinely empty library
     (first-run onboarding CTA) from a chip / filter that matched nothing
     (chip-specific copy, offer the whole library back).
-    `.novels-empty` spans the full width inside the grid and is inert in the
-    table and list contexts.
+    The empty state (<x-empty>) spans the full width inside the grid and sits
+    in a cell in the table view.
 --}}
 @php
     $filter ??= 'all';
@@ -25,63 +25,51 @@
     $isBooks = $medium === \App\Novel::MEDIUM_BOOK;
     $isComics = $medium === \App\Novel::MEDIUM_COMIC;
 @endphp
-<div class="novels-empty">
-    <x-brand-mark variant="mono" :size="28" class="novels-empty-icon" />
-    @if($onlyList)
-        <span class="novels-empty-title">No {{ $mediumPlural }} in “{{ $activeList['name'] }}” yet</span>
-        @if($activeList['other'] > 0)
-            <p class="novels-empty-body">This list has {{ number_format($activeList['other']) }} {{ \App\Http\Helpers\LibraryMedium::countNoun($otherMedium, $activeList['other']) }} in the {{ \App\Http\Helpers\LibraryMedium::title($otherMedium) }} library.</p>
-            <div class="novels-empty-actions">
-                <a href="{{ route('novels.index', ['medium' => $otherMedium, 'list' => $activeList['id']]) }}" class="btn btn-secondary">Show {{ \App\Http\Helpers\LibraryMedium::title($otherMedium) }}</a>
-                <a href="{{ route('novels.index', ['medium' => $medium]) }}" class="btn btn-ghost">Show all {{ $mediumPlural }}</a>
-            </div>
-        @else
-            <p class="novels-empty-body">Open a series and use its <strong>Categories</strong> button to add it here.</p>
-            <div class="novels-empty-actions">
-                <a href="{{ route('novels.index', ['medium' => $medium]) }}" class="btn btn-secondary">Show all {{ $mediumPlural }}</a>
-            </div>
-        @endif
-    @elseif($onlyChip)
-        <span class="novels-empty-title">{{ $chipCopy[$filter][0] }}</span>
-        <p class="novels-empty-body">{{ $chipCopy[$filter][1] }}</p>
-        <div class="novels-empty-actions">
-            <a href="{{ route('novels.index', ['medium' => $medium]) }}" class="btn btn-secondary">Show all {{ $mediumPlural }}</a>
-        </div>
-    @elseif($hasFilters)
-        <span class="novels-empty-title">No {{ $mediumPlural }} match those filters</span>
-        <p class="novels-empty-body">Try a different search or tag, or clear the filters to see the whole library.</p>
-        <div class="novels-empty-actions">
-            <a href="{{ route('novels.index', ['medium' => $medium]) }}" class="btn btn-secondary">Clear filters</a>
-        </div>
-    @elseif($isBooks)
-        {{-- Anyone can send a book: the owner matches and approves it. --}}
-        <span class="novels-empty-title">No books yet</span>
-        <p class="novels-empty-body">Upload an ePub (from Calibre, a publisher or a store without DRM). @owner You then match it @else The owner matches it @endowner to the right book, with its details and cover, and it can be read here, in the apps and on KOReader.</p>
-        <div class="novels-empty-actions">
-            <a href="{{ route('books.upload') }}" class="btn btn-primary">Upload a book</a>
-        </div>
-    @elseif($isComics)
-        {{-- Comics come in through the comics inbox: downloaded, or dropped in by the owner. --}}
-        <span class="novels-empty-title">No comics yet</span>
-        <p class="novels-empty-body">Comics and graphic novels arrive through the comics inbox: downloaded from a request, or a CBZ, CBR or PDF @owner you upload there. @else dropped in by the owner. @endowner Ask for one and it shows up here.</p>
-        <div class="novels-empty-actions">
-            @if(config('novarr.requests.enabled', true))
-                <a href="{{ route('requests.index', ['medium' => 'comic']) }}" class="btn btn-primary">Request a comic</a>
-            @endif
-            @can('admin')
-                <a href="{{ route('comics.manage') }}" class="btn btn-secondary">Comics inbox</a>
-            @endcan
-        </div>
-    @elsecannot('admin')
-        {{-- A reader cannot add series: a friendly "nothing yet" instead. --}}
-        <span class="novels-empty-title">Nothing here yet</span>
-        <p class="novels-empty-body">No {{ $mediumPlural }} have been added to this library yet. Check back later.</p>
+{{-- One empty state (<x-empty>): a title, one explanation line, one action and a quiet link. --}}
+@if($onlyList)
+    @if($activeList['other'] > 0)
+        <x-empty :title="'No ' . $mediumPlural . ' in “' . $activeList['name'] . '” yet'"
+                 :action="['href' => route('novels.index', ['medium' => $otherMedium, 'list' => $activeList['id']]), 'label' => 'Show ' . \App\Http\Helpers\LibraryMedium::title($otherMedium)]"
+                 :secondary="['href' => route('novels.index', ['medium' => $medium]), 'label' => 'Show all ' . $mediumPlural]">
+            This list has {{ number_format($activeList['other']) }} {{ \App\Http\Helpers\LibraryMedium::countNoun($otherMedium, $activeList['other']) }} in the {{ \App\Http\Helpers\LibraryMedium::title($otherMedium) }} library.
+        </x-empty>
     @else
-        <span class="novels-empty-title">Your library is empty</span>
-        <p class="novels-empty-body">Add a {{ $medium === \App\Novel::MEDIUM_MANGA ? 'manga' : 'web novel' }} and Novarr will fetch its metadata and cover, then keep scraping new chapters for you.</p>
-        <div class="novels-empty-actions">
-            <a href="{{ route('novels.discover', ['medium' => $medium]) }}" class="btn btn-primary">Add your first {{ $mediumNoun }}</a>
-            <a href="{{ route('novels.create', ['medium' => $medium]) }}" class="btn btn-secondary">Add manually</a>
-        </div>
+        <x-empty :title="'No ' . $mediumPlural . ' in “' . $activeList['name'] . '” yet'"
+                 :action="['href' => route('novels.index', ['medium' => $medium]), 'label' => 'Show all ' . $mediumPlural]">
+            Open a series and use its <strong>Categories</strong> button to add it here.
+        </x-empty>
     @endif
-</div>
+@elseif($onlyChip)
+    <x-empty :title="$chipCopy[$filter][0]" :action="['href' => route('novels.index', ['medium' => $medium]), 'label' => 'Show all ' . $mediumPlural]">
+        {{ $chipCopy[$filter][1] }}
+    </x-empty>
+@elseif($hasFilters)
+    <x-empty :title="'No ' . $mediumPlural . ' match those filters'" icon="filter" :action="['href' => route('novels.index', ['medium' => $medium]), 'label' => 'Clear filters']">
+        Try a different search or tag, or clear the filters to see the whole library.
+    </x-empty>
+@elseif($isBooks)
+    {{-- Anyone can send a book: the owner matches and approves it. --}}
+    <x-empty title="No books yet" :action="['href' => route('books.upload'), 'label' => 'Upload a book']">
+        Upload an ePub (from Calibre, a publisher or a store without DRM). @owner You then match it @else The owner matches it @endowner to the right book, with its details and cover, and it can be read here, in the apps and on KOReader.
+    </x-empty>
+@elseif($isComics)
+    {{-- Comics come in through the comics inbox: downloaded, or dropped in by the owner. --}}
+    @php
+        $requestComic = config('novarr.requests.enabled', true) ? ['href' => route('requests.index', ['medium' => 'comic']), 'label' => 'Request a comic'] : null;
+        $comicsInbox = \Illuminate\Support\Facades\Gate::allows('admin') ? ['href' => route('comics.manage'), 'label' => 'Comics inbox'] : null;
+    @endphp
+    <x-empty title="No comics yet" :action="$requestComic ?? $comicsInbox" :secondary="$requestComic ? $comicsInbox : null">
+        Comics and graphic novels arrive through the comics inbox: downloaded from a request, or a CBZ, CBR or PDF @owner you upload there. @else dropped in by the owner. @endowner Ask for one and it shows up here.
+    </x-empty>
+@elsecannot('admin')
+    {{-- A reader cannot add series: a friendly "nothing yet" instead. --}}
+    <x-empty title="Nothing here yet">
+        No {{ $mediumPlural }} have been added to this library yet. Check back later.
+    </x-empty>
+@else
+    <x-empty title="Your library is empty"
+             :action="['href' => route('novels.discover', ['medium' => $medium]), 'label' => 'Add your first ' . $mediumNoun]"
+             :secondary="['href' => route('novels.create', ['medium' => $medium]), 'label' => 'Add manually']">
+        Add a {{ $medium === \App\Novel::MEDIUM_MANGA ? 'manga' : 'web novel' }} and Novarr will fetch its metadata and cover, then keep scraping new chapters for you.
+    </x-empty>
+@endif

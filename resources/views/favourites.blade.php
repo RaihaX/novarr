@@ -20,16 +20,18 @@
             @endif
         </p>
     </div>
+    {{-- Empty: the empty state's action goes to the library, so not twice. --}}
+    @if($favourites['count'] > 0)
     <div class="page-head-actions">
         <a href="{{ route('novels.index') }}" class="btn btn-secondary">Library</a>
     </div>
+    @endif
 </div>
 
 @if($favourites['count'] === 0)
-    <div class="wtr-empty" id="favouritesEmpty">
-        <p>Nothing here yet. Open a novel, manga or book and tap the <strong><x-icon name="heart" :size="14" /> heart</strong> at the top of its page: it is kept here (and on Home).</p>
-        <a href="{{ route('novels.index') }}" class="btn btn-primary">Browse the library</a>
-    </div>
+    <x-empty id="favouritesEmpty" icon="heart" title="No favourites yet" :action="['href' => route('novels.index'), 'label' => 'Browse the library']">
+        Open a novel, manga or book and tap the <strong>heart</strong> at the top of its page: it is kept here (and on Home).
+    </x-empty>
 @else
     <ul class="wtr-grid" id="favouritesGrid" role="list">
         @foreach($favourites['items'] as $item)

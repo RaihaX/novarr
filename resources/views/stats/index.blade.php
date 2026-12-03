@@ -136,12 +136,9 @@
 @endif
 
 @if($nothing)
-    <div class="card mb-4"><div class="card-body">
-        <div class="chart-empty">
-            <div class="chart-empty-rule" aria-hidden="true"></div>
-            <p class="mb-0">Read or listen to something and your stats will show up here.</p>
-        </div>
-    </div></div>
+    <x-empty id="statsEmpty" icon="chart-column" title="No reading yet" class="mb-4">
+        Read or listen to something and your stats will show up here.
+    </x-empty>
 @endif
 
 {{-- Activity heatmap: always the last 12 months (whatever the range), one

@@ -330,8 +330,8 @@ class WantToReadTest extends TestCase
     public function test_the_want_to_read_page_lists_every_medium_or_explains(): void
     {
         $this->get('/want-to-read')->assertOk()
-            ->assertSee('id="wantToReadEmpty"', false)
-            ->assertSee('Nothing here yet.', false);
+            ->assertSee('<div class="nv-empty" id="wantToReadEmpty">', false)
+            ->assertSee('Nothing on Want to read yet');
 
         [$started, $chapters] = $this->novelWithChapters('Begun Book', 1, Novel::MEDIUM_BOOK);
         $manga = $this->novel('Paged Manga', Novel::MEDIUM_MANGA);

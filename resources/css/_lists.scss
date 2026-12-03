@@ -74,14 +74,6 @@
     @include status($accent);
 }
 
-.wtr-empty {
-    max-width: 52ch;
-    color: $text-muted;
-    font-size: 13px;
-
-    .icon { color: $brand-amber; vertical-align: -2px; }
-}
-
 // ---- Novel page: the Lists button and menu --------------------------------
 .nv-lists { display: inline-flex; }
 

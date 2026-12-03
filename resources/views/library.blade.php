@@ -170,10 +170,11 @@
 
                 if (!novels.length) {
                     status.textContent = 'Nothing saved on this device yet';
+                    // The one empty state (components/empty.blade.php's markup).
                     grid.innerHTML = `
-                        <li class="novels-empty">
-                            <span class="novels-empty-title">No offline novels</span>
-                            <p class="novels-empty-body">Open a novel and choose “Download for offline” to keep its chapters on this device.</p>
+                        <li class="nv-empty" id="offlineEmpty">
+                            <p class="nv-empty-title">No offline novels</p>
+                            <p class="nv-empty-body">Open a novel and choose “Download for offline” to keep its chapters on this device.</p>
                         </li>`;
                     return;
                 }

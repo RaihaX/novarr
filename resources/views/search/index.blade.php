@@ -27,17 +27,14 @@
 
 @php $novels = $novels ?? collect(); @endphp
 @if($q === '')
-    <div class="empty-state">
-        <x-brand-mark variant="mono" :size="40" class="empty-state-mark" />
-        <div class="empty-state-title">Search your library</div>
-        <p class="empty-state-body">Enter a term above to find series by title or author, and matches across the text of every downloaded chapter.</p>
-    </div>
+    <x-empty icon="search" title="Search your library">
+        Enter a term above to find series by title or author, and matches across the text of every downloaded chapter.
+    </x-empty>
 @elseif($results->isEmpty() && $novels->isEmpty())
-    <div class="empty-state">
-        <x-brand-mark variant="mono" :size="40" class="empty-state-mark" />
-        <div class="empty-state-title">No matches</div>
-        <p class="empty-state-body">Nothing matched &ldquo;{{ $q }}&rdquo;{{ $novelFilter ? ' in ' . $novelFilter->name : '' }}. Try a shorter phrase, or check the chapter is downloaded.</p>
-    </div>
+    <x-empty id="searchNoMatches" icon="search" title="No matches"
+             :secondary="$novelFilter ? ['href' => route('search.index', ['q' => $q]), 'label' => 'Search all series'] : null">
+        Nothing matched &ldquo;{{ $q }}&rdquo;{{ $novelFilter ? ' in ' . $novelFilter->name : '' }}. Try a shorter phrase, or check the chapter is downloaded.
+    </x-empty>
 @else
     {{-- Novels: title / author matches, the same set the navbar suggests --}}
     @if($novels->isNotEmpty())

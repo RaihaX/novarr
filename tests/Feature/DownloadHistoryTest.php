@@ -189,6 +189,6 @@ class DownloadHistoryTest extends TestCase
             ->assertSee('href="' . e(route('downloads.index', ['tab' => 'history', 'state' => 'failed', 'kind' => 'audiobook'])) . '"', false)
             ->assertSee('<input type="hidden" name="state" value="failed">', false);
 
-        $this->get(route('downloads.index', ['tab' => 'history', 'q' => 'nothing like it']))->assertOk()->assertSee('Nothing matches.');
+        $this->get(route('downloads.index', ['tab' => 'history', 'q' => 'nothing like it']))->assertOk()->assertSee('Nothing matches')->assertSee('id="historyEmpty"', false);
     }
 }

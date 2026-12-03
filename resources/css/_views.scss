@@ -88,39 +88,66 @@
     font-variant-numeric: tabular-nums;
 }
 
-// Empty / zero states: the mono mark, a line of copy, an optional action.
-.empty-state {
+// The one empty state of the list pages (components/empty.blade.php and
+// resources/js/empty-state.js): an icon, a title line, a muted explanation,
+// one primary action and a quiet link. Spans a grid's full width.
+.nv-empty {
+    grid-column: 1 / -1;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: $s-4;
-    padding: $s-10 $s-6;
+    gap: $s-3;
+    padding: $s-9 $s-6;
+    margin: 0;
     text-align: center;
-    background: $surface;
-    border: $hairline solid $border;
-    border-radius: $radius;
+    list-style: none;
 
-    // .brand-mark (component sheet) pins 28px; empty states want it larger.
-    .empty-state-mark {
-        width: 40px;
-        height: 40px;
+    .nv-empty-icon {
+        width: 28px;
+        height: 28px;
         color: $text-muted;
-        opacity: 0.4;
+        opacity: 0.6;
     }
 
-    .empty-state-title {
+    .nv-empty-title {
+        margin: 0;
         font-size: $fs-card-title;
         font-weight: $fw-card-title;
         color: $text;
     }
 
-    .empty-state-body {
-        font-size: 13px;
-        color: $text-muted;
-        max-width: 46ch;
+    .nv-empty-body {
         margin: 0;
+        max-width: 52ch;
+        font-size: $fs-body;
+        color: $text-muted;
+
+        .icon { vertical-align: -2px; }
+    }
+
+    .nv-empty-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: $s-2 $s-5;
+        margin-top: $s-2;
+    }
+
+    // Quiet: a plain link, with a phone-sized target.
+    .nv-empty-link {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        color: $link;
+        text-decoration: none;
+
+        &:hover { color: $link-hover; text-decoration: underline; }
     }
 }
+
+// Inside a table cell the empty state keeps its own padding.
+td > .nv-empty { padding: $s-9 $s-6; }
 
 // A card whose body is a bare hairline-separated list (search hits, bookmarks).
 .stack-card {
