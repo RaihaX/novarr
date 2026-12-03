@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -145,6 +146,8 @@ import studio.visns.novarr.ui.components.LocalApp
 import studio.visns.novarr.ui.components.LoadingIndicator
 import studio.visns.novarr.domain.Eink
 import studio.visns.novarr.domain.PageKeyMap
+import studio.visns.novarr.domain.ChapterArrows
+import studio.visns.novarr.domain.MediumUnit
 import studio.visns.novarr.ui.theme.LocalEink
 
 class TextReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateHandle) :
@@ -888,8 +891,16 @@ internal fun Footer(content: ChapterContent, model: BaseReaderViewModel, colors:
 }
 
 @Composable
-fun ChapterButtons(prev: ChapterRef?, next: ChapterRef?, colors: ReaderColors, onOpen: (ChapterRef) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+fun ChapterButtons(
+    prev: ChapterRef?,
+    next: ChapterRef?,
+    colors: ReaderColors,
+    unit: MediumUnit = MediumUnit.CHAPTER,
+    /** A right-to-left series: Next on the left, pointing left, like its pages. */
+    rightToLeft: Boolean = false,
+    onOpen: (ChapterRef) -> Unit,
+) {
+    val previousButton: @Composable RowScope.() -> Unit = {
         prev?.let {
             Button(
                 onClick = { onOpen(it) },
@@ -898,15 +909,24 @@ fun ChapterButtons(prev: ChapterRef?, next: ChapterRef?, colors: ReaderColors, o
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
             ) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null)
+                if (!rightToLeft) Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null)
                 Text("Previous")
+                if (rightToLeft) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
             }
         }
+    }
+    val nextButton: @Composable RowScope.() -> Unit = {
         next?.let {
             Button(onClick = { onOpen(it) }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                Text("Next chapter")
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                if (rightToLeft) Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null)
+                Text("Next ${unit.singular}")
+                if (!rightToLeft) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
             }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        for (side in listOf(ChapterArrows.left(rightToLeft), ChapterArrows.right(rightToLeft))) {
+            if (side == ChapterArrows.Target.PREVIOUS) previousButton() else nextButton()
         }
     }
 }
@@ -961,6 +981,9 @@ fun ReaderBottomBar(
     onChapters: (() -> Unit)? = null,
     /** Beside Next, balancing the Chapters button (the text reader's settings). */
     trailing: @Composable () -> Unit = {},
+    unit: MediumUnit = MediumUnit.CHAPTER,
+    /** A right-to-left series: the arrows follow its pages (next on the left). */
+    rightToLeft: Boolean = false,
     middle: @Composable () -> Unit,
 ) {
     Surface(color = colors.background, contentColor = colors.text, shadowElevation = if (colors.eink) 0.dp else 3.dp, modifier = Modifier.fillMaxWidth()) {
@@ -977,25 +1000,31 @@ fun ReaderBottomBar(
                 // E-ink: a disabled arrow in opaque light grey rather than a faded black.
                 val disabled = if (colors.eink) Color(0xFFBBBBBB) else colors.text.copy(alpha = 0.3f)
                 val iconColors = IconButtonDefaults.iconButtonColors(contentColor = colors.text, disabledContentColor = disabled)
-                IconButton(onClick = { prev?.let(onOpen) }, enabled = prev != null, colors = iconColors) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous chapter")
+                // Left end: the previous chapter, or the next one in a right-to-left series.
+                val leftTarget = if (ChapterArrows.left(rightToLeft) == ChapterArrows.Target.NEXT) next else prev
+                IconButton(onClick = { leftTarget?.let(onOpen) }, enabled = leftTarget != null, colors = iconColors) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = arrowName(ChapterArrows.left(rightToLeft), unit))
                 }
                 onChapters?.let {
                     IconButton(onClick = it, colors = iconColors) {
-                        Icon(Icons.AutoMirrored.Outlined.FormatListBulleted, contentDescription = "Chapters")
+                        Icon(Icons.AutoMirrored.Outlined.FormatListBulleted, contentDescription = unit.capitalisedPlural)
                     }
                 }
                 Spacer(Modifier.weight(1f))
                 middle()
                 Spacer(Modifier.weight(1f))
                 trailing()
-                IconButton(onClick = { next?.let(onOpen) }, enabled = next != null, colors = iconColors) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next chapter")
+                val rightTarget = if (ChapterArrows.right(rightToLeft) == ChapterArrows.Target.NEXT) next else prev
+                IconButton(onClick = { rightTarget?.let(onOpen) }, enabled = rightTarget != null, colors = iconColors) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = arrowName(ChapterArrows.right(rightToLeft), unit))
                 }
             }
         }
     }
 }
+
+private fun arrowName(target: ChapterArrows.Target, unit: MediumUnit): String =
+    if (target == ChapterArrows.Target.NEXT) "Next ${unit.singular}" else "Previous ${unit.singular}"
 
 @Composable
 fun Failure(message: String, colors: ReaderColors, onRetry: () -> Unit) {

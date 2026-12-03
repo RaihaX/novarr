@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import studio.visns.novarr.domain.CheckDisplay
+import studio.visns.novarr.domain.MediumUnit
 import studio.visns.novarr.ui.theme.warning
 
 /** One line describing a check: spinner while running, then the outcome. */
@@ -61,7 +62,7 @@ fun CheckStatusLabel(display: CheckDisplay, tintOverride: Color? = null) {
 
 /** "Check for new chapters" button plus its status, for the series page and the reader's "caught up" footer. */
 @Composable
-fun CheckForChaptersControl(novelId: Int, compact: Boolean = false, tint: Color? = null) {
+fun CheckForChaptersControl(novelId: Int, compact: Boolean = false, tint: Color? = null, unit: MediumUnit = MediumUnit.CHAPTER) {
     val app = LocalApp.current
     val displays by app.checks.displays.collectAsStateWithLifecycle()
     val running by app.checks.running.collectAsStateWithLifecycle()
@@ -71,7 +72,7 @@ fun CheckForChaptersControl(novelId: Int, compact: Boolean = false, tint: Color?
         TextButton(onClick = { app.startCheck(novelId) }) {
             Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp), tint = tint ?: MaterialTheme.colorScheme.primary)
             Text(
-                if (display == null) " Check for new chapters" else " Check again",
+                if (display == null) " Check for new ${unit.plural}" else " Check again",
                 color = tint ?: MaterialTheme.colorScheme.primary,
             )
         }
