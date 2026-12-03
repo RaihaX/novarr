@@ -85,6 +85,25 @@ class CategoriesTest {
         assertFalse(s.exit().active)
     }
 
+    @Test
+    fun selectFromTheMenuStaysOnWithNothingChosen() {
+        var s = Categories.Selection<Int>().start()
+        assertTrue(s.active)
+        assertEquals(0, s.count)
+        // Taps select rather than open.
+        s = s.tap(4)!!
+        assertEquals(setOf(4), s.keys)
+        // Taking the last one out keeps selecting (it was started on purpose).
+        s = s.tap(4)!!
+        assertTrue(s.active)
+        assertEquals(setOf(1, 2), s.selectAll(listOf(1, 2)).keys)
+        assertTrue(s.retain(emptyList()).active)
+        // Closing ends it; the next long-press starts an ordinary selection again.
+        s = s.exit()
+        assertFalse(s.active)
+        assertFalse(s.longPress(5).tap(5)!!.active)
+    }
+
     // The tri-state sheet
 
     @Test

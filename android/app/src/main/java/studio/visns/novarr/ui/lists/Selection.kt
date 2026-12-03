@@ -16,7 +16,7 @@ import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.RemoveDone
 import androidx.compose.material.icons.outlined.SelectAll
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -31,6 +31,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -85,8 +90,11 @@ class SeriesSelection(private val app: AppModel, private val scope: CoroutineSco
 
     /** A long-press on a book series tile: its members join the selection (starting it when off). */
     fun longPressAll(ids: Collection<Int>) {
-        if (ids.isNotEmpty()) selection = Categories.Selection(selection.keys + ids)
+        if (ids.isNotEmpty()) selection = selection.copy(keys = selection.keys + ids)
     }
+
+    /** "Select" in the screen's menu: selecting, with nothing chosen yet. */
+    fun start() { selection = selection.start() }
 
     /** A tap: true when it toggled (selecting), false when the item should open as usual. */
     fun tap(id: Int): Boolean {
@@ -220,11 +228,12 @@ fun SelectionTopBar(
         navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, contentDescription = "Stop selecting") } },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
         actions = {
-            if (!allSelected) IconButton(onClick = onSelectAll) { Icon(Icons.Outlined.SelectAll, contentDescription = "Select all") }
-            categorise?.let { IconButton(onClick = it, enabled = enabled) { Icon(Icons.AutoMirrored.Outlined.Label, contentDescription = "Set categories") } }
+            // Icons only (the bar is narrow): each names itself on a long-press, and to TalkBack.
+            if (!allSelected) LabelledIconButton("Select all", Icons.Outlined.SelectAll, onSelectAll)
+            categorise?.let { LabelledIconButton("Set categories", Icons.AutoMirrored.Outlined.Label, it, enabled) }
             markRead?.let { mark ->
-                IconButton(onClick = { mark(true) }, enabled = enabled) { Icon(Icons.Outlined.DoneAll, contentDescription = markReadLabels.first) }
-                IconButton(onClick = { mark(false) }, enabled = enabled) { Icon(Icons.Outlined.RemoveDone, contentDescription = markReadLabels.second) }
+                LabelledIconButton(markReadLabels.first, Icons.Outlined.DoneAll, { mark(true) }, enabled)
+                LabelledIconButton(markReadLabels.second, Icons.Outlined.RemoveDone, { mark(false) }, enabled)
             }
             if (download != null || removeDownload != null || more.isNotEmpty()) {
                 Box {
@@ -241,7 +250,24 @@ fun SelectionTopBar(
     )
 }
 
-/** On a selected cover: a tint, an outline and a tick in the corner. */
+/** An icon button whose [label] shows as a tooltip on a long-press (and is its content description). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LabelledIconButton(label: String, icon: ImageVector, onClick: () -> Unit, enabled: Boolean = true) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+    ) {
+        IconButton(onClick = onClick, enabled = enabled) { Icon(icon, contentDescription = label) }
+    }
+}
+
+/**
+ * On a selected cover: a tint, an outline and a check badge in the corner (a
+ * filled circle in the primary colour, ringed in white so it stands out on
+ * any cover). The cell itself says "Selected" to TalkBack.
+ */
 @Composable
 fun BoxScope.SelectedMark(selected: Boolean) {
     if (!selected) return
@@ -251,7 +277,13 @@ fun BoxScope.SelectedMark(selected: Boolean) {
         border = BorderStroke(3.dp, MaterialTheme.colorScheme.primary),
         modifier = Modifier.matchParentSize(),
     ) {}
-    Surface(shape = CircleShape, color = Color.White, modifier = Modifier.align(Alignment.TopStart).padding(6.dp).size(24.dp)) {
-        Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.fillMaxSize())
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        border = BorderStroke(2.dp, Color.White),
+        modifier = Modifier.align(Alignment.TopStart).padding(6.dp).size(30.dp),
+    ) {
+        Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.padding(5.dp).fillMaxSize())
     }
 }

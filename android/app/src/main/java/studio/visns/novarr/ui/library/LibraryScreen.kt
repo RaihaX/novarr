@@ -91,6 +91,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import studio.visns.novarr.ShareEpubActivity
 import kotlinx.coroutines.launch
 import studio.visns.novarr.api.NovelSummary
 import studio.visns.novarr.api.ReadingList
@@ -268,6 +272,13 @@ fun LibraryScreen(nav: NavController) {
     val listsState by app.lists.state.collectAsStateWithLifecycle()
     val listsLoaded by app.lists.loaded.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    val meta by app.serverMeta.collectAsStateWithLifecycle()
+    val bookUploadsOffered = meta?.bookUploads != null
+    val context = LocalContext.current
+    // "Upload a book": the chosen ePubs go to the share sheet's upload flow (ShareEpubActivity).
+    val pickBooks = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) context.startActivity(ShareEpubActivity.uploadIntent(context, uris))
+    }
     val selection = model.selection
     SelectionEffects(selection, snackbar)
     val longPress = rememberLongPress(selection::longPress)
@@ -292,9 +303,10 @@ fun LibraryScreen(nav: NavController) {
                     onSelectAll = { selection.selectAll(visible.map { it.id }) },
                     categorise = if (listsOffered) ({ selection.openCategories() }) else null,
                     markRead = model::markRead,
-                    download = { selection.download(chosen) },
-                    removeDownload = { selection.removeDownloads(chosen.map { it.id }) },
-                    enabled = !selection.working,
+                    // Started from "Select" with nothing chosen yet: nothing to act on.
+                    download = { selection.download(chosen) }.takeIf { chosen.isNotEmpty() },
+                    removeDownload = { selection.removeDownloads(chosen.map { it.id }) }.takeIf { chosen.isNotEmpty() },
+                    enabled = !selection.working && chosen.isNotEmpty(),
                 )
                 return@Scaffold
             }
@@ -320,11 +332,17 @@ fun LibraryScreen(nav: NavController) {
                             }
                         }
                     }
-                    if (listsOffered) {
-                        Box {
-                            IconButton(onClick = { overflow = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "More") }
-                            DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
+                    Box {
+                        IconButton(onClick = { overflow = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "More") }
+                        DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
+                            // Selection without the long-press: on, nothing chosen yet.
+                            DropdownMenuItem(text = { Text("Select") }, onClick = { overflow = false; selection.start() })
+                            if (listsOffered) {
                                 DropdownMenuItem(text = { Text("Manage categories") }, onClick = { overflow = false; nav.navigate(CategoriesRoute) })
+                            }
+                            // Only on servers that take book uploads (meta `book_uploads`).
+                            if (bookUploadsOffered) {
+                                DropdownMenuItem(text = { Text("Upload a book") }, onClick = { overflow = false; pickBooks.launch(ShareEpubActivity.PICKER_TYPES) })
                             }
                         }
                     }

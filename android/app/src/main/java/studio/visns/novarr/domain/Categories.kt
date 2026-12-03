@@ -20,16 +20,21 @@ object Categories {
     // Selection
 
     /**
-     * A long-press multi-select over items keyed by [K]. Active while
-     * anything is selected: taking the last item out ends it, as in Mihon.
+     * A long-press multi-select over items keyed by [K]. Started by a
+     * long-press, it is active while anything is selected: taking the last
+     * item out ends it, as in Mihon. Started from a menu's "Select" ([start],
+     * [held]), it stays on with nothing selected until it is closed.
      */
-    data class Selection<K>(val keys: Set<K> = emptySet()) {
-        val active: Boolean get() = keys.isNotEmpty()
+    data class Selection<K>(val keys: Set<K> = emptySet(), val held: Boolean = false) {
+        val active: Boolean get() = held || keys.isNotEmpty()
+
+        /** "Select" in a menu: selecting, nothing chosen yet. */
+        fun start(): Selection<K> = copy(held = true)
         val count: Int get() = keys.size
         operator fun contains(key: K): Boolean = key in keys
 
         /** A long-press: starts selecting with [key], or (already selecting) toggles it. */
-        fun longPress(key: K): Selection<K> = if (active) toggle(key) else Selection(setOf(key))
+        fun longPress(key: K): Selection<K> = if (active) toggle(key) else copy(keys = setOf(key))
 
         /**
          * A tap: while selecting it toggles [key] (null result: not
@@ -37,10 +42,10 @@ object Categories {
          */
         fun tap(key: K): Selection<K>? = if (active) toggle(key) else null
 
-        fun toggle(key: K): Selection<K> = Selection(if (key in keys) keys - key else keys + key)
+        fun toggle(key: K): Selection<K> = copy(keys = if (key in keys) keys - key else keys + key)
 
         /** Everything shown is selected (already all selected: unchanged). */
-        fun selectAll(shown: Collection<K>): Selection<K> = if (!active) this else Selection(keys + shown)
+        fun selectAll(shown: Collection<K>): Selection<K> = if (!active) this else copy(keys = keys + shown)
 
         /** Whether "Select all" would add anything. */
         fun allSelected(shown: Collection<K>): Boolean = keys.containsAll(shown)
@@ -48,7 +53,7 @@ object Categories {
         /** Keeps only what is still there (after a refresh, a filter or a tab change). */
         fun retain(available: Collection<K>): Selection<K> {
             val set = available.toSet()
-            return if (keys.all { it in set }) this else Selection(keys.filterTo(LinkedHashSet()) { it in set })
+            return if (keys.all { it in set }) this else copy(keys = keys.filterTo(LinkedHashSet()) { it in set })
         }
 
         fun exit(): Selection<K> = Selection()
