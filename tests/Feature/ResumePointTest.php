@@ -17,9 +17,8 @@ use Tests\TestCase;
 /**
  * The resume rule every surface shares (App\Services\ResumePoint): the API's
  * resume_chapter_id (Android, iOS, Kindle), the web Home's Continue shelf,
- * /continue and Home's New chapters "Read from". (The series page's own
- * Continue follows its list instead: App\Services\SeriesContinue,
- * SeriesContinueTest.) Every case is built once and asked through every entry point,
+ * /continue, the novel page's Continue/Start button and Home's New chapters
+ * "Read from". Every case is built once and asked through every entry point,
  * which must agree. Chapters are named by key, never by id.
  */
 class ResumePointTest extends TestCase
@@ -229,6 +228,41 @@ class ResumePointTest extends TestCase
                 ]],
                 'expect' => ['owner' => [ResumePoint::NEXT, 'c3']],
             ]],
+            // Mynoghra on the live server: 1 and 2.1 read on 28 Nov a second
+            // apart, 1 opened again on 2 Dec and left at once (0 %).
+            'a read chapter looked at again days later is finished (decimal numbers)' => [[
+                'manga' => true,
+                'chapters' => ['c1' => [1, []], 'c2.1' => [2.1, []], 'c2.2' => [2.2, []]],
+                'state' => ['owner' => [
+                    'c1' => ['read' => 5760, 'progress' => 0, 'pat' => 5],
+                    'c2.1' => ['read' => 5759, 'progress' => 100, 'pat' => 5759],
+                ]],
+                'expect' => ['owner' => [ResumePoint::NEXT, 'c2.2']],
+            ]],
+            'a read chapter reopened and scrolled to 30 %: a re-read, resumed' => [[
+                'chapters' => ['c1' => [1, []], 'c2.1' => [2.1, []], 'c2.2' => [2.2, []]],
+                'state' => ['owner' => [
+                    'c1' => ['read' => 5760, 'progress' => 30, 'pat' => 5],
+                    'c2.1' => ['read' => 5759, 'progress' => 100, 'pat' => 5759],
+                ]],
+                'expect' => ['owner' => [ResumePoint::RESUME, 'c1']],
+            ]],
+            'just opened on the web (read and 0 % together): resumed, as before' => [[
+                'chapters' => $ch(1, 2, 3),
+                'state' => ['owner' => [
+                    'c1' => ['read' => 120, 'progress' => 100, 'pat' => 120],
+                    'c2' => ['read' => 5, 'progress' => 0, 'pat' => 5],
+                ]],
+                'expect' => ['owner' => [ResumePoint::RESUME, 'c2']],
+            ]],
+            '0 % saved within ten minutes of the read mark is the same visit' => [[
+                'chapters' => $ch(1, 2, 3),
+                'state' => ['owner' => [
+                    'c1' => ['read' => 120, 'progress' => 100, 'pat' => 120],
+                    'c2' => ['read' => 14, 'progress' => 0, 'pat' => 5],
+                ]],
+                'expect' => ['owner' => [ResumePoint::RESUME, 'c2']],
+            ]],
         ];
     }
 
@@ -254,7 +288,7 @@ class ResumePointTest extends TestCase
             $summary = collect($this->getJson('/api/v1/novels' . $medium)->assertOk()->json('novels'))->firstWhere('id', $this->novel->id);
             $this->assertSame($expected, $summary['resume_chapter_id'], "api json: {$label}");
 
-            // The web: Home's Continue shelf and /continue.
+            // The web: Home's Continue shelf, /continue and the novel page.
             $listed = in_array($kind, [ResumePoint::RESUME, ResumePoint::NEXT], true);
             $item = collect(app(HomeController::class)->continueReading(8, $reader->id))
                 ->first(fn($i) => $i['novel']->id === $this->novel->id);
@@ -266,6 +300,12 @@ class ResumePointTest extends TestCase
             } else {
                 $this->assertNull($item, "continue list leaves it out: {$label}");
                 $this->get('/continue')->assertRedirect(route('home'));
+            }
+
+            $page = $this->get(route('novels.show', $this->novel->id))->assertOk();
+            $page->assertViewHas('continue_chapter_id', $kind === ResumePoint::CAUGHT_UP ? null : $expected);
+            if ($kind !== ResumePoint::CAUGHT_UP) {
+                $page->assertSee($kind === ResumePoint::START ? 'Start reading' : 'Continue');
             }
 
             // Home's New chapters "Read from" (every chapter here is new).
@@ -304,8 +344,7 @@ class ResumePointTest extends TestCase
         $this->assertSame($this->ch['c1']->id, collect($this->getJson('/api/v1/novels')->json('novels'))->firstWhere('id', $this->novel->id)['resume_chapter_id']);
         $this->get('/continue')->assertRedirect(route('chapters.show', $this->ch['c1']->id));
         $this->get(route('home'))->assertOk()->assertViewHas('hero', fn($h) => $h['chapter']->id === $this->ch['c1']->id && $h['resume']);
-        // The series page follows its list: chapter 1 is read, so not it.
-        $this->get(route('novels.show', $this->novel->id))->assertOk()->assertViewHas('continue_chapter_id', $this->ch['c3']->id);
+        $this->get(route('novels.show', $this->novel->id))->assertOk()->assertViewHas('continue_chapter_id', $this->ch['c1']->id);
 
         // Finishing it goes back to where the reader was: the next unread after it.
         $this->postJson("/api/v1/chapters/{$this->ch['c1']->id}/progress", ['progress' => 100])->assertOk();
@@ -551,9 +590,8 @@ class ResumePointTest extends TestCase
         $this->postJson(route('chapters.toggle_read', $this->ch['c8']->id))->assertOk()->assertJson(['read' => true]);
 
         $this->get('/continue')->assertRedirect(route('chapters.show', $this->ch['c4']->id));
+        $this->get(route('novels.show', $this->novel->id))->assertOk()->assertViewHas('continue_chapter_id', $this->ch['c4']->id);
         $this->assertSame($this->ch['c4']->id, Presenter::resumeChapterIds()[$this->novel->id]);
-        // The series page follows its list: after the furthest chapter marked read.
-        $this->get(route('novels.show', $this->novel->id))->assertOk()->assertViewHas('continue_chapter_id', $this->ch['c9']->id);
     }
 
     public function test_the_api_hand_mark_and_look_up_do_not_move_resume_chapter_id(): void
@@ -575,6 +613,44 @@ class ResumePointTest extends TestCase
         $this->postJson(route('api.v1.chapters.progress', $this->ch['c8']->id), ['progress' => 100, 'read' => true, 'lookup' => true])
             ->assertOk()->assertJson(['read' => true]);
         $this->assertSame($this->ch['c2']->id, $resumeId());
+    }
+
+    public function test_a_look_at_a_read_chapter_leaves_its_row_alone(): void
+    {
+        $this->series(3);
+        $owner = $this->owner();
+        $this->setReadState($this->ch['c1'], ['read_at' => now()->subDays(4), 'progress' => 100, 'progress_at' => now()->subDays(4)]);
+        $before = (array) DB::table('chapter_reads')->where('novel_chapter_id', $this->ch['c1']->id)->first();
+        $this->actAsReader($owner);
+
+        // The web reader's and an app's position write at 0 %.
+        $this->postJson(route('chapters.progress', $this->ch['c1']->id), ['progress' => 0])->assertOk();
+        $this->postJson("/api/v1/chapters/{$this->ch['c1']->id}/progress", ['progress' => 0])->assertOk();
+
+        $this->assertEquals($before, (array) DB::table('chapter_reads')->where('novel_chapter_id', $this->ch['c1']->id)->first());
+        $this->assertResume(ResumePoint::NEXT, 'c2');
+
+        // A real position on it is a re-read: stored, and resumed.
+        $this->travel(1)->minutes();
+        $this->postJson(route('chapters.progress', $this->ch['c1']->id), ['progress' => 30])->assertOk();
+        $this->assertSame(30, (int) $this->readStateOf($this->ch['c1'])->progress);
+        $this->assertResume(ResumePoint::RESUME, 'c1');
+    }
+
+    public function test_zero_on_a_chapter_just_marked_read_or_unread_is_stored(): void
+    {
+        $this->series(3);
+        $owner = $this->owner()->id;
+        // Marked read a minute ago (the same visit): its 0 % is kept.
+        $this->setReadState($this->ch['c1'], ['read_at' => now()->subMinute(), 'progress' => null, 'progress_at' => null]);
+        $this->readState()->recordProgress($this->ch['c1'], 0, false, now(), $owner);
+        $this->assertSame(0, (int) $this->readStateOf($this->ch['c1'])->progress);
+
+        // Unread, opened at 0 %: as before (a position, not activity).
+        $this->readState()->recordProgress($this->ch['c2'], 0, false, now(), $owner);
+        $state = $this->readStateOf($this->ch['c2']);
+        $this->assertSame(0, (int) $state->progress);
+        $this->assertNull($state->read_at);
     }
 
     // ---------------------------------------------------------------------

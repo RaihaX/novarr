@@ -5,15 +5,16 @@ namespace Tests\Feature;
 use App\Novel;
 use App\NovelChapter;
 use App\Services\ResumePoint;
-use App\Services\SeriesContinue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * The series page's Continue chapter and "Up next" (App\Services\
- * SeriesContinue): a chapter the list shows as read is never it.
+ * The series page's Continue button, its row label ("Up next" / "In
+ * progress"), its refresh after a read change and a book's section names.
+ * Which chapter is the shared rule's (App\Services\ResumePoint,
+ * ResumePointTest); this is how the page shows it.
  */
-class SeriesContinueTest extends TestCase
+class SeriesPageTest extends TestCase
 {
     use RefreshDatabase;
 
@@ -22,57 +23,46 @@ class SeriesContinueTest extends TestCase
 
     private Novel $novel;
 
-    public function test_manga_with_part_chapters_continues_at_the_first_unread_after_the_furthest_read(): void
+    public function test_a_read_chapter_looked_at_again_is_not_up_next(): void
     {
-        // Mynoghra: 1 and 2.1 read; 1 was opened again (a position on a read
-        // chapter, the most recent activity). The next unread is 2.2.
+        // Mynoghra (/novels/152): 1 and 2.1 read four days ago, 1 opened
+        // again today and left at once (progress 0). The next unread is 2.2.
         $this->series([1, 2.1, 2.2], Novel::MEDIUM_MANGA);
-        $this->state('c1', ['read_at' => now()->subHours(2), 'progress' => 20, 'progress_at' => now()->subMinutes(5)]);
-        $this->state('c2.1', ['read_at' => now()->subHour(), 'progress' => 100, 'progress_at' => now()->subHour()]);
+        $this->state('c1', ['read_at' => now()->subDays(4), 'progress' => 0, 'progress_at' => now()->subMinutes(5)]);
+        $this->state('c2.1', ['read_at' => now()->subDays(4)->addSecond(), 'progress' => 100, 'progress_at' => now()->subDays(4)->addSecond()]);
 
         $this->assertContinue(ResumePoint::NEXT, 'c2.2');
         $html = $this->get(route('novels.show', $this->novel->id))->assertOk()->getContent();
-        $this->assertStringNotContainsString('Continue at chapter 1<', $html);
-        $this->assertSame(1, substr_count($html, '<span class="ch-current">Up next</span>'));
+        $this->assertStringContainsString('Continue at chapter 2', $html);
+        $this->assertSame(1, substr_count($html, '<span class="ch-current">'));
         $this->assertStringContainsString('<span class="ch-current">Up next</span>', $this->row($html, 'c2.2'));
-        $this->assertStringNotContainsString('Up next', $this->row($html, 'c1'));
+        $this->assertStringNotContainsString('ch-current', $this->row($html, 'c1'));
     }
 
-    public function test_a_read_chapter_with_a_stale_position_is_not_resumed(): void
+    public function test_a_chapter_being_re_read_is_in_progress_not_up_next(): void
     {
         $this->series([1, 2, 3]);
-        $this->state('c1', ['read_at' => now()->subHours(3), 'progress' => 100, 'progress_at' => now()->subHours(3)]);
-        // Marked read on open in the web reader, then left at 40 %.
-        $this->state('c2', ['read_at' => now()->subHour(), 'progress' => 40, 'progress_at' => now()->subMinutes(30)]);
+        $this->state('c1', ['read_at' => now()->subDays(2), 'progress' => 100, 'progress_at' => now()->subDays(2)]);
+        $this->state('c2', ['read_at' => now()->subDays(2), 'progress' => 100, 'progress_at' => now()->subDays(2)]);
+        // Chapter 1 opened again and scrolled to 30 %: a re-read.
+        $this->state('c1', ['read_at' => now()->subDays(2), 'progress' => 30, 'progress_at' => now()->subMinutes(5)]);
 
-        $this->assertContinue(ResumePoint::NEXT, 'c3');
+        $this->assertContinue(ResumePoint::RESUME, 'c1');
+        $html = $this->get(route('novels.show', $this->novel->id))->assertOk()->getContent();
+        $this->assertStringContainsString('Continue at chapter 1', $html);
+        $this->assertStringContainsString('<span class="ch-current">In progress</span>', $this->row($html, 'c1'));
+        $this->assertStringNotContainsString('Up next', $html);
+        $this->assertStringContainsString('data-continue-label="In progress"', $html);
     }
 
-    public function test_a_chapter_in_progress_and_not_read_is_resumed(): void
+    public function test_a_chapter_in_progress_and_not_read_is_in_progress(): void
     {
         $this->series([1, 2, 3], Novel::MEDIUM_MANGA);
         $this->state('c1', ['read_at' => now()->subHours(3), 'progress' => 100, 'progress_at' => now()->subHours(3)]);
         $this->state('c2', ['read_at' => null, 'progress' => 50, 'progress_at' => now()->subMinutes(10)]);
 
         $this->assertContinue(ResumePoint::RESUME, 'c2');
-    }
-
-    public function test_gaps_continue_after_the_furthest_read(): void
-    {
-        $this->series([1, 2, 3, 4]);
-        $this->state('c1', ['read_at' => now()->subHour(), 'progress' => 100]);
-        $this->state('c3', ['read_at' => now()->subHours(2), 'progress' => 100]);
-
-        $this->assertContinue(ResumePoint::NEXT, 'c4');
-    }
-
-    public function test_only_earlier_chapters_unread_continues_at_the_first_of_them(): void
-    {
-        $this->series([1, 2, 3]);
-        $this->state('c1', ['read_at' => now()->subHour(), 'progress' => 100]);
-        $this->state('c3', ['read_at' => now()->subHour(), 'progress' => 100]);
-
-        $this->assertContinue(ResumePoint::NEXT, 'c2');
+        $this->get(route('novels.show', $this->novel->id))->assertSee('<span class="ch-current">In progress</span>', false);
     }
 
     public function test_everything_read_is_all_caught_up(): void
@@ -85,15 +75,16 @@ class SeriesContinueTest extends TestCase
         $this->get(route('novels.show', $this->novel->id))->assertOk()
             ->assertViewHas('continue_chapter_id', null)
             ->assertSee('All caught up')
-            ->assertDontSee('Up next');
+            ->assertDontSee('<span class="ch-current">', false);
     }
 
-    public function test_nothing_read_starts_at_the_first_chapter(): void
+    public function test_nothing_read_starts_at_the_first_chapter_up_next(): void
     {
         $this->series([1, 2.1, 2.2]);
 
         $this->assertContinue(ResumePoint::START, 'c1');
-        $this->get(route('novels.show', $this->novel->id))->assertSee('Start reading');
+        $html = $this->get(route('novels.show', $this->novel->id))->assertSee('Start reading')->getContent();
+        $this->assertStringContainsString('<span class="ch-current">Up next</span>', $this->row($html, 'c1'));
     }
 
     public function test_reading_order_is_the_lists_not_creation_order(): void
@@ -104,16 +95,6 @@ class SeriesContinueTest extends TestCase
         $this->state('c2.1', ['read_at' => now()->subHour(), 'progress' => 100]);
 
         $this->assertContinue(ResumePoint::NEXT, 'c2.2');
-    }
-
-    public function test_not_downloaded_and_blacklisted_chapters_are_skipped(): void
-    {
-        $this->series([1, 2, 3, 4]);
-        $this->ch['c2']->forceFill(['status' => 0])->saveQuietly();
-        $this->ch['c3']->forceFill(['blacklist' => 1])->saveQuietly();
-        $this->state('c1', ['read_at' => now()->subHour(), 'progress' => 100]);
-
-        $this->assertContinue(ResumePoint::NEXT, 'c4');
     }
 
     public function test_a_position_write_moves_the_page_at_once(): void
@@ -227,7 +208,7 @@ class SeriesContinueTest extends TestCase
 
     private function point(): ?array
     {
-        return app(SeriesContinue::class)->forNovel($this->novel->id, ['id'], $this->owner()->id);
+        return app(ResumePoint::class)->forNovel($this->novel->id, ['id'], $this->owner()->id);
     }
 
     private function assertContinue(string $kind, string $key): void

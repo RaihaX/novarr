@@ -9,10 +9,9 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Where "Continue" / "Start" opens a series for a reader — the one rule every
- * surface uses (the web Home, /continue, the summary email,
+ * surface uses (the web Home, the novel page, /continue, the summary email,
  * and through the API's resume_chapter_id the Android and iOS apps and the
- * KOReader plugin), so every device picks the same chapter. The series
- * page's Continue follows its chapter list instead (SeriesContinue).
+ * KOReader plugin), so every device picks the same chapter.
  *
  * Over the series' downloaded, non-blacklisted, not soft-deleted chapters in
  * reading order (NovelChapter::scopeOrdered()):
@@ -25,11 +24,20 @@ use Illuminate\Support\Facades\DB;
  *     "Mark to here", "Mark all read", a bulk read — or by a look-up (a
  *     chapter opened from Highlights or search) is not activity
  *     (chapter_reads.manual) until the reader reads in that chapter; nor is a
- *     row left by "mark unread" or a chapter opened at 0 %.
+ *     row left by "mark unread" or a chapter opened at 0 %. A read chapter
+ *     looked at again — a position below 1 % recorded more than
+ *     LOOKED_AGAIN_AFTER_SECONDS after its read_at — counts at its read_at,
+ *     not at that look (see rule 2).
  *  2. An unfinished anchor is resumed (RESUME): unread with progress 1–99
  *     (the apps, the Kindle and the manga reader mark read only at the end),
  *     or read with progress below 90 (the web reader marks read on open, then
- *     the position follows the scroll). Read with no position is finished.
+ *     the position follows the scroll). Read with no position is finished,
+ *     and so is a read chapter looked at again: a position below 1 % stored
+ *     well after it was read is a reopen-and-leave, not a re-read (rows
+ *     written before ReadState stopped storing such looks; a position of 1 %
+ *     or more is a re-read and is resumed). Within LOOKED_AGAIN_AFTER_SECONDS
+ *     of the read mark it is the same visit — the web reader marks read on
+ *     open and then saves 0 % — so that chapter is still resumed.
  *  3. Otherwise the first unread chapter after the anchor (NEXT).
  *  4. No activity at all: the first unread chapter (START), so chapters
  *     marked read by hand are skipped.
@@ -46,6 +54,15 @@ class ResumePoint
 
     /** Read chapters below this position are still being read (the web marks read on open). */
     public const READ_UNFINISHED_BELOW = 90;
+
+    /**
+     * A position below 1 % on a read chapter, stored more than this long
+     * after its read mark, is a look at a finished chapter (rules 1 and 2;
+     * ReadState::recordProgress() no longer stores one). Shorter, it is the
+     * visit that marked it read: the web reader marks read on open, then
+     * saves the position, a few seconds apart.
+     */
+    public const LOOKED_AGAIN_AFTER_SECONDS = 600;
 
     /** Chapter columns the anchor query always selects: reading order (relativeTo()) and the key. */
     private const ANCHOR_COLUMNS = ['id', 'novel_id', 'book', 'sort_key', 'chapter'];
@@ -69,6 +86,7 @@ class ResumePoint
         return 'CASE' . ($withManual ? '' : " WHEN {$cr}.manual = 1 THEN NULL")
             . " WHEN {$cr}.read_at IS NULL AND ({$cr}.progress IS NULL OR {$cr}.progress < 1) THEN NULL"
             . " WHEN {$cr}.progress_at IS NULL OR ({$cr}.read_at IS NOT NULL AND {$cr}.read_at > {$cr}.progress_at) THEN {$cr}.read_at"
+            . ' WHEN ' . self::lookedAgainSql($cr) . " THEN {$cr}.read_at"
             . " ELSE {$cr}.progress_at END";
     }
 
@@ -76,7 +94,32 @@ class ResumePoint
     public static function unfinishedSql(string $cr = 'cr'): string
     {
         return "(({$cr}.read_at IS NULL AND {$cr}.progress >= 1 AND {$cr}.progress <= 99)"
-            . " OR ({$cr}.read_at IS NOT NULL AND {$cr}.progress < " . self::READ_UNFINISHED_BELOW . '))';
+            . " OR ({$cr}.read_at IS NOT NULL AND {$cr}.progress < " . self::READ_UNFINISHED_BELOW
+            . ' AND NOT (' . self::lookedAgainSql($cr) . ')))';
+    }
+
+    /**
+     * SQL: is the row aliased $cr a read chapter looked at again (a position
+     * below 1 % stored more than LOOKED_AGAIN_AFTER_SECONDS after read_at)?
+     * Date arithmetic per driver: SQLite stores the times as text.
+     */
+    public static function lookedAgainSql(string $cr = 'cr'): string
+    {
+        $seconds = (int) self::LOOKED_AGAIN_AFTER_SECONDS;
+        $limit = DB::connection()->getDriverName() === 'sqlite'
+            ? "datetime({$cr}.read_at, '+{$seconds} seconds')"
+            : "({$cr}.read_at + INTERVAL {$seconds} SECOND)";
+
+        return "({$cr}.read_at IS NOT NULL AND {$cr}.progress IS NOT NULL AND {$cr}.progress < 1"
+            . " AND {$cr}.progress_at IS NOT NULL AND {$cr}.progress_at > {$limit})";
+    }
+
+    /** lookedAgainSql() for one row (its PHP twin). */
+    public static function isLookedAgain(?ChapterRead $state): bool
+    {
+        return $state !== null && $state->read_at !== null && $state->progress !== null
+            && (int) $state->progress < 1 && $state->progress_at !== null
+            && $state->progress_at->gt($state->read_at->copy()->addSeconds(self::LOOKED_AGAIN_AFTER_SECONDS));
     }
 
     /** Rule 2 for one row (the PHP twin of unfinishedSql()). */
@@ -89,7 +132,7 @@ class ResumePoint
 
         return $state->read_at === null
             ? $progress >= 1 && $progress <= 99
-            : $progress < self::READ_UNFINISHED_BELOW;
+            : $progress < self::READ_UNFINISHED_BELOW && !self::isLookedAgain($state);
     }
 
     /**
@@ -177,7 +220,7 @@ class ResumePoint
 
     /**
      * The resume point of each of $novelIds (a handful: Home's Continue
-     * shelf, the summary email), keyed by novel id, as
+     * shelf, the novel page, the summary email), keyed by novel id, as
      * ['chapter' => NovelChapter|null, 'kind' => RESUME|NEXT|START|CAUGHT_UP].
      * A RESUME chapter carries the reader's state (NovelChapter::readState()),
      * so its position can be shown. CAUGHT_UP has no chapter unless

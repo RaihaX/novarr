@@ -729,6 +729,7 @@
          data-chapter-url="{{ $chapterUrl }}"
          data-bulk-url="{{ route('chapters.bulk_read') }}"
          data-continue-id="{{ $continue_chapter_id }}"
+         data-continue-label="{{ !empty($continue_resumed) ? 'In progress' : 'Up next' }}"
          data-book-col="{{ $showBookCol ? 1 : 0 }}"
          data-num-col="{{ $showNumCol ? 1 : 0 }}"
          data-reasons="{{ $isAdmin ? 1 : 0 }}">
@@ -845,7 +846,7 @@
                         </td>
                         <td class="ch-status">
                             @if($isCurrent)
-                                <span class="ch-current">Up next</span>
+                                <span class="ch-current">{{ !empty($continue_resumed) ? 'In progress' : 'Up next' }}</span>
                             @endif
                             @if($state !== 'downloaded' && !$isAdmin)
                                 <x-status state="queued">Not downloaded yet</x-status>

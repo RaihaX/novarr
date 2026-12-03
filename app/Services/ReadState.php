@@ -281,11 +281,25 @@ class ReadState
      * or never sent its read flag (Android before 1.17 moving on with Next
      * chapter) still ends up read. Look-ups never store a position, so they
      * pass $progress = null and are unaffected.
+     *
+     * A position below 1 % on a chapter read more than
+     * ResumePoint::LOOKED_AGAIN_AFTER_SECONDS before $at is a look at a
+     * finished chapter: it is not stored (nor its time), as if none were sent.
      */
     public function recordProgress(NovelChapter $chapter, ?int $progress, bool $markRead, CarbonInterface $at, ?int $userId = null, bool $lookup = false, ?ReadingClient $client = null): bool
     {
         $userId = $this->userId($userId);
         $current = $this->get($chapter, $userId);
+
+        // A chapter read a while ago, opened again and left at once (below
+        // 1 %): a look, not reading. Keeping its position and time would make
+        // it the chapter read last and resume it (ResumePoint). Within
+        // LOOKED_AGAIN_AFTER_SECONDS of the read mark it is the visit that
+        // marked it (the web reader marks read on open, then saves 0 %).
+        if ($progress !== null && $progress < 1 && $current?->read_at !== null
+            && $at->gt($current->read_at->copy()->addSeconds(ResumePoint::LOOKED_AGAIN_AFTER_SECONDS))) {
+            $progress = null;
+        }
 
         $values = [];
         $stale = false;

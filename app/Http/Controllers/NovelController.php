@@ -10,7 +10,6 @@ use App\Console\Commands\GenerateePub;
 use App\Services\DuplicateSeries;
 use App\Services\ReadState;
 use App\Services\ResumePoint;
-use App\Services\SeriesContinue;
 
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -1173,6 +1172,8 @@ class NovelController extends Controller
             // "Continue" rather than "Start reading": the reader has read or
             // started something here (ResumePoint found an anchor).
             'continue_started' => ($stats['continue_kind'] ?? null) !== null && $stats['continue_kind'] !== ResumePoint::START,
+            // Resuming a chapter part-read: its row says "In progress", not "Up next".
+            'continue_resumed' => ($stats['continue_kind'] ?? null) === ResumePoint::RESUME,
             // The list page holding the continue chapter, for "Jump to chapter N".
             'continue_page' => intdiv((int) ($stats['continue_index'] ?? 0), self::CHAPTERS_PER_PAGE) + 1,
             'failed_count' => $stats['failed_count'] ?? 0,
@@ -1513,12 +1514,14 @@ class NovelController extends Controller
             $read_count = $this->readState->readCounts([$id], $userId)[$id]['read_downloaded'] ?? 0;
             $latestChapter = (int) ($aggregates->latest_chapter ?? 0);
 
-            // "Continue" / "Start reading" target and "Up next": the list's
-            // own rule (App\Services\SeriesContinue) — a chapter in progress
-            // and not read, else the first unread after the furthest read,
-            // else the first unread; none when caught up. A chapter the list
-            // shows as read is never it.
-            $point = app(SeriesContinue::class)->forNovel($id, ['id', 'chapter', 'book', 'sort_key', 'number', 'part', 'page_count', 'label'], $userId);
+            // "Continue" / "Start reading" target: the resume point every
+            // device shares (App\Services\ResumePoint) — the unfinished
+            // chapter read last, else the first unread chapter after it, the
+            // first chapter when nothing is read; none when caught up. Two
+            // statements: the reader's rows of this novel on chapter_reads
+            // (user_id, novel_id), then a walk of idx_reading_order (skipped
+            // when the chapter read last is unfinished).
+            $point = app(ResumePoint::class)->forNovel($id, ['id', 'chapter', 'book', 'sort_key', 'number', 'part', 'page_count', 'label'], $userId);
             $continue = $point['chapter'] ?? null;
             $resumed = ($point['kind'] ?? null) === ResumePoint::RESUME;
             $continueChapterId = $continue?->id;

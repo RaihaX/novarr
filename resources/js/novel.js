@@ -67,6 +67,8 @@ class ChapterList {
 
         this.novelId = parseInt(root.dataset.novelId, 10);
         this.continueId = parseInt(root.dataset.continueId || '0', 10);
+        // "Up next", or "In progress" when Continue resumes a part-read chapter.
+        this.currentLabel = root.dataset.continueLabel || 'Up next';
         this.bookCol = root.dataset.bookCol === '1';
         // Books: no number column; a row is named by its title (chapterName()).
         this.numCol = root.dataset.numCol !== '0';
@@ -276,7 +278,7 @@ class ChapterList {
         const reason = c.state === 'failed' && this.showReasons && !unavailable
             ? `<span class="ch-reason">${esc(c.reason)}${c.attempts > 1 ? ` · ${c.attempts} attempts` : ''}</span>`
             : '';
-        let status = current ? '<span class="ch-current">Up next</span>' : '';
+        let status = current ? `<span class="ch-current">${esc(this.currentLabel)}</span>` : '';
         if (unavailable) status += (this.badges.unavailable || '').replace('__DATE__', esc(c.unavailable));
         else if (c.review) status += this.badges.review || '';
         else if (c.state === 'failed') status += this.badges.failed || '';
@@ -321,6 +323,8 @@ class ChapterList {
 
         this.root.dataset.continueId = fresh.dataset.continueId || '';
         this.continueId = parseInt(fresh.dataset.continueId || '0', 10);
+        this.root.dataset.continueLabel = fresh.dataset.continueLabel || 'Up next';
+        this.currentLabel = this.root.dataset.continueLabel;
 
         ['nvContinue', 'nvReading', 'nvJump'].forEach((id) => {
             const now = document.getElementById(id);
@@ -338,14 +342,16 @@ class ChapterList {
         this.refreshBulk();
     }
 
-    // Move the "Up next" marker in rendered rows to the continue chapter.
+    // Move the "Up next" / "In progress" marker in rendered rows to the
+    // continue chapter.
     markCurrent(body) {
         body?.querySelectorAll('tr.chapter-row').forEach((tr) => {
             const on = parseInt(tr.dataset.id, 10) === this.continueId;
             tr.classList.toggle('is-current', on);
             const cell = tr.querySelector('td.ch-status');
             const mark = cell?.querySelector('.ch-current');
-            if (on && cell && !mark) cell.insertAdjacentHTML('afterbegin', '<span class="ch-current">Up next</span>');
+            if (on && mark) mark.textContent = this.currentLabel;
+            else if (on && cell) cell.insertAdjacentHTML('afterbegin', `<span class="ch-current">${esc(this.currentLabel)}</span>`);
             else if (!on && mark) mark.remove();
         });
     }
