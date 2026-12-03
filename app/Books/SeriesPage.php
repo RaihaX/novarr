@@ -24,7 +24,14 @@ use Illuminate\Support\Facades\Log;
  * audiobook alone) is a catalogue entry when:
  *   1. its title and author are the entry's (BookLookup's rules, also by a
  *      book's other names and an audiobook's files' title); the best match
- *      when several entries would do;
+ *      when several entries would do (BookLookup compares titles without
+ *      their subtitle and numbers, so every "Star Force: …" is the same
+ *      title to it): the most similar title, +1 for the very same words
+ *      (titleWords(): case and punctuation aside), up to +0.2 for how alike
+ *      the whole titles are, +0.5 when both hold numbers and the same ones
+ *      in the same order (titleNumbers(): "Mak'to'ran (3)" is "Mak'to'ran
+ *      3", not "Mak'to'ran 4"), +0.25 when the work's number in the series
+ *      is the entry's position; ties: the first entry;
  *   2. else, for an entry no work matched by title, its number in the
  *      series is the entry's position and its authors do not contradict
  *      the entry's (AuthorNames::compatible()).
@@ -66,7 +73,8 @@ final class SeriesPage
             return null;
         }
         $info = BookSeriesInfo::where('key', $key)->first();
-        if ($info !== null && is_array($info->entries) && $info->entries !== []) {
+        // The owner's list (SeriesList) brings no work in: the nightly job adopts by Hardcover's only.
+        if ($info !== null && is_array($info->entries) && $info->entries !== [] && !$info->hasOwnersList()) {
             $works = static::withListedWorks($works, (string) $info->name, $info->entries);
         }
         $units = SeriesWorks::units($works['books'], $works['audiobooks']);
@@ -284,11 +292,21 @@ final class SeriesPage
             foreach ($catalogue as $i => $c) {
                 $title = trim((string) $c['title']);
                 $authors = array_values(array_map('strval', (array) ($c['authors'] ?? [])));
+                $theirNumbers = static::titleNumbers($title);
+                $theirWords = static::titleWords($title);
+                $position = BookSeries::index($c['position'] ?? null);
+                $atPosition = $position !== null && $unit['series_index'] !== null && abs($unit['series_index'] - $position) <= 0.001;
                 foreach ($unit['titles'] as $ours) {
                     if (!BookLookup::sameTitleAndAuthor($ours, $unit['authors'], $title, $authors)) {
                         continue;
                     }
-                    $score = BookLookup::similarity($ours, $title) + (mb_strtolower(trim($ours)) === mb_strtolower($title) ? 1 : 0);
+                    $ourNumbers = static::titleNumbers($ours);
+                    $ourWords = static::titleWords($ours);
+                    similar_text($ourWords, $theirWords, $alike);
+                    $score = BookLookup::similarity($ours, $title) + ($ourWords === $theirWords ? 1 : 0)
+                        + 0.2 * $alike / 100
+                        + ($ourNumbers !== [] && $ourNumbers === $theirNumbers ? 0.5 : 0)
+                        + ($atPosition ? 0.25 : 0);
                     if ($score > $bestScore) {
                         [$best, $bestScore] = [$i, $score];
                     }
@@ -328,6 +346,30 @@ final class SeriesPage
         }
 
         return [$assigned, array_values($left)];
+    }
+
+    /**
+     * The numbers in a title, every run of digits as an integer, in order:
+     * "Box Set (1-4)" is [1, 4], "Mak'to'ran 3 (SF29)" [3, 29]. Pure.
+     *
+     * @return list<int>
+     */
+    public static function titleNumbers(string $title): array
+    {
+        preg_match_all('/\d+/', $title, $m);
+
+        return array_map('intval', $m[0]);
+    }
+
+    /**
+     * A whole title as its words: lower case, anything that is not a letter
+     * or a digit a space ("Star Force: Mak'to'ran (3)" and "Star Force:
+     * Mak'to'ran 3" are both "star force mak to ran 3"). Nothing is cut
+     * away, unlike BookLookup's cleaned title. Pure.
+     */
+    public static function titleWords(string $title): string
+    {
+        return trim(preg_replace('/[^\p{L}\p{N}]+/u', ' ', mb_strtolower($title)) ?? '');
     }
 
     /**

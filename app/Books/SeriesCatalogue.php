@@ -69,7 +69,7 @@ class SeriesCatalogue
         $names = static::libraryNames();
         $counts = ['series' => count($names), 'created' => 0, 'renamed' => 0, 'deleted' => 0];
 
-        $rows = BookSeriesInfo::query()->get(['id', 'key', 'name', 'source', 'description_edited_at'])->keyBy('key');
+        $rows = BookSeriesInfo::query()->get(['id', 'key', 'name', 'source', 'description_edited_at', 'entries_edited_at'])->keyBy('key');
         $now = now();
         $insert = [];
         foreach ($names as $key => $name) {
@@ -240,7 +240,9 @@ class SeriesCatalogue
     /**
      * Store a Hardcover series on a row (its reading order reduced with the
      * library's works: those of the series and those its entries name), then
-     * adopt the works its entries name.
+     * adopt the works its entries name. A row with the owner's book list
+     * (BookSeriesInfo::hasOwnersList()) keeps its entries and books_count;
+     * the works still join by Hardcover's list, as without one.
      */
     private function store(BookSeriesInfo $info, array $series, array $units): void
     {
@@ -257,9 +259,16 @@ class SeriesCatalogue
 
         $values = ['checked_at' => now()];
         $manual = $info->source === BookSeriesInfo::SOURCE_MANUAL;
-        foreach (static::seriesValues($series, $library) as $field => $value) {
-            // The owner's own series keeps what the owner gave it; an edited description is kept.
+        $fromHardcover = static::seriesValues($series, $library);
+        // The works join by Hardcover's list, never by the owner's (SeriesList: it moves no work).
+        $adoptFrom = $info->hasOwnersList() ? $fromHardcover['entries'] : null;
+        foreach ($fromHardcover as $field => $value) {
+            // The owner's own series keeps what the owner gave it; an edited description is kept,
+            // and so are the owner's book list and the book count that came with it.
             if ($field === 'description' && $info->description_edited_at !== null) {
+                continue;
+            }
+            if (in_array($field, ['entries', 'books_count'], true) && $info->hasOwnersList()) {
                 continue;
             }
             if ($manual && $info->{$field} !== null && $info->{$field} !== '') {
@@ -270,7 +279,7 @@ class SeriesCatalogue
         $values['source'] = $manual ? BookSeriesInfo::SOURCE_MANUAL : BookSeriesInfo::SOURCE_HARDCOVER;
         $info->forceFill($values)->save();
 
-        static::adopt((string) $info->name, is_array($info->entries) ? $info->entries : [], $candidates);
+        static::adopt((string) $info->name, $adoptFrom ?? (is_array($info->entries) ? $info->entries : []), $candidates);
     }
 
     /**

@@ -16,6 +16,9 @@ use Illuminate\Database\Eloquent\Model;
  *
  * entries: [{position: ?float, title, authors: [..], year: ?int,
  *            cover_url: ?string, hardcover_book_id: int, hardcover_slug: string}]
+ * The owner's list (entries_edited_at set, App\Books\SeriesList) has the
+ * same shape without the two Hardcover ids (year and cover_url null); a
+ * refresh keeps it and the books_count that came with it.
  */
 class BookSeriesInfo extends Model
 {
@@ -28,6 +31,7 @@ class BookSeriesInfo extends Model
     protected $fillable = [
         'key', 'name', 'author', 'description', 'books_count', 'completed', 'entries', 'source',
         'hardcover_id', 'hardcover_slug', 'checked_at', 'description_edited_at',
+        'entries_edited_at',
     ];
 
     protected $casts = [
@@ -37,6 +41,7 @@ class BookSeriesInfo extends Model
         'hardcover_id' => 'integer',
         'checked_at' => 'datetime',
         'description_edited_at' => 'datetime',
+        'entries_edited_at' => 'datetime',
     ];
 
     /**
@@ -70,6 +75,12 @@ class BookSeriesInfo extends Model
     /** The owner edited it (a refresh never removes it, sync never deletes it). */
     public function isKept(): bool
     {
-        return $this->source === self::SOURCE_MANUAL || $this->description_edited_at !== null;
+        return $this->source === self::SOURCE_MANUAL || $this->description_edited_at !== null || $this->entries_edited_at !== null;
+    }
+
+    /** The book list is the owner's (SeriesList), kept by refreshes. */
+    public function hasOwnersList(): bool
+    {
+        return $this->entries_edited_at !== null;
     }
 }

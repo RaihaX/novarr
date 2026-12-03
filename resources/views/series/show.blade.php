@@ -26,6 +26,9 @@
     $longDescription = mb_strlen($description) > 420 || substr_count($description, "\n") > 3;
     $blank = ['read' => 0, 'new' => 0, 'total' => 0, 'percent' => 0, 'finished' => false];
     $seriesAuthor = (string) ($series['author'] ?? '');
+    // The book list is the owner's (App\Books\SeriesList), kept by refreshes.
+    $ownersList = $series['info']?->entries_edited_at !== null;
+    $fromHardcover = $series['source'] === \App\BookSeriesInfo::SOURCE_HARDCOVER && $series['url'];
     $gaps = $series['gaps'];
     // Not in the library: the catalogue's missing entries and every number of a gap.
     $missing = count(array_filter($entries, fn(array $e) => !$e['in_library'])) + array_sum(array_column($gaps, 'count'));
@@ -66,7 +69,7 @@
         </div>
     </header>
 
-    @if($description !== '' || $isOwner)
+    @if($description !== '' || $isOwner || $ownersList)
         <section class="series-about" aria-label="About the series">
             @if($description !== '')
                 <div class="series-description" id="seriesDescription" @if($longDescription) data-series-clamp @endif>
@@ -76,9 +79,11 @@
                     @endif
                 </div>
             @endif
-            @if($series['source'] === \App\BookSeriesInfo::SOURCE_HARDCOVER && $series['url'])
+            @if($fromHardcover)
                 @php $ownersWords = $series['info']?->description_edited_at !== null; @endphp
-                <p class="series-source" id="seriesSource">From <a href="{{ $series['url'] }}" rel="noopener" target="_blank">Hardcover</a>{{ $ownersWords ? ' · description by the owner' : '' }}</p>
+                <p class="series-source" id="seriesSource">From <a href="{{ $series['url'] }}" rel="noopener" target="_blank">Hardcover</a>{{ $ownersWords ? ' · description by the owner' : '' }}{{ $ownersList ? ' · book list by the owner' : '' }}</p>
+            @elseif($ownersList)
+                <p class="series-source" id="seriesListSource">Book list by the owner</p>
             @endif
             @if($isOwner)
                 <details class="series-edit" id="seriesEditDescription">
@@ -196,12 +201,27 @@
         </ol>
         @if($gaps !== [])
             <p class="series-source" id="seriesGapsNote">
-                @if($hardcover && !empty($series['info']?->entries))
+                @if($ownersList && !empty($series['info']?->entries))
+                    A gap is a number no book has, in the library or in the book list, so its title is not known.
+                @elseif($hardcover && !empty($series['info']?->entries))
                     A gap is a number no book has, in the library or in Hardcover's list, so its title is not known.
                 @else
                     Gaps are worked out from the book numbers: no catalogue lists this series' books.
                 @endif
             </p>
+        @endif
+        @if($isOwner)
+            <details class="series-edit" id="seriesEditEntries">
+                <summary class="btn btn-ghost btn-sm">Edit the book list</summary>
+                <form method="POST" action="{{ route('series.entries') }}" class="series-edit-form">
+                    @csrf
+                    <input type="hidden" name="name" value="{{ $series['name'] }}">
+                    <label for="seriesEntriesInput" class="form-label">Book list</label>
+                    <textarea id="seriesEntriesInput" name="entries" rows="12" class="form-control" maxlength="60000">{{ \App\Books\SeriesList::format(is_array($series['info']?->entries) ? $series['info']->entries : []) }}</textarea>
+                    <p class="series-edit-hint">One book per line, with its number: "27. Title" or "Title (SF27)". Kept when the series is refreshed; leave it empty to take Hardcover's list again.</p>
+                    <button type="submit" class="btn btn-primary btn-sm">Save book list</button>
+                </form>
+            </details>
         @endif
         @if($series['info']?->checked_at === null && $isOwner && $hardcover)
             <p class="series-source" id="seriesNotChecked">Hardcover has not been asked about this series yet: it is being looked up.</p>
