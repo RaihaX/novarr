@@ -1322,8 +1322,10 @@ class NovelController extends Controller
             $object->name = $request->name;
         }
 
+        // The form edits the synopsis as text: left as shown, the stored HTML
+        // stays byte for byte; changed, it is stored as escaped paragraphs.
         if ( $request->has('description') ) {
-            $object->description = $request->description;
+            $object->description = \App\Support\SynopsisText::fromForm($request->description, $object->description);
         }
 
         if ( $request->has('author') ) {
@@ -1442,7 +1444,7 @@ class NovelController extends Controller
         // Two-way Calibre sync: a book's edited details go to Calibre too.
         \App\Jobs\PushBookToCalibre::for($object->fresh());
 
-        return redirect()->route('novels.show', $id)->with('status', 'Novel updated.');
+        return redirect()->route('novels.show', $id)->with('status', ucfirst(\App\Http\Helpers\LibraryMedium::noun((string) $object->medium)) . ' updated.');
     }
 
     /**
