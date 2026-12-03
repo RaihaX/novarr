@@ -56,6 +56,9 @@ final class ListeningModel {
     }
     /// How many full players are on screen (the mini-player hides meanwhile).
     private(set) var playerScreens = 0
+    /// How many readers (text, manga) are on screen: full-screen reading
+    /// surfaces, so the mini-player hides meanwhile too (playback carries on).
+    private(set) var readerScreens = 0
     /// Audiobooks marked unread or finished on this device (and their records
     /// since), laid over the screens' server data so a mark shows at once.
     private(set) var marks = AudiobookMarkOverlay()
@@ -410,6 +413,16 @@ final class ListeningModel {
 
     func playerAppeared() { playerScreens += 1 }
     func playerDisappeared() { playerScreens = max(playerScreens - 1, 0) }
+    func readerAppeared() { readerScreens += 1 }
+    func readerDisappeared() { readerScreens = max(readerScreens - 1, 0) }
+
+    /// The mini-player shows while an audiobook is loaded, unless a full
+    /// player or a reader is on screen. Counters, not flags, so nested
+    /// readers (the text reader handing over to the manga reader) and the
+    /// overlap of one screen leaving as the next arrives never bring it back.
+    nonisolated static func showsMiniPlayer(loaded: Bool, playerScreens: Int, readerScreens: Int) -> Bool {
+        loaded && playerScreens == 0 && readerScreens == 0
+    }
 
     // MARK: Downloads
 

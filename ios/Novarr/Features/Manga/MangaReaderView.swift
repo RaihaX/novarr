@@ -32,6 +32,7 @@ struct MangaReaderView: View {
             }
         }
         .environment(\.colorScheme, .dark)
+        .hidesMiniPlayer()
         // Pages read on black: the window (bars, status bar) goes dark with them.
         .onAppear { AppAppearance.applyToWindows(.dark) }
         .onDisappear {

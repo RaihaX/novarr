@@ -214,3 +214,25 @@ actor Gate {
         waiting = nil
     }
 }
+
+extension ListeningSyncTests {
+    @Test func miniPlayerStaysOutOfPlayersAndReaders() {
+        #expect(ListeningModel.showsMiniPlayer(loaded: true, playerScreens: 0, readerScreens: 0))
+        #expect(!ListeningModel.showsMiniPlayer(loaded: false, playerScreens: 0, readerScreens: 0))
+        #expect(!ListeningModel.showsMiniPlayer(loaded: true, playerScreens: 1, readerScreens: 0))
+        // A reader (paused or playing): hidden; the text reader handing over to the manga one counts twice.
+        #expect(!ListeningModel.showsMiniPlayer(loaded: true, playerScreens: 0, readerScreens: 1))
+        #expect(!ListeningModel.showsMiniPlayer(loaded: true, playerScreens: 0, readerScreens: 2))
+    }
+
+    @MainActor @Test func readerCounterNeverGoesBelowZero() {
+        let model = ListeningModel()
+        model.readerAppeared()
+        model.readerAppeared()
+        model.readerDisappeared()
+        #expect(model.readerScreens == 1)
+        model.readerDisappeared()
+        model.readerDisappeared()
+        #expect(model.readerScreens == 0)
+    }
+}
