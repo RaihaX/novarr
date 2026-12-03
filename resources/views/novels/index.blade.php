@@ -448,7 +448,7 @@
                         <div class="novel-row-counts">Downloaded {{ number_format($downloaded) }} of {{ number_format($total) }} on source · {{ $pct }}%</div>
                         <div class="novel-row-progress" aria-hidden="true"><span class="{{ $barClass }}" style="width: {{ $pct }}%"></span></div>
                     </div>
-                    <x-status :state="\App\Enums\NovelState::forNovel($novel)" />
+                    <x-status :state="\App\Enums\NovelState::forNovel($novel)" publication />
                 </a>
             </div>
         @empty
@@ -566,7 +566,7 @@
                             </td>
                         @endif
                         <td class="col-status">
-                            <x-status :state="\App\Enums\NovelState::forNovel($novel)" />
+                            <x-status :state="\App\Enums\NovelState::forNovel($novel)" publication />
                         </td>
                         <td class="col-read" title="{{ number_format($r['read']) }} of {{ number_format($r['total']) }} chapters read">
                             <div class="progress-inline">
@@ -777,11 +777,11 @@
     });
 
     // Same classes the x-status component renders (App\Enums\NovelState::badgeClass()):
-    // completed/active are the success triad, paused is the muted one.
+    // completed and paused are muted, active the success triad; the title as NovelState::publicationTitle().
     function badgeFor(completed, paused) {
-        if (completed) return ['badge badge-completed', 'Completed'];
-        if (paused) return ['badge badge-paused', 'Paused'];
-        return ['badge badge-active', 'Active'];
+        if (completed) return ['badge badge-completed', 'Completed', 'Publication status: complete'];
+        if (paused) return ['badge badge-paused', 'Paused', ''];
+        return ['badge badge-active', 'Active', 'Publication status: ongoing'];
     }
 
     // Update a table row's status badge + complete button in place, so list
@@ -798,9 +798,10 @@
             badge = document.createElement('span');
             cell.appendChild(badge);
         }
-        const [cls, label] = badgeFor(completed, paused);
+        const [cls, label, title] = badgeFor(completed, paused);
         badge.className = cls;
         badge.textContent = label;
+        if (title) badge.title = title; else badge.removeAttribute('title');
     }
 
     async function bulkAction(action) {

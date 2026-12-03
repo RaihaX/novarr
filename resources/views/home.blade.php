@@ -156,7 +156,7 @@
                     <p class="home-hero-meta">
                         @if($novel->author)<span>by {{ $novel->author }}</span><span aria-hidden="true"> · </span>@endif
                         @if($hero['source'])<span class="home-hero-source">{{ $hero['source'] }}</span><span class="home-hero-source" aria-hidden="true"> · </span>@endif
-                        <x-status :state="$hero['state']" as="text" class="home-hero-state" />
+                        <x-status :state="$hero['state']" as="text" class="home-hero-state" publication />
                         <x-origin :novel="$novel" class="ms-1" />
                     </p>
                 </div>

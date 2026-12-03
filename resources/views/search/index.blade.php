@@ -52,7 +52,7 @@
                         </span>
                         <span class="search-novel-side">
                             <span class="result-num">{{ number_format($novel->downloaded_chapters_count ?? 0) }} ch</span>
-                            <x-status :state="\App\Enums\NovelState::forNovel($novel)" />
+                            <x-status :state="\App\Enums\NovelState::forNovel($novel)" publication />
                         </span>
                     </a>
                 @endforeach

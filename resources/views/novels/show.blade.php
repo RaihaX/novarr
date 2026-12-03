@@ -124,14 +124,17 @@
         @endif
         <p class="nv-byline">
             <span class="nv-author">{{ $data->author ?: 'Unknown author' }}</span>
+            {{-- A series' publication status; a book is one whole book: none. --}}
+            @unless($isBook)
             <span class="nv-sep" aria-hidden="true">·</span>
             @if($data->status)
-                <x-status state="completed" as="text" id="novelStatusBadge" data-completed="1" />
+                <x-status state="completed" as="text" id="novelStatusBadge" data-completed="1" publication />
             @elseif($data->paused_at)
                 <x-status state="paused" as="text" id="novelStatusBadge" title="Paused {{ $data->paused_at->format('j M Y') }} — automatic downloads skip this novel" />
             @else
-                <x-status state="active" as="text" id="novelStatusBadge" />
+                <x-status state="active" as="text" id="novelStatusBadge" publication />
             @endif
+            @endunless
             <x-origin :novel="$data" class="nv-origin" />
             @foreach($metaItems as $item)
                 <span class="nv-sep" aria-hidden="true">·</span>

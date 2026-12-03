@@ -48,7 +48,7 @@
                     <span><span class="mono-num">{{ number_format($series['books_count']) }}</span> {{ Str::plural('book', $series['books_count']) }}</span>
                 @endif
                 @if($series['completed'] !== null)
-                    <span>{{ $series['completed'] ? 'Complete' : 'Ongoing' }}</span>
+                    <span title="Publication status: {{ $series['completed'] ? 'complete' : 'ongoing' }}">{{ $series['completed'] ? 'Complete' : 'Ongoing' }}</span>
                 @endif
                 <span><span class="mono-num">{{ number_format($series['in_library']) }}</span> in your library</span>
                 @if($missing > 0)
