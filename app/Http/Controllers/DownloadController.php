@@ -101,6 +101,9 @@ class DownloadController extends Controller
             'inbox_problems' => app(\App\Services\InboxHealth::class)->problems(),
             'budget' => ['used' => SearchBudget::used(), 'cap' => DownloadProfile::searchesPerDay()],
             'importRequests' => self::importRequests(),
+            // Once per page, not per row: null for a kind with too many to list.
+            'importBooks' => self::importNovels(Novel::books(), fn (Novel $n) => $n->name . ($n->author ? ' — ' . $n->author : '')),
+            'importComics' => self::importNovels(Novel::comics(), fn (Novel $n) => $n->name . ($n->start_year ? " ({$n->start_year})" : '')),
             'settings' => [
                 'auto_search' => filter_var(DownloadProfile::setting('auto_search'), FILTER_VALIDATE_BOOLEAN),
                 'auto_grab' => DownloadProfile::autoGrab(),
@@ -132,6 +135,32 @@ class DownloadController extends Controller
 
         return $requests->mapWithKeys(fn (NovelRequest $r) => [
             $r->id => $label($r) . ($counts[$label($r)] > 1 ? " (#{$r->id})" : ''),
+        ])->all();
+    }
+
+    /** Above this many books (or comic series) the manual import takes a number instead of a list. */
+    public static int $importListMax = 300;
+
+    /**
+     * What an audiobook (books) or comic (comic series) download can be
+     * imported as by hand (import()'s novel_id), as [id => label] by name,
+     * two alike carrying their number; null when there are more than
+     * $importListMax (one query, limited to one past it).
+     *
+     * @return array<int, string>|null
+     */
+    public static function importNovels($query, \Closure $label): ?array
+    {
+        $novels = $query->orderBy('name')->orderBy('id')
+            ->limit(self::$importListMax + 1)
+            ->get(['id', 'name', 'author', 'start_year', 'medium']);
+        if ($novels->count() > self::$importListMax) {
+            return null;
+        }
+        $counts = $novels->countBy($label);
+
+        return $novels->mapWithKeys(fn (Novel $n) => [
+            $n->id => $label($n) . ($counts[$label($n)] > 1 ? " (#{$n->id})" : ''),
         ])->all();
     }
 

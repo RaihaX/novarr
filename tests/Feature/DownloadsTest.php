@@ -927,10 +927,31 @@ class DownloadsTest extends TestCase
         $this->assertStringNotContainsString('Old News', $m[1], 'a decided request is no target');
         $this->assertMatchesRegularExpression('#<option value=""\s*>A new book to check and add</option>#', $m[1]);
 
-        // An audiobook and a comic: the book's or series' title, then the number field (same field name).
-        foreach ([[$audio, 'The Well of Ascension', $book->id], [$comic, 'Saga', $series->id]] as [$grab, $title, $id]) {
-            $this->assertMatchesRegularExpression('#action="' . preg_quote(route('downloads.grabs.import', $grab->id), '#') . '" class="dl-import">.*?Import as</span>\s*<span class="dl-import-current">' . $title . '</span>\s*<input type="number"[^>]*name="novel_id" value="' . $id . '"#s', $html);
+        // An audiobook and a comic, in a small library: a select of books / comic series by title (same field name).
+        $twinBook = $this->book('The Well of Ascension');
+        Novel::create(['name' => 'Saga', 'status' => 0, 'group_id' => 1, 'medium' => Novel::MEDIUM_COMIC, 'translator_url' => 'comic://library/saga-2'])->forceFill(['start_year' => 2012])->save();
+        $html = $this->get(route('downloads.index', ['tab' => 'queue']))->assertOk()->getContent();
+        preg_match('#id="importAs' . $audio->id . '" name="novel_id">(.*?)</select>#s', $html, $m);
+        $this->assertMatchesRegularExpression('#<option value="' . $book->id . '"\s+selected>The Well of Ascension — Brandon Sanderson \(\#' . $book->id . '\)</option>#', $m[1], 'two alike carry their number');
+        $this->assertStringContainsString('(#' . $twinBook->id . ')', $m[1]);
+        $this->assertStringNotContainsString('Saga', $m[1], 'books only');
+        preg_match('#id="importAs' . $comic->id . '" name="novel_id">(.*?)</select>#s', $html, $m);
+        $this->assertMatchesRegularExpression('#<option value="' . $series->id . '"\s+selected>Saga</option>#', $m[1]);
+        $this->assertStringContainsString('>Saga (2012)</option>', $m[1], 'a year tells them apart');
+        $this->assertStringNotContainsString('Well of Ascension', $m[1], 'comic series only');
+
+        // More than the list holds: the title, then the labelled number field.
+        $max = \App\Http\Controllers\DownloadController::$importListMax;
+        \App\Http\Controllers\DownloadController::$importListMax = 1;
+        try {
+            $big = $this->get(route('downloads.index', ['tab' => 'queue']))->assertOk()->getContent();
+        } finally {
+            \App\Http\Controllers\DownloadController::$importListMax = $max;
         }
+        foreach ([[$audio, 'The Well of Ascension', $book->id], [$comic, 'Saga', $series->id]] as [$grab, $title, $id]) {
+            $this->assertMatchesRegularExpression('#action="' . preg_quote(route('downloads.grabs.import', $grab->id), '#') . '" class="dl-import">.*?Import as</span>\s*<span class="dl-import-current">' . $title . '</span>\s*<input type="number"[^>]*name="novel_id" value="' . $id . '"#s', $big);
+        }
+        $this->assertStringContainsString('aria-label="Or another book, by its number"', $big);
         $this->assertSame(3, substr_count($html, '<button type="submit" class="btn btn-sm btn-secondary">Import</button>'));
 
         // A finished one not imported (Needs you) gets the same form.
