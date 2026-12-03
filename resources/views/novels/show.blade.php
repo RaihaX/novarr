@@ -389,7 +389,7 @@
         {{-- No searching set up: a reader who has the audiobook can still send it. --}}
         <div class="nv-listen nv-listen-ask" id="askAudiobook">
             <x-icon name="headphones" :size="16" />
-            <span class="nv-listen-meta">No audiobook yet. Have it? Send it to the owner.</span>
+            <span class="nv-listen-meta">No audiobook yet. Have it? @owner Upload it. @else Send it to the owner. @endowner</span>
             <a href="{{ route('audiobooks.upload', ['novel_id' => $data->id]) }}" class="btn btn-secondary btn-sm ms-auto" id="uploadAudiobookBtn">Upload the audiobook</a>
         </div>
     @endif

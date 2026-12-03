@@ -33,7 +33,7 @@
                     <span class="mono-num">{{ number_format($total) }}</span> {{ Str::plural('audiobook', $total) }}.
                 @endif
             @else
-                Audiobooks the owner adds show here, with the book they belong to.
+                @owner Audiobooks you add show here, with the book they belong to. @else Audiobooks the owner adds show here, with the book they belong to. @endowner
             @endif
         </p>
     </div>

@@ -25,13 +25,18 @@
 <div class="requests-page" data-requests-page
      data-source-counts='@json($sourceCounts)'
      data-owner-away="{{ $ownerAway ? '1' : '0' }}"
+     data-viewer-owner="{{ app(\App\Support\CurrentReader::class)->isOwner() ? '1' : '0' }}"
      data-initial-tab="{{ $initialTab }}">
 
 <div class="page-head">
     <div class="page-head-titles">
         <span class="page-head-kicker">Requests</span>
         <h1 class="page-title mb-0">Request a series</h1>
-        <p class="page-head-sub mb-0">Ask for a book (or its audiobook), novel, manga or comic that isn’t in the library yet, or send a book you have as an ePub. The owner decides; you’ll see here when it’s ready to read.</p>
+        @owner
+            <p class="page-head-sub mb-0">Ask for a book (or its audiobook), novel, manga or comic that isn’t in the library yet, or upload a book you have as an ePub. You decide on every request under To review.</p>
+        @else
+            <p class="page-head-sub mb-0">Ask for a book (or its audiobook), novel, manga or comic that isn’t in the library yet, or send a book you have as an ePub. The owner decides; you’ll see here when it’s ready to read.</p>
+        @endowner
     </div>
     <div class="page-head-actions">
         <a href="{{ route('books.upload') }}" class="btn btn-secondary" id="reqUploadBook">Upload a book</a>
@@ -86,7 +91,7 @@
                         <div class="req-row-head">
                             <span class="req-row-title">{{ $up->displayTitle() }}</span>
                             <span class="badge badge-muted req-medium">Audiobook</span>
-                            <span class="badge badge-{{ $up->statusTone() }} req-status-badge">{{ $up->statusLabel() }}</span>
+                            <span class="badge badge-{{ $up->statusTone() }} req-status-badge">{{ $up->statusLabel(app(\App\Support\CurrentReader::class)->isOwner()) }}</span>
                         </div>
                         <p class="req-row-meta">
                             {{ \App\Audiobooks\AudiobookUploads::human((int) $up->total_bytes) }} · {{ count((array) $up->files) }} {{ \Illuminate\Support\Str::plural('file', count((array) $up->files)) }} · uploaded {{ $up->created_at?->diffForHumans() }}

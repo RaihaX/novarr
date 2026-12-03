@@ -178,7 +178,7 @@ class AudiobookUploads
 
         $open = AudiobookUpload::where('user_id', $user->id)->whereIn('status', AudiobookUpload::OPEN_STATUSES)->count();
         if ($open >= $limits['max_pending']) {
-            throw new UploadRefused(422, "You have {$open} audiobook uploads waiting. Wait for the owner to decide on them before sending more.", 'too_many_pending', ['limit' => $limits['max_pending']]);
+            throw new UploadRefused(422, "You have {$open} audiobook uploads waiting. " . ($user->isAdmin() ? 'Review some of them before sending more.' : 'Wait for the owner to decide on them before sending more.'), 'too_many_pending', ['limit' => $limits['max_pending']]);
         }
 
         if ($novelId !== null) {

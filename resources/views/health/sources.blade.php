@@ -38,7 +38,7 @@
     How often each site answered over the last 24 hours and 7 days: chapter downloads, chapter lists and searches.
     A source is <strong>Failing</strong> with at least {{ $thresholds['min_attempts'] }} attempts of one kind in 24 hours and under
     {{ (int) round($thresholds['failing_below'] * 100) }}% of them ok, <strong>Degraded</strong> under {{ (int) round($thresholds['degraded_below'] * 100) }}%.
-    Rate limits alone count as Degraded at worst — that is Novarr's pace, not a broken site. The owner is told when a source starts failing.
+    Rate limits alone count as Degraded at worst — that is Novarr's pace, not a broken site. You are told when a source starts failing.
 </p>
 
 <div class="card mb-4" id="sourceHealth">

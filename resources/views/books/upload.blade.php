@@ -14,7 +14,11 @@
         <div class="page-head-titles">
             <span class="page-head-kicker">Books</span>
             <h1 class="page-title mb-0">Upload a book</h1>
-            <p class="page-head-sub mb-0">Send an ePub you have. The owner checks it is the right book, fixes its details and cover, and adds it to the library. You’ll hear when it’s ready to read.</p>
+            @owner
+                <p class="page-head-sub mb-0">Add an ePub you have. You then check it is the right book, fix its details and cover, and add it to the library.</p>
+            @else
+                <p class="page-head-sub mb-0">Send an ePub you have. The owner checks it is the right book, fixes its details and cover, and adds it to the library. You’ll hear when it’s ready to read.</p>
+            @endowner
         </div>
     </div>
 
@@ -38,17 +42,19 @@
                         <label for="epub" class="form-label">ePub files <span class="field-required">*</span></label>
                         <input type="file" name="epub[]" id="epub" class="form-control" required multiple
                                accept=".epub,application/epub+zip" aria-describedby="epubHelp">
-                        <p class="form-text mb-0" id="epubHelp">One or several .epub files (up to {{ $maxFiles }} at a time, {{ $maxMb }} MB each). Files from Calibre, publishers and most stores (without DRM) work. A file with wrong or missing details is fine: the owner matches it.</p>
+                        <p class="form-text mb-0" id="epubHelp">One or several .epub files (up to {{ $maxFiles }} at a time, {{ $maxMb }} MB each). Files from Calibre, publishers and most stores (without DRM) work. A file with wrong or missing details is fine: {{ app(\App\Support\CurrentReader::class)->isOwner() ? 'you match it next.' : 'the owner matches it.' }}</p>
                     </div>
+                    @unlessowner
                     <div class="field field-full">
                         <label for="note" class="form-label">Note for the owner</label>
                         <textarea name="note" id="note" class="form-control" rows="2" maxlength="500"
                                   placeholder="Optional: the real title or author if the file gets it wrong, the series, the edition…">{{ old('note') }}</textarea>
                     </div>
+                    @endowner
                 </div>
             </div>
             <div class="novel-form-section novel-form-actions">
-                <button type="submit" class="btn btn-primary" data-busy-label="Uploading…">Send to the owner</button>
+                <button type="submit" class="btn btn-primary" data-busy-label="Uploading…">{{ app(\App\Support\CurrentReader::class)->isOwner() ? 'Upload' : 'Send to the owner' }}</button>
                 <span class="form-text" id="epubCount" aria-live="polite"></span>
             </div>
         </div>

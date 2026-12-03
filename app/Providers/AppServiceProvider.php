@@ -38,6 +38,9 @@ class AppServiceProvider extends ServiceProvider
 
         $this->bootGuard();
         $this->bootAccess();
+
+        // Wording for the owner vs the readers (CurrentReader::isOwner()).
+        \Illuminate\Support\Facades\Blade::if('owner', fn() => app(CurrentReader::class)->isOwner());
     }
 
     /**

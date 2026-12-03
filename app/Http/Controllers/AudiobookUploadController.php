@@ -56,6 +56,9 @@ class AudiobookUploadController extends Controller
                 'concurrency' => 3,
                 'requests_url' => route('requests.index'),
                 'user' => $reader->isGuest() ? 0 : $reader->id(),
+                // The owner's own upload: their review comes next (at home, its page).
+                'owner' => $reader->isOwner(),
+                'review_url' => \Illuminate\Support\Facades\Gate::allows('admin') ? url('/audiobooks/uploads/{id}') : null,
             ],
             'limits' => $limits,
         ]);
