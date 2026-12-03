@@ -8,6 +8,7 @@ import studio.visns.novarr.api.ApiError
 import studio.visns.novarr.api.ReadingList
 import studio.visns.novarr.api.rethrowIfCancellation
 import studio.visns.novarr.domain.Categories
+import studio.visns.novarr.domain.HomeRowsMigration
 import studio.visns.novarr.domain.ReadingLists
 import studio.visns.novarr.store.OfflineStore
 
@@ -248,6 +249,38 @@ class ListsModel(private val app: AppModel) {
             if (app.active?.id == session.id) _state.update { it.copy(lists = before) }
             if (error is ApiError.Http && error.status == 404) refresh()
             failure(error, "Couldn't save the order.")
+        }
+    }
+
+    private var carryingOver = false
+
+    /**
+     * The retired "Show Favourites / Want to read on Home" switches, carried
+     * over to the categories' eyes once ([HomeRowsMigration]): only with the
+     * server's own lists (not the saved copy) and online; the switches are
+     * forgotten only once every eye it turned on was saved.
+     */
+    suspend fun carryOverHomeRows() {
+        if (carryingOver) return
+        carryingOver = true
+        try {
+            val (favourites, wantToRead) = app.prefs.retiredHomeRows()
+            val step = HomeRowsMigration.step(
+                favouritesOn = favourites,
+                wantToReadOn = wantToRead,
+                listsOffered = app.listsOffered.value,
+                listsLoaded = _loaded.value && !_fromCache.value,
+                reachable = app.isReachable.value,
+                lists = lists,
+            )
+            when (step) {
+                HomeRowsMigration.Step.Wait -> Unit
+                is HomeRowsMigration.Step.Done -> if (step.clear) app.prefs.clearRetiredHomeRows()
+                is HomeRowsMigration.Step.Show ->
+                    if (step.listIds.all { setHiddenOnHome(it, hidden = false) == null }) app.prefs.clearRetiredHomeRows()
+            }
+        } finally {
+            carryingOver = false
         }
     }
 

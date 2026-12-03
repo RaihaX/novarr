@@ -7,6 +7,18 @@ with the APK (the update prompt in the app, the download page and the
 "new version" email show it) and refuses to release while the section is
 missing or still says "Notes to come".
 
+## 1.33 (34)
+
+- Listening: a Big button mode (the player's ⋮ menu) turns the whole screen into one play / pause button, so you can pause without looking. Nothing on it skips or seeks, and a swipe does nothing. To return to the normal player, hold "Hold to leave big button" or press Back twice; one Back or a swipe in from the edge only shows a reminder.
+- Listening: one Bookmarks button, with "Add bookmark here" at the top of the list. The Listen tab's screen is titled "Listen".
+- A series page: the button names where it opens ("Continue · Chapter 6"), and says "Read again" for a book you have finished.
+- Library: "Upload a book" and "Select" are in the ⋮ menu, a selected cover shows a tick, and Highlights has its own icon.
+- Tapping the current bottom tab again goes back to its first screen.
+- Home: the eye in "Choose what Home shows" is the one control for the Favourites and Want to read rows. The two switches in Settings are gone; a row you had switched on stays on.
+- Requests: a search that could not reach its sources says which ones and offers "Try again", instead of "Nothing found". Dates read the same everywhere ("3 Dec 2026").
+- For the owner: a book request or an uploaded book opens on the website to be checked, and a disabled Approve says why.
+- Fixed: "Offline · showing saved copy" no longer shows on a category's page while you are online, and a Want to read tile no longer says "NOT STARTED" and "STARTED" together.
+
 ## 1.32 (33)
 
 - Requests: browse books by Fiction or Non-fiction, and by genre such as Fantasy or History.

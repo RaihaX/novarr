@@ -321,9 +321,61 @@ class RequestFormatsTest {
     fun audiobookRequestsAreNotApprovedFromTheApp() {
         assertFalse(Requests.approvableInApp(ReaderRequest(id = 1, medium = "audiobook")))
         assertFalse(Requests.approvableInApp(ReaderRequest(id = 1, medium = " Audiobook ")))
-        assertTrue(Requests.approvableInApp(ReaderRequest(id = 2, medium = "book")))
         assertTrue(Requests.approvableInApp(ReaderRequest(id = 3, medium = "manga")))
         assertEquals("Added when its audiobook arrives: find it from Manage audiobooks on the web.", Requests.AUDIOBOOK_REVIEW_NOTE)
+    }
+
+    @Test
+    fun bookRequestsAreSettledOnTheWebsite() {
+        // The API refuses approve for a book without a novel_id (422 review_upload): its review page does it.
+        val upload = ReaderRequest(id = 13, medium = "book", reviewUrl = "http://10.0.2.2:8150/books/review/13")
+        val wanted = upload.copy(id = 4, wanted = true, reviewUrl = "http://10.0.2.2:8150/books/review/4")
+        assertFalse(Requests.approvableInApp(upload))
+        assertFalse(Requests.approvableInApp(wanted))
+        assertEquals(Requests.ReviewWay.UPLOAD_ON_WEBSITE, Requests.reviewWay(upload))
+        assertEquals(Requests.ReviewWay.WANTED_BOOK_ON_WEBSITE, Requests.reviewWay(wanted))
+        assertEquals("Uploaded files are checked on the website.", Requests.reviewNote(upload))
+        assertEquals(Requests.WANTED_BOOK_REVIEW_NOTE, Requests.reviewNote(wanted))
+        assertEquals("http://10.0.2.2:8150/books/review/13", Requests.websiteReviewUrl(upload))
+        // Novels, manga and comics are approved here: no note, no website button.
+        val novel = ReaderRequest(id = 1, medium = "novel", reviewUrl = "http://x/books/review/1")
+        assertEquals(Requests.ReviewWay.IN_APP, Requests.reviewWay(novel))
+        assertNull(Requests.reviewNote(novel))
+        assertNull(Requests.websiteReviewUrl(novel))
+        assertTrue(Requests.approvableInApp(ReaderRequest(id = 2, medium = "comic")))
+        // An audiobook request opens its search on Manage audiobooks.
+        val audiobook = ReaderRequest(id = 5, medium = "audiobook", wanted = true, reviewUrl = "http://h/audiobooks/manage?request=5")
+        assertEquals(Requests.ReviewWay.AUDIOBOOK, Requests.reviewWay(audiobook))
+        assertEquals("http://h/audiobooks/manage?request=5", Requests.websiteReviewUrl(audiobook))
+        // No page (an older server) or not a web address: no button.
+        assertNull(Requests.websiteReviewUrl(upload.copy(reviewUrl = null)))
+        assertNull(Requests.websiteReviewUrl(upload.copy(reviewUrl = "/books/review/13")))
+        assertNull(Requests.websiteReviewUrl(upload.copy(reviewUrl = "javascript:alert(1)")))
+    }
+
+    @Test
+    fun theReviewPageAddressIsRead() {
+        val page = NovarrJson.decodeFromString(
+            RequestsPage.serializer(),
+            """{"requests":[{"id":13,"medium":"book","review_url":"http://h/books/review/13"},{"id":1,"medium":"novel","review_url":null},{"id":2}]}""",
+        )
+        assertEquals(listOf("http://h/books/review/13", null, null), page.requests.map { it.reviewUrl })
+        assertTrue(page.requests[0].isBook)
+    }
+
+    @Test
+    fun aDisabledApproveSaysWhy() {
+        fun why(online: Boolean = true, busy: Boolean = false, needsUrl: Boolean = false, url: String = "", selected: Int? = 0) =
+            Requests.approveBlockedReason(online, busy, needsUrl, url, selected)
+        assertNull(why())
+        assertNull(why(needsUrl = true, url = "https://example.org/s/1"))
+        assertEquals("You're offline.", why(online = false))
+        assertEquals("You're offline.", why(online = false, needsUrl = true))
+        assertEquals("Paste the series page to approve.", why(needsUrl = true))
+        assertEquals("Paste the series page to approve.", why(needsUrl = true, url = "  "))
+        assertEquals("Choose one of the results to approve.", why(selected = null))
+        // Busy: the spinner shows, no line.
+        assertNull(why(busy = true, online = false))
     }
 
     private fun result(

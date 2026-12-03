@@ -403,6 +403,25 @@ class RequestsTest {
     }
 
     @Test
+    fun anEmptySearchThatMissedASourceDoesNotSayNothingExists() {
+        val missed = Requests.emptySearch("Ember", listOf("Royal Road"))
+        assertEquals("Couldn't reach Royal Road.", missed.title)
+        assertTrue(missed.retry)
+        assertEquals("Couldn't reach Royal Road and Scribble Hub.", Requests.emptySearch("Ember", listOf("Royal Road", "Scribble Hub", "Royal Road")).title)
+        assertEquals("Couldn't reach A, B and C.", Requests.emptySearch("Ember", listOf("A", " B ", "", "C")).title)
+    }
+
+    @Test
+    fun anEmptySearchEverySourceAnsweredIsNothingFound() {
+        val none = Requests.emptySearch("Ember", emptyList())
+        assertEquals("Nothing found for “Ember”", none.title)
+        assertEquals("No source has it under that title. You can still ask the owner to find it.", none.body)
+        assertFalse(none.retry)
+        // Blank names are not a missed source.
+        assertFalse(Requests.emptySearch("Ember", listOf(" ")).retry)
+    }
+
+    @Test
     fun markRequestedUpdatesOnlyThatCard() {
         val results = listOf(result("a"), result("b"))
         val marked = Requests.markRequested(results, "b")

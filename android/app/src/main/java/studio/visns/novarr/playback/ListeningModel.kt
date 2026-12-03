@@ -342,6 +342,7 @@ class ListeningModel(private val context: Context, private val app: AppModel) {
 
     fun setSkipSilence(on: Boolean) = scope.launch { app.prefs.updateListening { it.copy(skipSilence = on) } }
     fun setBoost(on: Boolean) = scope.launch { app.prefs.updateListening { it.copy(boost = on) } }
+    fun setBigButton(on: Boolean) = scope.launch { app.prefs.updateListening { it.copy(bigButton = on) } }
 
     // Sleep timer
 

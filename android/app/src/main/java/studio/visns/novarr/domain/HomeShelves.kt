@@ -114,9 +114,10 @@ object HomeShelves {
      * Home top to bottom. 1.18's default: Search, [STATS SLOT], one section
      * per visible (not hidden on Home), non-empty category in the reader's
      * order, "Manage categories", New chapters, the Library button. Settings ›
-     * Home can bring back Continue, Favourites, Want to read and Reading &
-     * listening (before the categories, where 1.16 had them; a built-in shown
-     * as its own shelf isn't repeated as a category). [firstRun] keeps 1.16's
+     * Home can bring back Continue and Reading & listening (before the
+     * categories, where 1.16 had them). Favourites and Want to read are rows
+     * like any category, shown or hidden only by their eye in Manage
+     * categories (their Settings switches are gone). [firstRun] keeps 1.16's
      * layout. [hasStats]: a stats card was given (the slot is empty otherwise).
      * [wantToReadShelf]: the server's Home feed has Want to read items.
      */
@@ -146,16 +147,12 @@ object HomeShelves {
             }
             else -> {
                 if (layout.showContinue) add(Section.Continue)
-                val showFavourites = layout.showFavourites && favourites != null
-                val showWant = layout.showWantToRead && hasWant
-                if (showFavourites) add(Section.Favourites)
-                if (showWant) add(Section.WantToRead)
+                // Favourites and Want to read show as categories, by their eye in Manage categories only.
                 if (layout.showInProgress) add(Section.InProgress)
                 // Still loading the categories: nothing in their place yet (rather than a flash of the old layout).
                 if (listsLoaded) {
                     ReadingLists.sorted(lists)
                         .filter { !it.hiddenOnHome && it.novelIds.isNotEmpty() }
-                        .filterNot { (showFavourites && it.isFavourites) || (showWant && it.isWantToRead) }
                         .forEach { list ->
                             val members = shelf(list, novels)
                             // The library's count when it knows the series, else the server's.

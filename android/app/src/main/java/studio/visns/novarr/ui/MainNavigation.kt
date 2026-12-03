@@ -176,6 +176,14 @@ fun MainNavigation() {
         }
     }
 
+    // The tab already lit, tapped again (a series or Requests opened from it): back to its first
+    // screen, which sits on the stack under what was pushed. Already there: nothing to do.
+    // Not on the stack at all: switch to it as usual.
+    fun reselect(tab: Tab) {
+        if (nav.currentDestination?.hasRoute(tab.route::class) == true) return
+        if (!nav.popBackStack(tab.route, inclusive = false)) select(tab)
+    }
+
     // Settings › Home › "Start on": once per launch (not after rotation), the chosen tab instead of Home.
     var startApplied by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(audiobooksOffered) {
@@ -192,6 +200,14 @@ fun MainNavigation() {
         startApplied = true
         if (tab != null && destination?.hasRoute(HomeRoute::class) != false) select(tab)
     }
+
+    // The retired Home switches for Favourites / Want to read: carried over to the categories' eyes once
+    // the server's lists are in and the server answers (a no-op once done).
+    val listsLoaded by app.lists.loaded.collectAsStateWithLifecycle()
+    val listsFromCache by app.lists.fromCache.collectAsStateWithLifecycle()
+    val listsOffered by app.listsOffered.collectAsStateWithLifecycle()
+    val reachable by app.isReachable.collectAsStateWithLifecycle()
+    LaunchedEffect(listsLoaded, listsFromCache, listsOffered, reachable) { app.lists.carryOverHomeRows() }
 
     // The playback notification: the full-screen player, over whatever was on screen.
     val openPlayer by app.openPlayerRequest.collectAsStateWithLifecycle()
@@ -276,7 +292,7 @@ fun MainNavigation() {
                             tabs.forEach { tab ->
                                 NavigationBarItem(
                                     selected = isSelected(tab),
-                                    onClick = { select(tab) },
+                                    onClick = { if (isSelected(tab)) reselect(tab) else select(tab) },
                                     icon = { Icon(tab.icon, contentDescription = null) },
                                     label = { Text(tab.label) },
                                 )
@@ -294,7 +310,7 @@ fun MainNavigation() {
                     tabs.forEach { tab ->
                         NavigationRailItem(
                             selected = isSelected(tab),
-                            onClick = { select(tab) },
+                            onClick = { if (isSelected(tab)) reselect(tab) else select(tab) },
                             icon = { Icon(tab.icon, contentDescription = null) },
                             label = { Text(tab.label) },
                         )

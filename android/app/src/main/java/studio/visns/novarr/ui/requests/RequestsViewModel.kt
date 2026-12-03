@@ -467,6 +467,12 @@ class RequestsViewModel(private val app: AppModel, initial: Section, initialQuer
         }
     }
 
+    /** "Try again" after a search that couldn't reach a source: the same title once more. */
+    fun retrySearch(text: String) {
+        if (text.isNotBlank()) query = text
+        startSearch()
+    }
+
     fun isBlocked(now: Long = SystemClock.elapsedRealtime()): Boolean = RetryAfter.remaining(blockedUntil, now) > 0
 
     /** Called by the countdown once Retry-After has passed. */

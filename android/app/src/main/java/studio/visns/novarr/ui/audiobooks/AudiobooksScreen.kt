@@ -243,7 +243,7 @@ fun AudiobooksScreen(nav: NavController) {
                 return@Scaffold
             }
             TopAppBar(
-                title = { Text("Audiobooks") },
+                title = { Text("Listen") },
                 actions = {
                     // Readers can upload an audiobook they have (the owner approves it).
                     IconButton(onClick = { nav.navigate(AudiobookUploadRoute()) }) {
