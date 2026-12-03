@@ -324,7 +324,7 @@ class BookSeriesPageTest extends TestCase
         $html = $this->get(route('series.show', ['name' => 'Skyward']))->assertOk()->getContent();
         $this->assertStringContainsString('<p class="series-author mb-0">Brandon Sanderson</p>', $html);
         $this->assertMatchesRegularExpression('#<span class="mono-num">4</span> books</span>#', $html);
-        $this->assertStringContainsString('<span>Complete</span>', $html);
+        $this->assertStringContainsString('<span title="Publication status: complete">Complete</span>', $html);
         $this->assertMatchesRegularExpression('#<span class="mono-num">3</span> in your library#', $html);
         $this->assertStringContainsString('Spensa wants to fly.', $html);
         $this->assertStringContainsString('From <a href="https://hardcover.app/series/skyward-brandon-sanderson"', $html);
