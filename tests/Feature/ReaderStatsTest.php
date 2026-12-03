@@ -117,8 +117,14 @@ class ReaderStatsTest extends TestCase
             'chapters_read', 'words_read', 'series_finished', 'books_finished', 'audiobooks_finished', 'listening_seconds',
             'current_streak', 'best_streak', 'active_today', 'chapters_today', 'words_today', 'listening_seconds_today',
             'chapters_week', 'listening_seconds_week', 'chapters_per_day', 'words_per_day', 'listening_minutes_per_day',
+            'series_finished_by_medium',
         ], array_keys($json['headline']));
-        $this->assertSame(['days', 'chapters', 'words', 'listening_seconds', 'active_days'], array_keys($json['range_totals']));
+        $this->assertSame([
+            'days', 'chapters', 'words', 'listening_seconds', 'active_days',
+            'series_finished', 'books_finished', 'audiobooks_finished', 'series_finished_by_medium',
+        ], array_keys($json['range_totals']));
+        $this->assertSame(['novel' => 0, 'manga' => 0, 'book' => 0, 'comic' => 0], $json['headline']['series_finished_by_medium']);
+        $this->assertSame(['novel' => 0, 'manga' => 0, 'book' => 0, 'comic' => 0], $json['range_totals']['series_finished_by_medium']);
         $this->assertSame(['start', 'chapters', 'words', 'listening_seconds'], array_keys($json['weekly'][0]));
         $this->assertSame(['start', 'end', 'max_minutes', 'days'], array_keys($json['heatmap']));
         $this->assertSame(['date', 'chapters', 'minutes', 'level'], array_keys($json['heatmap']['days'][0]));
@@ -205,7 +211,11 @@ class ReaderStatsTest extends TestCase
         $this->assertSame(1, $h['audiobooks_finished']);
         $this->assertSame(round(5 / 30, 1), $h['chapters_per_day']);
 
-        $this->assertSame(['days' => 30, 'chapters' => 5, 'words' => 15000, 'listening_seconds' => 5400, 'active_days' => 4], $s['range_totals']);
+        $this->assertSame([
+            'days' => 30, 'chapters' => 5, 'words' => 15000, 'listening_seconds' => 5400, 'active_days' => 4,
+            'series_finished' => 1, 'books_finished' => 1, 'audiobooks_finished' => 1,
+            'series_finished_by_medium' => ['novel' => 0, 'manga' => 0, 'book' => 1, 'comic' => 0],
+        ], $s['range_totals']);
         $today = end($s['daily']);
         $this->assertSame(['date' => '2026-11-27', 'chapters' => 3, 'words' => 5000, 'listening_seconds' => 1800], $today);
 
@@ -420,6 +430,91 @@ class ReaderStatsTest extends TestCase
         $this->listen($reader->id, $other, '2026-11-27', 8, 100);
         $reader->delete();
         $this->assertSame(0, DB::table('listening_activity')->count());
+    }
+
+    public function test_each_headline_has_its_range_value_and_finished_series_add_up(): void
+    {
+        $this->enableSignIn();
+        $reader = $this->makeReader();
+        $token = $this->tokenFor($reader);
+        // Finished long ago (March): all time only. Finished this month: in every range.
+        $old = $this->series('Old Saga', Novel::MEDIUM_NOVEL, true);
+        $this->read($reader->id, $this->chapter($old, 1000), '2026-03-02 12:00:00');
+        $manga = $this->series('Done Manga', Novel::MEDIUM_MANGA, true);
+        $this->read($reader->id, $this->chapter($manga, null), '2026-11-20 12:00:00');
+        $book = $this->series('Short Book', Novel::MEDIUM_BOOK);
+        $this->read($reader->id, $this->chapter($book, 2000), '2026-10-10 12:00:00'); // 48 days back: 90 days and the year
+        // An ongoing series is not finished, whatever is read.
+        $ongoing = $this->series('Ongoing');
+        $this->chapter($ongoing);
+        $this->read($reader->id, $this->chapter($ongoing, 500), '2026-11-27 08:00:00');
+        // A bulk mark: all time only, as every activity figure leaves it out.
+        $this->read($reader->id, $this->chapter($ongoing, 700), '2026-11-27 08:00:00', bulk: true);
+        // Audiobooks finished: their own count, never part of series finished.
+        $audio = $this->audiobook('Heard', $book);
+        $this->listen($reader->id, $audio, '2026-11-27', 7, 600);
+        $this->listen($reader->id, $audio, '2026-06-01', 7, 1200);
+        DB::table('audiobook_progress')->insert(['user_id' => $reader->id, 'audiobook_id' => $audio->id, 'position_ms' => 1, 'speed' => 1, 'finished_at' => '2026-06-01 07:40:00', 'updated_at' => '2026-06-01 07:40:00']);
+
+        $json = $this->asToken($token)->getJson('/api/v1/stats')->assertOk()->json();
+        $h = $json['headline'];
+        $rt = $json['range_totals'];
+        // All time.
+        $this->assertSame([5, 3, 1, 1800], [$h['chapters_read'], $h['series_finished'], $h['audiobooks_finished'], $h['listening_seconds']]);
+        $this->assertSame(['novel' => 1, 'manga' => 1, 'book' => 1, 'comic' => 0], $h['series_finished_by_medium']);
+        $this->assertSame($h['series_finished'], array_sum($h['series_finished_by_medium']));
+        // The last 30 days.
+        $this->assertSame([2, 1, 0, 0, 600], [$rt['chapters'], $rt['series_finished'], $rt['books_finished'], $rt['audiobooks_finished'], $rt['listening_seconds']]);
+        $this->assertSame(['novel' => 0, 'manga' => 1, 'book' => 0, 'comic' => 0], $rt['series_finished_by_medium']);
+
+        $quarter = $this->asToken($token)->getJson('/api/v1/stats?range=90')->assertOk()->json('range_totals');
+        $this->assertSame([2, 1], [$quarter['series_finished'], $quarter['books_finished']]);
+        $this->assertSame(['novel' => 0, 'manga' => 1, 'book' => 1, 'comic' => 0], $quarter['series_finished_by_medium']);
+        $year = $this->asToken($token)->getJson('/api/v1/stats?range=365')->assertOk()->json('range_totals');
+        $this->assertSame([4, 3, 1, 1800], [$year['chapters'], $year['series_finished'], $year['audiobooks_finished'], $year['listening_seconds']]);
+        $this->assertSame($year['series_finished'], array_sum($year['series_finished_by_medium']));
+        // The range never changes the all-time figures.
+        $perDay = array_flip(['chapters_per_day', 'words_per_day', 'listening_minutes_per_day']);
+        $this->assertSame(array_diff_key($h, $perDay), array_diff_key($this->asToken($token)->getJson('/api/v1/stats?range=365')->json('headline'), $perDay));
+    }
+
+    public function test_the_page_tiles_follow_the_range_with_all_time_underneath(): void
+    {
+        $this->enableSignIn();
+        $reader = $this->makeReader();
+        $manga = $this->series('Done Manga', Novel::MEDIUM_MANGA, true);
+        $this->read($reader->id, $this->chapter($manga, null), '2026-11-20 12:00:00');
+        $book = $this->series('Short Book', Novel::MEDIUM_BOOK);
+        $this->read($reader->id, $this->chapter($book, 2000), '2026-10-10 12:00:00');
+        $audio = $this->audiobook('Heard', $book);
+        $this->listen($reader->id, $audio, '2026-11-27', 7, 4 * 3600 + 37 * 60);
+        $this->listen($reader->id, $audio, '2026-06-01', 7, 3600);
+        DB::table('audiobook_progress')->insert(['user_id' => $reader->id, 'audiobook_id' => $audio->id, 'position_ms' => 1, 'speed' => 1, 'finished_at' => '2026-06-01 07:40:00', 'updated_at' => '2026-06-01 07:40:00']);
+
+        $tile = fn(string $html, string $label) => preg_match('#<div class="dash-stat-value[^"]*">((?:(?!</div>).)*)</div>\s*<div class="dash-stat-label">' . preg_quote($label, '#') . '</div>(.*?)</div>\s*</div>#s', $html, $m)
+            ? [trim(strip_tags($m[1])), trim(preg_replace('/\s+/', ' ', strip_tags($m[2])))] : null;
+
+        $html = $this->asSignedIn($reader)->get('/stats?range=30')->assertOk()->getContent();
+        $this->assertStringContainsString('The last 30 days', $html);
+        $this->assertSame(['1', '2 all time'], $tile($html, 'Chapters read'));
+        $this->assertSame(['4 h 37 min', '5 h 37 min all time'], $tile($html, 'Time listened'));
+        $this->assertSame(['1', '1 manga 2 all time'], $tile($html, 'Series &amp; books finished'));
+        $this->assertSame(['0', '1 all time'], $tile($html, 'Audiobooks finished'));
+        // Streaks stand apart, after the ranged tiles.
+        $this->assertGreaterThan(strpos($html, 'Audiobooks finished'), strpos($html, 'whatever the range'));
+        $this->assertSame(['1day', 'Today done'], $tile($html, 'Current streak'));
+
+        $html = $this->asSignedIn($reader)->get('/stats?range=90')->assertOk()->getContent();
+        $this->assertSame(['2', '2 all time'], $tile($html, 'Chapters read'));
+        $this->assertSame(['2', '1 manga · 1 book 2 all time'], $tile($html, 'Series &amp; books finished'));
+
+        $html = $this->asSignedIn($reader)->get('/stats?range=365')->assertOk()->getContent();
+        $this->assertSame(['1', '1 all time'], $tile($html, 'Audiobooks finished'));
+        $this->assertSame(['5 h 37 min', '5 h 37 min all time'], $tile($html, 'Time listened'));
+        // The heatmap says what it covers, whatever the range.
+        $this->assertStringContainsString('Activity in the last 12 months', $html);
+        // No decimal hours anywhere on the page.
+        $this->assertDoesNotMatchRegularExpression('#\d\.\d\s*(<span class="dash-stat-unit">)?h\b#', $html);
     }
 
     public function test_the_web_page_draws_the_charts_with_seeded_data(): void

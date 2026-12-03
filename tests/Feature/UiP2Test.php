@@ -280,7 +280,8 @@ class UiP2Test extends TestCase
     {
         $html = $this->get(route('stats.index'))->assertOk()->getContent();
         $this->assertStringNotContainsString('value-amber', $html);
-        $this->assertSame(6, substr_count($html, 'class="dash-stat-value text-muted"'));
+        // Six range tiles and the two streaks.
+        $this->assertSame(8, preg_match_all('#class="dash-stat-value (is-duration )?text-muted"#', $html));
 
         $novel = $this->novel();
         $c = $this->chapter($novel, 1);

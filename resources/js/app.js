@@ -97,6 +97,11 @@ import { initScrollStrips, teardownScrollStrips } from './scroll-strip';
 document.addEventListener('turbo:load', initScrollStrips);
 document.addEventListener('turbo:before-render', teardownScrollStrips);
 
+// The Stats page's heatmap starts at the latest weeks on a phone.
+import { initStatsHeatmap, teardownStatsHeatmap } from './stats-heatmap';
+document.addEventListener('turbo:load', initStatsHeatmap);
+document.addEventListener('turbo:before-render', teardownStatsHeatmap);
+
 // Reader requests page (search, my requests, review); re-initialised per visit.
 import { initRequestsPage } from './requests';
 document.addEventListener('turbo:load', initRequestsPage);
