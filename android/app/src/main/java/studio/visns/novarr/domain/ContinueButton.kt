@@ -23,7 +23,13 @@ object ContinueButton {
     const val START = "Start reading"
     const val CONTINUE = "Continue reading"
 
-    fun of(finished: Boolean, started: Boolean, resumeChapterId: Int?, chapters: List<ChapterListItem>): Action? {
+    fun of(
+        finished: Boolean,
+        started: Boolean,
+        resumeChapterId: Int?,
+        chapters: List<ChapterListItem>,
+        unit: MediumUnit = MediumUnit.CHAPTER,
+    ): Action? {
         if (finished) {
             val first = chapters.firstOrNull { it.downloaded } ?: chapters.firstOrNull()
             (first?.id ?: resumeChapterId)?.let { return Action(READ_AGAIN, it, again = true) }
@@ -31,7 +37,8 @@ object ContinueButton {
         }
         val resume = resumeChapterId ?: return null
         if (!started) return Action(START, resume)
-        val label = chapters.firstOrNull { it.id == resume }?.title?.trim().orEmpty()
+        // A comic's untitled issue reads "Continue · Issue 4", not "Chapter 4".
+        val label = chapters.firstOrNull { it.id == resume }?.let { unit.label(it.label, it.chapter) }?.trim().orEmpty()
         return Action(if (label.isEmpty()) CONTINUE else "Continue · $label", resume)
     }
 

@@ -51,7 +51,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -88,6 +87,25 @@ import studio.visns.novarr.api.NovelDetail
 import studio.visns.novarr.api.NovelSummary
 import studio.visns.novarr.domain.AudiobookParts
 import studio.visns.novarr.domain.ContinueButton
+import studio.visns.novarr.domain.ChapterScroll
+import studio.visns.novarr.domain.MediumUnit
+import studio.visns.novarr.domain.MissingIssues
+import studio.visns.novarr.domain.SeriesYear
+import studio.visns.novarr.domain.TitleClamp
+import studio.visns.novarr.ui.components.ClampedTitle
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.input.ImeAction
 import studio.visns.novarr.domain.ReadingLists
 import studio.visns.novarr.domain.Requests
 import studio.visns.novarr.domain.SendToKindle
@@ -163,17 +181,72 @@ fun NovelScreen(nav: NavController, novelId: Int) {
     val queueRevision by app.queueRevision.collectAsStateWithLifecycle()
     LaunchedEffect(queueRevision) { model.refreshUnsentWrites() }
 
+    // A comic's parts are issues: the list, its search and the menus say so.
+    val unit = MediumUnit.of(model.summary?.medium)
+    // The list's rows: the chapters (or what the search finds), with a comic's missing issues in their places.
+    val rows = remember(model.visibleChapters, model.detail?.extras?.missingIssues, model.chapterSearch) {
+        val missing = model.detail?.extras?.missingIssues.orEmpty().takeIf { model.chapterSearch.isBlank() && unit == MediumUnit.ISSUE }.orEmpty()
+        MissingIssues.place(model.visibleChapters, missing)
+    }
+    val span = ChapterRowsSpan(headerItems(model), rows.size)
+    fun rowOf(chapterId: Int): Int? = rows.indexOfFirst { it is MissingIssues.Row.Issue && it.item.id == chapterId }.takeIf { it >= 0 }
+    fun scrollToRow(row: Int) = scope.launch {
+        val item = span.firstItem + row
+        if (eink) list.scrollToItem(item) else list.animateScrollToItem(item)
+    }
+    val searchFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    // Search opens with the keyboard, and the list moves to the results (the chapters heading under the bar).
+    LaunchedEffect(searching) {
+        if (!searching) return@LaunchedEffect
+        searchFocus.requestFocus()
+        keyboard?.show()
+    }
+    LaunchedEffect(searching, model.chapterSearch) {
+        if (searching && model.summary != null) list.scrollToItem(span.firstItem - 1)
+    }
+
     fun open(chapterId: Int, offerLatest: Boolean = true) =
         nav.navigate(ReaderRoute(novelId, chapterId, manga = model.isPaged, offerLatest = offerLatest))
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(model.summary?.name.orEmpty(), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = {
+                    if (searching) {
+                        // In the bar, so it is in view wherever the list is; the results sit right under it, above the keyboard.
+                        TextField(
+                            value = model.chapterSearch,
+                            onValueChange = { model.chapterSearch = it },
+                            placeholder = { Text("Search ${unit.plural}") },
+                            trailingIcon = {
+                                if (model.chapterSearch.isNotEmpty()) {
+                                    IconButton(onClick = { model.chapterSearch = "" }) { Icon(Icons.Outlined.Clear, contentDescription = "Clear search") }
+                                }
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                                unfocusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                            ),
+                            modifier = Modifier.fillMaxWidth().focusRequester(searchFocus),
+                        )
+                    } else {
+                        Text(model.summary?.name.orEmpty(), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                },
                 navigationIcon = {
                     IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
                 },
                 actions = {
+                    if (searching) {
+                        IconButton(onClick = { searching = false; model.chapterSearch = "" }) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Close ${unit.singular} search")
+                        }
+                        return@TopAppBar
+                    }
                     // "Favourites": the heart, like the bookmark beside it; only on servers with the built-in list.
                     if (listsOffered && favouritesOffered && favourites != null) {
                         IconToggleButton(
@@ -212,8 +285,8 @@ fun NovelScreen(nav: NavController, novelId: Int) {
                             )
                         }
                     }
-                    IconButton(onClick = { searching = !searching; if (!searching) model.chapterSearch = "" }) {
-                        Icon(Icons.Outlined.Search, contentDescription = if (searching) "Close chapter search" else "Search chapters")
+                    IconButton(onClick = { searching = true }) {
+                        Icon(Icons.Outlined.Search, contentDescription = "Search ${unit.plural}")
                     }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "More") }
@@ -222,14 +295,13 @@ fun NovelScreen(nav: NavController, novelId: Int) {
                                 DropdownMenuItem(text = { Text("Jump to first unread") }, onClick = {
                                     menu = false
                                     model.chapterSearch = ""
-                                    val index = model.chapters.indexOf(unread)
-                                    scope.launch { if (eink) list.scrollToItem(headerItems(model) + index) else list.animateScrollToItem(headerItems(model) + index) }
+                                    rowOf(unread.id)?.let(::scrollToRow)
                                 })
                             }
                             // A book is complete on arrival: nothing to check for.
                             if (!model.isBook) {
                                 DropdownMenuItem(
-                                    text = { Text("Check for new chapters") },
+                                    text = { Text("Check for new ${unit.plural}") },
                                     enabled = novelId !in running,
                                     onClick = { menu = false; app.startCheck(novelId) },
                                 )
@@ -247,10 +319,10 @@ fun NovelScreen(nav: NavController, novelId: Int) {
                             DropdownMenuItem(text = { Text("Mark all unread") }, onClick = { menu = false; confirmBulk = BulkReadRequest.all(novelId, false) })
                             HorizontalDivider()
                             val canDownload = model.chapters.isNotEmpty() && reachable
-                            DropdownMenuItem(text = { Text("Download all chapters") }, enabled = canDownload, onClick = { menu = false; model.download(false) })
+                            DropdownMenuItem(text = { Text("Download all ${unit.plural}") }, enabled = canDownload, onClick = { menu = false; model.download(false) })
                             // Nothing unread: nothing for "unread" to fetch (hidden, like "Remove downloads" with none).
                             if (ContinueButton.hasUnread(model.chapters)) {
-                                DropdownMenuItem(text = { Text("Download unread chapters") }, enabled = canDownload, onClick = { menu = false; model.download(true) })
+                                DropdownMenuItem(text = { Text("Download unread ${unit.plural}") }, enabled = canDownload, onClick = { menu = false; model.download(true) })
                             }
                             if (model.cachedIds.isNotEmpty()) {
                                 DropdownMenuItem(text = { Text("Remove downloads") }, onClick = { menu = false; confirmRemove = true })
@@ -278,7 +350,8 @@ fun NovelScreen(nav: NavController, novelId: Int) {
                                 ProgressBlock(summary)
                                 PrimaryButton(
                                     summary,
-                                    ContinueButton.of(summary.finished, model.hasStarted, model.resumeChapterId, model.chapters),
+                                    unit,
+                                    ContinueButton.of(summary.finished, model.hasStarted, model.resumeChapterId, model.chapters, unit),
                                 ) { action -> open(action.chapterId, offerLatest = !action.again) }
                                 // The book has an audiobook (and the server still offers them):
                                 // one Listen button, or a button per audiobook when it has several.
@@ -356,13 +429,13 @@ fun NovelScreen(nav: NavController, novelId: Int) {
                                         Text("Upload the audiobook")
                                     }
                                 }
-                                if (!summary.isBook) CheckForChaptersControl(novelId)
-                                DownloadBlock(model, reachable, onDownload = { model.download(it) }, onRemove = { confirmRemove = true })
+                                if (!summary.isBook) CheckForChaptersControl(novelId, unit = unit)
+                                DownloadBlock(model, unit, reachable, onDownload = { model.download(it) }, onRemove = { confirmRemove = true })
                                 model.detail?.extras?.sourceUnavailable?.takeIf { it.count > 0 }?.let { unavailable ->
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = MaterialTheme.colorScheme.warning)
                                         Text(
-                                            unavailable.message.ifBlank { "${unavailable.count} chapters can't be fetched from the source." },
+                                            unavailable.message.ifBlank { "${unit.count(unavailable.count)} can't be fetched from the source." },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.warning,
                                         )
@@ -398,44 +471,70 @@ fun NovelScreen(nav: NavController, novelId: Int) {
                 item(key = "chapters-title") {
                     Column(Modifier.readableWidth()) {
                         SectionHeader(
-                            "Chapters",
+                            unit.capitalisedPlural,
                             trailing = if (model.chapters.isNotEmpty()) "${model.readCount} of ${model.chapters.size} read" else null,
                         )
-                        if (searching) {
-                            OutlinedTextField(
-                                value = model.chapterSearch,
-                                onValueChange = { model.chapterSearch = it },
-                                placeholder = { Text("Search chapters") },
-                                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                                trailingIcon = {
-                                    if (model.chapterSearch.isNotEmpty()) {
-                                        IconButton(onClick = { model.chapterSearch = "" }) { Icon(Icons.Outlined.Clear, contentDescription = "Clear search") }
-                                    }
-                                },
-                                singleLine = true,
-                                shape = CircleShape,
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                            )
-                        }
                     }
                 }
                 val visible = model.visibleChapters
                 if (model.loaded && model.chapters.isEmpty()) {
-                    item { EmptyNote("No chapters yet.") }
+                    item { EmptyNote("No ${unit.plural} yet.") }
                 } else if (visible.isEmpty() && model.chapterSearch.isNotBlank()) {
-                    item { EmptyNote("No chapters match “${model.chapterSearch}”.") }
+                    item { EmptyNote("No ${unit.plural} match “${model.chapterSearch}”.") }
                 }
-                items(visible, key = { it.id }) { chapter ->
-                    ChapterRow(
-                        chapter = chapter,
-                        offline = chapter.id in model.cachedIds,
-                        modifier = Modifier.readableWidth(),
-                        onOpen = { open(chapter.id) },
-                        onToggleRead = { model.setRead(chapter, !chapter.read) },
-                        onReadUpTo = { model.bulk(BulkReadRequest.upTo(chapter.id, novelId, true)) },
-                        onUnreadFrom = { model.bulk(BulkReadRequest.from(chapter.id, novelId, false)) },
-                    )
+                items(rows, key = { row -> if (row is MissingIssues.Row.Issue) row.item.id else "gap${(row as MissingIssues.Row.Gap).from}" }) { row ->
+                    when (row) {
+                        is MissingIssues.Row.Gap -> MissingIssuesRow(row.label, Modifier.readableWidth())
+                        is MissingIssues.Row.Issue -> {
+                            val chapter = row.item
+                            ChapterRow(
+                                chapter = chapter,
+                                label = unit.label(chapter.label, chapter.chapter),
+                                unit = unit,
+                                offline = chapter.id in model.cachedIds,
+                                modifier = Modifier.readableWidth(),
+                                onOpen = { open(chapter.id) },
+                                onToggleRead = { model.setRead(chapter, !chapter.read) },
+                                onReadUpTo = { model.bulk(BulkReadRequest.upTo(chapter.id, novelId, true)) },
+                                onUnreadFrom = { model.bulk(BulkReadRequest.from(chapter.id, novelId, false)) },
+                            )
+                        }
+                    }
                 }
+            }
+
+            // Long lists: a thumb to drag on the right edge, showing the row it is at.
+            ChapterFastScroller(
+                list = list,
+                span = span,
+                labelAt = { index ->
+                    when (val row = rows.getOrNull(index)) {
+                        is MissingIssues.Row.Issue -> unit.label(row.item.label, row.item.chapter)
+                        is MissingIssues.Row.Gap -> row.label
+                        null -> ""
+                    }
+                },
+                eink = eink,
+                modifier = Modifier.align(Alignment.TopEnd).padding(vertical = 8.dp),
+            )
+
+            // "Jump to where I am": the chapter Continue opens, when its row is off screen.
+            val summary = model.summary
+            val action = summary?.let { ContinueButton.of(it.finished, model.hasStarted, model.resumeChapterId, model.chapters, unit) }
+            val target = action?.takeUnless { it.again || searching }?.let { rowOf(it.chapterId) }
+            val offersJump by remember(target, span) {
+                derivedStateOf {
+                    val shown = span.visibleRows(list)
+                    ChapterScroll.offersJump(target, shown?.first, shown?.last, continueShown = list.firstVisibleItemIndex == 0)
+                }
+            }
+            if (offersJump && target != null) {
+                ExtendedFloatingActionButton(
+                    onClick = { ChapterScroll.openIndex(target, rows.size)?.let(::scrollToRow) },
+                    icon = { Icon(Icons.Outlined.MyLocation, contentDescription = null) },
+                    text = { Text("Jump to where I am") },
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp).heightIn(min = 48.dp),
+                )
             }
         }
     }
@@ -446,7 +545,7 @@ fun NovelScreen(nav: NavController, novelId: Int) {
     confirmBulk?.let { request ->
         AlertDialog(
             onDismissRequest = { confirmBulk = null },
-            title = { Text(if (request.read) "Mark every chapter as read?" else "Mark every chapter as unread?") },
+            title = { Text(if (request.read) "Mark every ${unit.singular} as read?" else "Mark every ${unit.singular} as unread?") },
             confirmButton = {
                 TextButton(onClick = { model.bulk(request); confirmBulk = null }) { Text(if (request.read) "Mark read" else "Mark unread") }
             },
@@ -457,8 +556,8 @@ fun NovelScreen(nav: NavController, novelId: Int) {
     if (confirmRemove) {
         AlertDialog(
             onDismissRequest = { confirmRemove = false },
-            title = { Text("Remove offline chapters?") },
-            text = { Text("Chapters stay on your server; only this device's copies are removed.") },
+            title = { Text("Remove offline ${unit.plural}?") },
+            text = { Text("${unit.capitalisedPlural} stay on your server; only this device's copies are removed.") },
             confirmButton = {
                 TextButton(onClick = { model.removeDownloads(); confirmRemove = false }) {
                     Text("Remove", color = MaterialTheme.colorScheme.error)
@@ -541,10 +640,11 @@ private fun NovelHeader(summary: NovelSummary, detail: NovelDetail?, wide: Boole
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Cover(summary.coverLargeUrl ?: summary.coverUrl, summary.name, Modifier.width(if (wide) 180.dp else 120.dp), corner = 8.dp)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
+                // A long title stops at three lines so Continue stays on the first screen; a tap shows all of it.
+                ClampedTitle(
                     summary.name,
+                    lines = TitleClamp.SERIES_LINES,
                     style = if (wide) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.semantics { heading() },
                 )
                 summary.authorOrNull?.let { Text(it, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 // Wraps rather than clips when the badges and the origin caption don't fit (narrow screens, large text).
@@ -563,7 +663,9 @@ private fun NovelHeader(summary: NovelSummary, detail: NovelDetail?, wide: Boole
                     }
                 }
                 if (summary.isPaged || summary.isBook) {
-                    Text(studio.visns.novarr.api.Medium.label(summary.medium), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // "Comic · 2019", without the year when the name already ends with it.
+                    val year = if (summary.isComic) SeriesYear.shown(summary.name, detail?.extras?.startYear) else null
+                    Text(listOfNotNull(studio.visns.novarr.api.Medium.label(summary.medium), year).joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -623,7 +725,7 @@ private fun ProgressBlock(summary: NovelSummary) {
 }
 
 @Composable
-private fun PrimaryButton(summary: NovelSummary, action: ContinueButton.Action?, onOpen: (ContinueButton.Action) -> Unit) {
+private fun PrimaryButton(summary: NovelSummary, unit: MediumUnit, action: ContinueButton.Action?, onOpen: (ContinueButton.Action) -> Unit) {
     if (action != null) {
         Button(onClick = { onOpen(action) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
             // "Continue · <chapter>": a long chapter title ends in an ellipsis rather than a second line.
@@ -631,7 +733,7 @@ private fun PrimaryButton(summary: NovelSummary, action: ContinueButton.Action?,
         }
     } else {
         Text(
-            if (summary.finished) "You've read everything here." else "No chapters downloaded on the server yet.",
+            if (summary.finished) "You've read everything here." else "No ${unit.plural} downloaded on the server yet.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -639,7 +741,7 @@ private fun PrimaryButton(summary: NovelSummary, action: ContinueButton.Action?,
 }
 
 @Composable
-private fun DownloadBlock(model: NovelViewModel, reachable: Boolean, onDownload: (unreadOnly: Boolean) -> Unit, onRemove: () -> Unit) {
+private fun DownloadBlock(model: NovelViewModel, unit: MediumUnit, reachable: Boolean, onDownload: (unreadOnly: Boolean) -> Unit, onRemove: () -> Unit) {
     val app = LocalApp.current
     val jobs by app.downloads.jobs.collectAsStateWithLifecycle()
     val messages by app.downloads.messages.collectAsStateWithLifecycle()
@@ -665,7 +767,7 @@ private fun DownloadBlock(model: NovelViewModel, reachable: Boolean, onDownload:
                 modifier = Modifier.size(18.dp),
             )
             Text(
-                if (offline == 0) "  Not available offline" else "  $offline chapters on this device",
+                if (offline == 0) "  Not available offline" else "  ${unit.count(offline)} on this device",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
@@ -676,9 +778,9 @@ private fun DownloadBlock(model: NovelViewModel, reachable: Boolean, onDownload:
                     Text(" Download")
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Download all chapters") }, onClick = { menu = false; onDownload(false) })
+                    DropdownMenuItem(text = { Text("Download all ${unit.plural}") }, onClick = { menu = false; onDownload(false) })
                     if (ContinueButton.hasUnread(model.chapters)) {
-                        DropdownMenuItem(text = { Text("Download unread chapters") }, onClick = { menu = false; onDownload(true) })
+                        DropdownMenuItem(text = { Text("Download unread ${unit.plural}") }, onClick = { menu = false; onDownload(true) })
                     }
                     if (offline > 0) DropdownMenuItem(text = { Text("Remove downloads") }, onClick = { menu = false; onRemove() })
                 }
@@ -692,6 +794,9 @@ private fun DownloadBlock(model: NovelViewModel, reachable: Boolean, onDownload:
 @Composable
 private fun ChapterRow(
     chapter: ChapterListItem,
+    /** The row's title: the chapter's label, or "Chapter 12" / "Issue 7" without one. */
+    label: String,
+    unit: MediumUnit,
     offline: Boolean,
     modifier: Modifier,
     onOpen: () -> Unit,
@@ -703,7 +808,7 @@ private fun ChapterRow(
     val toggleLabel = if (chapter.read) "Mark as unread" else "Mark as read"
     Row(
         modifier
-            .combinedClickable(role = Role.Button, onLongClick = { menu = true }, onLongClickLabel = "Chapter options", onClick = onOpen)
+            .combinedClickable(role = Role.Button, onLongClick = { menu = true }, onLongClickLabel = "${unit.capitalised} options", onClick = onOpen)
             .heightIn(min = 56.dp)
             .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
             .semantics(mergeDescendants = true) {
@@ -724,7 +829,7 @@ private fun ChapterRow(
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                chapter.title,
+                label,
                 style = MaterialTheme.typography.bodyLarge,
                 color = if (chapter.read) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
@@ -746,13 +851,24 @@ private fun ChapterRow(
             )
         }
         Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "Options for ${chapter.title}") }
+            IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "Options for $label") }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text(toggleLabel) }, onClick = { menu = false; onToggleRead() })
                 DropdownMenuItem(text = { Text("Mark read up to here") }, onClick = { menu = false; onReadUpTo() })
                 DropdownMenuItem(text = { Text("Mark unread from here") }, onClick = { menu = false; onUnreadFrom() })
             }
         }
+    }
+}
+
+/** A run of a comic's issues that are not in the library: a quiet line in the list, not a button. */
+@Composable
+private fun MissingIssuesRow(label: String, modifier: Modifier) {
+    Row(
+        modifier.heightIn(min = 40.dp).padding(start = 34.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontStyle = FontStyle.Italic)
     }
 }
 

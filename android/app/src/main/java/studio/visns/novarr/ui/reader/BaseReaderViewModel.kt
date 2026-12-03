@@ -122,6 +122,10 @@ abstract class BaseReaderViewModel(
     var seriesName by mutableStateOf("")
         private set
 
+    /** What the series' parts are called (a comic's issues), per the saved library listing; chapters when unknown. */
+    var unit by mutableStateOf(studio.visns.novarr.domain.MediumUnit.CHAPTER)
+        private set
+
     init {
         // A look-up holds positions from the start; only [endLookup] lets go.
         if (lookingUp) tracker.hold()
@@ -129,6 +133,7 @@ abstract class BaseReaderViewModel(
             val summary = app.cached(OfflineStore.Key.novels)?.firstOrNull { it.id == novelId }
             isBook = summary?.isBook == true
             seriesName = summary?.name.orEmpty()
+            unit = studio.visns.novarr.domain.MediumUnit.of(summary?.medium)
         }
     }
 
@@ -509,7 +514,7 @@ abstract class BaseReaderViewModel(
                 canOpen = canOpen,
             )
         ) {
-            latestOffer = LatestOffer(position, LatestPosition.message(position))
+            latestOffer = LatestOffer(position, LatestPosition.message(position, unit))
         }
         finishCheck()
     }

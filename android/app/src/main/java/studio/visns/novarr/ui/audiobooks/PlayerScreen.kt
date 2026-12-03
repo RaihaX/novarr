@@ -98,6 +98,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -110,6 +111,9 @@ import kotlinx.coroutines.launch
 import studio.visns.novarr.app.Notifications
 import studio.visns.novarr.domain.AudiobookMarks
 import studio.visns.novarr.domain.BigButton
+import studio.visns.novarr.domain.PlayerSliders
+import studio.visns.novarr.domain.TitleClamp
+import studio.visns.novarr.ui.components.ClampedTitle
 import studio.visns.novarr.domain.ListeningSync
 import studio.visns.novarr.domain.SleepTimer
 import studio.visns.novarr.playback.AudiobookDownloadState
@@ -342,7 +346,8 @@ private fun PlayerBody(
     ) {
         Cover(summary.coverUrl, summary.title, Modifier.widthIn(max = 280.dp).fillMaxWidth(0.72f), corner = 12.dp)
         Spacer(Modifier.height(4.dp))
-        Text(summary.title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        // Two lines with an ellipsis; a tap shows the whole title.
+        ClampedTitle(summary.title, lines = TitleClamp.PLAYER_LINES, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         LanguageBadge(summary.foreignLanguage)
         summary.seriesLabel?.let {
             Text(it, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -363,7 +368,8 @@ private fun PlayerBody(
         now.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center) }
 
         Column(Modifier.readableWidth(560.dp)) {
-            // The chapter scrubber.
+            // The chapter scrubber, captioned as TalkBack names it (a part when the book's sections are its parts).
+            SliderCaption(PlayerSliders.sectionCaption(timeline.chaptersAreParts))
             Slider(
                 value = chapterElapsed.toFloat(),
                 onValueChange = { dragging = false to it },
@@ -372,7 +378,7 @@ private fun PlayerBody(
                     dragging = null
                 },
                 valueRange = 0f..chapterLength.coerceAtLeast(1).toFloat(),
-                modifier = Modifier.semantics { contentDescription = "Position in chapter"; stateDescription = "${ListeningSync.clock(chapterElapsed)} of ${ListeningSync.clock(chapterLength)}" },
+                modifier = Modifier.semantics { contentDescription = PlayerSliders.sectionName(timeline.chaptersAreParts); stateDescription = "${ListeningSync.clock(chapterElapsed)} of ${ListeningSync.clock(chapterLength)}" },
             )
             Row {
                 Text(ListeningSync.clock(chapterElapsed), style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
@@ -402,6 +408,7 @@ private fun PlayerBody(
 
         // The whole book.
         Column(Modifier.readableWidth(560.dp)) {
+            SliderCaption(PlayerSliders.BOOK_CAPTION)
             Slider(
                 value = position.toFloat(),
                 onValueChange = { dragging = true to it },
@@ -410,7 +417,7 @@ private fun PlayerBody(
                     dragging = null
                 },
                 valueRange = 0f..timeline.totalMs.coerceAtLeast(1).toFloat(),
-                modifier = Modifier.semantics { contentDescription = "Position in book"; stateDescription = "${ListeningSync.clock(position)} of ${ListeningSync.clock(timeline.totalMs)}" },
+                modifier = Modifier.semantics { contentDescription = PlayerSliders.BOOK_NAME; stateDescription = "${ListeningSync.clock(position)} of ${ListeningSync.clock(timeline.totalMs)}" },
             )
             Row {
                 Text(ListeningSync.clock(position), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
@@ -440,6 +447,17 @@ private fun PlayerBody(
         }
         Spacer(Modifier.height(16.dp))
     }
+}
+
+/** A slider's caption above it: what it moves through. TalkBack hears the slider's own name instead. */
+@Composable
+private fun SliderCaption(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 4.dp).clearAndSetSemantics { },
+    )
 }
 
 /** How far a finger may drift during a press in big button mode and still count as one. */

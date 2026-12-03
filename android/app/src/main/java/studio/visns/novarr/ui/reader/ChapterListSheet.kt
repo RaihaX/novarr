@@ -61,6 +61,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import studio.visns.novarr.api.ChapterListItem
 import studio.visns.novarr.domain.ChapterList
+import studio.visns.novarr.domain.MediumUnit
 import studio.visns.novarr.ui.components.LoadingIndicator
 import studio.visns.novarr.ui.components.NovarrBottomSheet
 import studio.visns.novarr.ui.novel.chapterSubtitle
@@ -126,7 +127,7 @@ fun ChapterListSheet(model: BaseReaderViewModel, title: String, onDismiss: () ->
         // While searching the sheet keeps its full height, so it doesn't jump with each keystroke.
         Column(Modifier.then(if (query.isNotBlank()) Modifier.fillMaxHeight() else Modifier).padding(bottom = 16.dp)) {
             Text(
-                title.ifBlank { "Chapters" },
+                title.ifBlank { model.unit.capitalisedPlural },
                 style = MaterialTheme.typography.titleLarge,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -136,7 +137,7 @@ fun ChapterListSheet(model: BaseReaderViewModel, title: String, onDismiss: () ->
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("Search chapters") },
+                    placeholder = { Text("Search ${model.unit.plural}") },
                     leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                     trailingIcon = {
                         if (query.isNotEmpty()) {
@@ -169,11 +170,11 @@ fun ChapterListSheet(model: BaseReaderViewModel, title: String, onDismiss: () ->
                 chapters == null -> Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
                     LoadingIndicator()
                 }
-                chapters.isEmpty() -> Note("No chapters yet.")
-                results != null && results.isEmpty() -> Note("No chapters match “${query.trim()}”.")
-                results != null -> FoundRows(results, current, model.offlineChapterIds, eink, pick)
+                chapters.isEmpty() -> Note("No ${model.unit.plural} yet.")
+                results != null && results.isEmpty() -> Note("No ${model.unit.plural} match “${query.trim()}”.")
+                results != null -> FoundRows(results, current, model.offlineChapterIds, model.unit, eink, pick)
                 // A separate branch from the results, so coming back from a search centres the current chapter again.
-                else -> ChapterRows(chapters, current, model.offlineChapterIds, eink, pick)
+                else -> ChapterRows(chapters, current, model.offlineChapterIds, model.unit, eink, pick)
             }
         }
     }
@@ -194,19 +195,19 @@ private fun Note(text: String) {
 
 /** What a search found, from the top (back to the top for each new search). */
 @Composable
-private fun FoundRows(chapters: List<ChapterListItem>, current: Int, offline: Set<Int>, eink: Boolean, onChoose: (Int) -> Unit) {
+private fun FoundRows(chapters: List<ChapterListItem>, current: Int, offline: Set<Int>, unit: MediumUnit, eink: Boolean, onChoose: (Int) -> Unit) {
     val list = rememberLazyListState()
     LaunchedEffect(chapters) { list.scrollToItem(0) }
     LazyColumn(state = list) {
         items(chapters, key = { it.id }) { chapter ->
-            ChapterListRow(chapter, chapter.id == current, chapter.id in offline, eink) { onChoose(chapter.id) }
+            ChapterListRow(chapter, chapter.id == current, chapter.id in offline, unit, eink) { onChoose(chapter.id) }
         }
     }
 }
 
 /** The rows, opened with the current chapter in the middle (once: a quiet refresh doesn't move the list). */
 @Composable
-private fun ChapterRows(chapters: List<ChapterListItem>, current: Int, offline: Set<Int>, eink: Boolean, onChoose: (Int) -> Unit) {
+private fun ChapterRows(chapters: List<ChapterListItem>, current: Int, offline: Set<Int>, unit: MediumUnit, eink: Boolean, onChoose: (Int) -> Unit) {
     val currentIndex = remember(chapters, current) { chapters.indexOfFirst { it.id == current } }
     val list = rememberLazyListState(initialFirstVisibleItemIndex = currentIndex.coerceAtLeast(0))
     var centred by remember { mutableStateOf(false) }
@@ -220,7 +221,7 @@ private fun ChapterRows(chapters: List<ChapterListItem>, current: Int, offline: 
     }
     LazyColumn(state = list) {
         items(chapters, key = { it.id }) { chapter ->
-            ChapterListRow(chapter, chapter.id == current, chapter.id in offline, eink) { onChoose(chapter.id) }
+            ChapterListRow(chapter, chapter.id == current, chapter.id in offline, unit, eink) { onChoose(chapter.id) }
         }
     }
 }
@@ -232,7 +233,7 @@ private fun ChapterRows(chapters: List<ChapterListItem>, current: Int, offline: 
  * or a black outline on e-ink, and "Reading now".
  */
 @Composable
-private fun ChapterListRow(chapter: ChapterListItem, current: Boolean, offline: Boolean, eink: Boolean, onClick: () -> Unit) {
+private fun ChapterListRow(chapter: ChapterListItem, current: Boolean, offline: Boolean, unit: MediumUnit, eink: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val subtitle = listOfNotNull("Reading now".takeIf { current }, chapterSubtitle(chapter)).joinToString(" · ").ifEmpty { null }
     Row(
@@ -258,7 +259,7 @@ private fun ChapterListRow(chapter: ChapterListItem, current: Boolean, offline: 
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                chapter.title,
+                unit.label(chapter.label, chapter.chapter),
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = if (current) FontWeight.SemiBold else null,
                 color = if (chapter.read && !current) scheme.onSurfaceVariant else scheme.onSurface,
