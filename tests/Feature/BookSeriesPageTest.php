@@ -1091,4 +1091,74 @@ class BookSeriesPageTest extends TestCase
         $this->assertSame(1, SeriesCatalogue::sync()['deleted']);
         $this->assertSame(['described saga', 'listed saga'], BookSeriesInfo::orderBy('key')->pluck('key')->all());
     }
+    // --- The book page's series line ---------------------------------------------
+
+    /** A stored catalogue reading order for $name: [position, title] pairs, by Brandon Sanderson. */
+    private function storedOrder(string $name, array $entries): BookSeriesInfo
+    {
+        return BookSeriesInfo::create([
+            'key' => BookSeriesInfo::keyOf($name), 'name' => $name, 'source' => BookSeriesInfo::SOURCE_HARDCOVER, 'checked_at' => now(),
+            'entries' => array_map(fn(array $e) => ['position' => $e[0], 'title' => $e[1], 'authors' => ['Brandon Sanderson'], 'year' => null, 'cover_url' => null], $entries),
+        ]);
+    }
+
+    public function test_a_book_with_its_own_series_keeps_its_line(): void
+    {
+        $one = $this->book('Skyward', 'Skyward', 1);
+        $two = $this->book('Starsight', 'Skyward', 2);
+        // Another stored list naming it changes nothing: its own series wins.
+        $this->storedOrder('Cytoverse', [[1, 'Starsight']]);
+
+        $html = $this->get(route('novels.show', $two->id))->assertOk()->getContent();
+        $this->assertStringContainsString('Book 2 of', $html);
+        $this->assertStringContainsString('href="' . e(route('series.show', ['name' => 'Skyward'])) . '" class="nv-series-link">Skyward</a>', $html);
+        $this->assertStringContainsString('href="' . route('novels.show', $one->id) . '" class="nv-series-step" rel="prev"', $html);
+        $this->assertStringNotContainsString('Cytoverse', $html);
+    }
+
+    public function test_a_book_without_a_series_takes_the_one_stored_reading_order_that_lists_it(): void
+    {
+        $skyward = $this->book('Skyward', 'Skyward', 1);
+        $cytonic = $this->book('Cytonic', 'Skyward', 3);
+        $defiant = $this->book('Defiant');
+        $this->storedOrder('Skyward', [[1, 'Skyward'], [2, 'Starsight'], [3, 'Cytonic'], [4, 'Defiant']]);
+
+        $html = $this->get(route('novels.show', $defiant->id))->assertOk()->getContent();
+        $this->assertStringContainsString('Book 4 of', $html);
+        $this->assertStringContainsString('href="' . e(route('series.show', ['name' => 'Skyward'])) . '" class="nv-series-link">Skyward</a>', $html);
+        // The neighbour in the library (3); none after it.
+        $this->assertStringContainsString('href="' . route('novels.show', $cytonic->id) . '" class="nv-series-step" rel="prev"', $html);
+        $this->assertStringNotContainsString('rel="next"', $html);
+        // The series page it links to lists it.
+        $this->get(route('series.show', ['name' => 'Skyward']))->assertOk()
+            ->assertSee('href="' . e(route('novels.show', $defiant->id)) . '"', false);
+        $this->assertStringContainsString('href="' . route('novels.show', $skyward->id) . '"', $this->get(route('novels.show', $cytonic->id))->getContent());
+        // Nothing was written by reading.
+        $this->assertNull($defiant->fresh()->series);
+
+        // The owner's own list adopts nothing (as on the series page): no line.
+        BookSeriesInfo::where('key', 'skyward')->update(['entries_edited_at' => now()]);
+        $this->get(route('novels.show', $defiant->id))->assertOk()->assertDontSee('nv-series-link', false);
+    }
+
+    public function test_a_book_no_list_or_two_lists_name_has_no_series_line(): void
+    {
+        $alone = $this->book('Warbreaker');
+        $this->get(route('novels.show', $alone->id))->assertOk()->assertDontSee('nv-series', false);
+
+        // Someone else's book of the same title is not listed.
+        $this->storedOrder('Skyward', [[4, 'Defiant']]);
+        $other = $this->book('Defiant', null, null, 'Jane Doe');
+        $this->get(route('novels.show', $other->id))->assertOk()->assertDontSee('nv-series', false);
+
+        // Two stored lists name it: no guess.
+        $this->storedOrder('Cosmere', [[7, 'Warbreaker']]);
+        $this->storedOrder('Warbreaker Duology', [[1, 'Warbreaker']]);
+        $this->get(route('novels.show', $alone->id))->assertOk()->assertDontSee('nv-series', false);
+
+        // The owner's "no series" stays so.
+        $mine = $this->book('Defiant');
+        DB::table('novels')->where('id', $mine->id)->update(['series' => '', 'series_source' => 'manual']);
+        $this->get(route('novels.show', $mine->id))->assertOk()->assertDontSee('nv-series', false);
+    }
 }

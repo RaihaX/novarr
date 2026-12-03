@@ -92,14 +92,16 @@
                 $seriesPos = $series_books->search(fn($b) => (int) $b->id === (int) $data->id);
                 $seriesPrev = $seriesPos !== false && $seriesPos > 0 ? $series_books[$seriesPos - 1] : null;
                 $seriesNext = $seriesPos !== false ? $series_books->get($seriesPos + 1) : null;
-                $seriesNumber = \App\Books\BookSeries::formatIndex($data->series_index);
+                // Its own series, else the one stored reading order that lists it (SeriesPage::listedSeriesOf()).
+                $seriesName = $series_name ?? $data->series;
+                $seriesNumber = \App\Books\BookSeries::formatIndex($series_index ?? $data->series_index);
                 // The series page (SeriesController): its reading order, books and audiobooks.
-                $seriesUrl = route('series.show', ['name' => $data->series]);
+                $seriesUrl = route('series.show', ['name' => $seriesName]);
             @endphp
             <nav class="nv-series" aria-label="Series">
                 <span class="nv-series-of">
                     {{ $seriesNumber !== null ? "Book {$seriesNumber} of" : 'Part of' }}
-                    <a href="{{ $seriesUrl }}" class="nv-series-link">{{ $data->series }}</a>
+                    <a href="{{ $seriesUrl }}" class="nv-series-link">{{ $seriesName }}</a>
                     @if($series_books->count() > 1)
                         <span class="nv-series-count">· {{ $series_books->count() }} books</span>
                     @endif
