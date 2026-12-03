@@ -266,7 +266,7 @@ class OriginCountryTest extends TestCase
 
     private static function names(string $html): array
     {
-        preg_match_all('#<span class="lib-tile-title">([^<]+)</span>#', $html, $m);
+        preg_match_all('#<span class="lib-tile-title"[^>]*>([^<]+)</span>#', $html, $m);
         sort($m[1]);
 
         return $m[1];

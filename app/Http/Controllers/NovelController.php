@@ -386,6 +386,16 @@ class NovelController extends Controller
         $grouped = $isBooks && $activeSeries === null && !$request->filled('search');
         $perPage = $view === 'grid' ? 42 : 25;
 
+        // Tag filter: this library's tags, junk left out (LibraryTags). A tag
+        // chosen through the URL that the list leaves out is still shown
+        // (first), so applying other filters from the sheet keeps it.
+        $tags = \App\Support\LibraryTags::forMedium($medium);
+        $tagParam = $request->query('tag');
+        $activeTagModel = is_scalar($tagParam) && $tagParam !== '' ? \App\Tag::find((int) $tagParam, ['id', 'name']) : null;
+        if ($activeTagModel && !$tags->contains('id', $activeTagModel->id)) {
+            $tags->prepend($activeTagModel);
+        }
+
         return view('novels.index', [
             'shelved' => $shelved,
             'novels' => $grouped
@@ -405,8 +415,9 @@ class NovelController extends Controller
             'totals' => $totals,
             'reading' => $reading,
             'attentionIds' => $attentionIds,
-            'tags' => \App\Tag::orderBy('name')->get(['id', 'name']),
+            'tags' => $tags,
             'activeTag' => $request->query('tag'),
+            'activeTagName' => $activeTagModel?->name,
             'originCounts' => $originCounts,
             'activeOrigin' => $activeOrigin,
             // The reader's lists ({id, name, count in this library, other}) and the chosen one.

@@ -93,7 +93,7 @@ class ReadingListsWebTest extends TestCase
         $this->assertStringNotContainsString('id="deleteNovel"', $html);
 
         $library = $this->get('/novels')->assertOk()->getContent();
-        $this->assertStringContainsString('Category: Sam picks (0)', $library);
+        $this->assertStringContainsString('>Sam picks (0)</option>', $library);
         $this->assertStringNotContainsString('Owner secret list', $library);
     }
 
@@ -109,12 +109,12 @@ class ReadingListsWebTest extends TestCase
         $all = $this->get('/novels?medium=novel&view=grid');
         $this->assertSame([$a->id, $b->id, $c->id], $this->shownIds($all));
         $this->assertStringContainsString('<select name="list"', $all->getContent());
-        $this->assertStringContainsString('>Category: Classics (2)</option>', $all->getContent());
+        $this->assertStringContainsString('>Classics (2)</option>', $all->getContent());
 
         $response = $this->get("/novels?medium=novel&view=grid&list={$list->id}")->assertOk();
         $this->assertSame([$a->id, $c->id], $this->shownIds($response));
         $html = $response->getContent();
-        $this->assertMatchesRegularExpression('/<option value="' . $list->id . '"[^>]*selected>Category: Classics/', $html);
+        $this->assertMatchesRegularExpression('/<option value="' . $list->id . '"[^>]*selected>Classics/', $html);
         $this->assertStringContainsString('data-list-bar data-list-id="' . $list->id . '"', $html);
         $this->assertStringContainsString('data-list-title>Classics</h2>', $html);
         $this->assertStringContainsString('data-list-delete', $html);
@@ -143,7 +143,7 @@ class ReadingListsWebTest extends TestCase
 
         $response = $this->get("/novels?medium=novel&list={$list->id}");
         $this->assertSame([$a->id], $this->shownIds($response));
-        $this->assertStringContainsString('Category: Classics (1)', $response->getContent());
+        $this->assertStringContainsString('>Classics (1)</option>', $response->getContent());
     }
 
     public function test_someone_elses_or_an_unknown_list_is_ignored(): void
