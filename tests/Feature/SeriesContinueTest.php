@@ -128,6 +128,32 @@ class SeriesContinueTest extends TestCase
         $this->assertContinue(ResumePoint::RESUME, 'c3');
     }
 
+    public function test_after_mark_unread_the_page_shows_the_new_state(): void
+    {
+        // web-readers #20: /novels/8, chapter 3 marked unread.
+        $this->series([1, 2, 3]);
+        foreach (['c1', 'c2', 'c3'] as $key) {
+            $this->state($key, ['read_at' => now()->subHour(), 'progress' => 100]);
+        }
+        $this->get(route('novels.show', $this->novel->id))->assertOk()
+            ->assertSee('<span class="nv-progress-pct">100%</span>', false)
+            ->assertSee('All caught up')
+            ->assertSee('<span id="nvContinue" hidden></span>', false);
+
+        // What the page's script posts, then fetches again.
+        $this->postJson(route('chapters.bulk_read'), ['ids' => [$this->ch['c3']->id], 'read' => false])->assertOk()->assertJson(['success' => true]);
+
+        $html = $this->get(route('novels.show', $this->novel->id))->assertOk()->getContent();
+        $this->assertStringContainsString('<span class="nv-progress-pct">67%</span>', $html);
+        $this->assertStringContainsString('2 of 3 read', $html);
+        $this->assertStringContainsString('1 chapter unread', $html);
+        $this->assertMatchesRegularExpression('#data-state-filter="unread" aria-pressed="false">Unread <span class="nv-chip-count">1</span>#', $html);
+        $this->assertMatchesRegularExpression('#<a href="[^"]+" class="btn btn-primary nv-continue" id="nvContinue">#', $html);
+        $this->assertStringContainsString('Continue at chapter 3', $html);
+        $this->assertStringContainsString('id="nvJump"', $html);
+        $this->assertStringContainsString('<span class="ch-current">Up next</span>', $this->row($html, 'c3'));
+    }
+
     // ---- Books: sections named by title -------------------------------
 
     public function test_a_book_names_its_sections_by_title_not_number(): void

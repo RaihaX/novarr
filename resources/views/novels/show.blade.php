@@ -23,7 +23,7 @@
     // Reading progress is read ÷ chapters known to the source, the same
     // figure the Library grid and table show.
     $readTotal = max((int) $dl['total'], (int) $read_count);
-    $readPct = $readTotal > 0 ? (int) min(100, floor($read_count / $readTotal * 100)) : 0;
+    $readPct = \App\Services\NovelHealth::readPercent((int) $read_count, $readTotal);
     $dlState = \App\Services\NovelHealth::progressState(
         $dl['percent'],
         (bool) $data->status,
@@ -390,12 +390,16 @@
 
     {{-- Actions: one primary, Download for offline, and the overflow menu. --}}
     <div class="nv-actions">
+        {{-- #nvContinue, #nvReading, #nvJump, the chip counts and #chRows are
+             fetched again after a Mark read / unread (resources/js/novel.js). --}}
         @if($continue_chapter_id)
-            <a href="{{ route('chapters.show', $continue_chapter_id) }}" class="btn btn-primary nv-continue">
+            <a href="{{ route('chapters.show', $continue_chapter_id) }}" class="btn btn-primary nv-continue" id="nvContinue">
                 <x-icon name="play" :size="13" />
                 @php $continueStarted = $read_count > 0 || !empty($continue_started) || !empty($continue_page_number); @endphp
                 {{ \App\Support\ChapterName::action($isBook, $continueStarted, $continueLabel) }}{{ $continueStarted && !empty($continue_page_number) ? ', page ' . number_format($continue_page_number) : '' }}
             </a>
+        @else
+            <span id="nvContinue" hidden></span>
         @endif
         {{-- Offline copies hold chapter pages' HTML only: a manga's page
              images are not saved, so it has no "Download for offline". --}}
@@ -591,7 +595,7 @@
         <section class="nv-progress" aria-labelledby="nvProgressTitle">
             <h2 class="visually-hidden" id="nvProgressTitle">Progress</h2>
 
-            <div class="nv-progress-part">
+            <div class="nv-progress-part" id="nvReading">
                 <h3 class="nv-progress-key">Reading</h3>
                 @if($current_chapters > 0)
                     <p class="nv-progress-figure">
@@ -749,7 +753,9 @@
         </div>
 
         @if($continue_chapter_id)
-            <a href="{{ request()->fullUrlWithQuery(['page' => $continue_page > 1 ? $continue_page : null]) }}#ch-{{ $continue_chapter_id }}" class="nv-jump" data-jump-current data-jump-page="{{ $continue_page }}">Jump to {{ $continueLabel ?? 'the next chapter' }}</a>
+            <a href="{{ request()->fullUrlWithQuery(['page' => $continue_page > 1 ? $continue_page : null]) }}#ch-{{ $continue_chapter_id }}" class="nv-jump" id="nvJump" data-jump-current data-jump-page="{{ $continue_page }}">Jump to {{ $continueLabel ?? 'the next chapter' }}</a>
+        @else
+            <span id="nvJump" hidden></span>
         @endif
 
         <span class="nv-ch-spacer"></span>
