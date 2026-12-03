@@ -24,9 +24,7 @@ struct PlayerView: View {
         Group {
             if let now {
                 PlayerBody(now: now, listening: listening, prefs: listening.prefs,
-                           download: listening.downloads.state(audiobookId), sheet: $sheet) {
-                    Task { await bookmarkHere() }
-                }
+                           download: listening.downloads.state(audiobookId), sheet: $sheet)
             } else if let error = listening.lastError {
                 LoadFailedView(title: "Couldn't open this audiobook", message: error) {
                     listening.open(audiobookId, play: false)
@@ -115,10 +113,6 @@ struct PlayerView: View {
         }
     }
 
-    private func bookmarkHere() async {
-        show(await app.listening.addBookmark(note: nil) ?? "Bookmark added.")
-    }
-
     private func show(_ message: String) {
         withAnimation { toast = message }
         Task {
@@ -163,7 +157,6 @@ private struct PlayerBody: View {
     let prefs: ListeningPrefs
     let download: AudiobookDownloadState
     @Binding var sheet: PlayerSheet?
-    let onBookmark: () -> Void
 
     /// While a thumb is dragged the slider shows where it will go; the player moves on release.
     @State private var dragging: (book: Bool, value: Double)?
@@ -175,96 +168,127 @@ private struct PlayerBody: View {
         let position: Int64 = dragging.map { $0.book ? Int64($0.value) : chapterStart + Int64($0.value) } ?? now.positionMs
         let chapter = timeline.chapterProgress(position)
 
-        ScrollView {
-            VStack(spacing: 10) {
-                CoverView(url: summary.coverUrl, title: summary.title, cornerRadius: 12, targetWidth: 280)
-                    .frame(maxWidth: 280)
-                    .padding(.horizontal, 40)
-                    .shadow(color: .black.opacity(0.25), radius: 12, y: 6)
-                    .padding(.bottom, 4)
-                Text(summary.title)
-                    .font(.literata(.title2, .semibold))
+        // Everything on one screen, the cover taking what is left (down to a
+        // small minimum); only when even that does not fit (very large text)
+        // does the player scroll, with the cover at that minimum.
+        ViewThatFits(in: .vertical) {
+            content(summary: summary, timeline: timeline, chapterStart: chapterStart, position: position,
+                    chapter: chapter, coverFlexible: true)
+                .frame(maxHeight: .infinity)
+            ScrollView {
+                content(summary: summary, timeline: timeline, chapterStart: chapterStart, position: position,
+                        chapter: chapter, coverFlexible: false)
+            }
+        }
+    }
+
+    /// The smallest the cover gets to make room for the controls.
+    private static let minCoverHeight: CGFloat = 120
+
+    private func content(summary: AudiobookSummary, timeline: AudiobookTimeline, chapterStart: Int64,
+                         position: Int64, chapter: (elapsed: Int64, length: Int64),
+                         coverFlexible: Bool) -> some View {
+        VStack(spacing: 10) {
+            CoverView(url: summary.coverUrl, title: summary.title, cornerRadius: 12, targetWidth: 280)
+                .frame(minHeight: Self.minCoverHeight, idealHeight: Self.minCoverHeight,
+                       maxHeight: coverFlexible ? 420 : Self.minCoverHeight)
+                .frame(maxWidth: 280)
+                .padding(.horizontal, 40)
+                .shadow(color: .black.opacity(0.25), radius: 12, y: 6)
+                .padding(.bottom, 4)
+                // The rest is laid out first; the cover gets the room left over.
+                .layoutPriority(-1)
+            Text(summary.title)
+                .font(.literata(.title2, .semibold))
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+            if let language = summary.foreignLanguage {
+                LanguageBadge(name: language)
+            }
+            if let series = summary.seriesLabel {
+                Text(series).font(.ui(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            let byline = [summary.authorOrNil, summary.narratorOrNil.map { "read by \($0)" }].compactMap { $0 }
+            if !byline.isEmpty {
+                Text(byline.joined(separator: " · "))
+                    .font(.ui(.subheadline))
+                    .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
-                if let language = summary.foreignLanguage {
-                    LanguageBadge(name: language)
-                }
-                if let series = summary.seriesLabel {
-                    Text(series).font(.ui(.subheadline)).foregroundStyle(.secondary).lineLimit(1)
-                }
-                let byline = [summary.authorOrNil, summary.narratorOrNil.map { "read by \($0)" }].compactMap { $0 }
-                if !byline.isEmpty {
-                    Text(byline.joined(separator: " · "))
-                        .font(.ui(.subheadline))
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                }
-                if let current = timeline.chapterAt(position) {
-                    Button { sheet = .chapters } label: {
-                        Text(current.label).font(.ui(.subheadline, .semibold)).lineLimit(1)
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Color.brandAccent)
-                    .accessibilityHint("Shows the chapters")
-                }
-                if let error = now.error {
-                    Text(error).font(.ui(.footnote)).foregroundStyle(.red).multilineTextAlignment(.center)
-                }
-
-                // The chapter scrubber.
-                VStack(spacing: 2) {
-                    Slider(value: Binding(get: { Double(chapter.elapsed) }, set: { dragging = (false, $0) }),
-                           in: 0...Double(max(chapter.length, 1))) { editing in
-                        if !editing, let drag = dragging {
-                            listening.seekTo(chapterStart + Int64(drag.value))
-                            dragging = nil
-                        }
-                    }
-                    .accessibilityLabel("Position in chapter")
-                    .accessibilityValue("\(ListeningSync.clock(chapter.elapsed)) of \(ListeningSync.clock(chapter.length))")
-                    HStack {
-                        Text(ListeningSync.clock(chapter.elapsed))
-                        Spacer()
-                        Text("-" + ListeningSync.clock(chapter.length - chapter.elapsed))
-                    }
-                    .font(.uiMono(.caption))
-                    .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: 560)
-
-                transport(timeline)
-
-                // The whole book.
-                VStack(spacing: 2) {
-                    Slider(value: Binding(get: { Double(position) }, set: { dragging = (true, $0) }),
-                           in: 0...Double(max(timeline.totalMs, 1))) { editing in
-                        if !editing, let drag = dragging {
-                            listening.seekTo(Int64(drag.value))
-                            dragging = nil
-                        }
-                    }
-                    .accessibilityLabel("Position in book")
-                    .accessibilityValue("\(ListeningSync.clock(position)) of \(ListeningSync.clock(timeline.totalMs))")
-                    HStack {
-                        Text(ListeningSync.clock(position))
-                        Spacer()
-                        let left = Int64(Double(timeline.totalMs - position) / max(now.speed, 0.5))
-                        Text("\(ListeningSync.length(left)) left" + (now.speed != 1 ? " at \(ListeningSync.speedLabel(now.speed))" : ""))
-                    }
-                    .font(.ui(.caption2))
-                    .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: 560)
-                .tint(.secondary)
-
-                tools
-                downloadNote
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity)
+            if let current = timeline.chapterAt(position) {
+                Button { sheet = .chapters } label: {
+                    Text(current.label).font(.ui(.subheadline, .semibold)).lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.brandAccent)
+                .accessibilityHint("Shows the chapters")
+            }
+            if let error = now.error {
+                Text(error).font(.ui(.footnote)).foregroundStyle(.red).multilineTextAlignment(.center)
+            }
+
+            // The chapter scrubber.
+            VStack(spacing: 2) {
+                Slider(value: Binding(get: { Double(chapter.elapsed) }, set: { dragging = (false, $0) }),
+                       in: 0...Double(max(chapter.length, 1))) { editing in
+                    if !editing, let drag = dragging {
+                        listening.seekTo(chapterStart + Int64(drag.value))
+                        dragging = nil
+                    }
+                }
+                .accessibilityLabel("Position in chapter")
+                .accessibilityValue("\(ListeningSync.clock(chapter.elapsed)) of \(ListeningSync.clock(chapter.length))")
+                HStack {
+                    Text(ListeningSync.clock(chapter.elapsed))
+                    Spacer()
+                    Text("-" + ListeningSync.clock(chapter.length - chapter.elapsed))
+                }
+                .font(.uiMono(.caption))
+                .foregroundStyle(.secondary)
+                .overlay {
+                    // Which slider this is (the one below is the whole book, not the volume).
+                    Text("Chapter").font(.ui(.caption2, .semibold)).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(maxWidth: 560)
+
+            transport(timeline)
+
+            // The whole book.
+            VStack(spacing: 2) {
+                Slider(value: Binding(get: { Double(position) }, set: { dragging = (true, $0) }),
+                       in: 0...Double(max(timeline.totalMs, 1))) { editing in
+                    if !editing, let drag = dragging {
+                        listening.seekTo(Int64(drag.value))
+                        dragging = nil
+                    }
+                }
+                .accessibilityLabel("Position in book")
+                .accessibilityValue("\(ListeningSync.clock(position)) of \(ListeningSync.clock(timeline.totalMs))")
+                HStack {
+                    Text(ListeningSync.clock(position))
+                    Spacer()
+                    let left = Int64(Double(timeline.totalMs - position) / max(now.speed, 0.5))
+                    Text("\(ListeningSync.length(left)) left" + (now.speed != 1 ? " at \(ListeningSync.speedLabel(now.speed))" : ""))
+                }
+                .font(.ui(.caption2))
+                .foregroundStyle(.secondary)
+                .overlay {
+                    Text("Book").font(.ui(.caption2, .semibold)).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(maxWidth: 560)
+            .tint(.secondary)
+
+            tools
+            downloadNote
         }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
     }
 
     private func transport(_ timeline: AudiobookTimeline) -> some View {
@@ -316,9 +340,9 @@ private struct PlayerBody: View {
                            description: label.map { "Sleep timer: \($0)" } ?? "Sleep timer") { sheet = .sleep }
             }
             ToolButton(systemImage: "list.bullet", label: "Chapters", description: "Chapters") { sheet = .chapters }
-            ToolButton(systemImage: "bookmark", label: "Bookmark", description: "Add a bookmark here", action: onBookmark)
-            ToolButton(systemImage: "bookmark.fill", label: "Bookmarks",
-                       description: "Bookmarks (\(now.bookmarks.count))") { sheet = .bookmarks }
+            // One button for both: its sheet adds a bookmark here, then lists them.
+            ToolButton(systemImage: "bookmark", label: "Bookmarks",
+                       description: "Bookmarks (\(now.bookmarks.count)), or add one here") { sheet = .bookmarks }
         }
         .frame(maxWidth: 560)
     }
@@ -499,18 +523,25 @@ private struct BookmarksSheet: View {
         NavigationStack {
             List {
                 Section {
-                    TextField("Note (optional)", text: $note, axis: .vertical)
-                        .lineLimit(1...4)
-                        .onChange(of: note) { _, value in if value.count > 500 { note = String(value.prefix(500)) } }
-                    Button("Bookmark \(ListeningSync.clock(now?.positionMs ?? 0))") {
+                    Button {
                         busy = true
                         Task {
                             error = await listening.addBookmark(note: note)
                             if error == nil { note = "" }
                             busy = false
                         }
+                    } label: {
+                        Label("Add bookmark here · \(ListeningSync.clock(now?.positionMs ?? 0))",
+                              systemImage: "bookmark.badge.plus")
+                            .font(.ui(.body, .semibold))
+                            .frame(maxWidth: .infinity, minHeight: 36)
                     }
+                    .buttonStyle(.borderedProminent)
                     .disabled(busy)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+                    TextField("Note for the bookmark (optional)", text: $note, axis: .vertical)
+                        .lineLimit(1...4)
+                        .onChange(of: note) { _, value in if value.count > 500 { note = String(value.prefix(500)) } }
                     if let error {
                         Text(error).font(.ui(.footnote)).foregroundStyle(.red)
                     }
