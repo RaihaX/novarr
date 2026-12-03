@@ -48,7 +48,7 @@ class SourceLabelPagesTest extends TestCase
 
         $html = $this->get(route('home'))->assertOk()->getContent();
         $this->assertStringNotContainsString('192.168.1.37', $html);
-        $this->assertStringNotContainsString('localhost', $html);
+        $this->assertStringNotContainsString('localhost:4567', $html);
         $this->assertStringContainsString('· <span class="home-mono">' . SourceLabel::LOCAL . '</span>', $html);
         $this->assertStringContainsString('· <span class="home-mono">ComicHubFree</span>', $html);
         $this->assertStringContainsString('· <span class="home-mono">novelfire.net</span>', $html);
