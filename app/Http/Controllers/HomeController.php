@@ -9,6 +9,7 @@ use App\Http\Helpers\CacheHelper;
 use App\Services\NovelHealth;
 use App\Services\ReadState;
 use App\Services\ResumePoint;
+use App\Support\SourceLabel;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
@@ -334,7 +335,7 @@ class HomeController extends Controller
             'total' => $total,
             // Chapters after this one ("79 to go").
             'to_go' => max(0, $total - $index),
-            'source' => self::host($novel->translator_url),
+            'source' => SourceLabel::forNovel($novel),
             'chapter_percent' => $chapterPct,
             'book_percent' => $bookPct,
             'minutes_left' => $minutesLeft,
@@ -422,7 +423,7 @@ class HomeController extends Controller
         // per novel (at most $limit) that stops at its first row, folded into
         // the novels query.
         $novels = Novel::whereIn('id', $groups->pluck('novel_id')->all())
-            ->select(['id', 'name', 'translator_url'])
+            ->select(['id', 'name', 'translator_url', 'source_ref'])
             ->selectSub($this->readState->startedNovelSubquery($userId), 'is_reading')
             ->get()
             ->keyBy('id');
@@ -465,7 +466,7 @@ class HomeController extends Controller
             $out[] = [
                 'novel_id' => $novel->id,
                 'name' => $novel->name,
-                'source' => self::host($novel->translator_url),
+                'source' => SourceLabel::forNovel($novel),
                 'reading' => isset($readingSet[$novel->id]),
                 'total' => (int) $g->total,
                 'downloaded' => (int) $g->downloaded,
@@ -489,14 +490,6 @@ class HomeController extends Controller
     {
         $query->where('chapter', '>=', 1)
             ->where(fn($k) => $k->whereNull('kind')->orWhere('kind', '!=', NovelChapter::KIND_NOTE));
-    }
-
-    /** A source URL's host without "www." ("novelping.com"), or null. */
-    private static function host(?string $url): ?string
-    {
-        $host = $url ? parse_url($url, PHP_URL_HOST) : null;
-
-        return $host ? preg_replace('/^www\./', '', $host) : null;
     }
 
     /**
@@ -677,7 +670,7 @@ class HomeController extends Controller
         $novelIds = $recent->keys()->all();
         $novels = Novel::with('file')
             ->whereIn('id', $novelIds)
-            ->get(['id', 'name', 'author', 'status', 'paused_at', 'last_toc_count', 'translator_url', 'medium', 'origin', 'origin_language', 'origin_source', 'origin_confidence'])
+            ->get(['id', 'name', 'author', 'status', 'paused_at', 'last_toc_count', 'translator_url', 'source_ref', 'medium', 'origin', 'origin_language', 'origin_source', 'origin_confidence'])
             ->keyBy('id');
 
         // page_count lets the cards say "Page 12 of 34" for a manga.

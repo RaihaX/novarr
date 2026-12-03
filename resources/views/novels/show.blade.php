@@ -37,9 +37,10 @@
     $metaItems = [];
     // An uploaded book's book:// identity is no page to link to.
     $isBook = $data->isBook();
-    if ($data->translator_url && !$data->hasLibraryFile() && preg_match('#^https?://#i', $data->translator_url)) $metaItems[] = ['href' => $data->translator_url, 'text' => parse_url($data->translator_url, PHP_URL_HOST)];
+    // The source by name, never a LAN address (App\Support\SourceLabel); a link for the owner only.
+    if ($data->translator_url && !$data->hasLibraryFile() && preg_match('#^https?://#i', $data->translator_url)) $metaItems[] = ['href' => $isAdmin ? $data->translator_url : null, 'text' => \App\Support\SourceLabel::forNovel($data)];
     // A book moved to Novels: where the story was published (its ePub's source, the Royal Road page).
-    elseif ($data->web_source_url && preg_match('#^https?://#i', $data->web_source_url)) $metaItems[] = ['href' => $data->web_source_url, 'text' => preg_replace('/^www\./', '', (string) parse_url($data->web_source_url, PHP_URL_HOST))];
+    elseif ($data->web_source_url && preg_match('#^https?://#i', $data->web_source_url)) $metaItems[] = ['href' => $isAdmin ? $data->web_source_url : null, 'text' => \App\Support\SourceLabel::forUrl($data->web_source_url)];
     if ($data->isManga()) $metaItems[] = ['text' => 'Manga'];
     if ($isBook) $metaItems[] = ['text' => 'Book'];
     if ($data->isComic()) $metaItems[] = ['text' => 'Comic'];
