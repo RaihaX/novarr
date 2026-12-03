@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Console\Commands\ChapterScraper;
 use App\Novel;
 use App\Sources\AbstractSource;
 use App\Sources\Source;
@@ -41,15 +42,24 @@ class SourceHealth
     public const KINDS = [self::KIND_CHAPTER, self::KIND_TOC, self::KIND_SEARCH];
 
     public const FAILING = 'failing';
+    /** Not a judge() outcome: the page's state for a source that is rate limited or backing off now (state()). */
+    public const RATE_LIMITED = 'rate_limited';
+    /** Not a judge() outcome either: its download lane is cooling down now for a reason not stored (state()). */
+    public const PAUSED = 'paused';
     public const DEGRADED = 'degraded';
     public const HEALTHY = 'healthy';
     public const IDLE = 'idle';
 
     /** Worst first: the page's sort order and how a source's kinds combine. */
-    public const RANK = [self::FAILING => 0, self::DEGRADED => 1, self::HEALTHY => 2, self::IDLE => 3];
+    public const RANK = [self::FAILING => 0, self::RATE_LIMITED => 1, self::PAUSED => 2, self::DEGRADED => 3, self::HEALTHY => 4, self::IDLE => 5];
+
+    /** States that need the owner: listed first on the page, never folded away. */
+    public const NEEDS_ATTENTION = [self::FAILING, self::RATE_LIMITED, self::PAUSED, self::DEGRADED];
 
     public const LABELS = [
         self::FAILING => 'Failing',
+        self::RATE_LIMITED => 'Rate limited',
+        self::PAUSED => 'Paused',
         self::DEGRADED => 'Degraded',
         self::HEALTHY => 'Healthy',
         self::IDLE => 'No recent activity',
@@ -294,7 +304,45 @@ class SourceHealth
     /** The worse of two statuses. */
     public static function worse(string $a, string $b): string
     {
-        return (self::RANK[$a] ?? 3) <= (self::RANK[$b] ?? 3) ? $a : $b;
+        return (self::RANK[$a] ?? 5) <= (self::RANK[$b] ?? 5) ? $a : $b;
+    }
+
+    /**
+     * The one state Health → Sources shows for a source, from its 24-hour
+     * status (judge()) and what is stored about it now: a source that is
+     * rate limited or backing off is never Healthy, and Rate limited is said
+     * only when its stored failures say so.
+     *   Failing                                             → failing
+     *   its latest failure, in the last 24 hours, a rate
+     *     limit, and no success since or its lane cooling
+     *     down now                                          → rate_limited
+     *   Degraded, at least half its failures rate limits    → rate_limited
+     *   its download lane cooling down now for another or
+     *     an unknown reason (a Cloudflare challenge, failed
+     *     fetches in a row: the cooldown keeps no reason)   → paused
+     *   otherwise                                           → the status
+     *
+     * @param  array{failed: int, rate_limited: int}  $day  the last 24 hours, every kind
+     * @param  ?array{reason: string, at: Carbon}  $lastError
+     */
+    public static function state(string $status, array $day, ?array $lastError, ?Carbon $lastOkAt, bool $coolingDown): string
+    {
+        if ($status === self::FAILING) {
+            return self::FAILING;
+        }
+        if ($lastError !== null && ($lastError['reason'] ?? '') === 'rate_limited'
+            && $lastError['at']->gte(now()->subDay())
+            && ($coolingDown || $lastOkAt === null || $lastError['at']->gt($lastOkAt))) {
+            return self::RATE_LIMITED;
+        }
+        if ($status === self::DEGRADED && $day['failed'] > 0 && $day['rate_limited'] * 2 >= $day['failed']) {
+            return self::RATE_LIMITED;
+        }
+        if ($coolingDown) {
+            return self::PAUSED;
+        }
+
+        return $status;
     }
 
     /** Human words for a failure category. */
@@ -389,6 +437,8 @@ class SourceHealth
             array_keys($latest),
         ));
 
+        $cooling = $this->coolingDown(array_map(fn($meta) => $meta['host'], $registered) + array_fill_keys($keys, ''));
+
         $result = [];
         foreach ($keys as $key) {
             $key = (string) $key;
@@ -433,6 +483,11 @@ class SourceHealth
             }
 
             $meta = $registered[$key] ?? $this->describe($key, $series[$key]['medium'] ?? null);
+            $coolingUntil = $cooling[$key] ?? $cooling[strtolower($meta['host'])] ?? null;
+            $dayFailed = array_sum(array_map(fn($k) => $k['day']['failed'], $kinds));
+            $dayRateLimited = array_sum(array_map(fn($k) => $k['day']['rate_limited'], $kinds));
+            $state = self::state($status, ['failed' => $dayFailed, 'rate_limited' => $dayRateLimited],
+                $latest[$key]['error'] ?? null, $latest[$key]['ok_at'] ?? null, $coolingUntil !== null);
 
             $result[] = [
                 'key' => $key,
@@ -450,14 +505,72 @@ class SourceHealth
                 'status' => $status,
                 'status_label' => self::LABELS[$status],
                 'low_volume' => $lowVolume && $status === self::HEALTHY,
+                'state' => $state,
+                'state_label' => self::LABELS[$state],
+                // When its lane's cooldown ends (true: on cooldown, end unknown); null when not cooling down.
+                'cooling_until' => $coolingUntil,
             ];
         }
 
-        usort($result, fn($a, $b) => (self::RANK[$a['status']] <=> self::RANK[$b['status']])
-            ?: (($a['day_rate'] ?? 2) <=> ($b['day_rate'] ?? 2))
-            ?: strcasecmp($a['name'], $b['name']));
+        // Those that need the owner first (Failing, Rate limited, Paused, Degraded),
+        // then the rest (healthy and quiet ones) by name.
+        $group = fn(array $row) => in_array($row['state'], self::NEEDS_ATTENTION, true) ? self::RANK[$row['state']] : 9;
+        usort($result, fn($a, $b) => ($group($a) <=> $group($b)) ?: strcasecmp($a['name'], $b['name']));
 
         return $result;
+    }
+
+    /**
+     * Download lanes cooling down now (ChapterScraper::coolDownHost(): its
+     * expiry's Unix time, or true from older versions), by lane: a source's
+     * key ("suwayomi:12", a host) or its host, with and without "www.".
+     * One cache read for them all.
+     *
+     * @param  array<string, string>  $hosts  source key => host ('' when none)
+     * @return array<string, Carbon|true>
+     */
+    private function coolingDown(array $hosts): array
+    {
+        $lanes = [];
+        foreach ($hosts as $key => $host) {
+            foreach ([(string) $key, (string) $host] as $lane) {
+                $lane = strtolower($lane);
+                if ($lane === '') {
+                    continue;
+                }
+                $bare = preg_replace('/^www\./', '', $lane);
+                $lanes[$lane] = true;
+                $lanes[$bare] = true;
+                $lanes['www.' . $bare] = true;
+            }
+        }
+        if ($lanes === []) {
+            return [];
+        }
+
+        try {
+            $cacheKeys = [];
+            foreach (array_keys($lanes) as $lane) {
+                $cacheKeys[ChapterScraper::hostCooldownKey($lane)] = $lane;
+            }
+            $found = [];
+            foreach (Cache::many(array_keys($cacheKeys)) as $cacheKey => $value) {
+                if (!$value) {
+                    continue;
+                }
+                $until = is_int($value) && $value > 1_000_000_000 ? Carbon::createFromTimestamp($value)->setTimezone(config('app.timezone')) : true;
+                $lane = $cacheKeys[$cacheKey];
+                $bare = preg_replace('/^www\./', '', $lane);
+                // Found under either spelling: known under both.
+                $found[$lane] = $found[$bare] = $found['www.' . $bare] = $until;
+            }
+
+            return $found;
+        } catch (\Throwable $e) {
+            Log::warning('Source health: cooldowns not read: ' . $e->getMessage());
+
+            return [];
+        }
     }
 
     /** @param array{ok: int, failed: int, rate_limited: int} $c */

@@ -385,6 +385,67 @@ class SourceHealthTest extends TestCase
         $this->assertLessThan(array_search('novelfull', $order), array_search('healthy.test', $order));
     }
 
+    public function test_a_source_rate_limited_or_backing_off_now_is_never_healthy(): void
+    {
+        $day = fn (int $failed = 0, int $limited = 0) => ['failed' => $failed, 'rate_limited' => $limited];
+        $error = fn (string $reason, string $at) => ['reason' => $reason, 'at' => Carbon::parse($at)];
+
+        $this->assertSame(SourceHealth::HEALTHY, SourceHealth::state(SourceHealth::HEALTHY, $day(), null, null, false));
+        $this->assertSame(SourceHealth::FAILING, SourceHealth::state(SourceHealth::FAILING, $day(30, 2), null, null, true), 'Failing wins');
+
+        // Its download lane cooling down now, the reason unknown: Paused, not Rate limited.
+        $this->assertSame(SourceHealth::PAUSED, SourceHealth::state(SourceHealth::HEALTHY, $day(), null, null, true));
+        $this->assertSame(SourceHealth::PAUSED, SourceHealth::state(SourceHealth::IDLE, $day(), null, null, true));
+        $this->assertSame(SourceHealth::PAUSED, SourceHealth::state(SourceHealth::HEALTHY, $day(1), $error('cloudflare', '2026-11-20 12:10'), null, true));
+        $this->assertSame(SourceHealth::PAUSED, SourceHealth::state(SourceHealth::DEGRADED, $day(10, 2), null, null, true));
+        // … cooling down after a rate limit: Rate limited, even with a success since.
+        $this->assertSame(SourceHealth::RATE_LIMITED, SourceHealth::state(SourceHealth::HEALTHY, $day(1, 1), $error('rate_limited', '2026-11-20 11:00'), Carbon::parse('2026-11-20 12:10'), true));
+
+        // Its latest failure a rate limit, in the last 24 hours, and no success since.
+        $this->assertSame(SourceHealth::RATE_LIMITED, SourceHealth::state(SourceHealth::HEALTHY, $day(1, 1), $error('rate_limited', '2026-11-20 12:10'), Carbon::parse('2026-11-20 11:00'), false));
+        $this->assertSame(SourceHealth::HEALTHY, SourceHealth::state(SourceHealth::HEALTHY, $day(1, 1), $error('rate_limited', '2026-11-20 11:00'), Carbon::parse('2026-11-20 12:10'), false), 'a success since');
+        $this->assertSame(SourceHealth::HEALTHY, SourceHealth::state(SourceHealth::HEALTHY, $day(), $error('rate_limited', '2026-11-18 12:00'), null, false), 'two days ago');
+        $this->assertSame(SourceHealth::HEALTHY, SourceHealth::state(SourceHealth::HEALTHY, $day(1), $error('not_found', '2026-11-20 12:10'), null, false), 'not a rate limit');
+
+        // Degraded mostly by rate limits.
+        $this->assertSame(SourceHealth::RATE_LIMITED, SourceHealth::state(SourceHealth::DEGRADED, $day(40, 40), null, null, false));
+        $this->assertSame(SourceHealth::RATE_LIMITED, SourceHealth::state(SourceHealth::DEGRADED, $day(10, 5), null, null, false), 'half');
+        $this->assertSame(SourceHealth::DEGRADED, SourceHealth::state(SourceHealth::DEGRADED, $day(10, 4), null, null, false));
+    }
+
+    public function test_the_overview_states_and_order_attention_first_then_by_name(): void
+    {
+        $this->counts('failing.test', 2, 28);
+        $this->counts('limited.test', 0, 40, 'rate_limited');
+        $this->counts('degraded.test', 16, 4);
+        $this->counts('aardvark.test', 50, 0);
+        // Healthy by its counts, but its lane is cooling down now (reason unknown).
+        $this->counts('cooling.test', 50, 0);
+        Cache::put(ChapterScraper::hostCooldownKey('cooling.test'), now()->addMinutes(15)->getTimestamp(), now()->addMinutes(15));
+        // Its latest call was rate limited, after its last success.
+        $this->counts('justlimited.test', 30, 0);
+        Carbon::setTestNow('2026-11-20 12:40:00');
+        $this->counts('justlimited.test', 0, 1, 'rate_limited');
+
+        $rows = collect(app(SourceHealth::class)->overview())->keyBy('key');
+
+        $this->assertSame(SourceHealth::FAILING, $rows['failing.test']['state']);
+        $this->assertSame(SourceHealth::RATE_LIMITED, $rows['limited.test']['state']);
+        $this->assertSame('Rate limited', $rows['limited.test']['state_label']);
+        $this->assertSame(SourceHealth::DEGRADED, $rows['degraded.test']['state']);
+        $this->assertSame(SourceHealth::HEALTHY, $rows['aardvark.test']['state']);
+        $this->assertSame(SourceHealth::HEALTHY, $rows['cooling.test']['status'], 'its counts alone');
+        $this->assertSame(SourceHealth::PAUSED, $rows['cooling.test']['state']);
+        $this->assertSame('Paused', $rows['cooling.test']['state_label']);
+        $this->assertSame('12:45', $rows['cooling.test']['cooling_until']->format('H:i'));
+        $this->assertSame(SourceHealth::RATE_LIMITED, $rows['justlimited.test']['state']);
+        $this->assertNull($rows['aardvark.test']['cooling_until']);
+
+        $order = array_column(app(SourceHealth::class)->overview(), 'key');
+        $this->assertSame(['failing.test', 'justlimited.test', 'limited.test', 'cooling.test', 'degraded.test', 'aardvark.test'], array_slice($order, 0, 6),
+            'Failing, Rate limited, Paused, Degraded (each by name), then the rest by name');
+    }
+
     // ---- the page ---------------------------------------------------------------------
 
     public function test_the_page_renders_for_the_admin_worst_first(): void
@@ -400,7 +461,13 @@ class SourceHealthTest extends TestCase
             ->assertSee('Failing')
             ->assertSee('not found (404)')
             ->assertSee('Chapter 27: gone')
-            ->assertSeeInOrder(['data-source="failing.test"', 'data-source="healthy.test"'], false);
+            ->assertSeeInOrder(['data-source="failing.test"', 'data-source="healthy.test"'], false)
+            // No wide table: rows in a list, the last error on a line of its own, the healthy ones in one fold.
+            ->assertDontSee('<table', false)
+            ->assertSee('<p class="src-error">', false)
+            ->assertSeeInOrder(['id="sourcesAttention"', 'data-source="failing.test"', 'id="sourcesFolded"', 'data-source="healthy.test"'], false)
+            ->assertSee('data-src-fold', false);
+        $this->assertMatchesRegularExpression('#<summary class="src-group-sum">\s*\d+ healthy sources?(, \d+ with no recent activity)?\s*</summary>#', $response->getContent());
 
         $this->get(route('health.index'))->assertOk()->assertSee(route('health.sources'), false);
     }
