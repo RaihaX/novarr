@@ -184,6 +184,7 @@ td > .nv-empty { padding: $s-9 $s-6; }
 
         &.is-active,
         &[aria-current="page"],
+        &[aria-current="true"],
         &[aria-selected="true"] {
             color: $text;
             border-bottom-color: $accent;

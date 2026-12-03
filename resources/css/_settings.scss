@@ -1,0 +1,111 @@
+// ---------------------------------------------------------------------------
+// Settings (/settings): one form in named sections, a section navigation (a
+// sticky side list from lg, the site's tabs strip below that) and a save bar
+// while something is unsaved (resources/js/settings.js). Existing tokens only.
+// ---------------------------------------------------------------------------
+
+// A jump lands with the heading clear of the sticky top bar; a field (the
+// error summary's link) with its label above it.
+.settings-section {
+    scroll-margin-top: calc(#{$navbar-height} + #{$s-5} + env(safe-area-inset-top));
+}
+#settingsForm :is(input, select, textarea) {
+    scroll-margin-top: calc(#{$navbar-height} + #{$s-9} + env(safe-area-inset-top));
+}
+
+// Real headings in place of the small-caps labels.
+.form-fieldset.settings-section > legend {
+    width: 100%;
+    font-size: inherit;
+    font-weight: inherit;
+    letter-spacing: normal;
+    text-transform: none;
+    color: $text;
+}
+.settings-section-title {
+    margin: 0;
+    font-size: $fs-section-header;
+    font-weight: $fw-section;
+    letter-spacing: $ls-section;
+}
+
+.settings-source-filter { max-width: 16rem; }
+
+// --- Section navigation -----------------------------------------------------
+.settings-side { display: none; }
+
+.settings-side-nav {
+    position: sticky;
+    top: calc(#{$navbar-height} + #{$s-5});
+
+    ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        border-left: $hairline solid $border;
+    }
+
+    a {
+        display: block;
+        padding: $s-2 $s-4;
+        margin-left: -1px;
+        border-left: $rule-strong solid transparent;
+        color: $text-muted;
+        text-decoration: none;
+        @include focus-ring;
+
+        &:focus-visible { outline-offset: -2px; }
+        &:hover { color: $text; }
+
+        &[aria-current="true"] {
+            color: $text;
+            font-weight: 600;
+            border-left-color: $accent;
+        }
+    }
+}
+
+@include media-breakpoint-up(lg) {
+    .settings-strip { display: none; }
+    .settings-side { display: block; }
+}
+
+// --- Save bar -----------------------------------------------------------------
+.settings-savebar {
+    position: fixed;
+    left: $s-4;
+    right: $s-4;
+    bottom: calc(#{$s-4} + env(safe-area-inset-bottom));
+    z-index: 1030;
+    width: fit-content;
+    max-width: calc(100vw - #{$s-4 * 2});
+    margin-inline: auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $s-2 $s-5;
+    padding: $s-3 $s-3 $s-3 $s-5;
+    background: $surface;
+    border: $hairline solid $border;
+    border-radius: $radius;
+
+    &[hidden] { display: none; }
+}
+.settings-savebar-text { font-weight: 600; }
+.settings-savebar-actions {
+    display: flex;
+    gap: $s-2;
+}
+
+// Room under the last field while the bar shows.
+body.settings-unsaved main#main-content {
+    padding-bottom: calc(#{$s-10} + #{$s-7} + env(safe-area-inset-bottom)) !important;
+}
+
+// Phones: above the tab bar, with full-size touch targets.
+@include media-breakpoint-down(md) {
+    body.has-tabbar .settings-savebar {
+        bottom: calc(#{$tabbar-height} + #{$s-3} + env(safe-area-inset-bottom));
+    }
+    .settings-savebar .btn { min-height: 44px; }
+}
