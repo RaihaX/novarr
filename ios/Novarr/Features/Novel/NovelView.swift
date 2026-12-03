@@ -96,7 +96,7 @@ struct NovelView: View {
             }
         }
         .confirmationDialog("Remove offline chapters?", isPresented: $confirmRemove, titleVisibility: .visible) {
-            Button("Remove Downloads", role: .destructive) { Task { await model.removeDownloads(app: app) } }
+            Button("Remove Downloaded Chapters", role: .destructive) { Task { await model.removeDownloads(app: app) } }
         } message: {
             Text("Chapters stay on your server; only this device's copies are removed.")
         }
@@ -222,7 +222,7 @@ struct NovelView: View {
             Task { await model.download(.unread, app: app) }
         }
         if !model.cachedIDs.isEmpty {
-            Button("Remove Downloads", systemImage: "trash", role: .destructive) { confirmRemove = true }
+            Button("Remove Downloaded Chapters", systemImage: "trash", role: .destructive) { confirmRemove = true }
         }
     }
 
