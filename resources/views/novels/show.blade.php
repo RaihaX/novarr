@@ -37,9 +37,10 @@
     $metaItems = [];
     // An uploaded book's book:// identity is no page to link to.
     $isBook = $data->isBook();
-    if ($data->translator_url && !$data->hasLibraryFile() && preg_match('#^https?://#i', $data->translator_url)) $metaItems[] = ['href' => $data->translator_url, 'text' => parse_url($data->translator_url, PHP_URL_HOST)];
+    // The source by name, never a LAN address (App\Support\SourceLabel); a link for the owner only.
+    if ($data->translator_url && !$data->hasLibraryFile() && preg_match('#^https?://#i', $data->translator_url)) $metaItems[] = ['href' => $isAdmin ? $data->translator_url : null, 'text' => \App\Support\SourceLabel::forNovel($data)];
     // A book moved to Novels: where the story was published (its ePub's source, the Royal Road page).
-    elseif ($data->web_source_url && preg_match('#^https?://#i', $data->web_source_url)) $metaItems[] = ['href' => $data->web_source_url, 'text' => preg_replace('/^www\./', '', (string) parse_url($data->web_source_url, PHP_URL_HOST))];
+    elseif ($data->web_source_url && preg_match('#^https?://#i', $data->web_source_url)) $metaItems[] = ['href' => $isAdmin ? $data->web_source_url : null, 'text' => \App\Support\SourceLabel::forUrl($data->web_source_url)];
     if ($data->isManga()) $metaItems[] = ['text' => 'Manga'];
     if ($isBook) $metaItems[] = ['text' => 'Book'];
     if ($data->isComic()) $metaItems[] = ['text' => 'Comic'];
@@ -92,14 +93,16 @@
                 $seriesPos = $series_books->search(fn($b) => (int) $b->id === (int) $data->id);
                 $seriesPrev = $seriesPos !== false && $seriesPos > 0 ? $series_books[$seriesPos - 1] : null;
                 $seriesNext = $seriesPos !== false ? $series_books->get($seriesPos + 1) : null;
-                $seriesNumber = \App\Books\BookSeries::formatIndex($data->series_index);
+                // Its own series, else the one stored reading order that lists it (SeriesPage::listedSeriesOf()).
+                $seriesName = $series_name ?? $data->series;
+                $seriesNumber = \App\Books\BookSeries::formatIndex($series_index ?? $data->series_index);
                 // The series page (SeriesController): its reading order, books and audiobooks.
-                $seriesUrl = route('series.show', ['name' => $data->series]);
+                $seriesUrl = route('series.show', ['name' => $seriesName]);
             @endphp
             <nav class="nv-series" aria-label="Series">
                 <span class="nv-series-of">
                     {{ $seriesNumber !== null ? "Book {$seriesNumber} of" : 'Part of' }}
-                    <a href="{{ $seriesUrl }}" class="nv-series-link">{{ $data->series }}</a>
+                    <a href="{{ $seriesUrl }}" class="nv-series-link">{{ $seriesName }}</a>
                     @if($series_books->count() > 1)
                         <span class="nv-series-count">· {{ $series_books->count() }} books</span>
                     @endif
@@ -122,14 +125,17 @@
         @endif
         <p class="nv-byline">
             <span class="nv-author">{{ $data->author ?: 'Unknown author' }}</span>
+            {{-- A series' publication status; a book is one whole book: none. --}}
+            @unless($isBook)
             <span class="nv-sep" aria-hidden="true">·</span>
             @if($data->status)
-                <x-status state="completed" as="text" id="novelStatusBadge" data-completed="1" />
+                <x-status state="completed" as="text" id="novelStatusBadge" data-completed="1" publication />
             @elseif($data->paused_at)
                 <x-status state="paused" as="text" id="novelStatusBadge" title="Paused {{ $data->paused_at->format('j M Y') }} — automatic downloads skip this novel" />
             @else
-                <x-status state="active" as="text" id="novelStatusBadge" />
+                <x-status state="active" as="text" id="novelStatusBadge" publication />
             @endif
+            @endunless
             <x-origin :novel="$data" class="nv-origin" />
             @foreach($metaItems as $item)
                 <span class="nv-sep" aria-hidden="true">·</span>

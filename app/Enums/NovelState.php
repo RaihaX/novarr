@@ -109,9 +109,27 @@ enum NovelState: string
         };
     }
 
-    /** Text-only colour (figures, inline words) (→ .tone-*). */
+    /**
+     * Text-only colour (figures, inline words) (→ .tone-*). Completed is the
+     * series' publication status, not the reader's: drawn muted, never in
+     * the success green beside "100% read" (as its badge, _components.scss).
+     */
     public function textClass(): string
     {
-        return 'tone-' . $this->tone();
+        return 'tone-' . ($this === self::Completed ? 'muted' : $this->tone());
+    }
+
+    /**
+     * What the word says when it is a series' publication status (the
+     * Library, search, a series' page: <x-status publication>): its tooltip.
+     * Null for the states that are Novarr's downloads (paused, attention…).
+     */
+    public function publicationTitle(): ?string
+    {
+        return match ($this) {
+            self::Completed => 'Publication status: complete',
+            self::Active => 'Publication status: ongoing',
+            default => null,
+        };
     }
 }

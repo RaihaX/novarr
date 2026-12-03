@@ -94,6 +94,48 @@ class SeriesGapsTest extends TestCase
         $this->assertSame([['entry' => $entries[0]]], SeriesPage::withGaps([$entries[0]], []));
     }
 
+    /** A page row (SeriesPage::entries()'s shape); a work is an object with an id. */
+    private static function row(?float $position, string $title, ?int $novel = null, array $audiobooks = []): array
+    {
+        $inLibrary = $novel !== null || $audiobooks !== [];
+
+        return [
+            'position' => $position, 'title' => $title, 'authors' => [], 'author' => null, 'year' => null,
+            'cover_url' => null, 'catalogue_cover_url' => null, 'in_library' => $inLibrary,
+            'novel' => $novel !== null ? (object) ['id' => $novel] : null,
+            'audiobooks' => array_map(fn(int $id) => (object) ['id' => $id], $audiobooks),
+            'request_query' => $inLibrary ? null : $title, 'catalogue' => true,
+        ];
+    }
+
+    public function test_an_entry_listed_twice_is_one_row(): void
+    {
+        $rows = SeriesPage::collapsed([
+            self::row(1, 'Skyward', 1),
+            self::row(2.1, 'Sunreach', 2, [10]),
+            self::row(2.1, 'SUNREACH!', 3, [10, 11]),   // the same title by titleWords(): one row
+            self::row(2.1, 'Sunreach: The Graphic Novel'), // another title at the same number: its own row
+            self::row(3, 'Cytonic'),
+            self::row(3, 'Cytonic', 4),                 // the catalogue's missing entry and the library's book
+            self::row(null, 'Extra'),
+            self::row(null, 'Extra'),                   // unnumbered: never merged
+        ]);
+
+        $this->assertSame(['Skyward', 'Sunreach', 'Sunreach: The Graphic Novel', 'Cytonic', 'Extra', 'Extra'], array_column($rows, 'title'));
+        $this->assertSame(2, $rows[1]['novel']->id);
+        $this->assertSame([3], array_map(fn($n) => $n->id, $rows[1]['more_novels']));
+        $this->assertSame([10, 11], array_map(fn($a) => $a->id, $rows[1]['audiobooks']));
+        // The missing entry takes the book: in the library, nothing to request.
+        $this->assertSame(4, $rows[3]['novel']->id);
+        $this->assertTrue($rows[3]['in_library']);
+        $this->assertNull($rows[3]['request_query']);
+        $this->assertSame([], $rows[0]['more_novels']);
+
+        // "<held> of <listed>": one per row, and each number of a gap is listed and not held.
+        $this->assertSame(['held' => 3, 'listed' => 6], SeriesPage::libraryLine($rows, []));
+        $this->assertSame(['held' => 3, 'listed' => 9], SeriesPage::libraryLine($rows, [['from' => 4, 'to' => 6, 'count' => 3]]));
+    }
+
     public function test_the_series_search_hits_of_the_same_name(): void
     {
         $hits = [

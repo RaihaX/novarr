@@ -687,8 +687,7 @@ fieldset:disabled .btn {
 // Canonical five states.
 .badge-downloaded,
 .badge-success,
-.badge-active,
-.badge-completed { @include status($success); }
+.badge-active { @include status($success); }
 
 .badge-queued,
 .badge-pending { @include status($pending); }
@@ -699,7 +698,9 @@ fieldset:disabled .btn {
 .badge-failed,
 .badge-danger { @include status($danger); }
 
+// Completed is a series' publication status, not the reader's "finished": never the success green.
 .badge-paused,
+.badge-completed,
 .badge-muted { @include status-muted(); }
 
 .badge-accent { @include status($accent); }

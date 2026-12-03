@@ -1153,10 +1153,17 @@ class NovelController extends Controller
                 ->sort([\App\Books\SeriesCard::class, 'compare'])
                 ->values();
         }
+        // None of its own, but one stored reading order lists it (its series page shows it there).
+        $listedSeries = $seriesBooks->isEmpty() ? \App\Books\SeriesPage::listedSeriesOf($data) : null;
+        if ($listedSeries !== null) {
+            $seriesBooks = $listedSeries['books'];
+        }
 
         return view('novels.show', [
             'data' => $data,
             'series_books' => $seriesBooks,
+            'series_name' => $listedSeries['name'] ?? $data->series,
+            'series_index' => $listedSeries !== null ? $listedSeries['position'] : $data->series_index,
             'continue_page_number' => $continuePage,
             'synopsis' => $this->cleanSynopsis($data->description, $data->name),
             'chapters' => $chapters,

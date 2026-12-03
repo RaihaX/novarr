@@ -427,6 +427,7 @@
             const pill = document.createElement('span');
             pill.className = 'badge ' + (STATUS_CLASS[item.status] || 'badge-paused');
             pill.textContent = item.status;
+            pill.title = 'Publication status: ' + String(item.status).toLowerCase();
             meta.appendChild(pill);
         }
         // Total chapters, when the source reports it. (The typographic cover

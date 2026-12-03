@@ -15,6 +15,7 @@ use App\Setting;
 use App\Support\AuthMode;
 use App\Support\CurrentReader;
 use App\Support\PublicAddress;
+use App\Support\SourceLabel;
 use App\User;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
@@ -511,8 +512,8 @@ class EmailSummary extends Command
             if (!$novel) {
                 continue;
             }
-            $host = parse_url((string) $novel->translator_url, PHP_URL_HOST);
-            $source = $host ? preg_replace('/^www\./', '', $host) : null;
+            // Never a LAN address (SourceLabel): the Suwayomi source's name, else "Local server".
+            $source = SourceLabel::forNovel($novel);
             if ($novel->isManga()) {
                 // Every Suwayomi series shares the server's host: name the
                 // source behind it instead ("Suwayomi · MangaFox"). No request.
@@ -588,11 +589,16 @@ class EmailSummary extends Command
         return $rows;
     }
 
-    /** Readable source of a manga from its download lane; null when it has none. */
+    /**
+     * The Suwayomi source a manga downloads through ("Suwayomi · MangaFox"),
+     * from its download lane; null for any other lane (a host lane says no
+     * more than SourceLabel, and "Suwayomi (host:port)" would print the
+     * server's address).
+     */
     private function mangaSource(DownloadLanes $lanes, Novel $novel): ?string
     {
         $lane = $lanes->laneFor($novel, null, false);
-        if ($lane === DownloadLanes::NO_HOST) {
+        if (!str_starts_with($lane, \App\Sources\SuwayomiSource::LANE_PREFIX)) {
             return null;
         }
         $label = DownloadLanes::label($lane);
