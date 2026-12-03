@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
     SPEEDS, totalDuration, clampPosition, partAt, positionOf, chapterAt, previousChapterTarget, nextChapterTarget,
     skip, nextSpeed, normalizeSpeed, startSleepTimer, sleepTimerDue, sleepRemaining, formatTime, humanDuration,
+    humanLength, chapterSkipEnabled,
     resumePosition, progressBody, saveDue, sortBookmarks, bookmarkLabel, keyAction, SLEEP_END_OF_CHAPTER,
     playedClock, isActuallyPlaying, playedUpdate, playedTake, playedSettled, MAX_PLAYED_MS, PLAYED_TOLERANCE_MS,
     MARK_UNREAD, MARK_FINISHED, MARK_UNREAD_CONFIRM_MS, markOptions, markBody, markUnreadNeedsConfirm,
@@ -119,6 +120,29 @@ test('times read like a player shows them', () => {
     assert.equal(humanDuration(3600000), '1 h');
     assert.equal(humanDuration(1620000), '27 min');
     assert.equal(humanDuration(45000), '45 s');
+    assert.equal(humanDuration(95000), '1 min', 'time left rounds down');
+});
+
+test('the header length rounds to the nearest minute, seconds under a minute', () => {
+    assert.equal(humanLength(95000), '2 min');
+    assert.equal(humanLength(90000), '2 min');
+    assert.equal(humanLength(89000), '1 min');
+    assert.equal(humanLength(60000), '1 min');
+    assert.equal(humanLength(59999), '59 s');
+    assert.equal(humanLength(45000), '45 s');
+    assert.equal(humanLength(3570000), '1 h');
+    assert.equal(humanLength(41234000), '11 h 27 min');
+    assert.equal(humanLength(41250000), '11 h 28 min');
+    assert.equal(humanLength(-5), '0 s');
+    assert.equal(humanLength('nope'), '0 s');
+});
+
+test('previous / next chapter only with two tracks or more', () => {
+    assert.equal(chapterSkipEnabled([{ start_ms: 0, end_ms: 45000 }]), false, 'one track: nothing to skip to');
+    assert.equal(chapterSkipEnabled([]), false);
+    assert.equal(chapterSkipEnabled(null), false);
+    assert.equal(chapterSkipEnabled(undefined), false);
+    assert.equal(chapterSkipEnabled([{ start_ms: 0 }, { start_ms: 40000 }]), true);
 });
 
 test('resume picks the newer of the server and this browser, from the start when finished', () => {
