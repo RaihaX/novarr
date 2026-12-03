@@ -67,7 +67,7 @@
                             @php $cp = $c['duration_ms'] > 0 ? (int) min(100, round($c['progress']['position_ms'] / $c['duration_ms'] * 100)) : 0; @endphp
                             <span class="home-cover-edge"><i style="width: {{ $cp }}%"></i></span>
                         </div>
-                        <span class="home-tile-title">{{ $c['title'] }}</span>
+                        <span class="home-tile-title" title="{{ $c['title'] }}">{{ $c['title'] }}</span>
                         <span class="home-tile-meta">{{ \App\Audiobooks\AudiobookLibrary::humanDuration(max(0, $c['duration_ms'] - $c['progress']['position_ms'])) }} left</span>
                     </a>
                 </li>

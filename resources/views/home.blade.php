@@ -116,7 +116,7 @@
                                         <span class=\"cover-chip\">{{ $n->isComic() ? 'COMIC' : 'MANGA' }}</span>
                                     @endif
                                 </div>
-                                <span class="home-tile-title">{{ $n->name }}</span>
+                                <span class="home-tile-title" title="{{ $n->name }}">{{ $n->name }}</span>
                                 <span class="home-tile-meta">{{ $n->isBook() ? 'Book' : ($n->isManga() ? 'Manga' : ($n->isComic() ? 'Comic' : 'Web Novel')) }}</span>
                             </a>
                         @endforeach
@@ -310,7 +310,7 @@
                             @endif
                             <span class="home-cover-edge"><i style="width: {{ $item['percent'] }}%"></i></span>
                         </div>
-                        <span class="home-tile-title">{{ $n->name }}</span>
+                        <span class="home-tile-title" title="{{ $n->name }}">{{ $n->name }}</span>
                         @if(!empty($item['page_text']) && $item['resume'])
                             {{-- Manga in progress: where in the chapter, in pages. --}}
                             <span class="home-tile-meta">ch {{ $ch($item['next']->chapter) }} · {{ $item['page_text'] }}</span>
@@ -343,7 +343,7 @@
                             <span class="ab-chip"><x-icon name="headphones" :size="11" />Audio</span>
                             <span class="home-cover-edge"><i style="width: {{ $cp }}%"></i></span>
                         </div>
-                        <span class="home-tile-title">{{ $c['title'] }}</span>
+                        <span class="home-tile-title" title="{{ $c['title'] }}">{{ $c['title'] }}</span>
                         <span class="home-tile-meta">{{ \App\Audiobooks\AudiobookLibrary::humanDuration(max(0, $c['duration_ms'] - $c['progress']['position_ms'])) }} left</span>
                     </a>
                 @endforeach
@@ -376,7 +376,7 @@
                                 <span class=\"cover-chip\">{{ $n->isComic() ? 'COMIC' : 'MANGA' }}</span>
                             @endif
                         </div>
-                        <span class="home-tile-title">{{ $n->name }}</span>
+                        <span class="home-tile-title" title="{{ $n->name }}">{{ $n->name }}</span>
                         <span class="home-tile-meta">{{ $n->isBook() ? 'Book' : ($n->isManga() ? 'Manga' : ($n->isComic() ? 'Comic' : 'Web Novel')) }}</span>
                     </a>
                 @endforeach
@@ -412,7 +412,7 @@
                                 <span class=\"cover-chip\">{{ $n->isComic() ? 'COMIC' : 'MANGA' }}</span>
                             @endif
                         </div>
-                        <span class="home-tile-title">{{ $n->name }}</span>
+                        <span class="home-tile-title" title="{{ $n->name }}">{{ $n->name }}</span>
                         @if($item['started'])
                             <span class="home-tile-meta"><span class="wtr-started">Started</span></span>
                         @else

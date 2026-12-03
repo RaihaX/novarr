@@ -18,7 +18,7 @@
                 <span class="home-cover-edge"><i style="width: {{ (int) round($card->finished / max(1, $card->count()) * 100) }}%"></i></span>
             @endif
         </div></div>
-        <span class="home-tile-title">{{ $card->name }}</span>
+        <span class="home-tile-title" title="{{ $card->name }}">{{ $card->name }}</span>
         <span class="home-tile-meta ab-tile-series">{{ $card->count() }} audiobooks · {{ $cardLength }}</span>
         @if($cardState)
             <span class="home-tile-meta">{{ $cardState }}</span>

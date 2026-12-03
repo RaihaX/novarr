@@ -27,7 +27,7 @@
                 <span class="home-cover-edge"><i style="width: {{ $abFinished ? 100 : $abPercent }}%"></i></span>
             @endif
         </div>
-        <span class="home-tile-title">{{ $abTitle }}</span>
+        <span class="home-tile-title" title="{{ $abTitle }}">{{ $abTitle }}</span>
         @include('audiobooks._language', ['language' => $a->language, 'novelId' => $a->novel_id])
         @if($abSeries)
             <span class="home-tile-meta ab-tile-series">{{ $abSeries }}</span>

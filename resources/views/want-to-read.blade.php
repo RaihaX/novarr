@@ -48,7 +48,7 @@
                             <span class=\"cover-chip\">{{ $n->isComic() ? 'COMIC' : 'MANGA' }}</span>
                         @endif
                     </div>
-                    <span class="home-tile-title">{{ $n->name }}</span>
+                    <span class="home-tile-title" title="{{ $n->name }}">{{ $n->name }}</span>
                 </a>
                 <div class="wtr-actions">
                     @if($item['started'])
