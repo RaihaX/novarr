@@ -138,28 +138,41 @@
     .mono-num { white-space: nowrap; }
 }
 
-// The player page: the book it belongs to, the owner's (re)match link.
+// The player page: the book it belongs to.
 .ab-book-line {
     display: flex;
     flex-wrap: wrap;
     gap: $s-2 $s-4;
     margin-top: -$s-2;
-
-    .ab-book-match { font-size: $fs-caption; align-self: center; }
 }
 
 // ---- Player ---------------------------------------------------------------
 
+// The cover beside the header, the player (.ab-console) and the description;
+// on a phone a small cover beside the header only, the player full width
+// under it, so Play is on the first screen.
 .ab-player {
     display: grid;
     grid-template-columns: minmax(160px, 240px) 1fr;
-    gap: $s-6;
+    grid-template-rows: auto auto 1fr;
+    gap: 0 $s-6;
     align-items: start;
     margin-bottom: $s-6;
 
+    > .ab-cover { grid-row: 1 / span 3; }
+    > .ab-head,
+    > .ab-console,
+    > .ab-description { grid-column: 2; }
+
     @media (max-width: 767.98px) {
-        grid-template-columns: 1fr;
-        gap: $s-5;
+        grid-template-columns: 88px 1fr;
+        grid-template-rows: none;
+        gap: $s-4;
+
+        > .ab-cover { grid-row: auto; border-radius: $radius; }
+        > .ab-console,
+        > .ab-description { grid-column: 1 / -1; }
+        .ab-head .ab-meta { margin-bottom: $s-2; }
     }
 }
 
@@ -184,9 +197,6 @@
         font-weight: 600;
     }
 
-    @media (max-width: 767.98px) {
-        max-width: 200px;
-    }
 }
 
 .ab-meta {
@@ -200,6 +210,14 @@
     min-height: 1.4em;
     margin-bottom: $s-2;
     overflow-wrap: anywhere;
+}
+
+// The slider's caption (and accessible name): "Book".
+.ab-slider-caption {
+    display: block;
+    margin-bottom: $s-1;
+    color: $text-muted;
+    font-size: $fs-caption;
 }
 
 .ab-scrubber {
@@ -251,15 +269,18 @@
     font-size: $fs-caption;
 }
 
-// Mark as unread / Mark as finished: quiet, at the end of the options row.
+// Mark as unread / Mark as finished (one at a time): the reader's own row,
+// after the chapters and bookmarks.
 .ab-marks {
-    display: inline-flex;
+    display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: $s-1;
-    margin-left: auto;
+    margin-top: $s-6;
 
     [hidden] { display: none !important; }
+
+    @media (pointer: coarse) { .btn { min-height: 44px; } }
 }
 
 .ab-mark-state {
@@ -269,6 +290,38 @@
     color: $success;
     font-size: $fs-caption;
     margin-right: $s-2;
+}
+
+// The owner's controls, last and folded away: Language, Change book and,
+// set apart under a rule, Remove from the library.
+.ab-manage {
+    margin-top: $s-6;
+    padding-top: $s-5;
+    border-top: $hairline solid $border;
+
+    > summary {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        cursor: pointer;
+        color: $link;
+        font-weight: 500;
+        border-radius: $radius;
+        @include focus-ring;
+
+        &:hover { color: $link-hover; }
+    }
+
+    &[open] > summary { margin-bottom: $s-3; }
+
+    .ab-manage-line { margin: 0 0 $s-4; }
+    .ab-book-match { font-size: inherit; }
+
+    .ab-remove-line {
+        margin: $s-5 0 0;
+        padding-top: $s-4;
+        border-top: $hairline solid $border;
+    }
 }
 
 .ab-panels {

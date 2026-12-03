@@ -17,7 +17,7 @@
  * it too, and drops it if its answer still arrives. Kept in memory only:
  * a page closed while the last save fails loses that much.
  *
- * "Mark as unread" / "Mark as finished" (markOptions(), markBody()): the
+ * "Mark as unread" / "Mark as finished" (markOffered(), markBody()): the
  * player stops first, saves are held while the write is out (so neither a
  * pause save nor the leave-the-page keepalive can follow it with the old
  * place), and once it is answered the page forgets what it had not sent
@@ -39,7 +39,7 @@ import {
     previousChapterTarget, nextChapterTarget, chapterSkipEnabled, skip, normalizeSpeed, startSleepTimer, sleepTimerDue,
     sleepRemaining, formatTime, resumePosition, progressBody, saveDue, sortBookmarks, bookmarkLabel, keyAction,
     playedClock, isActuallyPlaying, playedUpdate, playedTake, playedSettled,
-    MARK_UNREAD, MARK_FINISHED, markOptions, markBody, markUnreadNeedsConfirm,
+    MARK_UNREAD, MARK_FINISHED, markOffered, markBody, markUnreadNeedsConfirm,
 } from './audiobook-player-logic';
 
 const toast = (msg, type = 'info') => window.Novarr?.showToast?.(msg, type);
@@ -295,9 +295,9 @@ function createPlayer(root, book) {
     // --- Mark as unread / finished -----------------------------------------
 
     function renderMarks(pos = position()) {
-        const offer = markOptions({ position_ms: Math.max(storedPos, pos), finished });
-        if (markUnreadBtn) markUnreadBtn.hidden = !offer.unread;
-        if (markFinishedBtn) markFinishedBtn.hidden = !offer.finished;
+        const offer = markOffered({ position_ms: Math.max(storedPos, pos), finished });
+        if (markUnreadBtn) markUnreadBtn.hidden = !offer.includes(MARK_UNREAD);
+        if (markFinishedBtn) markFinishedBtn.hidden = !offer.includes(MARK_FINISHED);
         if (markStateEl) markStateEl.hidden = !finished;
     }
 

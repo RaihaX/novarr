@@ -22,6 +22,10 @@
         <x-icon name="chevron-left" :size="14" :stroke="1.5" /> {{ $detail['novel_id'] ? 'The book' : 'Audiobooks' }}
     </a>
 
+    {{-- In this order (a reader comes to listen): the header, the player, the
+         chapters / parts and bookmarks, the reader's marks, and last, folded
+         away, the owner's controls. On a phone the cover sits beside the title
+         so Play is on the first screen. --}}
     <div class="ab-player">
         <div class="ab-cover">
             @if($detail['cover_url'])
@@ -31,7 +35,7 @@
             @endif
         </div>
 
-        <div class="ab-main">
+        <div class="ab-head">
             <span class="page-head-kicker">Audiobook</span>
             <h1 class="page-title mb-1">{{ $detail['title'] }}</h1>
             <p class="ab-meta">
@@ -42,44 +46,25 @@
                 @include('audiobooks._language', ['language' => $audiobook->language, 'novelId' => $audiobook->novel_id])
                 @if($seriesLabel ?? null) · <a href="{{ route('series.show', ['name' => $seriesName]) }}" class="ab-series-link"><span data-ab-series>{{ $seriesLabel }}</span></a>@endif
             </p>
-            {{-- The book it belongs to, and the owner's way to (re)match it from here. --}}
-            @if(($book ?? null) !== null || \Illuminate\Support\Facades\Gate::allows('admin'))
+            {{-- The book it belongs to (the owner's Change book is under Manage). --}}
+            @if(($book ?? null) !== null)
                 <p class="ab-meta ab-book-line" id="audiobookBookLine">
-                    @if(($book ?? null) !== null)
-                        @if(($bookParts ?? 0) > 1)
-                            One of {{ $bookParts }} audiobooks of <a href="{{ route('novels.show', $book->id) }}">“{{ $book->name }}”</a>
-                        @else
-                            Audiobook of <a href="{{ route('novels.show', $book->id) }}">“{{ $book->name }}”</a>
-                        @endif
+                    @if(($bookParts ?? 0) > 1)
+                        One of {{ $bookParts }} audiobooks of <a href="{{ route('novels.show', $book->id) }}">“{{ $book->name }}”</a>
+                    @else
+                        Audiobook of <a href="{{ route('novels.show', $book->id) }}">“{{ $book->name }}”</a>
                     @endif
-                    @can('admin')
-                        <a href="{{ route('audiobooks.manage', ['for' => $detail['id'], 'return' => 'shelf']) }}#matchPanel" class="ab-book-match" data-ab-match>{{ ($book ?? null) !== null ? 'Change book' : 'Match to a book' }}</a>
-                    @endcan
                 </p>
             @endif
-            @can('admin')
-                @include('audiobooks._language_form')
-                {{-- Removing it (AudiobookController::remove()): one of several copies of the same
-                     audiobook is removed from Manage's Duplicate copies, where the copy kept is named. --}}
-                @if(!empty($duplicateGroup))
-                    <p class="ab-notice ab-remove-line" id="audiobookDuplicate">
-                        This is one of {{ count($duplicateGroup) }} copies of the same audiobook in the library.
-                        <a href="{{ route('audiobooks.manage') }}#duplicates">Choose the one to keep under Duplicate copies.</a>
-                    </p>
-                @else
-                    <form method="POST" action="{{ route('audiobooks.manage.remove', $audiobook->id) }}" class="ab-remove-line" id="audiobookRemoveForm"
-                          data-confirm="Remove “{{ $detail['title'] }}” from the library? Its files ({{ \App\Audiobooks\AudiobookRemoval::size((int) $audiobook->size_bytes) }}) are deleted and cannot be brought back."
-                          data-confirm-title="Remove from the library?" data-confirm-text="Remove">
-                        @csrf
-                        <button type="submit" class="btn btn-sm btn-ghost">Remove from the library</button>
-                    </form>
-                @endif
-            @endcan
+        </div>
 
+        <div class="ab-console" id="audiobookConsole">
             <audio data-ab-audio preload="metadata"></audio>
 
             <p class="ab-now" data-ab-chapter-title aria-live="off"></p>
-            <input type="range" class="ab-scrubber" data-ab-scrubber min="0" max="{{ max(1, (int) $detail['duration_ms']) }}" step="1000" value="0" aria-label="Position in the book">
+            {{-- The whole-book position; its caption is its accessible name. --}}
+            <label for="abBookSlider" class="ab-slider-caption" data-ab-slider-caption>Book</label>
+            <input type="range" class="ab-scrubber" id="abBookSlider" data-ab-scrubber min="0" max="{{ max(1, (int) $detail['duration_ms']) }}" step="1000" value="0">
             <div class="ab-times mono-num">
                 <span data-ab-elapsed>0:00</span>
                 <span data-ab-remaining>-{{ $fmt((int) $detail['duration_ms']) }}</span>
@@ -114,24 +99,13 @@
                     </select>
                 </span>
                 <span class="ab-sleep-status" data-ab-sleep-status></span>
-                {{-- Mark as unread (forget the place: no longer in progress) / Mark as finished;
-                     audiobook-player.js shows the ones that apply as the place changes. --}}
-                @php
-                    $abProgress = $detail['progress'];
-                    $abFinished = $abProgress !== null && $abProgress['finished'];
-                    $abStarted = $abProgress !== null && $abProgress['position_ms'] > 0;
-                @endphp
-                <span class="ab-marks" role="group" aria-label="Mark this audiobook">
-                    <span class="ab-mark-state" data-ab-mark-state @unless($abFinished) hidden @endunless><x-icon name="check" :size="13" /> Finished</span>
-                    <button type="button" class="btn btn-ghost btn-sm" data-ab-mark="unread" @unless($abStarted || $abFinished) hidden @endunless>Mark as unread</button>
-                    <button type="button" class="btn btn-ghost btn-sm" data-ab-mark="finished" @if($abFinished) hidden @endif>Mark as finished</button>
-                </span>
             </div>
             <p class="visually-hidden" data-ab-status role="status" aria-live="polite"></p>
-            @if($detail['description'])
-                <p class="ab-meta">{{ \Illuminate\Support\Str::limit($detail['description'], 600) }}</p>
-            @endif
         </div>
+
+        @if($detail['description'])
+            <p class="ab-meta ab-description">{{ \Illuminate\Support\Str::limit($detail['description'], 600) }}</p>
+        @endif
     </div>
 
     <div class="ab-panels">
@@ -155,6 +129,48 @@
             <ul class="ab-bookmarks" data-ab-bookmarks></ul>
         </section>
     </div>
+
+    {{-- The reader's marks, only those that change something (ListeningProgress::markOffered()):
+         Mark as finished the main one, Mark as unread quieter; audiobook-player.js
+         switches them as the state changes (markOffered()). --}}
+    @php
+        $abFinished = $detail['progress'] !== null && $detail['progress']['finished'];
+        $abOffer = \App\Audiobooks\ListeningProgress::markOffered($detail['progress']);
+    @endphp
+    <div class="ab-marks" id="audiobookMarks" role="group" aria-label="Mark this audiobook">
+        <span class="ab-mark-state" data-ab-mark-state @unless($abFinished) hidden @endunless><x-icon name="check" :size="13" /> Finished</span>
+        <button type="button" class="btn btn-secondary btn-sm" data-ab-mark="finished" @unless(in_array('finished', $abOffer, true)) hidden @endunless>Mark as finished</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-ab-mark="unread" @unless(in_array('unread', $abOffer, true)) hidden @endunless>Mark as unread</button>
+    </div>
+
+    {{-- The owner's controls, folded away at the end; open when what it shows
+         is about them (the language just saved, or refused). --}}
+    @can('admin')
+        <details class="ab-manage" id="audiobookManage" @if(session('audiobookManaged') || $errors->has('language')) open @endif>
+            <summary>Manage this audiobook</summary>
+            <div class="ab-manage-body">
+                @include('audiobooks._language_form')
+                <p class="ab-manage-line">
+                    <a href="{{ route('audiobooks.manage', ['for' => $detail['id'], 'return' => 'shelf']) }}#matchPanel" class="ab-book-match" data-ab-match>{{ ($book ?? null) !== null ? 'Change book' : 'Match to a book' }}</a>
+                </p>
+                {{-- Removing it (AudiobookController::remove()): one of several copies of the same
+                     audiobook is removed from Manage's Duplicate copies, where the copy kept is named. --}}
+                @if(!empty($duplicateGroup))
+                    <p class="ab-notice ab-remove-line" id="audiobookDuplicate">
+                        This is one of {{ count($duplicateGroup) }} copies of the same audiobook in the library.
+                        <a href="{{ route('audiobooks.manage') }}#duplicates">Choose the one to keep under Duplicate copies.</a>
+                    </p>
+                @else
+                    <form method="POST" action="{{ route('audiobooks.manage.remove', $audiobook->id) }}" class="ab-remove-line" id="audiobookRemoveForm"
+                          data-confirm="Remove “{{ $detail['title'] }}” from the library? Its files ({{ \App\Audiobooks\AudiobookRemoval::size((int) $audiobook->size_bytes) }}) are deleted and cannot be brought back."
+                          data-confirm-title="Remove from the library?" data-confirm-text="Remove">
+                        @csrf
+                        <button type="submit" class="btn btn-sm btn-outline-danger">Remove from the library</button>
+                    </form>
+                @endif
+            </div>
+        </details>
+    @endcan
 
     <script type="application/json" id="audiobookData">{!! json_encode($detail, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES) !!}</script>
 </div>

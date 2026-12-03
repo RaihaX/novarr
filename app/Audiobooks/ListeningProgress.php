@@ -44,6 +44,29 @@ class ListeningProgress
 
     public const MAX_SPEED = 3.0;
 
+    /** The player page's two marks (its data-ab-mark buttons). */
+    public const MARK_UNREAD = 'unread';
+
+    public const MARK_FINISHED = 'finished';
+
+    /**
+     * The marks the player page offers for a progress (the detail's
+     * {position_ms, finished, …} or null), only those that change something,
+     * the main one first: not started [MARK_FINISHED]; in progress
+     * [MARK_FINISHED, MARK_UNREAD]; finished [MARK_UNREAD]. Mirrored by
+     * markOffered() in audiobook-player-logic.js, which switches them live.
+     *
+     * @return list<string>
+     */
+    public static function markOffered(?array $progress): array
+    {
+        if ($progress['finished'] ?? false) {
+            return [self::MARK_UNREAD];
+        }
+
+        return (int) ($progress['position_ms'] ?? 0) > 0 ? [self::MARK_FINISHED, self::MARK_UNREAD] : [self::MARK_FINISHED];
+    }
+
     /** The reader's row for $audiobookId, or null. */
     public function get(int $userId, int $audiobookId): ?object
     {
