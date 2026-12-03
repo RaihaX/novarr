@@ -198,10 +198,7 @@ private struct PlayerBody: View {
                 .padding(.bottom, 4)
                 // The rest is laid out first; the cover gets the room left over.
                 .layoutPriority(-1)
-            Text(summary.title)
-                .font(.literata(.title2, .semibold))
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
+            ClampedTitle(title: summary.title, lines: 2, font: .literata(.title2, .semibold), alignment: .center)
             if let language = summary.foreignLanguage {
                 LanguageBadge(name: language)
             }

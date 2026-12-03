@@ -362,9 +362,9 @@ private struct NovelHeader: View {
                     .frame(width: coverWidth)
                     .shadow(color: .black.opacity(0.2), radius: 10, y: 5)
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(summary.name)
-                        .font(.literata(sizeClass == .regular ? .largeTitle : .title2, .semibold))
-                        .fixedSize(horizontal: false, vertical: true)
+                    // A very long title clamps (tap for all of it), keeping Continue reading on the first screen.
+                    ClampedTitle(title: summary.name, lines: 3,
+                                 font: .literata(sizeClass == .regular ? .largeTitle : .title2, .semibold))
                     if let author = summary.author {
                         Text(author).font(.ui(.headline)).foregroundStyle(.secondary)
                     }

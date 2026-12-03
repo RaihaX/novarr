@@ -57,10 +57,8 @@ struct BookSeriesView: View {
 
     private func header(_ detail: BookSeriesDetail) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(detail.name)
-                .font(.literata(sizeClass == .regular ? .largeTitle : .title2, .semibold))
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
+            ClampedTitle(title: detail.name, lines: 3,
+                         font: .literata(sizeClass == .regular ? .largeTitle : .title2, .semibold))
             if let author = detail.author {
                 Text(author).font(.ui(.headline)).foregroundStyle(.secondary)
             }
