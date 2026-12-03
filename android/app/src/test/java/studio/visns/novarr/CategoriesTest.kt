@@ -301,15 +301,13 @@ class CategoriesTest {
 
     @Test
     fun settingsBringBackTheOldShelves() {
-        val layout = HomeLayout(showContinue = true, showFavourites = true, showWantToRead = true, showInProgress = true)
+        val layout = HomeLayout(showContinue = true, showInProgress = true)
         val shown = sections(layout = layout).map { it.key }
+        // Favourites and Want to read stay category rows (their eye decides); no shelf of their own.
         assertEquals(
-            listOf("search", "quick", "favourites", "want-to-read", "in-progress", "category-13", "category-12", "manage-categories", "new-chapters", "library"),
+            listOf("search", "quick", "in-progress", "category-10", "category-11", "category-13", "category-12", "manage-categories", "new-chapters", "library"),
             shown,
         )
-        // Favourites back as its own shelf isn't repeated as a category; Want to read still is.
-        val onlyFavourites = sections(layout = HomeLayout(showFavourites = true)).map { it.key }
-        assertTrue("favourites" in onlyFavourites && "category-11" !in onlyFavourites && "category-10" in onlyFavourites)
     }
 
     @Test

@@ -172,7 +172,8 @@ fun SettingsScreen(nav: NavController) {
                 val homeLayout by app.prefs.homeLayout.collectAsStateWithLifecycle(studio.visns.novarr.store.HomeLayout())
                 StartOnChoice(homeLayout.startOn, listen = audiobooksOffered) { start -> scope.launch { app.prefs.updateHomeLayout { it.copy(startOn = start) } } }
                 val listsOffered by app.listsOffered.collectAsStateWithLifecycle()
-                if (listsOffered) Link("Manage categories", chevron = true) { nav.navigate(CategoriesRoute) }
+                // Each category's row on Home (Favourites and Want to read included) is shown or hidden there.
+                if (listsOffered) Link("Choose what Home shows", chevron = true) { nav.navigate(CategoriesRoute) }
                 // 1.18's Home is the categories; 1.16's shelves come back here.
                 SwitchRow("Show Continue on Home", homeLayout.showContinue) { on ->
                     scope.launch { app.prefs.updateHomeLayout { it.copy(showContinue = on) } }
@@ -187,18 +188,10 @@ fun SettingsScreen(nav: NavController) {
                         }
                     }
                 }
-                if (listsOffered) {
-                    SwitchRow("Show Favourites on Home", homeLayout.showFavourites) { on ->
-                        scope.launch { app.prefs.updateHomeLayout { it.copy(showFavourites = on) } }
-                    }
-                    SwitchRow("Show Want to read on Home", homeLayout.showWantToRead) { on ->
-                        scope.launch { app.prefs.updateHomeLayout { it.copy(showWantToRead = on) } }
-                    }
-                }
                 SwitchRow(if (audiobooksOffered) "Show Reading & listening on Home" else "Show Reading on Home", homeLayout.showInProgress) { on ->
                     scope.launch { app.prefs.updateHomeLayout { it.copy(showInProgress = on) } }
                 }
-                Note("Home shows a row for each of your categories (hide or reorder them in Manage categories) and new chapters. Switch on the shelves you'd like back from before. Everything in progress also stays under Library and Listen.")
+                Note("Home shows a row for each of your categories, Favourites and Want to read included (show, hide or reorder them in Choose what Home shows), and new chapters. Switch on the shelves you'd like back from before. Everything in progress also stays under Library and Listen.")
 
                 Section("Reading")
                 Link("Reader defaults", chevron = true) { nav.navigate(ReaderSettingsRoute) }
