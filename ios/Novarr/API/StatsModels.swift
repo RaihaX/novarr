@@ -110,11 +110,14 @@ struct StatsHeadline: Codable, Hashable, Sendable {
     var chaptersPerDay: Double = 0
     var wordsPerDay: Double = 0
     var listeningMinutesPerDay: Double = 0
+    /// `seriesFinished` by medium (`novel`, `manga`, `book`, `comic`); nil from an older server.
+    var seriesFinishedByMedium: [String: Int]?
 
     enum CodingKeys: String, CodingKey {
         case chaptersRead, wordsRead, seriesFinished, booksFinished, audiobooksFinished, listeningSeconds
         case currentStreak, bestStreak, activeToday, chaptersToday, wordsToday, listeningSecondsToday
         case chaptersWeek, listeningSecondsWeek, chaptersPerDay, wordsPerDay, listeningMinutesPerDay
+        case seriesFinishedByMedium
     }
 
     init() {}
@@ -138,6 +141,7 @@ struct StatsHeadline: Codable, Hashable, Sendable {
         chaptersPerDay = c.lenientDouble(.chaptersPerDay) ?? 0
         wordsPerDay = c.lenientDouble(.wordsPerDay) ?? 0
         listeningMinutesPerDay = c.lenientDouble(.listeningMinutesPerDay) ?? 0
+        seriesFinishedByMedium = try? c.decodeIfPresent([String: Int].self, forKey: .seriesFinishedByMedium)
     }
 }
 
@@ -147,8 +151,17 @@ struct StatsRangeTotals: Codable, Hashable, Sendable {
     var words: Int64 = 0
     var listeningSeconds: Int64 = 0
     var activeDays = 0
+    // Finished within the range; nil from an older server (the tiles then
+    // show the all-time figure).
+    var seriesFinished: Int?
+    var booksFinished: Int?
+    var audiobooksFinished: Int?
+    var seriesFinishedByMedium: [String: Int]?
 
-    enum CodingKeys: String, CodingKey { case days, chapters, words, listeningSeconds, activeDays }
+    enum CodingKeys: String, CodingKey {
+        case days, chapters, words, listeningSeconds, activeDays
+        case seriesFinished, booksFinished, audiobooksFinished, seriesFinishedByMedium
+    }
 
     init() {}
 
@@ -159,6 +172,10 @@ struct StatsRangeTotals: Codable, Hashable, Sendable {
         words = c.lenientInt64(.words) ?? 0
         listeningSeconds = c.lenientInt64(.listeningSeconds) ?? 0
         activeDays = c.lenientInt(.activeDays) ?? 0
+        seriesFinished = c.lenientInt(.seriesFinished)
+        booksFinished = c.lenientInt(.booksFinished)
+        audiobooksFinished = c.lenientInt(.audiobooksFinished)
+        seriesFinishedByMedium = try? c.decodeIfPresent([String: Int].self, forKey: .seriesFinishedByMedium)
     }
 }
 
