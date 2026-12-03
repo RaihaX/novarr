@@ -21,7 +21,9 @@ use Illuminate\Support\Facades\Log;
  *   - series for books without one (BookSeries::backfillFromHardcover(),
  *     `books:series --hardcover`);
  *   - what a book series is: author, description, book count, reading
- *     order (SeriesCatalogue, `books:series-info`, the series page);
+ *     order (SeriesCatalogue, `books:series-info`, the series page); a
+ *     series name not found exactly is looked for with `search`
+ *     (query_type "Series", searchSeries());
  *   - the Requests page's Discover shelf (BookCatalogueSource):
  *     "Trending on Hardcover" = `books_trending(duration: week)`, the books
  *     the most readers finished this week; "Popular on Hardcover" =
@@ -135,6 +137,44 @@ class Hardcover
         foreach ((array) ($results['hits'] ?? []) as $hit) {
             $doc = is_array($hit) ? ($hit['document'] ?? $hit) : null;
             if (is_array($doc) && trim((string) ($doc['title'] ?? '')) !== '') {
+                $hits[] = $doc;
+            }
+        }
+
+        return $hits;
+    }
+
+    /**
+     * Series search hits (Typesense documents: id, name, books_count,
+     * primary_books_count, author_name, slug) for a free-text query, or null
+     * when Hardcover could not be asked. The twin of searchBooks(): how a
+     * series name is found ignoring case (the API refuses its case-insensitive
+     * filters with a 403).
+     *
+     * @return ?list<array>
+     */
+    public function searchSeries(string $query, int $perPage = 10): ?array
+    {
+        $query = trim($query);
+        if ($query === '' || !static::enabled()) {
+            return null;
+        }
+        $data = $this->query(
+            'query Search($q: String!, $n: Int!) { search(query: $q, query_type: "Series", per_page: $n, page: 1) { results } }',
+            ['q' => mb_substr($query, 0, 200), 'n' => max(1, min(25, $perPage))],
+        );
+        if ($data === null) {
+            return null;
+        }
+        $results = $data['search']['results'] ?? null;
+        // `results` is Typesense's answer (a JSON scalar: an object, or a string of one).
+        if (is_string($results)) {
+            $results = json_decode($results, true);
+        }
+        $hits = [];
+        foreach ((array) ($results['hits'] ?? []) as $hit) {
+            $doc = is_array($hit) ? ($hit['document'] ?? $hit) : null;
+            if (is_array($doc) && trim((string) ($doc['name'] ?? '')) !== '') {
                 $hits[] = $doc;
             }
         }

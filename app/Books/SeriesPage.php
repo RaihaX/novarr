@@ -33,6 +33,12 @@ use Illuminate\Support\Facades\Log;
  *
  * Entries are in series order: SeriesCard::compare's (unnumbered first,
  * then the number, then the title).
+ *
+ * Gaps (gaps()) are the whole numbers from 1 to the highest number on the
+ * page that no row holds, in the library or in the catalogue's list, as
+ * runs ("Books 11–26"): what lies between when the catalogue has no list
+ * or a short one. Novellas (2.5) and unnumbered rows hold no number; past
+ * 500 a "number" is a year or a code and nothing is worked out.
  */
 final class SeriesPage
 {
@@ -42,7 +48,8 @@ final class SeriesPage
      * @return ?array{
      *     key: string, name: string, info: ?BookSeriesInfo, author: ?string, description: ?string,
      *     books_count: ?int, completed: ?bool, source: ?string, url: ?string, in_library: int,
-     *     entries: list<array>, books: \Illuminate\Support\Collection, audiobooks: \Illuminate\Support\Collection
+     *     entries: list<array>, gaps: list<array{from: int, to: int, count: int}>,
+     *     books: \Illuminate\Support\Collection, audiobooks: \Illuminate\Support\Collection
      * }
      *   each entry: {position: ?float, title: string, authors: list<string>, author: ?string, year: ?int,
      *   cover_url: ?string (the library's own cover, absolute, else the catalogue's), catalogue_cover_url: ?string,
@@ -80,6 +87,7 @@ final class SeriesPage
             'url' => $info?->hardcoverUrl(),
             'in_library' => count(array_filter($entries, fn(array $e) => $e['in_library'])),
             'entries' => $entries,
+            'gaps' => static::gaps($entries),
             'books' => $works['books'],
             'audiobooks' => $works['audiobooks'],
         ];
@@ -173,6 +181,87 @@ final class SeriesPage
         });
 
         return array_map(fn(int $i) => $entries[$i], $order);
+    }
+
+    /** A number above this is a year or a code, not a count: no gaps are worked out. */
+    public const MAX_GAP_NUMBER = 500;
+
+    /**
+     * The whole numbers of the series no row holds, as runs, ascending: in
+     * 1..the highest number held, each maximal run of numbers no entry's
+     * position is (within 0.005). Every entry counts, in the library or
+     * not; novellas (2.5) and unnumbered entries hold nothing. [] when no
+     * number is held or the highest is past MAX_GAP_NUMBER. Pure.
+     *
+     * @param  list<array{position: ?float}>  $entries
+     * @return list<array{from: int, to: int, count: int}>
+     */
+    public static function gaps(array $entries): array
+    {
+        $held = [];
+        foreach ($entries as $entry) {
+            $position = $entry['position'] ?? null;
+            if (!is_int($position) && !is_float($position)) {
+                continue;
+            }
+            $n = (int) round($position);
+            if ($n >= 1 && abs($position - $n) <= 0.005) {
+                $held[$n] = true;
+            }
+        }
+        if ($held === []) {
+            return [];
+        }
+        $top = max(array_keys($held));
+        if ($top > self::MAX_GAP_NUMBER) {
+            return [];
+        }
+
+        $gaps = [];
+        $from = null;
+        for ($n = 1; $n <= $top; $n++) {
+            if (!isset($held[$n])) {
+                $from ??= $n;
+                continue;
+            }
+            if ($from !== null) {
+                $gaps[] = ['from' => $from, 'to' => $n - 1, 'count' => $n - $from];
+                $from = null;
+            }
+        }
+
+        return $gaps;
+    }
+
+    /**
+     * The page's rows in order: ['entry' => …] for each entry (in their
+     * order) and ['gap' => …] for each gap, placed just before the first
+     * entry numbered past the gap's end (unnumbered entries come first and
+     * never follow a gap). Pure.
+     *
+     * @param  list<array>  $entries  in series order (entries())
+     * @param  list<array{from: int, to: int, count: int}>  $gaps  gaps()'s
+     * @return list<array{entry: array}|array{gap: array{from: int, to: int, count: int}}>
+     */
+    public static function withGaps(array $entries, array $gaps): array
+    {
+        $rows = [];
+        $g = 0;
+        foreach ($entries as $entry) {
+            $position = $entry['position'] ?? null;
+            if (is_int($position) || is_float($position)) {
+                while (isset($gaps[$g]) && $position > $gaps[$g]['to']) {
+                    $rows[] = ['gap' => $gaps[$g++]];
+                }
+            }
+            $rows[] = ['entry' => $entry];
+        }
+        // Never by gaps()'s construction; kept so no gap is lost.
+        while (isset($gaps[$g])) {
+            $rows[] = ['gap' => $gaps[$g++]];
+        }
+
+        return $rows;
     }
 
     /**

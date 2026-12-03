@@ -20,7 +20,11 @@ use Illuminate\Http\Request;
  *
  *   {series: {name, author, description, books_count, completed, in_library, source, url,
  *             entries: [{position, title, author, year, cover_url, in_library,
- *                        novel, audiobooks, request_query}]}}
+ *                        novel, audiobooks, request_query}],
+ *             missing_numbers: [{from, to, count}]}}
+ *
+ * missing_numbers: the whole numbers from 1 to the highest on the page no
+ * entry holds, as runs (SeriesPage::gaps()); [] when none.
  *
  * 404 {message} when the library has no work of that series; 422 without a name.
  * A series never checked against the catalogue is queued for it (never asked here).
@@ -69,6 +73,12 @@ class SeriesController extends Controller
                 'audiobooks' => array_map(fn(Audiobook $a) => AudiobookPresenter::summary($a, $rows[(int) $a->id] ?? null), $e['audiobooks']),
                 'request_query' => $e['request_query'],
             ], $series['entries']),
+            // The whole numbers no entry holds (SeriesPage::gaps()), as runs.
+            'missing_numbers' => array_map(fn(array $g) => [
+                'from' => (int) $g['from'],
+                'to' => (int) $g['to'],
+                'count' => (int) $g['count'],
+            ], $series['gaps']),
         ];
     }
 }
