@@ -84,6 +84,9 @@ import { initPageTabs, teardownPageTabs } from './page-tabs';
 document.addEventListener('turbo:load', initPageTabs);
 document.addEventListener('turbo:before-render', teardownPageTabs);
 
+// /offline opened while online says so (offline-page.js).
+import { initOfflinePage } from './offline-page';
+document.addEventListener('turbo:load', initOfflinePage);
 // Reader requests page (search, my requests, review); re-initialised per visit.
 import { initRequestsPage } from './requests';
 document.addEventListener('turbo:load', initRequestsPage);

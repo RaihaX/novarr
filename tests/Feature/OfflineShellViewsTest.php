@@ -18,6 +18,19 @@ class OfflineShellViewsTest extends TestCase
         $this->assertStringNotContainsString('href="' . route('novels.index') . '" class="btn btn-primary"', $html);
     }
 
+    public function test_offline_page_shows_the_offline_text_until_the_script_finds_the_server(): void
+    {
+        $html = $this->get('/offline')->assertOk()->getContent();
+
+        // Without JS (or while really offline) the offline text is what shows.
+        $this->assertMatchesRegularExpression('#<div data-offline-when="offline">\s*<h1 class="offline-title">You\'re offline</h1>#', $html);
+        // The "back online" block waits hidden, with Home as its main action.
+        $this->assertMatchesRegularExpression('#<div data-offline-when="online" hidden>.*?You\'re back online.*?href="' . preg_quote(route('home'), '#') . '" class="btn btn-primary">Home</a>.*?href="' . preg_quote(route('library'), '#') . '"#s', $html);
+        // A same-origin address the service worker does not answer from its cache.
+        $this->assertStringContainsString('data-offline-page data-probe-url="/up"', $html);
+        $this->get('/up')->assertOk();
+    }
+
     public function test_downloads_page_has_storage_usage_and_persistence_notes(): void
     {
         $html = $this->get('/library')->assertOk()->getContent();
