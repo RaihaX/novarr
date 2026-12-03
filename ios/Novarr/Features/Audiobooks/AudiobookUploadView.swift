@@ -21,7 +21,8 @@ struct AudiobookUploadView: View {
 
     /// Every audio type the server takes (the extension decides; these are what Files offers).
     static let types: [UTType] = {
-        var types: [UTType] = [.audio, .mp3, .mpeg4Audio]
+        // .mpeg4Movie: an .mp4 audiobook (sound only) is typed as a movie by Files.
+        var types: [UTType] = [.audio, .mp3, .mpeg4Audio, .mpeg4Movie]
         for ext in AudiobookUploads.extensions {
             if let type = UTType(filenameExtension: ext) { types.append(type) }
         }
@@ -71,7 +72,7 @@ struct AudiobookUploadView: View {
         @Bindable var listening = listening
         return Form {
             Section {
-                Text("One .m4b, or every part of one book (.mp3, .m4a, .aac, .ogg, .opus, .flac). It uploads while Novarr is open (and carries on where it stopped next time); the owner approves it before it joins the library.")
+                Text("One .m4b or .mp4, or every part of one book (.mp3, .m4a, .aac, .ogg, .opus, .flac). It uploads while Novarr is open (and carries on where it stopped next time); the owner approves it before it joins the library.")
                     .font(.ui(.subheadline))
                     .foregroundStyle(.secondary)
                 if let book {

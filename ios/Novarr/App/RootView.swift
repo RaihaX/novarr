@@ -191,7 +191,7 @@ struct RootView: View {
     }
 
     #if DEBUG
-    /// Debug builds only: `-debugRoute settings|library|listen|requests|stats|categories|wanttoread|highlights|highlights:<novelId>|novel:<id>|reader:<novelId>:<chapterId>|latest:<novelId>:<chapterId>|manga:<novelId>:<chapterId>|folder:<listId>|player:<audiobookId>|downloads`
+    /// Debug builds only: `-debugRoute settings|library|listen|requests|stats|categories|wanttoread|highlights|highlights:<novelId>|novel:<id>|reader:<novelId>:<chapterId>|latest:<novelId>:<chapterId>|manga:<novelId>:<chapterId>|folder:<listId>|player:<audiobookId>|downloads|audiobookupload`
     /// opens a screen at launch, for simulator screenshots without UI automation.
     private func openDebugRoute() {
         guard let route = UserDefaults.standard.string(forKey: "debugRoute") else { return }
@@ -231,6 +231,9 @@ struct RootView: View {
         case "downloads":
             selection = .library
             libraryPath.append(DebugDownloadsRoute())
+        case "audiobookupload":
+            selection = .library
+            libraryPath.append(AudiobookUploadRoute())
         case "manga" where parts.count == 2: // the manga reader, with the latest-position check
             selection = .library
             libraryPath.append(NovelRoute(id: parts[0], summary: nil))

@@ -246,6 +246,7 @@ final class AudiobookDownloads {
         case "audio/mpeg", "audio/mp3": return "mp3"
         case "audio/mp4", "audio/m4a", "audio/x-m4a": return "m4a"
         case "audio/x-m4b", "audio/m4b": return "m4b"
+        case "video/mp4": return "mp4"
         case "audio/aac", "audio/aacp": return "aac"
         case "audio/ogg", "application/ogg": return "ogg"
         case "audio/opus": return "opus"

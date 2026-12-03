@@ -3,6 +3,11 @@
 Newest first. Each section is `## <MARKETING_VERSION> (<CURRENT_PROJECT_VERSION>)`
 from `project.yml`, then a short list in plain English for readers.
 
+## 2.6 (8)
+
+- Discover: browse books by Fiction or Non-fiction, then by genre (Fantasy, Science fiction, History, Biography and more), each with its own Most read, Reading now, Top rated and Recent lists. Request straight from any of them.
+- Upload an audiobook saved as an .mp4 file (sound only) from the upload screen.
+
 ## 2.5 (7)
 
 - Reading: a Chapters button in the reader (or tap the title) opens the chapter list, with search, so you can jump to another chapter without leaving the book.

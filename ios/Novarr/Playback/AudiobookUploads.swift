@@ -12,7 +12,8 @@ enum AudiobookUploads {
     static let maxFiles = 200
     static let noteMax = 500
     static let parallelChunks = 3
-    static let extensions: Set<String> = ["m4b", "m4a", "mp3", "aac", "ogg", "opus", "flac"]
+    /// `mp4`: an .mp4 that holds sound only (the server stores and streams it as audio/mp4).
+    static let extensions: Set<String> = ["m4b", "m4a", "mp4", "mp3", "aac", "ogg", "opus", "flac"]
 
     // MARK: Picked files
 
@@ -52,7 +53,7 @@ enum AudiobookUploads {
 
     static func message(_ problem: Problem) -> String {
         switch problem {
-        case .notAudio: "Not an audiobook file (.m4b, .m4a, .mp3, .aac, .ogg, .opus or .flac)."
+        case .notAudio: "Not an audiobook file (.m4b, .m4a, .mp4, .mp3, .aac, .ogg, .opus or .flac)."
         case .tooLarge: "Too large: each file can be up to 3 GB."
         case .empty: "This file is empty."
         case .unknownSize: "Couldn't tell this file's size. Save it to Files first, then pick it from there."

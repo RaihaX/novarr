@@ -235,21 +235,22 @@ private struct DiscoverShelf: View {
                     Spacer()
                     if model.browseLoading, !model.browseResults.isEmpty { ProgressView().controlSize(.small) }
                 }
+                if model.medium == .book, let genres = model.browseGenres {
+                    GenreChooser(model: model, genres: genres)
+                }
                 if model.browseLists.count > 1 {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(model.browseLists) { list in
-                                let selected = list.id == model.browseList
-                                Button(list.name.isEmpty ? list.id : list.name) { model.selectBrowseList(list.id) }
-                                    .font(.ui(.subheadline, .medium))
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
-                                    .foregroundStyle(selected ? Color.onAccent : Color.primary)
-                                    .background(selected ? Color.brandAccent : Color.surface, in: Capsule())
-                                    .accessibilityAddTraits(selected ? .isSelected : [])
+                                ShelfChip(title: list.name.isEmpty ? list.id : list.name,
+                                          selected: list.id == model.browseList) { model.selectBrowseList(list.id) }
                             }
                         }
                     }
+                }
+                if let heading = Requests.shelfHeading(genre: model.browseGenre, genres: model.browseGenres,
+                                                       list: model.browseList, lists: model.browseLists) {
+                    Text(heading).font(.ui(.subheadline, .semibold)).accessibilityAddTraits(.isHeader)
                 }
                 if model.browseFromCache {
                     Text("Saved copy · \(model.browseError ?? "offline")").font(.ui(.footnote)).foregroundStyle(.secondary)
@@ -289,6 +290,57 @@ private struct DiscoverShelf: View {
                         .frame(width: 96, height: 180)
                     }
                 }
+            }
+        }
+    }
+}
+
+/// One choice of a shelf's chip row (a chart, a genre): filled when selected.
+private struct ShelfChip: View {
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(title, action: action)
+            .font(.ui(.subheadline, .medium))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .foregroundStyle(selected ? Color.onAccent : Color.primary)
+            .background(selected ? Color.brandAccent : Color.surface, in: Capsule())
+            .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Books: All books · Fiction · Non-fiction, then the chosen shelf's genres
+/// (its "All fiction" first) as a row of chips.
+private struct GenreChooser: View {
+    @Bindable var model: RequestsModel
+    let genres: BrowseGenres
+
+    var body: some View {
+        let shelfId = Requests.genreShelf(model.browseGenre)
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("Books", selection: Binding(get: { shelfId ?? "" }, set: { model.selectBrowseGenre($0) })) {
+                Text("All books").tag("")
+                ForEach(genres.shelves) { Text($0.label).tag($0.id) }
+            }
+            .pickerStyle(.segmented)
+            if let shelf = genres.shelves.first(where: { $0.id == shelfId }) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ShelfChip(title: shelf.allLabel, selected: model.browseGenre == shelf.id) {
+                            model.selectBrowseGenre(shelf.id)
+                        }
+                        ForEach(shelf.genres) { genre in
+                            ShelfChip(title: genre.label, selected: model.browseGenre == genre.id) {
+                                model.selectBrowseGenre(genre.id)
+                            }
+                        }
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("\(shelf.label) genres")
             }
         }
     }
