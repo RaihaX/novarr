@@ -100,6 +100,7 @@ class DownloadController extends Controller
             // inboxes:check could not read (cache only, as on Health).
             'inbox_problems' => app(\App\Services\InboxHealth::class)->problems(),
             'budget' => ['used' => SearchBudget::used(), 'cap' => DownloadProfile::searchesPerDay()],
+            'importRequests' => self::importRequests(),
             'settings' => [
                 'auto_search' => filter_var(DownloadProfile::setting('auto_search'), FILTER_VALIDATE_BOOLEAN),
                 'auto_grab' => DownloadProfile::autoGrab(),
@@ -109,6 +110,29 @@ class DownloadController extends Controller
                 'searches_per_day' => DownloadProfile::searchesPerDay(),
             ],
         ]);
+    }
+
+    /**
+     * What a finished ebook download can be imported as by hand (import()'s
+     * request_id): every book a reader asked for by title that still waits
+     * for its ePub, as [id => "Title — Author"], by title. Reader requests,
+     * so a short list; two alike carry their number to tell them apart.
+     *
+     * @return array<int, string>
+     */
+    public static function importRequests(): array
+    {
+        $requests = NovelRequest::where('status', NovelRequest::STATUS_PENDING)
+            ->where('medium', Novel::MEDIUM_BOOK)
+            ->orderBy('title')->orderBy('id')
+            ->get(['id', 'medium', 'title', 'author', 'upload_meta', 'status'])
+            ->filter(fn (NovelRequest $r) => $r->isWantedBook());
+        $label = fn (NovelRequest $r) => $r->title . ($r->author ? ' — ' . $r->author : '');
+        $counts = $requests->countBy($label);
+
+        return $requests->mapWithKeys(fn (NovelRequest $r) => [
+            $r->id => $label($r) . ($counts[$label($r)] > 1 ? " (#{$r->id})" : ''),
+        ])->all();
     }
 
     public function search(Request $request, DownloadSearch $search): JsonResponse

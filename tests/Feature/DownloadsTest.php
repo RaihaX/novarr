@@ -897,6 +897,58 @@ class DownloadsTest extends TestCase
         $this->asSignedIn($this->reader)->postJson('/downloads/search', ['kind' => 'ebook', 'q' => 'x'])->assertForbidden();
     }
 
+    public function test_a_failed_import_says_what_it_imports_as_by_title_and_still_imports(): void
+    {
+        Bus::fake([\App\Jobs\RunNovelCommand::class, \App\Jobs\PushBookToCalibre::class, \App\Jobs\ScanAudiobooks::class, \App\Jobs\ScanComics::class]);
+        $orchard = $this->wantedRequest();
+        $twin = $this->wantedRequest('Harbour Lights', 'Lena Moss');
+        $twin2 = $this->wantedRequest('Harbour Lights', 'Lena Moss');
+        $decided = $this->wantedRequest('Old News', 'Nobody');
+        $decided->forceFill(['status' => NovelRequest::STATUS_DECLINED])->save();
+        $book = $this->book('The Well of Ascension');
+        $series = Novel::create(['name' => 'Saga', 'status' => 0, 'group_id' => 1, 'medium' => Novel::MEDIUM_COMIC, 'translator_url' => 'comic://library/saga']);
+
+        $ebook = $this->grab(['status' => 'failed', 'novel_request_id' => $orchard->id, 'completed_path' => 'orchard', 'error' => 'There is no ePub in this download.']);
+        $audio = $this->grab(['kind' => 'audiobook', 'guid' => 'g-2', 'status' => 'failed', 'novel_id' => $book->id, 'completed_path' => 'well', 'error' => 'No audio.']);
+        $comic = $this->grab(['kind' => 'comic', 'guid' => 'g-3', 'status' => 'failed', 'novel_id' => $series->id, 'completed_path' => 'saga', 'error' => 'Unreadable.']);
+
+        $html = $this->asSignedIn($this->owner())->get(route('downloads.index', ['tab' => 'queue']))->assertOk()->getContent();
+        foreach (['Request id', 'Comic series id', 'aria-label="Book id"'] as $old) {
+            $this->assertStringNotContainsString($old, $html);
+        }
+
+        // An ebook: a labelled select of the books waiting for their ePub, by title, the current one chosen.
+        $this->assertStringContainsString('<label class="dl-import-label" for="importAs' . $ebook->id . '">Import as</label>', $html);
+        $this->assertMatchesRegularExpression('#<select class="form-select form-select-sm" id="importAs' . $ebook->id . '" name="request_id">.*?</select>#s', $html);
+        preg_match('#id="importAs' . $ebook->id . '" name="request_id">(.*?)</select>#s', $html, $m);
+        $this->assertMatchesRegularExpression('#<option value="' . $orchard->id . '"\s+selected>The Quiet Orchard — Ada Wren</option>#', $m[1]);
+        $this->assertMatchesRegularExpression('#<option value="' . $twin->id . '"\s*>Harbour Lights — Lena Moss \(\#' . $twin->id . '\)</option>#', $m[1], 'two alike carry their number');
+        $this->assertStringContainsString('Harbour Lights — Lena Moss (#' . $twin2->id . ')', $m[1]);
+        $this->assertStringNotContainsString('Old News', $m[1], 'a decided request is no target');
+        $this->assertMatchesRegularExpression('#<option value=""\s*>A new book to check and add</option>#', $m[1]);
+
+        // An audiobook and a comic: the book's or series' title, then the number field (same field name).
+        foreach ([[$audio, 'The Well of Ascension', $book->id], [$comic, 'Saga', $series->id]] as [$grab, $title, $id]) {
+            $this->assertMatchesRegularExpression('#action="' . preg_quote(route('downloads.grabs.import', $grab->id), '#') . '" class="dl-import">.*?Import as</span>\s*<span class="dl-import-current">' . $title . '</span>\s*<input type="number"[^>]*name="novel_id" value="' . $id . '"#s', $html);
+        }
+        $this->assertSame(3, substr_count($html, '<button type="submit" class="btn btn-sm btn-secondary">Import</button>'));
+
+        // A finished one not imported (Needs you) gets the same form.
+        $stuck = $this->grab(['guid' => 'g-4', 'status' => 'completed', 'novel_request_id' => $twin->id, 'completed_path' => 'harbour']);
+        DownloadGrab::whereKey($stuck->id)->update(['updated_at' => now()->subHour()]);
+        $needs = $this->get(route('downloads.index', ['tab' => 'attention']))->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('#id="importAs' . $stuck->id . '" name="request_id">.*?<option value="' . $twin->id . '"\s+selected>#s', $needs);
+
+        // Posting the select's value still imports: the ePub is attached to the request chosen.
+        $this->finishedEpub('orchard');
+        $this->post(route('downloads.grabs.import', $ebook->id), ['request_id' => (string) $orchard->id])->assertRedirect()->assertSessionHas('success');
+        $this->assertSame($orchard->id, $ebook->fresh()->novel_request_id);
+        $this->assertNotSame('failed', $ebook->fresh()->status);
+        $this->post(route('downloads.grabs.import', $audio->id), ['novel_id' => (string) $book->id])->assertRedirect()->assertSessionHas('success');
+        $this->assertSame('completed', $audio->fresh()->status);
+        Bus::assertDispatched(\App\Jobs\ScanAudiobooks::class);
+    }
+
     public function test_the_downloads_page_tabs(): void
     {
         $request = $this->wantedRequest();

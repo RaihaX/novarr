@@ -192,9 +192,28 @@
 
 .dl-import {
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: $s-2;
+    max-width: 100%;
 
+    .dl-import-label { font-size: $fs-caption; color: $text-muted; }
+    .dl-import-current { font-weight: 600; overflow-wrap: anywhere; }
+    .form-select { width: auto; max-width: 320px; min-width: 0; }
     .form-control { width: 110px; }
+}
+
+// Phone: the label, the choice and the button stack, each a full-width 44px target.
+@media (max-width: 575.98px) {
+    .dl-import {
+        flex-direction: column;
+        align-items: stretch;
+        width: 100%;
+
+        .form-select,
+        .form-control,
+        .btn { width: 100%; max-width: none; min-height: 44px; justify-content: center; }
+    }
 }
 
 .dl-settings { max-width: 760px; }
