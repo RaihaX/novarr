@@ -20,11 +20,11 @@ object ComingSoon {
     /** Review: the header over the pending queue, shown only with a Coming soon group below it. */
     const val REVIEW_QUEUE_HEADER = "To review"
 
-    /** What happens next with a new request that is out. */
-    const val OWNER_DECIDES = "You'll hear when the owner decides."
+    /** What happens next with a new request that is out (the owner's own: [OwnerWording.Line.DECIDES]). */
+    val OWNER_DECIDES = OwnerWording.Line.DECIDES.reader
 
     /** The line after a new request that is out (or a server that doesn't say). */
-    const val REQUESTED_NOTICE = "Requested. $OWNER_DECIDES"
+    val REQUESTED_NOTICE = "Requested. $OWNER_DECIDES"
 
     /** A list split in two: [comingSoon] soonest release first, [rest] in the list's own order. */
     data class Split(val comingSoon: List<ReaderRequest>, val rest: List<ReaderRequest>) {
@@ -71,10 +71,10 @@ object ComingSoon {
      * The line after one new request: [REQUESTED_NOTICE], or, when
      * [created] came back not out yet, "Requested. It isn't out yet (out
      * …), so it's under Coming soon …". [created] null (an older server
-     * that sent none back): [REQUESTED_NOTICE].
+     * that sent none back): [REQUESTED_NOTICE]. [isOwner]: "You decide …" instead.
      */
-    fun requestedNotice(created: ReaderRequest?, locale: Locale = Locale.getDefault()): String {
-        if (created == null || !Requests.isUnreleased(created)) return REQUESTED_NOTICE
+    fun requestedNotice(created: ReaderRequest?, locale: Locale = Locale.getDefault(), isOwner: Boolean = false): String {
+        if (created == null || !Requests.isUnreleased(created)) return "Requested. " + OwnerWording.text(OwnerWording.Line.DECIDES, isOwner)
         return "Requested. " + notOutYet(Requests.releaseDayLabel(created, locale))
     }
 }

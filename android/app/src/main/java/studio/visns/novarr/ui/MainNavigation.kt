@@ -73,6 +73,7 @@ import studio.visns.novarr.ui.requests.RequestsScreen
 import studio.visns.novarr.ui.series.BookSeriesScreen
 import studio.visns.novarr.ui.settings.DownloadsScreen
 import studio.visns.novarr.ui.settings.SettingsScreen
+import studio.visns.novarr.ui.settings.SettingsSectionScreen
 import studio.visns.novarr.ui.stats.StatsScreen
 import studio.visns.novarr.ui.theme.LocalEink
 
@@ -80,6 +81,9 @@ import studio.visns.novarr.ui.theme.LocalEink
 @Serializable data object HomeRoute
 @Serializable data object LibraryRoute
 @Serializable data object SettingsRoute
+
+/** One section of Settings ([studio.visns.novarr.domain.SettingsSections.Section]'s name), over the list. */
+@Serializable data class SettingsSectionRoute(val section: String)
 @Serializable data class NovelRoute(val id: Int)
 
 /**
@@ -350,6 +354,11 @@ private fun NovarrNavHost(nav: NavHostController) {
         composable<HomeRoute> { HomeScreen(nav) }
         composable<LibraryRoute> { LibraryScreen(nav) }
         composable<SettingsRoute> { SettingsScreen(nav) }
+        composable<SettingsSectionRoute> { entry ->
+            // An unknown section (a route from an older build): the list instead.
+            val section = studio.visns.novarr.domain.SettingsSections.Section.from(entry.toRoute<SettingsSectionRoute>().section)
+            if (section != null) SettingsSectionScreen(nav, section) else SettingsScreen(nav)
+        }
         composable<NovelRoute> { NovelScreen(nav, it.toRoute<NovelRoute>().id) }
         composable<ReaderRoute> {
             val route = it.toRoute<ReaderRoute>()

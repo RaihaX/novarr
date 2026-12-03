@@ -65,7 +65,7 @@ fun DownloadsScreen(nav: NavController) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Downloads") },
+                title = { Text("Downloaded") },
                 navigationIcon = {
                     IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
                 },
@@ -77,7 +77,7 @@ fun DownloadsScreen(nav: NavController) {
             when {
                 list == null -> item { CenteredProgress() }
                 list.isEmpty() && audiobooks.isEmpty() -> item {
-                    EmptyState("No downloads", "Use “Download” on a series to read it without a connection.", Icons.Outlined.DownloadForOffline)
+                    EmptyState("Nothing downloaded", "Use “Download” on a series to read it without a connection.", Icons.Outlined.DownloadForOffline)
                 }
                 else -> {
                     if (audiobooks.isNotEmpty()) {
@@ -101,7 +101,7 @@ fun DownloadsScreen(nav: NavController) {
                                     Text("Audiobook · ${formatBytes(item.bytes)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 IconButton(onClick = { scope.launch { app.audiobookDownloads.remove(item.audiobookId) } }) {
-                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove ${item.title} download")
+                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove downloaded ${item.title}")
                                 }
                             }
                             HorizontalDivider(Modifier.readableWidth().padding(horizontal = 16.dp))
@@ -137,7 +137,7 @@ fun DownloadsScreen(nav: NavController) {
                                     val store = app.active?.store ?: return@launch
                                     app.downloads.remove(item.novelId, store)
                                 }
-                            }) { Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove ${item.name} downloads") }
+                            }) { Icon(Icons.Outlined.DeleteOutline, contentDescription = "Remove ${item.name} downloaded chapters") }
                         }
                         HorizontalDivider(Modifier.readableWidth().padding(horizontal = 16.dp))
                     }
