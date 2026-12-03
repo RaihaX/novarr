@@ -413,12 +413,24 @@ class AudiobookMatcher
      * The library's books are read once (id, name, author, series) and
      * compared here: a few thousand rows, and the same on every database.
      *
+     * With $author (the match page's own Author box, filled in from the
+     * audiobook): a full match must also be by that author (searchAuthorAgrees():
+     * the library's own rule, a shared name, or every word typed found in
+     * the book's author), and $q may be empty (every book by the author).
+     * The closest are then stricter, so a title that merely shares a word
+     * with another author's book is not listed: books that have every word
+     * of $q but another (or no) author, and books by that author with half
+     * of $q's words, one of them in the title.
+     *
      * @return array{books: \Illuminate\Support\Collection<int, Novel>, exact: bool}
      */
-    public static function searchBooksDetailed(string $q, int $limit = 20): array
+    public static function searchBooksDetailed(string $q, int $limit = 20, ?string $author = null): array
     {
         $words = static::searchWords($q);
-        if ($words === [] || $limit < 1) {
+        $author = trim((string) $author);
+        $authorWords = static::searchWords($author);
+        $byAuthor = $authorWords !== [];
+        if (($words === [] && !$byAuthor) || $limit < 1) {
             return ['books' => collect(), 'exact' => true];
         }
 
@@ -434,14 +446,16 @@ class AudiobookMatcher
                 'book' => $book,
                 'title' => $title,
                 'all' => array_merge($title, static::searchWords((string) $book->author), static::searchWords((string) $book->series)),
+                // By the asked author? (true for every book when none is asked.)
+                'by' => !$byAuthor || static::searchAuthorAgrees($author, $authorWords, (string) $book->author),
             ];
         }
 
-        // Every query word found: the full matches.
+        // Every query word found, by the asked author: the full matches.
         $hits = [];
         foreach ($read as $entry) {
             $found = static::wordsFound($words, $entry['all']);
-            if ($found === count($words)) {
+            if ($found === count($words) && $entry['by']) {
                 $hits[] = $entry + ['found' => $found];
             }
         }
@@ -451,12 +465,22 @@ class AudiobookMatcher
             // The closest: half the query's words that say something, one of them in the title.
             $content = array_values(array_diff($words, self::SEARCH_STOP_WORDS));
             $needed = (int) ceil(count($content) / 2);
-            if ($content !== []) {
-                foreach ($read as $entry) {
-                    $found = static::wordsFound($content, $entry['all']);
-                    if ($found >= $needed && static::wordsFound($content, $entry['title']) > 0) {
+            foreach ($read as $entry) {
+                if ($byAuthor && !$entry['by']) {
+                    // Another (or no) author: only a book with every word of the title asked.
+                    $found = static::wordsFound($words, $entry['all']);
+                    if ($words !== [] && $found === count($words)) {
                         $hits[] = $entry + ['found' => $found];
                     }
+
+                    continue;
+                }
+                if ($content === []) {
+                    continue;
+                }
+                $found = static::wordsFound($content, $entry['all']);
+                if ($found >= $needed && static::wordsFound($content, $entry['title']) > 0) {
+                    $hits[] = $entry + ['found' => $found];
                 }
             }
         }
@@ -495,6 +519,25 @@ class AudiobookMatcher
         $t = trim(preg_replace('/[^a-z0-9]+/', ' ', $t) ?? '');
 
         return $t === '' ? [] : explode(' ', $t);
+    }
+
+    /**
+     * Is a book by the author asked for in the match search? The library's
+     * own rule first (BookLibrary::authorsAgree(): the two share a name,
+     * "Sanderson, Brandon" and "Brandon Sanderson"), else every word typed
+     * is found in the book's author as the search finds words ("sand" or
+     * "sandersen" for Sanderson). A book without an author never agrees.
+     *
+     * @param  list<string>  $authorWords  searchWords($author)
+     */
+    private static function searchAuthorAgrees(string $author, array $authorWords, string $bookAuthor): bool
+    {
+        if (BookLibrary::authorsAgree($author, $bookAuthor)) {
+            return true;
+        }
+        $theirs = static::searchWords($bookAuthor);
+
+        return $theirs !== [] && static::wordsFound($authorWords, $theirs) === count($authorWords);
     }
 
     /** Is the query word $q found as the book word $word: its start, or (5 letters or more) one letter off? */

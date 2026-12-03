@@ -83,7 +83,9 @@
     <form method="GET" action="{{ route('audiobooks.manage') }}" class="ab-search" role="search">
         <input type="hidden" name="for" value="{{ $searchFor->id }}">
         @if($abReturn)<input type="hidden" name="return" value="shelf">@endif
-        <input type="search" name="q" class="form-control" placeholder="Title, author or series" aria-label="Search the library's books" value="{{ $q }}">
+        <input type="search" name="q" class="form-control" placeholder="Title or series" aria-label="Title of the book" value="{{ $q }}">
+        {{-- Its own parameter (AudiobookMatcher::searchBooksDetailed()'s $author): filled in from the audiobook, empty searches by title alone. --}}
+        <input type="search" name="author" class="form-control ab-search-author" placeholder="Author" aria-label="Author of the book" value="{{ $qAuthor }}">
         <button type="submit" class="btn btn-secondary">Search books</button>
     </form>
     @if($searchSuggestions->isNotEmpty())
@@ -110,7 +112,7 @@
     @endif
     @if($closest)
         {{-- No book has every word: the closest instead (AudiobookMatcher::searchBooksDetailed()). --}}
-        <p class="ab-empty" id="matchClosest">No book matches every word of “{{ $q }}”. Closest:</p>
+        <p class="ab-empty" id="matchClosest">No book matches every word of “{{ $q }}”{{ $qAuthor !== '' ? ' by ' . $qAuthor : '' }}. Closest:</p>
     @endif
     <ul class="ab-list" id="matchResults">
         @forelse($results as $book)
@@ -143,7 +145,7 @@
                 </div>
             </li>
         @empty
-            <li class="ab-row"><span class="ab-row-meta">No book in the library matches “{{ $q }}”.</span></li>
+            <li class="ab-row"><span class="ab-row-meta">No book in the library matches “{{ $q }}”{{ $qAuthor !== '' ? ' by ' . $qAuthor : '' }}.</span></li>
         @endforelse
     </ul>
     @if($searchFor->novel_id === null)

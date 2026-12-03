@@ -185,7 +185,7 @@ class AudiobookAskEbookTest extends TestCase
         $audiobook = $this->audiobook();
 
         $this->ask($audiobook)
-            ->assertRedirect(route('audiobooks.manage', ['for' => $audiobook->id, 'q' => 'The Hidden Garden']))
+            ->assertRedirect(route('audiobooks.manage', ['for' => $audiobook->id, 'q' => 'The Hidden Garden', 'author' => 'Ada Wren']))
             ->assertSessionHas('error', 'The library has “The Hidden Garden” already: if it is this audiobook\'s book, choose “It’s this one”.');
 
         $this->assertSame(0, NovelRequest::count());
@@ -435,15 +435,41 @@ class AudiobookAskEbookTest extends TestCase
         $this->book('The Hidden Garden', 'Ada Wren');
         $audiobook = $this->audiobook('Unrelated');
 
-        $html = $this->get(route('audiobooks.manage', ['for' => $audiobook->id, 'q' => 'Hidden Garden Someone Unknown']))->assertOk()->getContent();
+        // The Author box left empty: the title box alone, as one search.
+        $html = $this->get(route('audiobooks.manage', ['for' => $audiobook->id, 'q' => 'Hidden Garden Someone Unknown', 'author' => '']))->assertOk()->getContent();
         $this->assertStringContainsString('No book matches every word of “Hidden Garden Someone Unknown”. Closest:', $html);
         $this->assertStringContainsString('<button type="submit" class="btn btn-sm btn-primary">Ask for the ebook</button>', $html);
 
-        $html = $this->get(route('audiobooks.manage', ['for' => $audiobook->id, 'q' => 'Hidden Garden Wren']))->assertOk()->getContent();
+        $html = $this->get(route('audiobooks.manage', ['for' => $audiobook->id, 'q' => 'Hidden Garden Wren', 'author' => '']))->assertOk()->getContent();
         $this->assertStringNotContainsString('Closest:', $html);
-        $html = $this->get(route('audiobooks.manage', ['for' => $audiobook->id, 'q' => 'zzzz']))->assertOk()->getContent();
+        $html = $this->get(route('audiobooks.manage', ['for' => $audiobook->id, 'q' => 'zzzz', 'author' => '']))->assertOk()->getContent();
         $this->assertStringNotContainsString('Closest:', $html);
         $this->assertStringContainsString('No book in the library matches “zzzz”.', $html);
+    }
+
+    public function test_the_match_page_searches_by_title_and_author_in_two_boxes(): void
+    {
+        $this->book('The Hidden Garden', 'Ada Wren');
+        $this->book('The Hidden Door', 'Bo Lark');
+        $audiobook = $this->audiobook('The Hidden Garden (Unabridged)', 'Ada Wren');
+
+        // Opened without a search: the title box has the cleaned title, the Author box the audiobook's author.
+        $html = $this->get(route('audiobooks.manage', ['for' => $audiobook->id]))->assertOk()->getContent();
+        $this->assertStringContainsString('name="q" class="form-control" placeholder="Title or series" aria-label="Title of the book" value="The Hidden Garden"', $html);
+        $this->assertStringContainsString('name="author" class="form-control ab-search-author" placeholder="Author" aria-label="Author of the book" value="Ada Wren"', $html);
+        $this->assertStringNotContainsString('Closest:', $html);
+        $this->assertMatchesRegularExpression('/id="matchResults".*The Hidden Garden/s', $html);
+        $this->assertStringNotContainsString('The Hidden Door', $html);
+
+        // Another author typed: the same title is only "closest", and the page names both.
+        $html = $this->get(route('audiobooks.manage', ['for' => $audiobook->id, 'q' => 'The Hidden Garden', 'author' => 'Cy Quill']))->assertOk()->getContent();
+        $this->assertStringContainsString('No book matches every word of “The Hidden Garden” by Cy Quill. Closest:', $html);
+        $this->assertStringContainsString('value="Cy Quill"', $html);
+
+        // Nothing at all by that author under that title.
+        $html = $this->get(route('audiobooks.manage', ['for' => $audiobook->id, 'q' => 'Nowhere', 'author' => 'Ada Wren']))->assertOk()->getContent();
+        $this->assertStringContainsString('No book in the library matches “Nowhere” by Ada Wren.', $html);
+        $this->assertStringNotContainsString('Closest:', $html);
     }
 
     public function test_the_unmatched_lists_say_ebook_asked_for(): void
