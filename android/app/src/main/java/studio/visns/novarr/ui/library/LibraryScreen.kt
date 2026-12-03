@@ -38,7 +38,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.ArrowDropDown
-import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.CollectionsBookmark
@@ -302,7 +302,7 @@ fun LibraryScreen(nav: NavController) {
                 title = { Text("Library") },
                 actions = {
                     IconButton(onClick = { nav.navigate(HighlightsRoute()) }) {
-                        Icon(Icons.Outlined.Bookmarks, contentDescription = "Highlights")
+                        Icon(Icons.Outlined.FormatQuote, contentDescription = "Highlights")
                     }
                     Box {
                         IconButton(onClick = { sortMenu = true }) {

@@ -19,7 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Notes
-import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -199,7 +199,7 @@ fun HighlightsScreen(nav: NavController, route: HighlightsRoute) {
                         EmptyState(
                             "No highlights yet",
                             "Passages you highlight while reading, here, on your Novarr website or on your e-reader, show up here, newest first.",
-                            Icons.Outlined.Bookmarks,
+                            Icons.Outlined.FormatQuote,
                         )
                     }
                     model.highlights.isEmpty() -> item { CenteredProgress() }

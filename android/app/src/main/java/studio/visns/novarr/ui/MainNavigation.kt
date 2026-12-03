@@ -176,6 +176,14 @@ fun MainNavigation() {
         }
     }
 
+    // The tab already lit, tapped again (a series or Requests opened from it): back to its first
+    // screen, which sits on the stack under what was pushed. Already there: nothing to do.
+    // Not on the stack at all: switch to it as usual.
+    fun reselect(tab: Tab) {
+        if (nav.currentDestination?.hasRoute(tab.route::class) == true) return
+        if (!nav.popBackStack(tab.route, inclusive = false)) select(tab)
+    }
+
     // Settings › Home › "Start on": once per launch (not after rotation), the chosen tab instead of Home.
     var startApplied by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(audiobooksOffered) {
@@ -276,7 +284,7 @@ fun MainNavigation() {
                             tabs.forEach { tab ->
                                 NavigationBarItem(
                                     selected = isSelected(tab),
-                                    onClick = { select(tab) },
+                                    onClick = { if (isSelected(tab)) reselect(tab) else select(tab) },
                                     icon = { Icon(tab.icon, contentDescription = null) },
                                     label = { Text(tab.label) },
                                 )
@@ -294,7 +302,7 @@ fun MainNavigation() {
                     tabs.forEach { tab ->
                         NavigationRailItem(
                             selected = isSelected(tab),
-                            onClick = { select(tab) },
+                            onClick = { if (isSelected(tab)) reselect(tab) else select(tab) },
                             icon = { Icon(tab.icon, contentDescription = null) },
                             label = { Text(tab.label) },
                         )
