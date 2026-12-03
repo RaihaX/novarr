@@ -404,9 +404,32 @@ class ComicsTest extends TestCase
         \Illuminate\Support\Facades\Bus::assertDispatched(\App\Jobs\ScanComics::class);
     }
 
+    public function test_delete_removes_a_failed_comic_and_its_reason_for_good(): void
+    {
+        $this->drop('Broken.cbr', 'BAD:The CBR (RAR) archive is damaged, incomplete or password-protected.');
+        $this->drop('Other.cbr', 'BAD:The CBR (RAR) archive is damaged, incomplete or password-protected.');
+        $this->scan();
+        $failed = ComicLibrary::failedDir();
+        $this->assertFileExists("{$failed}/Broken.cbr");
+
+        $this->get(route('comics.manage'))->assertOk()
+            ->assertSee(route('comics.manage.discard'), false)
+            ->assertSee('Delete “Broken.cbr” from the failed folder?', false);
+        $this->post(route('comics.manage.discard'), ['name' => 'Broken.cbr'])
+            ->assertRedirect(route('comics.manage'))->assertSessionHas('success');
+
+        $this->assertFileDoesNotExist("{$failed}/Broken.cbr");
+        $this->assertFileDoesNotExist("{$failed}/Broken.cbr.reason.txt");
+        $this->assertFileExists("{$failed}/Other.cbr", 'the other entry is untouched');
+        $this->assertSame(['Other.cbr'], array_column(app(ComicInbox::class)->failed(), 'name'));
+        // Only an entry of the failed folder.
+        $this->assertSame('That is not an entry of the failed folder.', app(ComicInbox::class)->discard('../Other.cbr'));
+        $this->post(route('comics.manage.discard'), ['name' => 'gone.cbr'])->assertSessionHas('error');
+    }
+
     public function test_the_manage_routes_are_the_owners(): void
     {
-        foreach (['comics.manage', 'comics.manage.scan', 'comics.manage.retry', 'comics.lookup'] as $name) {
+        foreach (['comics.manage', 'comics.manage.scan', 'comics.manage.retry', 'comics.manage.discard', 'comics.lookup'] as $name) {
             $route = app('router')->getRoutes()->getByName($name);
             $this->assertSame(\App\Support\RouteAccess::ADMIN, \App\Support\RouteAccess::classify($route), $name);
         }

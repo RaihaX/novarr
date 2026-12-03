@@ -385,6 +385,12 @@ class ComicInbox
         return null;
     }
 
+    /** Delete a failed entry for good ("Delete" beside Retry); null when done, else why not. */
+    public function discard(string $name): ?string
+    {
+        return AudiobookInbox::deleteFailed(ComicLibrary::failedDir(), $name);
+    }
+
     /**
      * An entry known to be complete (put back by Retry, an upload that has
      * all its bytes): ready for the next scan, without waiting to settle.

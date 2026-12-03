@@ -4,6 +4,7 @@ namespace App\Audiobooks;
 
 use App\Downloads\AudiobookGrabs;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -405,6 +406,44 @@ class AudiobookInbox
             // Unchanged "since forever": settled whatever settle_seconds is.
             Cache::put($this->seenKey($entry['name']), ['signature' => $entry['signature'], 'since' => 0], 86400 * 7);
         }
+
+        return null;
+    }
+
+    /** Delete a failed entry for good ("Delete" beside Retry); null when done, else why not. */
+    public function discard(string $name): ?string
+    {
+        return self::deleteFailed(AudiobookLibrary::failedDir(), $name);
+    }
+
+    /**
+     * Delete the entry $name of a failed folder, and its reason file: the
+     * owner's decision that it is not needed (a duplicate drop, a wrong
+     * file). Only a direct entry of that folder, never a path; a symbolic
+     * link is removed as a link, what it points to is left alone. Shared
+     * with the comics inbox (App\Comics\ComicInbox::discard()).
+     *
+     * @return ?string  null when it is gone, else why not (plain words)
+     */
+    public static function deleteFailed(string $failedDir, string $name): ?string
+    {
+        if ($name === '' || $name !== basename($name) || $name === '.' || $name === '..' || str_ends_with($name, self::REASON_SUFFIX)) {
+            return 'That is not an entry of the failed folder.';
+        }
+        $path = $failedDir . '/' . $name;
+        if (!file_exists($path) && !is_link($path)) {
+            return 'It is no longer in the failed folder.';
+        }
+
+        $gone = is_dir($path) && !is_link($path) ? File::deleteDirectory($path) : @unlink($path);
+        clearstatcache(true, $path);
+        if (!$gone || file_exists($path)) {
+            Log::warning("Inbox: the failed entry {$path} could not be deleted.");
+
+            return 'It could not be deleted (check the folder’s permissions).';
+        }
+        @unlink($path . self::REASON_SUFFIX);
+        Log::info("Inbox: the failed entry {$path} was deleted by the owner.");
 
         return null;
     }

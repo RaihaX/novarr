@@ -203,6 +203,7 @@ Route::get('/audiobooks/manage', [\App\Http\Controllers\AudiobookController::cla
 Route::post('/downloads/seed-forever', [\App\Http\Controllers\DownloadController::class, 'seedForever'])->name('downloads.seed_forever');
 Route::post('/audiobooks/manage/scan', [\App\Http\Controllers\AudiobookController::class, 'scan'])->name('audiobooks.manage.scan');
 Route::post('/audiobooks/manage/retry', [\App\Http\Controllers\AudiobookController::class, 'retry'])->name('audiobooks.manage.retry');
+Route::post('/audiobooks/manage/discard', [\App\Http\Controllers\AudiobookController::class, 'discard'])->name('audiobooks.manage.discard');
 Route::post('/audiobooks/manage/{id}/match', [\App\Http\Controllers\AudiobookController::class, 'match'])->whereNumber('id')->name('audiobooks.manage.match');
 Route::post('/audiobooks/manage/{id}/lookup', [\App\Http\Controllers\AudiobookController::class, 'lookup'])->whereNumber('id')->name('audiobooks.manage.lookup');
 Route::post('/audiobooks/manage/requests/{id}/ready', [\App\Http\Controllers\AudiobookController::class, 'requestReady'])->whereNumber('id')->name('audiobooks.manage.request_ready');
@@ -222,6 +223,7 @@ Route::get('/audiobooks/uploads/{id}/sample/{index}', [\App\Http\Controllers\Aud
 Route::get('/comics/manage', [\App\Http\Controllers\ComicController::class, 'manage'])->name('comics.manage');
 Route::post('/comics/manage/scan', [\App\Http\Controllers\ComicController::class, 'scan'])->name('comics.manage.scan');
 Route::post('/comics/manage/retry', [\App\Http\Controllers\ComicController::class, 'retry'])->name('comics.manage.retry');
+Route::post('/comics/manage/discard', [\App\Http\Controllers\ComicController::class, 'discard'])->name('comics.manage.discard');
 Route::post('/comics/{id}/lookup', [\App\Http\Controllers\ComicController::class, 'lookup'])->whereNumber('id')->name('comics.lookup');
 // Which Comic Vine run a series is (App\Comics\ComicIdentity): the owner's choice.
 Route::post('/comics/{id}/identity', [\App\Http\Controllers\ComicController::class, 'choose'])->whereNumber('id')->name('comics.identity.choose');
