@@ -15,7 +15,7 @@ test('the search body carries only what is set', () => {
     assert.deepEqual(searchBody({ kind: 'audiobook', q: '', requestId: undefined, novelId: 7 }), { kind: 'audiobook', novel_id: 7 });
     assert.deepEqual(searchBody({ kind: 'weird', q: null, requestId: 'x', novelId: -1 }), { kind: 'ebook' });
     assert.deepEqual(searchBody({ kind: 'comic', q: 'Saga v01', requestId: '', novelId: 3 }), { kind: 'comic', q: 'Saga v01', novel_id: 3 });
-    assert.equal(statusLine({ status: 'completed', kind: 'comic', progress: 100 }), 'Finished — waiting for the comics scan');
+    assert.equal(statusLine({ status: 'completed', kind: 'comic', progress: 100 }), 'Finished: waiting for the comics scan');
 });
 
 test('sizes read like the server writes them', () => {
@@ -50,7 +50,7 @@ test('the automation note', () => {
 test('status lines', () => {
     assert.equal(statusLine({ status_line: 'From the server' }), 'From the server');
     assert.equal(statusLine({ status: 'downloading', progress: 43 }), 'Downloading 43%');
-    assert.equal(statusLine({ status: 'imported', kind: 'ebook' }), 'Finished — ready to review');
+    assert.equal(statusLine({ status: 'imported', kind: 'ebook' }), 'Finished: waiting for your review');
     assert.equal(statusLine({ status: 'failed', error: 'FAILURE/PAR' }), 'Failed: FAILURE/PAR');
 });
 

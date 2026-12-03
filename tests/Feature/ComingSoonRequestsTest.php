@@ -588,7 +588,7 @@ class ComingSoonRequestsTest extends TestCase
             ->assertSee('Upload and match')->assertSee('wantedNotOutYet')->assertDontSee('data-download-finder', false)
             ->assertSee($this->notOutYet('Ember Tide'));
 
-        // Manage audiobooks: no "Find it" for it, and its ?request= search is a note.
+        // Manage audiobooks: no "Choose" for it, and its ?request= search is a note.
         $this->get(route('audiobooks.manage'))->assertOk()
             ->assertDontSee(route('audiobooks.manage', ['request' => $audio->id]), false)
             ->assertSee(route('audiobooks.manage', ['request' => $out->id]), false)
@@ -622,13 +622,13 @@ class ComingSoonRequestsTest extends TestCase
             ->assertSeeInOrder(['Wanted Now', 'Coming soon', 'Sooner Comic', 'Held until 1 Feb 2027 (not out yet)', 'Later Book', 'Held until 1 Jun 2027 (not out yet)'])
             ->assertDontSee('Search now still searches it')
             ->assertSee('nothing is searched for or grabbed before each one');
-        // Search now / Interactive search for the current row only; Unmonitor for every row.
+        // Search now / Choose for the current row only; Unmonitor for every row.
         $page->assertSee(route('downloads.wanted.search', $this->rowOf($now)->id), false)
             ->assertDontSee(route('downloads.wanted.search', $this->rowOf($later)->id), false)
             ->assertSee(route('downloads.wanted.unmonitor', $this->rowOf($later)->id), false);
         $soon = substr($page->getContent(), strpos($page->getContent(), 'id="wantedSoonList"'));
         $this->assertStringNotContainsString('Search now', $soon);
-        $this->assertStringNotContainsString('Interactive search', $soon);
+        $this->assertStringNotContainsString('>Choose<', $soon);
         $this->assertSame(2, substr_count($soon, '>Unmonitor<'));
 
         // Nothing held: no group.

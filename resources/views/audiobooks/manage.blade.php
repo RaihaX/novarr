@@ -342,7 +342,7 @@
                             @endif
                             {{-- Not out yet (Coming soon): nothing to search for before its day. --}}
                             @if($downloads && !$req->isUnreleased())
-                                <a class="btn btn-sm btn-secondary" href="{{ route('audiobooks.manage', ['request' => $req->id]) }}#audiobookSearch">Find it</a>
+                                <a class="btn btn-sm btn-secondary" href="{{ route('audiobooks.manage', ['request' => $req->id, 'search' => 1]) }}#audiobookSearch">Choose<span class="visually-hidden">: {{ $req->title }}</span></a>
                             @endif
                         </div>
                     </li>

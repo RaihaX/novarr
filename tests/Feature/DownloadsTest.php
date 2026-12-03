@@ -431,7 +431,7 @@ class DownloadsTest extends TestCase
         $this->assertSame('book.epub', $request->upload_meta['original_name'], 'the largest epub, not the sample');
         $grab->refresh();
         $this->assertSame(['imported', 'request', $request->id], [$grab->status, $grab->imported_type, $grab->imported_id]);
-        $this->assertSame('Finished — ready to review', $grab->present()['status_line']);
+        $this->assertSame('Finished: waiting for your review', $grab->present()['status_line']);
         $this->assertStringEndsWith("/books/review/{$request->id}", $grab->present()['next_url']);
         Mail::assertSent(AdminAlertMail::class, fn($m) => $m->hasTo('owner@example.test')
             && str_contains($m->body, 'Your download of “The Quiet Orchard” finished') && str_ends_with((string) $m->url, "/books/review/{$request->id}"));
@@ -973,6 +973,33 @@ class DownloadsTest extends TestCase
         Bus::assertDispatched(\App\Jobs\ScanAudiobooks::class);
     }
 
+    public function test_outcomes_and_actions_have_one_name_each(): void
+    {
+        // Outcomes: "<State>: <where it is>", and everything imported says "Imported".
+        $lines = fn (array $attrs) => \App\Downloads\Downloads::statusLine(new DownloadGrab($attrs));
+        $this->assertSame('Imported: in the library', $lines(['status' => 'imported', 'kind' => 'ebook', 'imported_type' => DownloadGrab::IMPORTED_BOOK]));
+        $this->assertSame('Imported: in the audiobooks', $lines(['status' => 'imported', 'kind' => 'audiobook', 'imported_type' => DownloadGrab::IMPORTED_AUDIOBOOK]));
+        $this->assertSame('Imported: in the comics', $lines(['status' => 'imported', 'kind' => 'comic', 'imported_type' => DownloadGrab::IMPORTED_COMIC]));
+        $this->assertSame('Finished: waiting for your review', $lines(['status' => 'imported', 'kind' => 'ebook', 'imported_type' => DownloadGrab::IMPORTED_REQUEST]));
+        $this->assertSame('Finished: waiting for the comics scan', $lines(['status' => 'completed', 'kind' => 'comic']));
+
+        // A plain wanted row: no "Wanted" badge (the tab says it), "Search now" and "Choose" (the results to pick from).
+        $request = $this->wantedRequest();
+        app(WantedList::class)->addRequest($request);
+        $row = DownloadWanted::sole();
+        $html = $this->get(route('downloads.index', ['tab' => 'wanted']))->assertOk()->getContent();
+        $item = substr($html, strpos($html, 'data-wanted-id="' . $row->id . '"'));
+        $item = substr($item, 0, strpos($item, '</li>'));
+        $this->assertStringNotContainsString('chip-mono', $item);
+        $this->assertStringContainsString('>Search now</button>', $item);
+        $this->assertStringContainsString('href="' . e($row->chooseUrl()) . '" class="btn btn-sm btn-secondary">Choose<', $item);
+        $this->assertStringNotContainsString('Interactive search', $html);
+
+        // A state that is not plain wanted keeps its badge.
+        $row->forceFill(['needs_choice' => true, 'results_count' => 3])->save();
+        $this->get(route('downloads.index', ['tab' => 'wanted']))->assertOk()->assertSee('Needs your choice: 3 results');
+    }
+
     public function test_the_downloads_page_tabs(): void
     {
         $request = $this->wantedRequest();
@@ -984,7 +1011,7 @@ class DownloadsTest extends TestCase
         $this->get(route('downloads.index'))->assertOk()->assertSee('Needs you');
         $this->get(route('downloads.index', ['tab' => 'queue']))->assertOk()->assertSee('Downloading 43%')->assertSee('Mark failed &amp; search again', false)->assertSee('Wanted: The Quiet Orchard');
         $this->get(route('downloads.index', ['tab' => 'history']))->assertOk()->assertSee('Some release');
-        $this->get(route('downloads.index', ['tab' => 'wanted']))->assertOk()->assertSee('The Quiet Orchard')->assertSee('Search now')->assertSee('Unmonitor')->assertSee('Interactive search');
+        $this->get(route('downloads.index', ['tab' => 'wanted']))->assertOk()->assertSee('The Quiet Orchard')->assertSee('Search now')->assertSee('Unmonitor')->assertSee('>Choose<', false)->assertDontSee('Interactive search');
         $this->get(route('downloads.index', ['tab' => 'blocklist']))->assertOk()->assertSee('Bad release');
         // The tabs are one sideways-scrolling row on a narrow screen (scroll-strip.js), the current one marked for it.
         $this->get(route('downloads.index', ['tab' => 'settings']))->assertOk()->assertSee('Searches a day')

@@ -113,7 +113,7 @@ class AudiobookManagePageTest extends TestCase
         $this->assertStringContainsString('aria-selected="true"', $this->tabButton($this->get(route('audiobooks.manage', ['tab' => 'find']))->getContent(), 'find'));
         $this->assertStringContainsString('aria-selected="true"', $this->tabButton($this->get(route('audiobooks.manage', ['tab' => 'nope']))->getContent(), 'inbox'));
 
-        // A row's "Find it": the finder pointed at the request, on its tab.
+        // A row's "Choose": the finder pointed at the request, on its tab.
         $request = $this->ask('Dune');
         $html = $this->get(route('audiobooks.manage', ['request' => $request->id]))->assertOk()->getContent();
         $this->assertStringContainsString('aria-selected="true"', $this->tabButton($html, 'find'));
@@ -130,7 +130,7 @@ class AudiobookManagePageTest extends TestCase
         $this->assertStringContainsString('data-page-tab-keys="inbox,asked"', $html);
         $this->assertStringNotContainsString('data-page-tab="find"', $html);
         $this->assertStringNotContainsString('id="audiobookSearch"', $html);
-        $this->assertStringNotContainsString('Find it', $html);
+        $this->assertStringNotContainsString('>Choose<', $html);
         $this->assertStringContainsString('aria-selected="true"', $this->tabButton($html, 'inbox'));
     }
 

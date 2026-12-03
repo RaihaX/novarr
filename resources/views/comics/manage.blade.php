@@ -102,7 +102,7 @@
                 </div>
                 {{-- Not out yet (Coming soon): nothing to search for before its day. --}}
                 @if(\App\Downloads\Downloads::enabled() && !$req->isUnreleased())
-                    <a class="btn btn-sm btn-secondary" href="{{ route('comics.manage', ['request' => $req->id]) }}#comicSearch">Find it<span class="visually-hidden">: {{ $req->title }}</span></a>
+                    <a class="btn btn-sm btn-secondary" href="{{ route('comics.manage', ['request' => $req->id, 'search' => 1]) }}#comicSearch">Choose<span class="visually-hidden">: {{ $req->title }}</span></a>
                 @endif
             </li>
         @endforeach

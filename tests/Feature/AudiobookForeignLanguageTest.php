@@ -139,7 +139,7 @@ class AudiobookForeignLanguageTest extends TestCase
         // The grab says so, its release is blocklisted.
         $grab->refresh();
         $this->assertSame([DownloadGrab::STATUS_IMPORTED, 'in German: still looking for the English one'], [$grab->status, $grab->error]);
-        $this->assertSame('Imported — in German: still looking for the English one', Downloads::statusLine($grab));
+        $this->assertSame('Imported: in German: still looking for the English one', Downloads::statusLine($grab));
         $this->assertSame(1, DownloadBlock::where('title', self::RELEASE)->where('indexer', 'NZBgeek')->count());
         // Still wanted: the request's row, searched again.
         $row = DownloadWanted::where('novel_request_id', $request->id)->sole();

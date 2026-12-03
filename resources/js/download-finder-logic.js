@@ -82,8 +82,9 @@ export function statusLine(grab) {
     switch (grab.status) {
         case 'queued': return 'Queued';
         case 'downloading': return `Downloading ${Math.max(0, Math.min(100, Number(grab.progress) || 0))}%`;
-        case 'completed': return grab.kind === 'audiobook' ? 'Finished — waiting for the audiobooks scan' : (grab.kind === 'comic' ? 'Finished — waiting for the comics scan' : 'Finished — taking the ePub');
-        case 'imported': return grab.kind === 'audiobook' ? 'Imported — in the audiobooks' : (grab.kind === 'comic' ? 'Imported — in the comics' : 'Finished — ready to review');
+        // "<State>: <where it is>", as App\Downloads\Downloads::statusLine() says it.
+        case 'completed': return grab.kind === 'audiobook' ? 'Finished: waiting for the audiobooks scan' : (grab.kind === 'comic' ? 'Finished: waiting for the comics scan' : 'Finished: taking the ePub');
+        case 'imported': return grab.kind === 'audiobook' ? 'Imported: in the audiobooks' : (grab.kind === 'comic' ? 'Imported: in the comics' : 'Finished: waiting for your review');
         case 'failed': return `Failed: ${grab.error || 'no reason given'}`;
         default: return String(grab.status || '');
     }

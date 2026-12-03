@@ -12,13 +12,15 @@
             @if($row->last_error) · <span class="dl-status-failed">{{ $row->last_error }}</span>@endif
         </span>
     </div>
+    {{-- A badge only when the state is not plain wanted (the tab says that already). --}}
+    @if(!$row->monitored || $busy || $row->needs_choice)
     <span class="chip-mono {{ $busy ? 'chip-mono-success' : ($row->needs_choice ? 'chip-mono-danger' : 'chip-mono-pending') }}">
         @if(!$row->monitored) Unmonitored
         @elseif($busy) {{ \App\Downloads\Downloads::statusLine($busy) }}
-        @elseif($row->needs_choice) Needs your choice: {{ $row->results_count }} {{ \Illuminate\Support\Str::plural('result', $row->results_count) }}
-        @else Wanted
+        @else Needs your choice: {{ $row->results_count }} {{ \Illuminate\Support\Str::plural('result', $row->results_count) }}
         @endif
     </span>
+    @endif
     <div class="ab-row-actions">
         {{-- Not out yet (Coming soon): nothing to search for before its day (the server refuses it too). --}}
         @unless($unreleased)
@@ -26,7 +28,8 @@
             @csrf
             <button type="submit" class="btn btn-sm btn-primary">Search now</button>
         </form>
-        @if($row->pageUrl())<a href="{{ $row->pageUrl() }}" class="btn btn-sm btn-secondary">Interactive search</a>@endif
+        {{-- "Choose": the results listed to pick from (chooseUrl() runs the search as the page opens); "Search now" takes the best match by itself. --}}
+        @if($row->chooseUrl())<a href="{{ $row->chooseUrl() }}" class="btn btn-sm btn-secondary">Choose<span class="visually-hidden">: {{ $row->title() }}</span></a>@endif
         @endunless
         <form method="POST" action="{{ route($row->monitored ? 'downloads.wanted.unmonitor' : 'downloads.wanted.monitor', $row->id) }}">
             @csrf
