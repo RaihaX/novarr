@@ -21,12 +21,10 @@
         </a>
         <div class="card form-panel">
             <div class="card-body">
-                @if($errors->any())
-                    <div class="alert alert-danger mb-4">Please correct the highlighted fields below.</div>
-                @endif
-
-                <form method="POST" action="{{ route('settings.update') }}">
+                {{-- novalidate: the server's checks show one way on every form (under each field, a summary for several). --}}
+                <form method="POST" action="{{ route('settings.update') }}" novalidate>
                     @csrf
+                    <x-form-errors class="mb-4" :fields="collect($fields)->pluck('key')->mapWithKeys(fn ($k) => [$k => $k])->all()" />
 
                     @foreach(collect($fields)->groupBy('group') as $groupName => $groupFields)
                         <fieldset class="form-fieldset">
@@ -36,14 +34,14 @@
                                 @php $key = $field['key']; @endphp
                                 @if($field['type'] === 'checkbox')
                                     <div class="form-row form-check form-switch">
-                                        <input type="checkbox" name="{{ $key }}" id="{{ $key }}" class="form-check-input @error($key) is-invalid @enderror" value="1" @checked(old($key, $field['value']) === '1' || old($key, $field['value']) === 1)>
+                                        <input type="checkbox" name="{{ $key }}" id="{{ $key }}" class="form-check-input @error($key) is-invalid @enderror" value="1" @checked(old($key, $field['value']) === '1' || old($key, $field['value']) === 1) @invalid($key, $key)>
                                         <label for="{{ $key }}" class="form-check-label">{{ $field['label'] }}</label>
+                                        <x-field-error :field="$key" />
                                         <div class="form-text">{{ $field['help'] }}</div>
                                         <div class="form-text setting-effective" data-setting="{{ $key }}">
                                             In effect: <strong>{{ (string) $field['value'] === '1' ? 'On' : 'Off' }}</strong>
                                             ({{ $field['overridden'] ? 'saved' : 'default' }}) · Default: {{ (string) $field['default'] === '1' ? 'On' : 'Off' }}
                                         </div>
-                                        @error($key)<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
                                     </div>
                                 @else
                                     <div class="form-row">
@@ -54,10 +52,10 @@
                                                        class="form-control @error($key) is-invalid @enderror"
                                                        value="{{ old($key, $field['value']) }}"
                                                        autocomplete="off"
-                                                       @if(!empty($field['default'])) placeholder="{{ $field['default'] }}" @endif>
+                                                       @if(!empty($field['default'])) placeholder="{{ $field['default'] }}" @endif @invalid($key, $key)>
                                                 <button type="button" class="btn btn-secondary toggle-secret" data-target="{{ $key }}" aria-label="Show or hide value">Show</button>
-                                                @error($key)<div class="invalid-feedback">{{ $message }}</div>@enderror
                                             </div>
+                                            <x-field-error :field="$key" />
                                         @else
                                             <input type="{{ $field['type'] }}" name="{{ $key }}" id="{{ $key }}"
                                                    class="form-control @error($key) is-invalid @enderror"
@@ -65,8 +63,8 @@
                                                    @isset($field['min']) min="{{ $field['min'] }}" @endisset
                                                    @isset($field['max']) max="{{ $field['max'] }}" @endisset
                                                    @isset($field['step']) step="{{ $field['step'] }}" @endisset
-                                                   @if(!empty($field['default'])) placeholder="{{ $field['default'] }}" @endif>
-                                            @error($key)<div class="invalid-feedback">{{ $message }}</div>@enderror
+                                                   @if(!empty($field['default'])) placeholder="{{ $field['default'] }}" @endif @invalid($key, $key)>
+                                            <x-field-error :field="$key" />
                                         @endif
                                         <div class="form-text">{{ $field['help'] }}</div>
                                         @if(empty($field['secret']))

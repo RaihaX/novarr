@@ -41,6 +41,9 @@ class AppServiceProvider extends ServiceProvider
 
         // Wording for the owner vs the readers (CurrentReader::isOwner()).
         \Illuminate\Support\Facades\Blade::if('owner', fn() => app(CurrentReader::class)->isOwner());
+
+        // A field's error attributes (App\Support\FieldErrors): @invalid('field', 'inputId'[, 'helpId'[, 'bag']]).
+        \Illuminate\Support\Facades\Blade::directive('invalid', fn (string $args) => "<?php echo \\App\\Support\\FieldErrors::attributes(\$errors ?? null, {$args}); ?>");
     }
 
     /**

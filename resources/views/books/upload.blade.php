@@ -22,33 +22,28 @@
         </div>
     </div>
 
-    @if($errors->any())
-        <div class="alert alert-danger" role="alert">
-            @foreach($errors->all() as $error)
-                <p class="mb-0">{{ $error }}</p>
-            @endforeach
-            @if(session('in_library'))
-                <p class="mb-0 mt-1"><a href="{{ session('in_library') }}">Open it in the library</a></p>
-            @endif
-        </div>
-    @endif
-
-    <form method="POST" action="{{ route('books.upload.store') }}" enctype="multipart/form-data" class="book-upload-form">
+    {{-- novalidate: the server's checks show one way on every form (under each field, a summary for several). --}}
+    <form method="POST" action="{{ route('books.upload.store') }}" enctype="multipart/form-data" class="book-upload-form" novalidate>
         @csrf
+        <x-form-errors :fields="['epub' => 'epub', 'note' => 'note']" />
         <div class="novel-form">
             <div class="novel-form-section">
                 <div class="form-grid">
                     <div class="field field-full">
                         <label for="epub" class="form-label">ePub files <span class="field-required">*</span></label>
-                        <input type="file" name="epub[]" id="epub" class="form-control" required multiple
-                               accept=".epub,application/epub+zip" aria-describedby="epubHelp">
+                        <input type="file" name="epub[]" id="epub" class="form-control @if(\App\Support\FieldErrors::has($errors, 'epub')) is-invalid @endif" required multiple
+                               accept=".epub,application/epub+zip" @invalid('epub', 'epub', 'epubHelp')>
+                        <x-field-error field="epub">
+                            @if(session('in_library'))<br><a href="{{ session('in_library') }}">Open it in the library</a>@endif
+                        </x-field-error>
                         <p class="form-text mb-0" id="epubHelp">One or several .epub files (up to {{ $maxFiles }} at a time, {{ $maxMb }} MB each). Files from Calibre, publishers and most stores (without DRM) work. A file with wrong or missing details is fine: {{ app(\App\Support\CurrentReader::class)->isOwner() ? 'you match it next.' : 'the owner matches it.' }}</p>
                     </div>
                     @unlessowner
                     <div class="field field-full">
                         <label for="note" class="form-label">Note for the owner</label>
-                        <textarea name="note" id="note" class="form-control" rows="2" maxlength="500"
+                        <textarea name="note" id="note" class="form-control @error('note') is-invalid @enderror" rows="2" maxlength="500" @invalid('note', 'note')
                                   placeholder="Optional: the real title or author if the file gets it wrong, the series, the edition…">{{ old('note') }}</textarea>
+                        <x-field-error field="note" />
                     </div>
                     @endowner
                 </div>
