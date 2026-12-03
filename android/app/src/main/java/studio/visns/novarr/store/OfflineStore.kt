@@ -59,9 +59,16 @@ class OfflineStore(val root: File) {
             val audiobooks = Key("audiobooks.json", AudiobooksPage.serializer())
             val continueListening = Key("continue-listening.json", ListSerializer(AudiobookSummary.serializer()))
 
-            /** The first page of a Requests Discover list per medium ([list] FIRST_LIST: the medium's first list), so the shelf shows offline. */
-            fun requestBrowse(medium: String, list: String?) =
-                Key("requests/browse/${safe(medium)}/${safe(list ?: FIRST_LIST)}.json", BrowsePage.serializer())
+            /**
+             * The first page of a Requests Discover list per medium ([list] FIRST_LIST: the medium's first list), so the shelf shows offline.
+             * A Books [genre] page lives in its own folder, so a genre's page never shows as all books or the reverse.
+             */
+            fun requestBrowse(medium: String, list: String?, genre: String? = null) =
+                Key("requests/browse/${safe(medium)}/${genreFolder(genre)}${safe(list ?: FIRST_LIST)}.json", BrowsePage.serializer())
+
+            /** `genre-fiction_fantasy/` for `fiction:fantasy`; empty for no genre (all books keeps its old path). */
+            private fun genreFolder(genre: String?): String =
+                genre?.takeIf { it.isNotBlank() }?.let { "genre-${safe(it.replace(':', '_'))}/" }.orEmpty()
 
             const val FIRST_LIST = "_first"
             private fun safe(part: String) = part.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.ifEmpty { "_" }

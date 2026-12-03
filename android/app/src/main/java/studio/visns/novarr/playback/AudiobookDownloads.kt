@@ -132,6 +132,7 @@ class AudiobookDownloads(private val context: Context, private val app: AppModel
             "audio/mpeg", "audio/mp3" -> "mp3"
             "audio/mp4", "audio/m4a", "audio/x-m4a" -> "m4a"
             "audio/x-m4b", "audio/m4b" -> "m4b"
+            "video/mp4" -> "mp4"
             "audio/aac", "audio/aacp" -> "aac"
             "audio/ogg", "application/ogg" -> "ogg"
             "audio/opus" -> "opus"

@@ -78,6 +78,32 @@ data class SearchResult(
 @Serializable
 data class BrowseList(val id: String, val name: String = "")
 
+/** One genre of a Books shelf: [id] (`fiction:fantasy`) is what browse and a browse request send as `genre`. */
+@Serializable
+data class BrowseGenre(val id: String, val name: String = "")
+
+/**
+ * Fiction or Non-fiction: [id] (`fiction`) is itself a genre to send (the
+ * whole shelf), [allName] its label ("All fiction"), then its [genres].
+ */
+@Serializable
+data class BrowseShelf(
+    val id: String,
+    val name: String = "",
+    @SerialName("all_name") @Serializable(with = LooseString::class) val allName: String? = null,
+    @Serializable(with = BrowseGenreList::class) val genres: List<BrowseGenre> = emptyList(),
+)
+
+/**
+ * `genres` of a Books page: the shelves, and the charts a genre page offers
+ * ([lists]). Absent on other media and on older servers.
+ */
+@Serializable
+data class BrowseGenres(
+    @Serializable(with = BrowseShelfList::class) val shelves: List<BrowseShelf> = emptyList(),
+    @Serializable(with = BrowseListList::class) val lists: List<BrowseList> = emptyList(),
+)
+
 /**
  * GET /requests/browse: a page of one list of the medium's shelf. [lists]
  * empty (and [list] null) when the shelf has nothing to show. Results are
@@ -94,6 +120,10 @@ data class BrowsePage(
     @Serializable(with = SearchResultList::class) val results: List<SearchResult> = emptyList(),
     /** The server takes audiobook requests (a book result can be asked for as an audiobook); false on older servers. */
     @SerialName("audiobook_requests") @Serializable(with = LooseFlag::class) val audiobookRequests: Boolean = false,
+    /** Books: the genre this page is for (`fiction`, `fiction:fantasy`); null for all books, other media and older servers. */
+    @Serializable(with = LooseString::class) val genre: String? = null,
+    /** Books: the Fiction / Non-fiction shelves and their genres; null (no genre controls) elsewhere, on older servers, or when unreadable. */
+    @Serializable(with = BrowseGenresOrNull::class) val genres: BrowseGenres? = null,
 )
 
 /** A source the search couldn't ask ("Couldn't reach: X, Y."). */
@@ -287,6 +317,9 @@ data class SendEnvelope(@Serializable(with = SendStateOrNull::class) val send: S
 
 object SendStateOrNull : OrNullSerializer<SendState>(SendState.serializer())
 object BrowseListList : LossyListSerializer<BrowseList>(BrowseList.serializer())
+object BrowseGenreList : LossyListSerializer<BrowseGenre>(BrowseGenre.serializer())
+object BrowseShelfList : LossyListSerializer<BrowseShelf>(BrowseShelf.serializer())
+object BrowseGenresOrNull : OrNullSerializer<BrowseGenres>(BrowseGenres.serializer())
 object ResultSourceList : LossyListSerializer<ResultSource>(ResultSource.serializer())
 object SearchResultList : LossyListSerializer<SearchResult>(SearchResult.serializer())
 object SkippedSourceList : LossyListSerializer<SkippedSource>(SkippedSource.serializer())

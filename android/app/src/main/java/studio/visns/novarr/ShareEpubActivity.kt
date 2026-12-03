@@ -88,13 +88,13 @@ class ShareEpubActivity : ComponentActivity() {
      * them (an ePub share keeps its own flow, which says what isn't an ePub).
      */
     private fun isAudioShare(uris: List<Uri>, intentType: String?): Boolean {
-        if (uris.isEmpty()) return intentType?.startsWith("audio/") == true
+        if (uris.isEmpty()) return AudiobookUploads.isAudioType(intentType)
         var anyAudio = false
         for (uri in uris) {
             val name = displayName(uri)
             val mime = runCatching { contentResolver.getType(uri) }.getOrNull() ?: intentType?.takeUnless { it.contains('*') }
             if (BookUploads.isEpub(name, mime)) return false
-            if (AudiobookUploads.isAudio(name, mime) || (name == null && intentType?.startsWith("audio/") == true)) anyAudio = true
+            if (AudiobookUploads.isAudio(name, mime) || (name == null && AudiobookUploads.isAudioType(intentType))) anyAudio = true
         }
         return anyAudio
     }

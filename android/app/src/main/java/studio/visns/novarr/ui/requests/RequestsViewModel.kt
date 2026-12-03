@@ -16,6 +16,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 import studio.visns.novarr.api.ApiClient
 import studio.visns.novarr.api.ApiError
+import studio.visns.novarr.api.BrowseGenres
 import studio.visns.novarr.api.BrowseList
 import studio.visns.novarr.api.BrowsePage
 import studio.visns.novarr.api.ReaderRequest
@@ -24,6 +25,7 @@ import studio.visns.novarr.api.RequestSearch
 import studio.visns.novarr.api.SearchResult
 import studio.visns.novarr.api.rethrowIfCancellation
 import studio.visns.novarr.app.AppModel
+import studio.visns.novarr.domain.BookGenres
 import studio.visns.novarr.domain.Categories
 import studio.visns.novarr.domain.ComingSoon
 import studio.visns.novarr.domain.RequestFormats
@@ -208,6 +210,29 @@ class RequestsViewModel(private val app: AppModel, initial: Section, initialQuer
         private set
     private var browsePage = 1
 
+    /**
+     * Books: the chosen genre (`fiction`, `fiction:fantasy`; null: all books).
+     * Kept here like [browseList], so it survives rotation and a trip to another medium.
+     */
+    var browseGenre by mutableStateOf<String?>(null)
+        private set
+
+    /** Books: the shelves and genres the server offers; null (no controls) until a Books page brought them. */
+    var browseGenres by mutableStateOf<BrowseGenres?>(null)
+        private set
+
+    /** The charts of the last all-books page, so going back to All books keeps a chart it has. */
+    private var allBooksLists: List<BrowseList> = emptyList()
+
+    /** The Books shelf shows the All books / Fiction / Non-fiction choice (the server sent `genres`). */
+    val genresShown: Boolean get() = browseMedium == Medium.BOOK && BookGenres.offered(browseGenres)
+
+    /** "Fantasy · Most read": what the Books shelf shows; null when there is no genre choice. */
+    val browseHeading: String? get() = if (genresShown) BookGenres.heading(browseGenres, browseGenre, browseLists, browseList) else null
+
+    /** The genre sent with a browse or a shelf request: Books only. */
+    private fun genreFor(target: Medium): String? = browseGenre.takeIf { target == Medium.BOOK }
+
     /** The page each shelf result came from: a request from the shelf names it. */
     private val browsePageOf = mutableMapOf<String, Int>()
     private var browseJob: Job? = null
@@ -265,8 +290,24 @@ class RequestsViewModel(private val app: AppModel, initial: Section, initialQuer
     }
 
     /**
-     * Page 1 of [list] (null: the medium's first) for the current medium,
-     * cached per medium and list; offline, the saved copy shows.
+     * All books (null), a shelf (`fiction`) or a genre (`fiction:fantasy`): the
+     * chart stays when the new page offers it, else the first one.
+     */
+    fun selectBrowseGenre(genre: String?) {
+        if (genre == browseGenre && browseMedium == Medium.BOOK && browseResults.isNotEmpty()) return
+        val chart = BookGenres.chart(browseList, BookGenres.charts(genre, browseGenres, allBooksLists))
+        browseGenre = genre
+        browseList = chart
+        browseResults = emptyList()
+        browseHasMore = false
+        browsePageOf.clear()
+        loadBrowse(chart)
+    }
+
+    /**
+     * Page 1 of [list] (null: the medium's first) for the current medium
+     * (and, for Books, [browseGenre]), cached per medium, genre and list;
+     * offline, the saved copy shows.
      */
     fun loadBrowse(list: String? = null) {
         val target = medium
@@ -302,15 +343,16 @@ class RequestsViewModel(private val app: AppModel, initial: Section, initialQuer
         browseError = null
         browseLoading = true
         val wanted = browseList
+        val genre = genreFor(target)
         browseJob = viewModelScope.launch {
             try {
-                val key = OfflineStore.Key.requestBrowse(target.wire, wanted)
-                val loaded = app.load(key) { it.requestBrowse(target.wire, wanted) }
+                val key = OfflineStore.Key.requestBrowse(target.wire, wanted, genre)
+                val loaded = app.load(key) { it.requestBrowse(target.wire, wanted, genre = genre) }
                 val page = loaded.value
                 if (generation != browseGeneration) return@launch
                 if (page != null) {
                     // Saved under its own list too, so choosing that chip later shows it offline.
-                    if (wanted == null && !loaded.fromCache) page.list?.let { id -> app.active?.store?.save(page, OfflineStore.Key.requestBrowse(target.wire, id)) }
+                    if (wanted == null && !loaded.fromCache) page.list?.let { id -> app.active?.store?.save(page, OfflineStore.Key.requestBrowse(target.wire, id, genre)) }
                     showBrowse(page, append = false)
                     browseFromCache = loaded.fromCache
                     browseError = if (loaded.fromCache) loaded.error?.let(Requests::message) else null
@@ -337,12 +379,13 @@ class RequestsViewModel(private val app: AppModel, initial: Section, initialQuer
         val list = browseList ?: return
         val target = browseMedium ?: return
         if (browseLoadingMore || browseLoading || !browseHasMore || browsePage >= Requests.BROWSE_MAX_PAGE) return
+        val genre = genreFor(target)
         browseLoadingMore = true
         viewModelScope.launch {
             try {
-                val next = client.requestBrowse(target.wire, list, browsePage + 1)
+                val next = client.requestBrowse(target.wire, list, browsePage + 1, genre)
                 app.noteSuccess()
-                if (browseMedium == target && browseList == list) showBrowse(next, append = true)
+                if (browseMedium == target && browseList == list && genreFor(target) == genre) showBrowse(next, append = true)
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
                 val error = ApiError.from(e)
@@ -360,6 +403,13 @@ class RequestsViewModel(private val app: AppModel, initial: Section, initialQuer
         browseSourceName = page.sourceName?.takeIf { it.isNotBlank() }
         browseHasMore = page.hasMore
         browseAudiobooks = page.audiobookRequests
+        if (browseMedium == Medium.BOOK) {
+            // The genre the page is for, as the server says (it ignores one it doesn't know);
+            // an answer without `genres` (an older server) has no genre choice.
+            browseGenres = page.genres?.takeIf { BookGenres.offered(it) }
+            browseGenre = if (browseGenres != null) page.genre?.takeIf { it.isNotBlank() } else null
+            if (browseGenre == null && page.lists.isNotEmpty()) allBooksLists = page.lists
+        }
         browsePage = page.page.coerceAtLeast(1)
         if (!append) browsePageOf.clear()
         page.results.forEach { browsePageOf.putIfAbsent(it.key, browsePage) }
@@ -495,17 +545,20 @@ class RequestsViewModel(private val app: AppModel, initial: Section, initialQuer
         sheetError = null
     }
 
-    /** POST /requests for a shelf result: its medium, list and page, and the key. */
+    /** POST /requests for a shelf result: its medium, list, genre (Books) and page, and the key. */
     private suspend fun createFromShelf(client: ApiClient, result: SearchResult, note: String?, categories: List<Int>? = null, format: String? = null) =
-        client.createRequestFromBrowse(
-            (browseMedium ?: medium).wire,
-            browseList ?: error("no list"),
-            browsePageOf[result.key] ?: 1,
-            result.key,
-            note,
-            categories,
-            format,
-        )
+        (browseMedium ?: medium).let { target ->
+            client.createRequestFromBrowse(
+                target.wire,
+                browseList ?: error("no list"),
+                browsePageOf[result.key] ?: 1,
+                result.key,
+                note,
+                categories,
+                format,
+                genreFor(target),
+            )
+        }
 
     fun sendRequest() {
         val result = requestSheet ?: return

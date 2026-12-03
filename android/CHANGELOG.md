@@ -7,6 +7,11 @@ with the APK (the update prompt in the app, the download page and the
 "new version" email show it) and refuses to release while the section is
 missing or still says "Notes to come".
 
+## 1.32 (33)
+
+- Requests: browse books by Fiction or Non-fiction, and by genre such as Fantasy or History.
+- Audiobooks: you can now upload an audiobook saved as an .mp4 file.
+
 ## 1.31 (32)
 
 - Reading: the foot of the page shows how far you are through the whole book, at the bottom right.
