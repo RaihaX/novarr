@@ -2,11 +2,10 @@
 
 @php
     $medium ??= \App\Novel::MEDIUM_NOVEL;
-    $mediumNoun = \App\Http\Helpers\LibraryMedium::noun($medium);
     $libraryUrl = route('novels.index', ['medium' => $medium]);
 @endphp
 
-@section('title', 'Add ' . $mediumNoun)
+@section('title', 'Add a series')
 
 @section('content')
 <div class="novel-form-column">
@@ -17,7 +16,7 @@
     <div class="page-head">
         <div class="page-head-titles">
             <span class="page-head-kicker">Manual entry</span>
-            <h1 class="page-title mb-0">Add {{ $mediumNoun }}</h1>
+            <h1 class="page-title mb-0">Add a series</h1>
         </div>
         <div class="page-head-actions">
             <a href="{{ route('novels.discover', ['medium' => $medium]) }}" class="btn btn-secondary">Browse sources</a>
@@ -56,7 +55,7 @@
             <div class="novel-form-section">
                 <div class="novel-form-section-head">
                     <span class="novel-form-section-title">Identity</span>
-                    <span class="novel-form-section-note">How the novel appears across the library</span>
+                    <span class="novel-form-section-note">How the series appears across the library</span>
                 </div>
                 <div class="form-grid">
                     <div class="field field-full">
@@ -100,15 +99,15 @@
                         @include('partials.tag-picker', ['selectedIds' => array_map('intval', (array) old('tags', []))])
                     </div>
                     <div class="field field-full">
-                        <label for="translator_url" class="form-label">Translator URL</label>
-                        <input type="url" name="translator_url" id="translator_url" class="form-control" value="{{ old('translator_url') }}" placeholder="https://…">
-                        <div class="form-text">The novel's page on the source site — used to scrape its table of contents.</div>
+                        <label for="translator_url" class="form-label">Source page</label>
+                        <input type="url" name="translator_url" id="translator_url" class="form-control" value="{{ old('translator_url') }}" placeholder="https://…" aria-describedby="translatorUrlHelp">
+                        <div class="form-text" id="translatorUrlHelp">Paste the series' page on the site it is read from.</div>
                     </div>
                 </div>
             </div>
 
             <div class="novel-form-actions">
-                <button type="submit" class="btn btn-primary">Create novel</button>
+                <button type="submit" class="btn btn-primary">Add series</button>
                 @if($duplicate)
                     <a href="{{ $duplicate['url'] }}" class="btn btn-secondary">Open existing</a>
                     @if($duplicate['match'] === \App\Services\DuplicateSeries::BY_TITLE)
@@ -121,7 +120,7 @@
     </form>
 
     <div class="novel-form-aside">
-        <span>Prefer automatic metadata? The <strong>Create Novel</strong> command fetches the title, author and cover from a source URL.</span>
+        <span>Prefer automatic metadata? The <strong>Create Novel</strong> command fetches the title, author and cover from the series' page.</span>
         <a href="{{ route('commands.form', 'create_novel') }}" class="btn btn-secondary">Create Novel command</a>
     </div>
 </div>

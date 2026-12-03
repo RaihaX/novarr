@@ -340,8 +340,16 @@ class SeparateLibrariesTest extends TestCase
     {
         $html = $this->get(route('novels.create', ['medium' => 'manga']))->assertOk()->getContent();
 
-        $this->assertStringContainsString('<title>Add manga · ', $html);
-        $this->assertStringContainsString('<h1 class="page-title mb-0">Add manga</h1>', $html);
+        // One name for the page whatever the medium: the menu's "Add a series".
+        $this->assertStringContainsString('<title>Add a series · ', $html);
+        $this->assertStringContainsString('<h1 class="page-title mb-0">Add a series</h1>', $html);
+        $this->assertStringContainsString('How the series appears', $html);
+        $this->assertStringContainsString('>Add series</button>', $html);
+        $this->assertStringContainsString('<label for="translator_url" class="form-label">Source page</label>', $html);
+        $this->assertStringContainsString('name="translator_url"', $html, 'the field name stays');
+        foreach (['Add manga', 'How the novel appears', 'Create novel', 'Translator URL'] as $old) {
+            $this->assertStringNotContainsString($old, $html);
+        }
         $this->assertStringContainsString('href="' . e(route('novels.discover', ['medium' => 'manga'])) . '" class="btn btn-secondary">Browse sources</a>', $html);
         $this->assertStringContainsString('href="' . e(route('novels.index', ['medium' => 'manga'])) . '" class="btn btn-secondary">Cancel</a>', $html);
         $this->assertStringNotContainsString('name="medium"', $html, 'no medium form field');
