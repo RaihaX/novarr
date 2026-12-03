@@ -107,13 +107,13 @@
             {{-- Every audiobook (books' and standalone ones); the owner's inbox / matching page. --}}
             <a href="{{ route('audiobooks.index') }}" class="btn btn-secondary" id="audiobooksLink"><x-icon name="headphones" :size="14" /> Audiobooks</a>
             @can('admin')
-                <a href="{{ route('audiobooks.manage') }}" class="btn btn-secondary">Manage audiobooks</a>
+                <a href="{{ route('audiobooks.manage') }}" class="btn btn-secondary">Audiobook inbox</a>
             @endcan
             <a href="{{ route('books.upload') }}" class="btn btn-primary">+ Upload a book</a>
         @elseif($isComics)
             {{-- Comics come in through the comics inbox (downloads or drop-in); readers request them. --}}
             @can('admin')
-                <a href="{{ route('comics.manage') }}" class="btn btn-secondary">Manage comics</a>
+                <a href="{{ route('comics.manage') }}" class="btn btn-secondary">Comics inbox</a>
             @endcan
             @if(config('novarr.requests.enabled', true))
                 <a href="{{ route('requests.index', ['medium' => 'comic']) }}" class="btn btn-primary">+ Request a comic</a>

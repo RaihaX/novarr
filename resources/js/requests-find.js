@@ -48,6 +48,7 @@ import {
 } from './requests-logic';
 import { rowsForResult, membershipDiff, chosenIds, isTaken, badgeText } from './categories-logic';
 import { openCategorySheet, loadCategories } from './categories';
+import { emptyStateElement } from './empty-state';
 
 /**
  * Bind the Find panel inside `root`.
@@ -367,11 +368,10 @@ export function initFind({ root, signal, fixedMedium = null, sourceCounts = {}, 
 
         if (!results.length) {
             setStatus(false, '');
-            const li = el('li', 'novels-empty');
-            li.append(el('span', 'novels-empty-title', 'Nothing matched on any source.'));
-            li.append(el('p', 'novels-empty-body', noMatchHint(owner)));
-            const actions = el('div', 'novels-empty-actions');
-            const anyway = el('button', 'btn btn-secondary', 'Request it anyway');
+            // The one empty state, its action a button (it opens the by-title form).
+            const li = emptyStateElement({ title: 'Nothing matched on any source.', body: noMatchHint(owner), tag: 'li' });
+            const actions = el('div', 'nv-empty-actions');
+            const anyway = el('button', 'btn btn-primary', 'Request it anyway');
             anyway.type = 'button';
             anyway.addEventListener('click', () => openFree({ title: search.query || '', medium: search.medium || medium }), { signal });
             actions.append(anyway);

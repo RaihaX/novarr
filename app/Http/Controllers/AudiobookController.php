@@ -206,7 +206,7 @@ class AudiobookController extends Controller
 
     /**
      * The tab painted: ?tab= when it is one of MANAGE_TABS (find only with
-     * downloads on); a ?request= (a row's "Find it") opens find; else inbox.
+     * downloads on); a ?request= (a row's "Choose") opens find; else inbox.
      */
     public static function manageTab(mixed $asked, bool $forRequest, bool $downloads): string
     {

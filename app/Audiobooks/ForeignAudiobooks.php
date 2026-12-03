@@ -21,7 +21,7 @@ use Illuminate\Support\Facades\Log;
  *                  own choice (language_source manual)
  *   setByOwner()   the owner's choice on the audiobook's page
  *   consequences() for a foreign one: the grab that brought it is noted
- *                  ("in German: still looking for the English one") and its
+ *                  ("in German, still looking for the English one") and its
  *                  release blocklisted like a failed download's
  *                  (FailedDownloads::blocklist()); the wants re-open: its
  *                  grab's request's row and every pending audiobook request
@@ -97,10 +97,10 @@ class ForeignAudiobooks
         }
     }
 
-    /** "in German: still looking for the English one" */
+    /** "in German, still looking for the English one" */
     public static function note(Audiobook $audiobook): string
     {
-        return 'in ' . AudiobookLanguage::name($audiobook->language) . ': still looking for the '
+        return 'in ' . AudiobookLanguage::name($audiobook->language) . ', still looking for the '
             . AudiobookLanguage::name(AudiobookLanguage::wanted()) . ' one';
     }
 

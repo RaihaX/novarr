@@ -68,6 +68,7 @@ import {
     PAGE_TABS, chooseTab, tabBadge, tabUrl,
 } from './requests-logic';
 import { tabKeyTarget } from './page-tabs-logic';
+import { emptyStateElement } from './empty-state';
 import { initFind } from './requests-find';
 
 /** Ranking re-checks: every RANK_POLL_MS, for at most RANK_POLL_MAX tries. */
@@ -369,11 +370,9 @@ export function initRequestsPage() {
         list.append(li);
     }
 
+    // The list pages' one empty state (components/empty.blade.php's markup).
     function emptyState(list, title, body) {
-        const li = el('li', 'novels-empty req-empty');
-        li.append(el('span', 'novels-empty-title', title));
-        if (body) li.append(el('p', 'novels-empty-body', body));
-        list.append(li);
+        list.append(emptyStateElement({ title, body, tag: 'li' }));
     }
 
     function renderMineFilters(counts) {

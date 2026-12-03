@@ -87,7 +87,7 @@ class AudiobookManagePageTest extends TestCase
     {
         $html = $this->get(route('audiobooks.manage'))->assertOk()->getContent();
 
-        $this->assertStringContainsString('role="tablist" aria-label="Manage audiobooks" id="abManageTabs" data-page-tabs data-page-tab-keys="inbox,asked,find"', $html);
+        $this->assertStringContainsString('role="tablist" aria-label="Audiobook inbox" id="abManageTabs" data-page-tabs data-page-tab-keys="inbox,asked,find"', $html);
         $this->assertSame(3, substr_count($html, 'role="tab"'));
         $this->assertSame(3, substr_count($html, 'role="tabpanel"'));
         // The header and Scan now sit above the tabs.
@@ -113,7 +113,7 @@ class AudiobookManagePageTest extends TestCase
         $this->assertStringContainsString('aria-selected="true"', $this->tabButton($this->get(route('audiobooks.manage', ['tab' => 'find']))->getContent(), 'find'));
         $this->assertStringContainsString('aria-selected="true"', $this->tabButton($this->get(route('audiobooks.manage', ['tab' => 'nope']))->getContent(), 'inbox'));
 
-        // A row's "Find it": the finder pointed at the request, on its tab.
+        // A row's "Choose": the finder pointed at the request, on its tab.
         $request = $this->ask('Dune');
         $html = $this->get(route('audiobooks.manage', ['request' => $request->id]))->assertOk()->getContent();
         $this->assertStringContainsString('aria-selected="true"', $this->tabButton($html, 'find'));
@@ -130,7 +130,7 @@ class AudiobookManagePageTest extends TestCase
         $this->assertStringContainsString('data-page-tab-keys="inbox,asked"', $html);
         $this->assertStringNotContainsString('data-page-tab="find"', $html);
         $this->assertStringNotContainsString('id="audiobookSearch"', $html);
-        $this->assertStringNotContainsString('Find it', $html);
+        $this->assertStringNotContainsString('>Choose<', $html);
         $this->assertStringContainsString('aria-selected="true"', $this->tabButton($html, 'inbox'));
     }
 
@@ -152,11 +152,11 @@ class AudiobookManagePageTest extends TestCase
         $html = $this->get(route('audiobooks.manage'))->assertOk()->getContent();
         $inbox = $this->tabButton($html, 'inbox');
         $this->assertStringContainsString('aria-label="Inbox, 3 to look at"', $inbox);
-        $this->assertStringContainsString('<span class="req-tab-badge" data-tab-count="inbox" aria-hidden="true">3</span>', $inbox);
+        $this->assertStringContainsString('<span class="count-chip" data-tab-count="inbox" aria-hidden="true">3</span>', $inbox);
         $asked = $this->tabButton($html, 'asked');
         $this->assertStringContainsString('aria-label="Asked for, 2 waiting"', $asked);
         $this->assertStringContainsString('aria-hidden="true">2</span>', $asked);
-        $this->assertStringNotContainsString('req-tab-badge', $this->tabButton($html, 'find'));
+        $this->assertStringNotContainsString('data-tab-count', $this->tabButton($html, 'find'));
 
         // The seeding one: one closed line at the bottom, its row inside.
         $this->assertMatchesRegularExpression('/<details class="ab-seeding" id="inboxSeeding">\s*<summary>1 imported already, still seeding<\/summary>/', $html);
@@ -173,7 +173,7 @@ class AudiobookManagePageTest extends TestCase
         $this->assertStringContainsString('Nothing waiting.', $html);
         $this->assertStringNotContainsString('id="inboxPending"', $html);
         $this->assertStringNotContainsString('id="inboxSeeding"', $html);
-        $this->assertStringNotContainsString('req-tab-badge', $this->tabButton($html, 'inbox'));
+        $this->assertStringNotContainsString('data-tab-count', $this->tabButton($html, 'inbox'));
     }
 
     // --- What happens next --------------------------------------------------------

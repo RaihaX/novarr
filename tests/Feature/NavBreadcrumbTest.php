@@ -75,6 +75,21 @@ class NavBreadcrumbTest extends TestCase
         $this->assertGreaterThanOrEqual(30, $walked);
     }
 
+    public function test_the_inbox_pages_go_by_their_menu_names(): void
+    {
+        foreach (['audiobooks.manage' => 'Audiobook inbox', 'comics.manage' => 'Comics inbox'] as $route => $name) {
+            $page = $this->get(route($route))->assertOk()->getContent();
+            $this->assertSame($name, $this->currentEntry($page), $route);
+            $this->assertSame(['Manage', $name], $this->crumbs($page), $route);
+            $this->assertStringContainsString('<title>' . $name . ' · ', $page);
+            $this->assertMatchesRegularExpression('#<h1 class="page-title[^"]*">' . $name . '</h1>#', $page);
+            $this->assertStringNotContainsString('Manage audiobooks', $page);
+            $this->assertStringNotContainsString('Manage comics', $page);
+        }
+        // Links to them elsewhere say the same name.
+        $this->get(route('audiobooks.index'))->assertOk()->assertSee('id="manageAudiobooksLink">Audiobook inbox</a>', false);
+    }
+
     public function test_deeper_pages_continue_the_trail_from_their_entry(): void
     {
         $this->assertSame(['System', 'Settings', 'Users'], $this->crumbs($this->get(route('settings.users'))->assertOk()->getContent()));

@@ -595,7 +595,7 @@ class AudiobooksTest extends TestCase
         $this->drop('Arriving.m4b', FakeAudioProbe::audioFile(1000, [], [], false, 'z'));
 
         $this->get(route('audiobooks.manage'))->assertOk()
-            ->assertSee('Manage audiobooks')
+            ->assertSee('Audiobook inbox')
             ->assertSee('Arriving.m4b')
             ->assertSee('Settling')
             ->assertSee('It has no audio in it.')
@@ -1064,8 +1064,8 @@ class AudiobooksTest extends TestCase
         $this->from($url)->post(route('audiobooks.manage.language', $audiobook->id), ['language' => 'xx'])->assertRedirect($url)->assertSessionHasErrors('language');
         $html = $this->get($url)->getContent();
         $this->assertMatchesRegularExpression('#<details class="ab-manage" id="audiobookManage"\s+open\s*>#', $html);
-        $this->assertStringContainsString('id="audiobookLanguageError"', $html);
-        $this->assertStringContainsString('aria-describedby="audiobookLanguageError"', $html);
+        $this->assertStringContainsString('id="audiobookLanguage-error"', $html);
+        $this->assertStringContainsString('aria-describedby="audiobookLanguage-error"', $html);
 
         // Another message on this page (an upload's) leaves Manage closed.
         $html = $this->withSession(['success' => 'In the library'])->get($url)->getContent();

@@ -29,12 +29,12 @@
             <section class="card form-panel acct-card" aria-labelledby="profileTitle">
                 <div class="card-body">
                     <h2 class="acct-card-title" id="profileTitle">You</h2>
-                    <form method="POST" action="{{ route('account.profile') }}">
+                    <form method="POST" action="{{ route('account.profile') }}" novalidate>
                         @csrf
                         <div class="form-row">
                             <label for="name" class="form-label">Display name</label>
-                            <input type="text" name="name" id="name" class="form-control @error('name') is-invalid @enderror" value="{{ old('name', $user->name) }}" maxlength="80" required autocomplete="name">
-                            @error('name')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                            <input type="text" name="name" id="name" class="form-control @error('name') is-invalid @enderror" value="{{ old('name', $user->name) }}" maxlength="80" required autocomplete="name" @invalid('name', 'name')>
+                            <x-field-error field="name" />
                             <div class="form-text">Shown in the menu and to the admin. You sign in as <strong>{{ $user->username }}</strong>{{ $user->email ? ' or with your email' : '' }}.</div>
                         </div>
                         <div class="acct-actions">
@@ -47,24 +47,26 @@
             <section class="card form-panel acct-card" aria-labelledby="passwordTitle">
                 <div class="card-body">
                     <h2 class="acct-card-title" id="passwordTitle">Password</h2>
-                    <form method="POST" action="{{ route('account.password') }}">
+                    <form method="POST" action="{{ route('account.password') }}" novalidate>
                         @csrf
+                        <x-form-errors bag="password" :fields="['current_password' => 'current_password', 'password' => 'new_password', 'password_confirmation' => 'password_confirmation']" />
                         {{-- For password managers: which account this is. --}}
                         <input type="text" name="username" value="{{ $user->username }}" autocomplete="username" hidden readonly>
                         <div class="form-row">
                             <label for="current_password" class="form-label">Current password</label>
-                            <input type="password" name="current_password" id="current_password" class="form-control @error('current_password', 'password') is-invalid @enderror" autocomplete="current-password" required>
-                            @error('current_password', 'password')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                            <input type="password" name="current_password" id="current_password" class="form-control @error('current_password', 'password') is-invalid @enderror" autocomplete="current-password" required @invalid('current_password', 'current_password', null, 'password')>
+                            <x-field-error field="current_password" bag="password" />
                         </div>
                         <div class="form-row">
                             <label for="new_password" class="form-label">New password</label>
-                            <input type="password" name="password" id="new_password" class="form-control @error('password', 'password') is-invalid @enderror" autocomplete="new-password" minlength="12" required aria-describedby="new_password_help">
-                            @error('password', 'password')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                            <input type="password" name="password" id="new_password" class="form-control @error('password', 'password') is-invalid @enderror" autocomplete="new-password" minlength="12" required @invalid('password', 'new_password', 'new_password_help', 'password')>
+                            <x-field-error field="password" input="new_password" bag="password" />
                             <div class="form-text" id="new_password_help">At least 12 characters, and not your name or email.</div>
                         </div>
                         <div class="form-row">
                             <label for="password_confirmation" class="form-label">New password again</label>
-                            <input type="password" name="password_confirmation" id="password_confirmation" class="form-control" autocomplete="new-password" required>
+                            <input type="password" name="password_confirmation" id="password_confirmation" class="form-control @error('password_confirmation', 'password') is-invalid @enderror" autocomplete="new-password" required @invalid('password_confirmation', 'password_confirmation', null, 'password')>
+                            <x-field-error field="password_confirmation" bag="password" />
                         </div>
                         <div class="acct-actions">
                             <button type="submit" class="btn btn-primary">Change password</button>
@@ -185,14 +187,14 @@
                         <p class="acct-text">Scan this with your authenticator app (or type the key), then enter the 6-digit code it shows.</p>
                         <div class="totp-qr" id="totpQr">{!! $sec->totpSetup->qr !!}</div>
                         <p class="form-text">Key: <span class="secret-once" id="totpSecret">{{ $sec->totpSetup->secret }}</span></p>
-                        <form method="POST" action="{{ route('account.authenticator.store') }}" class="link-form">
+                        <form method="POST" action="{{ route('account.authenticator.store') }}" class="link-form" novalidate>
                             @csrf
                             <label for="totp_code" class="form-label">Code from the app</label>
                             <div class="link-form-row">
-                                <input type="text" name="code" id="totp_code" class="form-control code-input @if($totpBag->has('code')) is-invalid @endif" inputmode="numeric" maxlength="7" autocomplete="one-time-code" required>
+                                <input type="text" name="code" id="totp_code" class="form-control code-input @if($totpBag->has('code')) is-invalid @endif" inputmode="numeric" maxlength="7" autocomplete="one-time-code" required @invalid('code', 'totp_code', null, 'authenticator')>
                                 <button type="submit" class="btn btn-primary">Turn on</button>
                             </div>
-                            @if($totpBag->has('code'))<div class="invalid-feedback d-block">{{ $totpBag->first('code') }}</div>@endif
+                            <x-field-error field="code" input="totp_code" bag="authenticator" />
                         </form>
                     @elseif($sec->totpOn)
                         <div class="acct-actions">
@@ -253,12 +255,12 @@
                 <div class="card-body">
                     <h2 class="acct-card-title" id="sendToTitle">Send to Kindle or email</h2>
                     <p class="acct-text">The address <strong>Send to my Kindle / email</strong> on a book or novel emails its ePub to: your Kindle’s Send-to-Kindle address (name_xxx@kindle.com), or any email.</p>
-                    <form method="POST" action="{{ route('account.send_to') }}" class="acct-actions">
+                    <form method="POST" action="{{ route('account.send_to') }}" class="acct-actions" novalidate>
                         @csrf
                         <label for="send_to_email" class="form-label visually-hidden">Send-to address</label>
                         <input type="email" name="send_to_email" id="send_to_email" class="form-control @error('send_to_email') is-invalid @enderror"
-                               value="{{ old('send_to_email', $user->send_to_email) }}" placeholder="name_xxx@kindle.com" autocomplete="email" maxlength="191">
-                        @error('send_to_email')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                               value="{{ old('send_to_email', $user->send_to_email) }}" placeholder="name_xxx@kindle.com" autocomplete="email" maxlength="191" @invalid('send_to_email', 'send_to_email')>
+                        <x-field-error field="send_to_email" />
                         <button type="submit" class="btn btn-secondary btn-sm">Save</button>
                     </form>
                     <div class="alert alert-warning mb-2" role="note">
@@ -357,16 +359,16 @@
                         </form>
                     @else
                         <p class="acct-text">On the device, choose Link with a code: it shows a 6-character code. Type it here.</p>
-                        <form method="POST" action="{{ route('account.link') }}" class="link-form">
+                        <form method="POST" action="{{ route('account.link') }}" class="link-form" novalidate>
                             @csrf
                             <label for="code" class="form-label">Code</label>
                             <div class="link-form-row">
                                 <input type="text" name="code" id="code" class="form-control link-code-input @error('code', 'link') is-invalid @enderror"
                                        value="{{ old('code') }}" placeholder="K7M 4QX" maxlength="9" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" required
-                                       @error('code', 'link') aria-describedby="code-error" @enderror>
+                                       @invalid('code', 'code', null, 'link')>
                                 <button type="submit" class="btn btn-primary">Next</button>
                             </div>
-                            @error('code', 'link')<div class="invalid-feedback d-block" id="code-error">{{ $message }}</div>@enderror
+                            <x-field-error field="code" bag="link" />
                         </form>
                     @endif
                 </div>
@@ -486,14 +488,14 @@
                         </ul>
                     @endif
                     @php $catBag = $errors->getBag('catalogue'); @endphp
-                    <form method="POST" action="{{ route('account.catalogue.store') }}" class="link-form">
+                    <form method="POST" action="{{ route('account.catalogue.store') }}" class="link-form" novalidate>
                         @csrf
                         <label for="catalogue_name" class="form-label">Name it</label>
                         <div class="link-form-row">
-                            <input type="text" name="name" id="catalogue_name" class="form-control @if($catBag->has('name')) is-invalid @endif" maxlength="80" placeholder="KOReader, Moon+ Reader" required>
+                            <input type="text" name="name" id="catalogue_name" class="form-control @if($catBag->has('name')) is-invalid @endif" maxlength="80" placeholder="KOReader, Moon+ Reader" required @invalid('name', 'catalogue_name', null, 'catalogue')>
                             <button type="submit" class="btn btn-secondary">Make a catalogue password</button>
                         </div>
-                        @if($catBag->has('name'))<div class="invalid-feedback d-block">{{ $catBag->first('name') }}</div>@endif
+                        <x-field-error field="name" input="catalogue_name" bag="catalogue" />
                     </form>
                 </div>
             </section>

@@ -331,7 +331,7 @@ class FavouritesTest extends TestCase
 
         $this->putJson("/api/v1/novels/{$novel->id}/favourite")->assertOk();
         $html = $this->get("/novels/{$novel->id}")->assertOk()->getContent();
-        $this->assertMatchesRegularExpression('/id="favouriteBtn" class="[^"]*is-favourite[^"]*"[^>]*aria-pressed="true" aria-label="Remove from favourites"/', $html);
+        $this->assertMatchesRegularExpression('/id="favouriteBtn" class="[^"]*is-favourite[^"]*"[^>]*aria-pressed="true" aria-label="In Favourites"/', $html);
         // The Lists menu holds the reader's own lists only.
         $this->assertStringNotContainsString('data-list-name="Favourites"', $html);
         $this->assertStringNotContainsString('data-starter="Favourites"', $html);
@@ -361,8 +361,8 @@ class FavouritesTest extends TestCase
     public function test_the_favourites_page_lists_every_medium_or_explains(): void
     {
         $this->get('/favourites')->assertOk()
-            ->assertSee('id="favouritesEmpty"', false)
-            ->assertSee('Nothing here yet.', false);
+            ->assertSee('<div class="nv-empty" id="favouritesEmpty">', false)
+            ->assertSee('No favourites yet');
 
         $book = $this->novel('Loved Book', Novel::MEDIUM_BOOK);
         $manga = $this->novel('Loved Manga', Novel::MEDIUM_MANGA);

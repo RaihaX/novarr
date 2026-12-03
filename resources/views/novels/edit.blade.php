@@ -28,19 +28,11 @@
         </div>
     </div>
 
-    @if($errors->any())
-        <div class="alert alert-danger">
-            <ul class="mb-0 ps-3">
-                @foreach($errors->all() as $error)
-                    <li>{{ $error }}</li>
-                @endforeach
-            </ul>
-        </div>
-    @endif
-
-    <form method="POST" action="{{ route('novels.update', $novel->id) }}" enctype="multipart/form-data">
+    {{-- novalidate: the server's checks show one way on every form (under each field, a summary for several). --}}
+    <form method="POST" action="{{ route('novels.update', $novel->id) }}" enctype="multipart/form-data" novalidate>
         @csrf
         @method('PUT')
+        <x-form-errors :fields="['name' => 'name', 'author' => 'author', 'no_of_chapters' => 'no_of_chapters', 'group_id' => 'group_id', 'series' => 'series', 'series_index' => 'series_index', 'origin' => 'origin', 'origin_language' => 'origin_language', 'description' => 'description', 'translator_url' => 'translator_url', 'novelupdates_url' => 'novelupdates_url', 'chapter_url' => 'chapter_url', 'alternative_url' => 'alternative_url', 'image' => 'image']" />
 
         <div class="novel-form">
             <div class="novel-form-section">
@@ -51,28 +43,32 @@
                 <div class="form-grid">
                     <div class="field field-full">
                         <label for="name" class="form-label">Name</label>
-                        <input type="text" name="name" id="name" class="form-control" value="{{ old('name', $novel->name) }}" required>
+                        <input type="text" name="name" id="name" class="form-control @error('name') is-invalid @enderror" value="{{ old('name', $novel->name) }}" required @invalid('name', 'name')>
+                        <x-field-error field="name" input="name" />
                         @if($isWebNovel)
                             <div class="form-text">Novarr finds the series on NovelUpdates by this name when it refreshes the details.</div>
                         @endif
                     </div>
                     <div class="field field-half">
                         <label for="author" class="form-label">Author</label>
-                        <input type="text" name="author" id="author" class="form-control" value="{{ old('author', $novel->author) }}">
+                        <input type="text" name="author" id="author" class="form-control @error('author') is-invalid @enderror" value="{{ old('author', $novel->author) }}" @invalid('author', 'author')>
+                        <x-field-error field="author" input="author" />
                     </div>
                     <div class="field field-quarter">
                         <label for="no_of_chapters" class="form-label">Total chapters</label>
-                        <input type="number" name="no_of_chapters" id="no_of_chapters" class="form-control" value="{{ old('no_of_chapters', $novel->no_of_chapters) }}" min="0">
+                        <input type="number" name="no_of_chapters" id="no_of_chapters" class="form-control @error('no_of_chapters') is-invalid @enderror" value="{{ old('no_of_chapters', $novel->no_of_chapters) }}" min="0" @invalid('no_of_chapters', 'no_of_chapters')>
+                        <x-field-error field="no_of_chapters" input="no_of_chapters" />
                     </div>
                     {{-- The group is the site a series is scraped from: a book or a comic has none to choose. --}}
                     @if($isScraped)
                     <div class="field field-quarter">
                         <label for="group_id" class="form-label">Source site</label>
-                        <select name="group_id" id="group_id" class="form-select">
+                        <select name="group_id" id="group_id" class="form-select @error('group_id') is-invalid @enderror" @invalid('group_id', 'group_id')>
                             @foreach($groups as $group)
                                 <option value="{{ $group->id }}" @selected(old('group_id', $novel->group_id) == $group->id)>{{ $group->label }}</option>
                             @endforeach
                         </select>
+                        <x-field-error field="group_id" input="group_id" />
                     </div>
                     @endif
                     @if($novel->isBook())
@@ -88,12 +84,14 @@
                         @endphp
                         <div class="field field-half">
                             <label for="series" class="form-label">Series</label>
-                            <input type="text" name="series" id="series" class="form-control" maxlength="255" value="{{ old('series', $novel->series) }}" aria-describedby="seriesSetBy">
+                            <input type="text" name="series" id="series" class="form-control @error('series') is-invalid @enderror" maxlength="255" value="{{ old('series', $novel->series) }}" @invalid('series', 'series', 'seriesSetBy')>
+                            <x-field-error field="series" input="series" />
                             <div class="form-text" id="seriesSetBy" data-series-source="{{ $novel->series_source }}">{{ $seriesSetBy }}. A change here is yours; clear it for no series.</div>
                         </div>
                         <div class="field field-quarter">
                             <label for="series_index" class="form-label">Number in series</label>
-                            <input type="number" name="series_index" id="series_index" class="form-control" min="0" max="999999" step="any" value="{{ old('series_index', \App\Books\BookSeries::formatIndex($novel->series_index)) }}">
+                            <input type="number" name="series_index" id="series_index" class="form-control @error('series_index') is-invalid @enderror" min="0" max="999999" step="any" value="{{ old('series_index', \App\Books\BookSeries::formatIndex($novel->series_index)) }}" @invalid('series_index', 'series_index')>
+                            <x-field-error field="series_index" input="series_index" />
                         </div>
                     @endif
                     @php
@@ -120,7 +118,7 @@
                     @endphp
                     <div class="field field-half">
                         <label for="origin" class="form-label">Origin</label>
-                        <select name="origin" id="origin" class="form-select" aria-describedby="originSetBy originHelp">
+                        <select name="origin" id="origin" class="form-select @error('origin') is-invalid @enderror" @invalid('origin', 'origin', 'originSetBy originHelp')>
                             <option value="auto" @selected($originValue === 'auto')>Auto (detect)</option>
                             @foreach($originChoices as $oValue => $oCode)
                                 <option value="{{ $oValue }}" @selected($originValue === $oValue || ($oValue === 'en' && $originValue === 'original'))>{{ \App\Novel::originCountryName($oCode, $isMangaForm) }}</option>
@@ -130,6 +128,7 @@
                             @endunless
                             <option value="unknown" @selected($originValue === 'unknown')>Unknown</option>
                         </select>
+                        <x-field-error field="origin" input="origin" />
                         <div class="form-text" id="originSetBy" data-origin-source="{{ $novel->origin_source }}">{{ $originSetBy }}.</div>
                         <div class="form-text" id="originHelp">Any choice but Auto is yours: automatic detection will not change it. Choose Auto to hand it back.</div>
                     </div>
@@ -138,17 +137,19 @@
                     @unless($isMangaForm)
                     <div class="field field-half" id="originLanguageField" @if($originValue !== 'translated') hidden @endif>
                         <label for="origin_language" class="form-label">Original language</label>
-                        <select name="origin_language" id="origin_language" class="form-select">
+                        <select name="origin_language" id="origin_language" class="form-select @error('origin_language') is-invalid @enderror" @invalid('origin_language', 'origin_language')>
                             @foreach($originLanguages as $code => $label)
                                 <option value="{{ $code }}" @selected($originLanguage === $code)>{{ $label }}</option>
                             @endforeach
                         </select>
+                        <x-field-error field="origin_language" input="origin_language" />
                     </div>
                     @endunless
                     <div class="field field-full">
                         <label for="description" class="form-label">Synopsis</label>
                         {{-- Stored as HTML, edited as text; left unchanged, the stored HTML is kept (App\Support\SynopsisText). --}}
-                        <textarea name="description" id="description" class="form-control" rows="8" aria-describedby="descriptionHelp">{{ old('description', \App\Support\SynopsisText::toPlain($novel->description)) }}</textarea>
+                        <textarea name="description" id="description" class="form-control @error('description') is-invalid @enderror" rows="8" @invalid('description', 'description', 'descriptionHelp')>{{ old('description', \App\Support\SynopsisText::toPlain($novel->description)) }}</textarea>
+                        <x-field-error field="description" input="description" />
                         <div class="form-text" id="descriptionHelp">Leave a blank line between paragraphs.</div>
                     </div>
                 </div>
@@ -166,14 +167,16 @@
                     @unless($novel->hasLibraryFile())
                     <div class="field field-full">
                         <label for="translator_url" class="form-label">Source page</label>
-                        <input type="url" name="translator_url" id="translator_url" class="form-control" value="{{ old('translator_url', $novel->translator_url) }}" aria-describedby="translatorUrlHelp">
+                        <input type="url" name="translator_url" id="translator_url" class="form-control @error('translator_url') is-invalid @enderror" value="{{ old('translator_url', $novel->translator_url) }}" @invalid('translator_url', 'translator_url', 'translatorUrlHelp')>
+                        <x-field-error field="translator_url" input="translator_url" />
                         <div class="form-text" id="translatorUrlHelp">The page Novarr reads the chapter list from.</div>
                     </div>
                     @endunless
                     @if($isWebNovel)
                     <div class="field field-full">
                         <label for="novelupdates_url" class="form-label">NovelUpdates page <span class="field-hint">optional</span></label>
-                        <input type="url" name="novelupdates_url" id="novelupdates_url" class="form-control" value="{{ old('novelupdates_url', $novel->novelupdates_url) }}" placeholder="https://www.novelupdates.com/series/…">
+                        <input type="url" name="novelupdates_url" id="novelupdates_url" class="form-control @error('novelupdates_url') is-invalid @enderror" value="{{ old('novelupdates_url', $novel->novelupdates_url) }}" placeholder="https://www.novelupdates.com/series/…" @invalid('novelupdates_url', 'novelupdates_url')>
+                        <x-field-error field="novelupdates_url" input="novelupdates_url" />
                         <div class="form-text">Set this when the series has another name on NovelUpdates. Leave it blank for Novarr to find it, then run Refresh Metadata.</div>
                     </div>
                     <div class="field field-full" id="nuMatch" data-candidates-url="{{ route('novels.metadata_candidates', $novel->id) }}" data-choose-url="{{ route('novels.metadata_choose', $novel->id) }}">
@@ -205,12 +208,14 @@
                          a chapter is fetched from it followed by the chapter number (chapterSourceUrl()). --}}
                     <div class="field field-half">
                         <label for="chapter_url" class="form-label">Chapter address prefix</label>
-                        <input type="url" name="chapter_url" id="chapter_url" class="form-control" value="{{ old('chapter_url', $novel->chapter_url) }}" aria-describedby="chapterUrlHelp">
+                        <input type="url" name="chapter_url" id="chapter_url" class="form-control @error('chapter_url') is-invalid @enderror" value="{{ old('chapter_url', $novel->chapter_url) }}" @invalid('chapter_url', 'chapter_url', 'chapterUrlHelp')>
+                        <x-field-error field="chapter_url" input="chapter_url" />
                         <div class="form-text" id="chapterUrlHelp">Kept for your records: Novarr does not use it.</div>
                     </div>
                     <div class="field field-half">
                         <label for="alternative_url" class="form-label">Alternative chapter address</label>
-                        <input type="url" name="alternative_url" id="alternative_url" class="form-control" value="{{ old('alternative_url', $novel->alternative_url) }}" aria-describedby="alternativeUrlHelp">
+                        <input type="url" name="alternative_url" id="alternative_url" class="form-control @error('alternative_url') is-invalid @enderror" value="{{ old('alternative_url', $novel->alternative_url) }}" @invalid('alternative_url', 'alternative_url', 'alternativeUrlHelp')>
+                        <x-field-error field="alternative_url" input="alternative_url" />
                         <div class="form-text" id="alternativeUrlHelp">For a few sites, Novarr fetches each chapter from this address followed by the chapter number.</div>
                     </div>
                     @endif
@@ -230,7 +235,8 @@
                     </div>
                     <div class="field field-half">
                         <label for="image" class="form-label">Replace cover image <span class="field-hint">optional</span></label>
-                        <input type="file" name="image" id="image" class="form-control" accept="image/*">
+                        <input type="file" name="image" id="image" class="form-control @error('image') is-invalid @enderror" accept="image/*" @invalid('image', 'image')>
+                        <x-field-error field="image" input="image" />
                     </div>
                 </div>
             </div>

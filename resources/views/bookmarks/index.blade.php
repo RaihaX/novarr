@@ -7,11 +7,9 @@
 
 {{-- Shown from the start when there are none, and by the script once the
      last one is deleted. --}}
-<div class="empty-state {{ $grouped->isEmpty() ? '' : 'd-none' }}" id="highlightsEmpty">
-    <x-brand-mark variant="mono" :size="40" class="empty-state-mark" />
-    <div class="empty-state-title">No highlights yet</div>
-    <p class="empty-state-body">Select any text while reading and tap &ldquo;Save highlight&rdquo; — saved passages collect here, grouped by novel.</p>
-</div>
+<x-empty id="highlightsEmpty" icon="highlighter" title="No highlights yet" :class="$grouped->isEmpty() ? '' : 'd-none'">
+    Select any text while reading and tap &ldquo;Save highlight&rdquo; — saved passages collect here, grouped by novel.
+</x-empty>
 @unless($grouped->isEmpty())
     @foreach($grouped as $novelName => $rows)
         <div class="card stack-card mb-3" data-highlight-group>

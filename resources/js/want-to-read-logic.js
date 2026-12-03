@@ -14,13 +14,17 @@ export function wantRequest(novelId, want) {
     return { method: want ? 'PUT' : 'DELETE', url: `/api/v1/novels/${id}/want-to-read` };
 }
 
-/** What a screen reader hears once the change is saved. */
-export function wantAnnouncement(want, name) {
-    const verb = want ? `added to ${WANT_TO_READ}.` : `removed from ${WANT_TO_READ}.`;
-    return name ? `“${name}” ${verb}` : verb.charAt(0).toUpperCase() + verb.slice(1);
+/** The toast once the change is saved (the same toast the bulk actions use). */
+export function wantToast(want) {
+    return want ? `Added to ${WANT_TO_READ}` : `Removed from ${WANT_TO_READ}`;
 }
 
-/** The button's tooltip for its state (its label stays “Want to read”; aria-pressed says which). */
+/** The button's visible label: it says the state, so a sighted reader sees the change. */
+export function wantLabel(want) {
+    return want ? `On ${WANT_TO_READ}` : WANT_TO_READ;
+}
+
+/** The button's tooltip for its state. */
 export function wantTitle(want) {
     return want ? `On your ${WANT_TO_READ} list — click to remove it` : `Add to your ${WANT_TO_READ} list`;
 }

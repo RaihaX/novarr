@@ -107,23 +107,28 @@ final class Downloads
         return in_array($kind, DownloadGrab::KINDS, true) ? $kind : DownloadGrab::KIND_EBOOK;
     }
 
-    /** "Downloading 43%", "Finished — ready to review", "Failed: …": one line for a grab. */
+    /**
+     * "Downloading 43%", "Finished: waiting for your review", "Failed: …": one
+     * line for a grab. An outcome is "<State>: <where it is>", and everything
+     * imported says "Imported" (resources/js/download-finder-logic.js agrees).
+     */
     public static function statusLine(DownloadGrab $grab): string
     {
         return match ($grab->status) {
             DownloadGrab::STATUS_QUEUED => 'Queued in ' . self::clientName($grab->client),
             DownloadGrab::STATUS_DOWNLOADING => 'Downloading ' . (int) $grab->progress . '%',
             DownloadGrab::STATUS_COMPLETED => match ($grab->kind) {
-                DownloadGrab::KIND_AUDIOBOOK => 'Finished — waiting for the audiobooks scan',
-                DownloadGrab::KIND_COMIC => 'Finished — waiting for the comics scan',
-                default => 'Finished — taking the ePub',
+                DownloadGrab::KIND_AUDIOBOOK => 'Finished: waiting for the audiobooks scan',
+                DownloadGrab::KIND_COMIC => 'Finished: waiting for the comics scan',
+                default => 'Finished: taking the ePub',
             },
             DownloadGrab::STATUS_IMPORTED => match (true) {
                 // A note beside it: in another language, still looking (App\Audiobooks\ForeignAudiobooks).
-                $grab->kind === DownloadGrab::KIND_AUDIOBOOK => 'Imported — ' . ($grab->error ?: 'in the audiobooks'),
-                $grab->kind === DownloadGrab::KIND_COMIC => 'Imported — in the comics',
-                $grab->imported_type === DownloadGrab::IMPORTED_BOOK => 'Finished — added to the library',
-                default => 'Finished — ready to review',
+                // (Notes stored before the outcome pattern had their own colon: shown with a comma.)
+                $grab->kind === DownloadGrab::KIND_AUDIOBOOK => 'Imported: ' . (str_replace(': still looking', ', still looking', (string) $grab->error) ?: 'in the audiobooks'),
+                $grab->kind === DownloadGrab::KIND_COMIC => 'Imported: in the comics',
+                $grab->imported_type === DownloadGrab::IMPORTED_BOOK => 'Imported: in the library',
+                default => 'Finished: waiting for your review',
             },
             DownloadGrab::STATUS_FAILED => 'Failed: ' . ($grab->error ?: 'no reason given'),
             default => ucfirst((string) $grab->status),

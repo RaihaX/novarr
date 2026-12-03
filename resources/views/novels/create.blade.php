@@ -23,16 +23,6 @@
         </div>
     </div>
 
-    @if($errors->any())
-        <div class="alert alert-danger">
-            <ul class="mb-0 ps-3">
-                @foreach($errors->all() as $error)
-                    <li>{{ $error }}</li>
-                @endforeach
-            </ul>
-        </div>
-    @endif
-
     {{-- Refused as a duplicate (DuplicateSeries): name and link the existing series. --}}
     @php($duplicate = session('duplicate'))
     @if($duplicate)
@@ -48,8 +38,10 @@
         </div>
     @endif
 
-    <form method="POST" action="{{ route('novels.store') }}" enctype="multipart/form-data">
+    {{-- novalidate: the server's checks show one way on every form (under each field, a summary for several). --}}
+    <form method="POST" action="{{ route('novels.store') }}" enctype="multipart/form-data" novalidate>
         @csrf
+        <x-form-errors :fields="['name' => 'name', 'author' => 'author', 'image' => 'image', 'description' => 'description', 'status' => 'status', 'no_of_chapters' => 'no_of_chapters', 'translator_url' => 'translator_url']" />
 
         <div class="novel-form">
             <div class="novel-form-section">
@@ -60,19 +52,23 @@
                 <div class="form-grid">
                     <div class="field field-full">
                         <label for="name" class="form-label">Name <span class="field-required">*</span></label>
-                        <input type="text" name="name" id="name" class="form-control" required value="{{ old('name') }}">
+                        <input type="text" name="name" id="name" class="form-control @error('name') is-invalid @enderror" required value="{{ old('name') }}" @invalid('name', 'name')>
+                        <x-field-error field="name" input="name" />
                     </div>
                     <div class="field field-half">
                         <label for="author" class="form-label">Author</label>
-                        <input type="text" name="author" id="author" class="form-control" value="{{ old('author') }}">
+                        <input type="text" name="author" id="author" class="form-control @error('author') is-invalid @enderror" value="{{ old('author') }}" @invalid('author', 'author')>
+                        <x-field-error field="author" input="author" />
                     </div>
                     <div class="field field-half">
                         <label for="image" class="form-label">Cover image</label>
-                        <input type="file" name="image" id="image" class="form-control" accept="image/*">
+                        <input type="file" name="image" id="image" class="form-control @error('image') is-invalid @enderror" accept="image/*" @invalid('image', 'image')>
+                        <x-field-error field="image" input="image" />
                     </div>
                     <div class="field field-full">
                         <label for="description" class="form-label">Description</label>
-                        <textarea name="description" id="description" class="form-control" rows="4">{{ old('description') }}</textarea>
+                        <textarea name="description" id="description" class="form-control @error('description') is-invalid @enderror" rows="4" @invalid('description', 'description')>{{ old('description') }}</textarea>
+                        <x-field-error field="description" input="description" />
                     </div>
                 </div>
             </div>
@@ -85,14 +81,16 @@
                 <div class="form-grid">
                     <div class="field field-third">
                         <label for="status" class="form-label">Status</label>
-                        <select name="status" id="status" class="form-select">
+                        <select name="status" id="status" class="form-select @error('status') is-invalid @enderror" @invalid('status', 'status')>
                             <option value="0">Active</option>
                             <option value="1" @selected(old('status') == '1')>Completed</option>
                         </select>
+                        <x-field-error field="status" input="status" />
                     </div>
                     <div class="field field-third">
                         <label for="no_of_chapters" class="form-label">Total chapters</label>
-                        <input type="number" name="no_of_chapters" id="no_of_chapters" class="form-control" value="{{ old('no_of_chapters', 0) }}" min="0">
+                        <input type="number" name="no_of_chapters" id="no_of_chapters" class="form-control @error('no_of_chapters') is-invalid @enderror" value="{{ old('no_of_chapters', 0) }}" min="0" @invalid('no_of_chapters', 'no_of_chapters')>
+                        <x-field-error field="no_of_chapters" input="no_of_chapters" />
                     </div>
                     <div class="field field-third">
                         <label class="form-label">Tags</label>
@@ -100,7 +98,8 @@
                     </div>
                     <div class="field field-full">
                         <label for="translator_url" class="form-label">Source page</label>
-                        <input type="url" name="translator_url" id="translator_url" class="form-control" value="{{ old('translator_url') }}" placeholder="https://…" aria-describedby="translatorUrlHelp">
+                        <input type="url" name="translator_url" id="translator_url" class="form-control @error('translator_url') is-invalid @enderror" value="{{ old('translator_url') }}" placeholder="https://…" @invalid('translator_url', 'translator_url', 'translatorUrlHelp')>
+                        <x-field-error field="translator_url" input="translator_url" />
                         <div class="form-text" id="translatorUrlHelp">Paste the series' page on the site it is read from.</div>
                     </div>
                 </div>

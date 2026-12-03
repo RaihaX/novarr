@@ -458,14 +458,14 @@ class AudiobookShelfTest extends TestCase
 
     public function test_empty_states(): void
     {
-        $this->get(route('audiobooks.index'))->assertOk()->assertSee('No audiobooks yet.')->assertDontSee('No audiobook matches.');
+        $this->get(route('audiobooks.index'))->assertOk()->assertSee('No audiobooks yet')->assertDontSee('No audiobook matches');
         $this->audiobook('Elantris');
         $html = $this->get(route('audiobooks.index', ['q' => 'nothing like it', 'sort' => 'author']))->assertOk()->getContent();
-        $this->assertStringContainsString('No audiobook matches.', $html);
-        $this->assertStringContainsString('href="' . e(route('audiobooks.index', ['sort' => 'author', 'view' => 'grid'])) . '">Clear filters</a>', $html);
-        $this->assertStringNotContainsString('No audiobooks yet.', $html);
+        $this->assertStringContainsString('No audiobook matches', $html);
+        $this->assertStringContainsString('href="' . e(route('audiobooks.index', ['sort' => 'author', 'view' => 'grid'])) . '" class="btn btn-primary">Clear filters</a>', $html);
+        $this->assertStringNotContainsString('No audiobooks yet', $html);
         // A chip with nothing in it.
-        $this->assertStringContainsString('No audiobook matches.', $this->get(route('audiobooks.index', ['filter' => 'finished']))->getContent());
+        $this->assertStringContainsString('No audiobook matches', $this->get(route('audiobooks.index', ['filter' => 'finished']))->getContent());
     }
 
     public function test_continue_listening_only_on_the_plain_first_page(): void

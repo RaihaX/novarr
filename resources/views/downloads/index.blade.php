@@ -56,9 +56,9 @@
     <div class="alert alert-warning" role="status">No download client is set up: results can be searched but not grabbed.</div>
 @endif
 
-<nav class="dl-tabs" aria-label="Downloads" data-scroll-strip>
+<nav class="nv-tabs" aria-label="Downloads" data-scroll-strip>
     @foreach($tabs as $key => $label)
-        <a href="{{ route('downloads.index', ['tab' => $key]) }}" class="dl-tab {{ $tab === $key ? 'is-active' : '' }}" @if($tab === $key) aria-current="page" @endif>
+        <a href="{{ route('downloads.index', ['tab' => $key]) }}" class="nv-tab" @if($tab === $key) aria-current="page" @endif>
             {{ $label }}@if(isset($counts[$key]) && $counts[$key] > 0) <span class="count-chip">{{ $counts[$key] }}</span>@endif
         </a>
     @endforeach
@@ -69,7 +69,7 @@
 <section aria-labelledby="attentionTitle" class="dl-attention">
     <h2 class="panel-title visually-hidden" id="attentionTitle">Needs you</h2>
     @if(\App\Http\Controllers\DownloadController::attentionCount($attention) === 0)
-        <p class="ab-empty">Nothing needs you. Downloads are matched and added by themselves; anything Novarr is unsure about shows up here.</p>
+        <x-empty id="attentionEmpty" icon="check" title="Nothing needs you">Downloads are matched and added by themselves; anything Novarr is unsure about shows up here.</x-empty>
     @endif
 
     @if($attention['uploads']->isNotEmpty())
@@ -196,7 +196,7 @@
     <p class="form-text">Torrents Novarr grabbed, as Transmission reports them now. They seed with no ratio or idle limit (your other torrents keep Transmission's own limits). Imported files are copies, so the torrent's files stay in place.</p>
     @if($seeding['error'])<div class="alert alert-warning" role="status">Transmission did not answer: {{ $seeding['error'] }}</div>@endif
     @if($seeding['rows'] === [])
-        <p class="ab-empty">No torrents yet.</p>
+        <x-empty id="seedingEmpty" icon="download" title="No torrents yet" />
     @else
         <div class="table-responsive">
             <table class="table align-middle table-responsive-cards mb-0" id="seedingTable">
@@ -230,7 +230,7 @@
 <section aria-labelledby="queueTitle" data-grab-watch>
     <h2 class="panel-title visually-hidden" id="queueTitle">Queue</h2>
     @if($queue->isEmpty())
-        <p class="ab-empty">Nothing is downloading.</p>
+        <x-empty id="queueEmpty" icon="download" title="Nothing is downloading" />
     @else
         <ul class="dl-grabs" id="downloadQueue">
             @foreach($queue as $grab)
@@ -330,7 +330,11 @@
     </div>
 
     @if($history->isEmpty())
-        <p class="ab-empty">{{ $hf['state'] || $hf['kind'] || $hf['q'] ? 'Nothing matches.' : 'Nothing yet.' }}</p>
+        @if($hf['state'] || $hf['kind'] || $hf['q'])
+            <x-empty id="historyEmpty" icon="filter" title="Nothing matches" :action="['href' => route('downloads.index', ['tab' => 'history']), 'label' => 'Clear filters']">Try a different search, or clear the filters to see the whole history.</x-empty>
+        @else
+            <x-empty id="historyEmpty" icon="scroll-text" title="Nothing yet">Every release Novarr grabs is listed here, with what became of it.</x-empty>
+        @endif
     @else
         <div class="dl-hist-head" aria-hidden="true"><span>Release</span><span>Kind</span><span>For</span><span>State</span><span>When</span></div>
         <ul class="dl-hist-list" id="downloadHistory">
@@ -371,7 +375,7 @@
     <h2 class="panel-title visually-hidden" id="wantedTitle">Wanted</h2>
     <p class="form-text">Every book, comic and audiobook a reader asked for by title, and every book whose audiobook is wanted. Novarr searches for each by itself (after 1 h, 6 h, 24 h, then every 3 days) and grabs a clear match; the rest wait for your choice. A title that is not out yet waits under Coming soon: nothing is searched for it before its release day. If that day is wrong, change it with Release date on the Requests page.</p>
     @if($wanted->isEmpty())
-        <p class="ab-empty">Nothing is wanted.</p>
+        <x-empty id="wantedEmpty" icon="search" title="Nothing is wanted" />
     @else
         @php
             // Held for a release day ("Coming soon": the request is not out
@@ -405,7 +409,7 @@
     <h2 class="panel-title visually-hidden" id="blocklistTitle">Blocklist</h2>
     <p class="form-text">Releases that failed: never grabbed automatically again (a manual Grab still can). Remove one to let it be grabbed again.</p>
     @if($blocklist->isEmpty())
-        <p class="ab-empty">Nothing is blocklisted.</p>
+        <x-empty id="blocklistEmpty" icon="check" title="Nothing is blocklisted" />
     @else
         <ul class="ab-list" id="blocklist">
             @foreach($blocklist as $block)

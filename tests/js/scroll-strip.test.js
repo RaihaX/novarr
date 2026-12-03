@@ -1,7 +1,11 @@
 // Sideways-scrolling link rows (resources/js/scroll-strip-logic.js), the Downloads tabs — `yarn test:js`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { edgeFades, revealScroll } from '../../resources/js/scroll-strip-logic.js';
+import { edgeFades, revealScroll, CURRENT_TAB } from '../../resources/js/scroll-strip-logic.js';
+
+test('the current tab is a link marked as the page or a selected tab of a tablist', () => {
+    assert.deepEqual(CURRENT_TAB.split(', '), ['[aria-current]', '[role="tab"][aria-selected="true"]']);
+});
 
 test('a strip that fits fades neither edge', () => {
     assert.deepEqual(edgeFades(0, 600, 600), { start: false, end: false });

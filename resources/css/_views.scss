@@ -88,37 +88,136 @@
     font-variant-numeric: tabular-nums;
 }
 
-// Empty / zero states: the mono mark, a line of copy, an optional action.
-.empty-state {
+// The one empty state of the list pages (components/empty.blade.php and
+// resources/js/empty-state.js): an icon, a title line, a muted explanation,
+// one primary action and a quiet link. Spans a grid's full width.
+.nv-empty {
+    grid-column: 1 / -1;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: $s-4;
-    padding: $s-10 $s-6;
+    gap: $s-3;
+    padding: $s-9 $s-6;
+    margin: 0;
     text-align: center;
-    background: $surface;
-    border: $hairline solid $border;
-    border-radius: $radius;
+    list-style: none;
 
-    // .brand-mark (component sheet) pins 28px; empty states want it larger.
-    .empty-state-mark {
-        width: 40px;
-        height: 40px;
+    .nv-empty-icon {
+        width: 28px;
+        height: 28px;
         color: $text-muted;
-        opacity: 0.4;
+        opacity: 0.6;
     }
 
-    .empty-state-title {
+    .nv-empty-title {
+        margin: 0;
         font-size: $fs-card-title;
         font-weight: $fw-card-title;
         color: $text;
     }
 
-    .empty-state-body {
-        font-size: 13px;
-        color: $text-muted;
-        max-width: 46ch;
+    .nv-empty-body {
         margin: 0;
+        max-width: 52ch;
+        font-size: $fs-body;
+        color: $text-muted;
+
+        .icon { vertical-align: -2px; }
+    }
+
+    .nv-empty-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: $s-2 $s-5;
+        margin-top: $s-2;
+    }
+
+    // Quiet: a plain link, with a phone-sized target.
+    .nv-empty-link {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        color: $link;
+        text-decoration: none;
+
+        &:hover { color: $link-hover; text-decoration: underline; }
+    }
+}
+
+// Inside a table cell the empty state keeps its own padding.
+td > .nv-empty { padding: $s-9 $s-6; }
+
+// The one tabs look (the Downloads tabs'): a row of plain labels on a rule,
+// the current one underlined. Links (Downloads, Readers, Discover: the
+// current one aria-current="page") or an ARIA tablist (Requests, Audiobook
+// inbox: aria-selected). Filters are segmented controls, not these.
+.nv-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $s-1;
+    margin: 0 0 $s-5;
+    border-bottom: $hairline solid $border;
+
+    .nv-tab {
+        display: inline-flex;
+        align-items: center;
+        gap: $s-1;
+        padding: $s-2 $s-3;
+        margin-bottom: -1px;
+        background: none;
+        border: 0;
+        border-bottom: $rule-strong solid transparent;
+        border-radius: 0;
+        color: $text-muted;
+        font: inherit;
+        text-decoration: none;
+        white-space: nowrap;
+        cursor: pointer;
+        @include focus-ring;
+
+        // Inside the phone's scroller (which clips): the ring drawn inside.
+        &:focus-visible { outline-offset: -2px; }
+        &:hover { color: $text; }
+        &[hidden] { display: none; }
+
+        &.is-active,
+        &[aria-current="page"],
+        &[aria-selected="true"] {
+            color: $text;
+            border-bottom-color: $accent;
+            font-weight: 600;
+        }
+    }
+}
+
+// Phone and tablet: one row that scrolls sideways (./scroll-strip.js scrolls
+// the current tab into view and sets .has-more-*; the edge with more fades)
+// instead of wrapping a tab onto a line of its own. The rule line is an inset
+// shadow, as a scroller clips the tabs' -1px overlap of a border.
+@media (max-width: 991.98px) {
+    .nv-tabs {
+        position: relative;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        border-bottom: 0;
+        box-shadow: inset 0 -1px 0 $border;
+
+        &::-webkit-scrollbar { display: none; }
+
+        &.has-more-end { mask-image: linear-gradient(to right, #000 calc(100% - #{$s-7}), transparent); }
+        &.has-more-start { mask-image: linear-gradient(to left, #000 calc(100% - #{$s-7}), transparent); }
+        &.has-more-start.has-more-end { mask-image: linear-gradient(to right, transparent, #000 #{$s-7}, #000 calc(100% - #{$s-7}), transparent); }
+
+        .nv-tab {
+            flex: 0 0 auto;
+            min-height: 44px;
+            margin-bottom: 0;
+        }
     }
 }
 
