@@ -60,6 +60,11 @@ import studio.visns.novarr.app.Session
 import studio.visns.novarr.domain.Eink
 import studio.visns.novarr.domain.EinkMode
 import studio.visns.novarr.domain.OwnerWording
+import studio.visns.novarr.domain.SettingsSections
+import studio.visns.novarr.ui.SettingsSectionRoute
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.text.style.TextOverflow
 import studio.visns.novarr.store.ListeningPrefs
 import studio.visns.novarr.store.OfflineStore
 import studio.visns.novarr.ui.CategoriesRoute
@@ -77,9 +82,109 @@ import studio.visns.novarr.ui.theme.LocalEink
 import studio.visns.novarr.ui.theme.success
 import studio.visns.novarr.ui.theme.warning
 
+/**
+ * Settings: Your stats, then the sections as a short list, each with a line
+ * of what is inside, opening [SettingsSectionScreen]. Tapping the Settings
+ * tab again from a section comes back here (MainNavigation's reselect).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(nav: NavController) {
+    val app = LocalApp.current
+    val session by app.session.collectAsStateWithLifecycle()
+    val active = session as? Session.Active
+    val reachable by app.isReachable.collectAsStateWithLifecycle()
+    val pending by app.pendingWrites.collectAsStateWithLifecycle()
+    val audiobooksOffered by app.audiobooksOffered.collectAsStateWithLifecycle()
+    val requestsOffered by app.requestsOffered.collectAsStateWithLifecycle()
+    val updatesOffered by app.updatesOffered.collectAsStateWithLifecycle()
+    val homeLayout by app.prefs.homeLayout.collectAsStateWithLifecycle(studio.visns.novarr.store.HomeLayout())
+    val volumeKeys by app.prefs.volumeKeys.collectAsStateWithLifecycle(null)
+    val einkMode by app.prefs.einkMode.collectAsStateWithLifecycle(EinkMode.AUTO)
+    val listeningPrefs by app.prefs.listening.collectAsStateWithLifecycle(ListeningPrefs())
+    val notifyUpdates by app.prefs.updateNotifications.collectAsStateWithLifecycle(true)
+    val notifyRequests by app.prefs.requestNotifications.collectAsStateWithLifecycle(true)
+    val notifyNewChapters by app.prefs.newChapterNotifications.collectAsStateWithLifecycle(true)
+    val update by app.availableUpdate.collectAsStateWithLifecycle(null)
+    val downloadRevision by app.downloads.revision.collectAsStateWithLifecycle()
+    val audiobookRevision by app.listening.downloadsRevision.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var downloadedBytes by remember { mutableStateOf<Long?>(null) }
+    var totalBytes by remember { mutableStateOf<Long?>(null) }
+    // As the switches show them: off while Android blocks the channel.
+    var allowed by remember { mutableStateOf(Triple(true, true, true)) }
+    LifecycleResumeEffect(Unit) {
+        allowed = Triple(
+            Notifications.canPost(context, Notifications.NotifyChannel.APP_UPDATES),
+            Notifications.canPost(context, Notifications.NotifyChannel.REQUESTS),
+            Notifications.canPost(context, Notifications.NotifyChannel.NEW_CHAPTERS),
+        )
+        onPauseOrDispose {}
+    }
+    // Always on opening Settings: server version, sign-in switch and a newer app build.
+    LaunchedEffect(Unit) { app.refreshMeta() }
+    LaunchedEffect(update) { update?.let(app::updateShown) }
+    LaunchedEffect(downloadRevision, audiobookRevision) {
+        downloadedBytes = (active?.store?.offlineChaptersSize() ?: 0) + (active?.store?.audiobookDownloads()?.sumOf { it.bytes } ?: 0)
+        val images = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { OfflineStore.sizeOf(app.coverCacheDir()) }
+        totalBytes = (active?.store?.totalSize() ?: 0) + images
+    }
+
+    fun summary(section: SettingsSections.Section): String = when (section) {
+        SettingsSections.Section.SERVER -> SettingsSections.serverSummary(active?.server, reachable)
+        SettingsSections.Section.HOME -> SettingsSections.homeSummary(homeLayout.startOn.title, homeLayout.showContinue)
+        SettingsSections.Section.READING -> SettingsSections.readingSummary(volumeKeys)
+        SettingsSections.Section.DISPLAY -> SettingsSections.displaySummary(einkMode.title)
+        SettingsSections.Section.NOTIFICATIONS -> SettingsSections.notificationsSummary(
+            notifyUpdates && allowed.first,
+            (notifyRequests && allowed.second).takeIf { requestsOffered },
+            (notifyNewChapters && allowed.third).takeIf { updatesOffered },
+        )
+        SettingsSections.Section.LISTENING ->
+            SettingsSections.listeningSummary(listeningPrefs.skipBackSeconds, listeningPrefs.skipForwardSeconds, listeningPrefs.wifiOnlyDownloads)
+        SettingsSections.Section.OFFLINE -> SettingsSections.offlineSummary(downloadedBytes?.let(::formatBytes), totalBytes?.let(::formatBytes), pending)
+        SettingsSections.Section.ABOUT -> SettingsSections.aboutSummary(BuildConfig.VERSION_NAME, update != null)
+    }
+
+    Scaffold(topBar = { TopAppBar(title = { Text("Settings") }) }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
+            Column(Modifier.readableWidth(720.dp)) {
+                // Streaks, totals and graphs of the reader's own reading and listening.
+                Link("Your stats", trailing = "Streaks, totals, graphs", chevron = true) { nav.navigate(StatsRoute) }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                SettingsSections.visible(audiobooksOffered).forEach { section ->
+                    SectionRow(SettingsSections.title(section, signedIn = active?.account != null), summary(section)) {
+                        nav.navigate(SettingsSectionRoute(section.name))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A section in Settings' list: its title, the line of what is inside, a chevron. */
+@Composable
+private fun SectionRow(title: String, summary: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 64.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** One section of Settings, opened from its list; Back returns to the list. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsSectionScreen(nav: NavController, section: SettingsSections.Section) {
     val app = LocalApp.current
     val scope = rememberCoroutineScope()
     val session by app.session.collectAsStateWithLifecycle()
@@ -98,7 +203,7 @@ fun SettingsScreen(nav: NavController) {
     var syncing by remember { mutableStateOf(false) }
 
     suspend fun measure() {
-        // Offline chapters and downloaded audiobooks (both listed on Downloads).
+        // Offline chapters and downloaded audiobooks (both listed on Downloaded).
         offlineBytes = (active?.store?.offlineChaptersSize() ?: 0) + (active?.store?.audiobookDownloads()?.sumOf { it.bytes } ?: 0)
         val images = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { OfflineStore.sizeOf(app.coverCacheDir()) }
         imageBytes = images
@@ -106,7 +211,6 @@ fun SettingsScreen(nav: NavController) {
         totalBytes = (active?.store?.totalSize() ?: 0) + images
     }
     val update by app.availableUpdate.collectAsStateWithLifecycle(null)
-    LaunchedEffect(update) { update?.let(app::updateShown) }
     val context = LocalContext.current
     val notifyUpdates by app.prefs.updateNotifications.collectAsStateWithLifecycle(true)
     val notifyRequests by app.prefs.requestNotifications.collectAsStateWithLifecycle(true)
@@ -135,16 +239,22 @@ fun SettingsScreen(nav: NavController) {
     }
     // One permission prompt for every switch.
     val askNotifications = rememberNotificationPermissionRequest { recheckNotifications() }
-    // Always on opening Settings: server version, sign-in switch and a newer app build.
-    LaunchedEffect(Unit) { app.refreshMeta() }
     LaunchedEffect(downloadRevision, audiobookRevision) { measure() }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Settings") }) }) { padding ->
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(SettingsSections.title(section, signedIn = active?.account != null)) },
+                navigationIcon = {
+                    IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+                },
+            )
+        },
+    ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
             Column(Modifier.readableWidth(720.dp)) {
-                // Streaks, totals and graphs of the reader's own reading and listening.
-                Link("Your stats", trailing = "Streaks, totals, graphs", chevron = true) { nav.navigate(StatsRoute) }
-                Section("Server")
+                // One section of what was one long page: the same controls, in the same order.
+                if (section == SettingsSections.Section.SERVER) {
                 Value("Address", active?.server ?: "Not set")
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Status", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
@@ -168,8 +278,9 @@ fun SettingsScreen(nav: NavController) {
                         Link("Sign out", color = MaterialTheme.colorScheme.error) { confirmSignOut = true }
                     }
                 }
+                }
 
-                Section("Home")
+                if (section == SettingsSections.Section.HOME) {
                 val homeLayout by app.prefs.homeLayout.collectAsStateWithLifecycle(studio.visns.novarr.store.HomeLayout())
                 StartOnChoice(homeLayout.startOn, listen = audiobooksOffered) { start -> scope.launch { app.prefs.updateHomeLayout { it.copy(startOn = start) } } }
                 val listsOffered by app.listsOffered.collectAsStateWithLifecycle()
@@ -193,8 +304,9 @@ fun SettingsScreen(nav: NavController) {
                     scope.launch { app.prefs.updateHomeLayout { it.copy(showInProgress = on) } }
                 }
                 Note("Home shows a row for each of your categories, Favourites and Want to read included (show, hide or reorder them in Choose what Home shows), and new chapters. Switch on the shelves you'd like back from before. Everything in progress also stays under Library and Listen.")
+                }
 
-                Section("Reading")
+                if (section == SettingsSections.Section.READING) {
                 Link("Reader defaults", chevron = true) { nav.navigate(ReaderSettingsRoute) }
                 // Untouched, it shows on: the volume keys turn pages in the novel Pages mode (everywhere on e-ink).
                 SwitchRow("Volume keys turn pages", volumeKeys ?: true) { on -> scope.launch { app.prefs.setVolumeKeys(on) } }
@@ -205,8 +317,9 @@ fun SettingsScreen(nav: NavController) {
                         else -> "Volume down goes to the next page and volume up to the previous one, in every reading mode. Page, arrow and space keys always turn pages."
                     },
                 )
+                }
 
-                Section("Display")
+                if (section == SettingsSections.Section.DISPLAY) {
                 Text("E-ink mode", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 SingleChoiceSegmentedButtonRow(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp).semantics { contentDescription = "E-ink mode" },
@@ -231,8 +344,9 @@ fun SettingsScreen(nav: NavController) {
                     SwitchRow("Book cover when asleep", sleepCover) { on -> app.sleepCover.setEnabled(on) }
                     Note("The Boox shows the cover of the book you're reading when it sleeps, from the next book you open. To go back, switch this off and choose a screensaver in the Boox's settings.")
                 }
+                }
 
-                Section("Notifications")
+                if (section == SettingsSections.Section.NOTIFICATIONS) {
                 // Shows off while Android blocks them, whatever the saved choice.
                 SwitchRow("Notify me about app updates", notifyUpdates && notificationsAllowed) { on ->
                     app.setUpdateNotifications(on)
@@ -271,9 +385,10 @@ fun SettingsScreen(nav: NavController) {
                     }
                 }
 
+                }
+
                 // Only on servers with audiobooks (meta `audiobooks`).
-                if (audiobooksOffered) {
-                    Section("Listening")
+                if (section == SettingsSections.Section.LISTENING && audiobooksOffered) {
                     SkipChoice("Skip back", listeningPrefs.skipBackSeconds) { s -> scope.launch { app.prefs.updateListening { it.copy(skipBackSeconds = s) } } }
                     SkipChoice("Skip forward", listeningPrefs.skipForwardSeconds) { s -> scope.launch { app.prefs.updateListening { it.copy(skipForwardSeconds = s) } } }
                     SwitchRow("Skip silence", listeningPrefs.skipSilence) { on -> app.listening.setSkipSilence(on) }
@@ -288,8 +403,8 @@ fun SettingsScreen(nav: NavController) {
                     Note("An audiobook you upload waits for Wi-Fi. Applies to uploads started from now on.")
                 }
 
-                Section("Offline")
-                Link("Downloads", trailing = offlineBytes?.let(::formatBytes) ?: "…", chevron = true) { nav.navigate(DownloadsRoute) }
+                if (section == SettingsSections.Section.OFFLINE) {
+                Link("Downloaded", trailing = offlineBytes?.let(::formatBytes) ?: "…", chevron = true) { nav.navigate(DownloadsRoute) }
                 Value("Cover and page images", imageBytes?.let(::formatBytes) ?: "…")
                 Value("All saved data", totalBytes?.let(::formatBytes) ?: "…")
                 if (pending > 0) {
@@ -306,8 +421,9 @@ fun SettingsScreen(nav: NavController) {
                 Note(
                     "Clearing removes saved lists, offline chapters and images from this device. Nothing on your server changes, and unsynced reading progress is kept.",
                 )
+                }
 
-                Section("About")
+                if (section == SettingsSections.Section.ABOUT) {
                 BrandLockup(28.dp, Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
                 Value("App version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
                 update?.let { UpdateRow(it) }
@@ -315,6 +431,7 @@ fun SettingsScreen(nav: NavController) {
                 meta?.let { Value("API version", "v${it.apiVersion}") }
                 Link("Fonts", trailing = "Geist, Geist Mono, Literata", chevron = true) { showFonts = true }
                 Note("Fonts: Geist, Geist Mono, Literata — SIL Open Font License.")
+                }
             }
         }
     }
