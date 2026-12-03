@@ -273,8 +273,8 @@ class DiscoverSourcePickerTest extends GoldenTestCase
         $this->hide([self::MANGAPILL, 'novelfull', 'stale:1']);
 
         $html = $this->get(route('settings.index'))->assertOk()->getContent();
-        $this->assertStringContainsString('<fieldset class="form-fieldset" id="discover-sources">', $html);
-        $this->assertStringContainsString('<legend>Sources when adding</legend>', $html);
+        $this->assertStringContainsString('<fieldset class="form-fieldset settings-section" id="discover-sources" data-settings-section>', $html);
+        $this->assertStringContainsString('<legend><h2 class="settings-section-title">Sources when adding</h2></legend>', $html);
         $this->assertMatchesRegularExpression('#data-ds-group="novel">\s*<span class="form-label d-block">Web Novels</span>#', $html);
         $this->assertMatchesRegularExpression('#data-ds-group="manga">\s*<span class="form-label d-block">Manga</span>#', $html);
 
@@ -295,20 +295,20 @@ class DiscoverSourcePickerTest extends GoldenTestCase
 
         // Label, then the host in muted text when it differs.
         $this->assertStringContainsString('Suwayomi · MangaPill <span class="text-muted small">192.168.1.37:4567</span></label>', $html);
-        // Few sources: no Show all / Hide all / filter, and Suwayomi did list.
+        // Few sources: no Select all / Clear all / filter, and Suwayomi did list.
         $this->assertStringNotContainsString('data-ds-all="', $html);
         $this->assertStringNotContainsString('data-ds-filter placeholder', $html);
         $this->assertStringNotContainsString('id="discoverSuwayomiMissing"', $html);
     }
 
-    public function testAMangaGroupOfMoreThanEightGetsShowHideAndAFilter(): void
+    public function testAMangaGroupOfMoreThanEightGetsSelectClearAndAFilter(): void
     {
         $this->suwayomi(self::manySources(9));
 
         $html = $this->get(route('settings.index'))->assertOk()->getContent();
         $this->assertCount(15, self::boxes($html), '5 novel + MangaDex + 9 Suwayomi');
-        $this->assertSame(1, substr_count($html, 'data-ds-all="1">Show all</button>'));
-        $this->assertSame(1, substr_count($html, 'data-ds-all="0">Hide all</button>'));
+        $this->assertSame(1, substr_count($html, 'data-ds-all="1" aria-label="Select all manga sources">Select all</button>'));
+        $this->assertSame(1, substr_count($html, 'data-ds-all="0" aria-label="Clear all manga sources">Clear all</button>'));
         $this->assertSame(1, substr_count($html, 'data-ds-filter placeholder'));
         // Only within the Manga group.
         $manga = substr($html, strpos($html, 'data-ds-group="manga"'));

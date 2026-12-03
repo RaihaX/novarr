@@ -112,6 +112,11 @@ import { initLibraryFilters, teardownLibraryFilters } from './library-filters';
 document.addEventListener('turbo:load', initLibraryFilters);
 document.addEventListener('turbo:before-render', teardownLibraryFilters);
 
+// Settings: section navigation, the unsaved-changes bar, Test buttons, Tailscale; per visit.
+import { initSettings, teardownSettings } from './settings';
+document.addEventListener('turbo:load', initSettings);
+document.addEventListener('turbo:before-render', teardownSettings);
+
 // Reader requests page (search, my requests, review); re-initialised per visit.
 import { initRequestsPage } from './requests';
 document.addEventListener('turbo:load', initRequestsPage);

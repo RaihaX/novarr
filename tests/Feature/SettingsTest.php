@@ -77,12 +77,12 @@ class SettingsTest extends TestCase
         config(['novarr.auth' => null]); // the setting decides, whatever NOVARR_AUTH says here
         $html = $this->get('/settings')->assertOk()->getContent();
         $this->assertMatchesRegularExpression('#id="tsFunnelHelp">Exposes Novarr to anyone on the internet who has the address\. Novarr has no login#', $html);
-        $this->assertStringContainsString('"Funnel publishes Novarr on the public internet. Novarr has no login, so anyone', $html);
+        $this->assertStringContainsString('data-funnel-confirm="Funnel publishes Novarr on the public internet. Novarr has no login, so anyone', $html);
 
         $owner = $this->enableSignIn();
         $html = $this->asSignedIn($owner)->get('/settings')->assertOk()->getContent();
         $this->assertStringContainsString('id="tsFunnelHelp">Puts Novarr&#039;s sign-in page on the public internet for anyone who has the address. Only people with an account can get in.', $html);
-        $this->assertStringContainsString('"Funnel puts Novarr\\u0027s sign-in page on the public internet for anyone who has the address. Only people with an account can get in.', $html);
+        $this->assertStringContainsString('data-funnel-confirm="Funnel puts Novarr&#039;s sign-in page on the public internet for anyone who has the address. Only people with an account can get in.', $html);
         $this->assertStringNotContainsString('no login', $html);
     }
 
