@@ -27,6 +27,14 @@ use Illuminate\Validation\Rule;
  *         library is left out, so a page can hold fewer results than the
  *         source's page (even none, with has_more still true). A result
  *         is requested with POST /api/v1/requests {list, page, key, note?}.
+ *       Books also take &genre= (App\Books\BookGenres: "fiction",
+ *         "nonfiction" or "fiction:fantasy"…): the lists are then Most read,
+ *         Reading now, Top rated and Recent (ids popular, trending, top, new)
+ *         of that shelf or genre. An unknown genre is ignored. A book answer
+ *         ends with genre (the one shown, or null) and genres: {shelves:
+ *         [{id, name, all_name, genres: [{id, name}]}], lists: [{id, name}]}
+ *         (the lists a shelf or genre offers). A result off a genre page is
+ *         requested with POST /api/v1/requests {list, page, key, genre}.
  *       → 422 a list the shelf doesn't offer
  *       → 502 {code: browse_unavailable} the source could not be reached
  *       → 503 {code: browse_busy} + Retry-After: another reader is loading the page
@@ -49,8 +57,12 @@ class RequestBrowseController extends Controller
         ]);
         $medium = (string) ($data['medium'] ?? Novel::MEDIUM_MANGA);
         $page = (int) ($data['page'] ?? 1);
+        // Not validated: anything that isn't a known shelf or genre (even a
+        // non-string) is no genre, so an older or confused client still
+        // gets a page.
+        $genre = $browse->genreFor($medium, $request->query('genre'));
 
-        $lists = $browse->lists($medium);
+        $lists = $browse->lists($medium, $genre);
         if ($lists === []) {
             return response()->json([
                 'medium' => $medium,
@@ -68,7 +80,7 @@ class RequestBrowseController extends Controller
         $list = (string) ($data['list'] ?? $ids[0]);
 
         try {
-            $result = $browse->page($medium, $list, $page);
+            $result = $browse->page($medium, $list, $page, $genre);
         } catch (LockTimeoutException) {
             return response()->json(['message' => self::BUSY, 'code' => 'browse_busy'], 503, ['Retry-After' => '5']);
         }
@@ -84,7 +96,7 @@ class RequestBrowseController extends Controller
             static fn (array $shown): bool => !$shown['in_library'],
         ));
 
-        return response()->json([
+        $answer = [
             'medium' => $medium,
             'lists' => $lists,
             'list' => $list,
@@ -93,6 +105,14 @@ class RequestBrowseController extends Controller
             'has_more' => (bool) $result['has_more'],
             'results' => $results,
             'audiobook_requests' => \App\Services\Requests\Requests::audiobookRequestsEnabled(),
-        ]);
+        ];
+        // Books also say how they can be browsed (added at the end, so the
+        // keys every client already reads are unchanged).
+        if (($genres = $browse->genres($medium)) !== null) {
+            $answer['genre'] = $genre;
+            $answer['genres'] = $genres;
+        }
+
+        return response()->json($answer);
     }
 }

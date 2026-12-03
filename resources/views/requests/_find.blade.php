@@ -49,9 +49,16 @@
      Hidden until the call answers with at least one list. --}}
 <section class="req-section req-discover" id="reqDiscover" aria-labelledby="reqDiscoverTitle" hidden>
     <div class="req-section-head">
-        <h2 class="req-section-title" id="reqDiscoverTitle">Discover <span id="reqDiscoverNoun">{{ $shelfNoun }}</span></h2>
+        {{-- With a book shelf or genre chosen, the heading says which and which chart ("Fantasy · Most read"). --}}
+        <h2 class="req-section-title" id="reqDiscoverTitle"><span id="reqDiscoverLead">Discover <span id="reqDiscoverNoun">{{ $shelfNoun }}</span></span><span id="reqDiscoverWhat" hidden></span></h2>
         {{-- One button per list, built from the answer's `lists`; left out with one list. --}}
         <div class="btn-group segmented req-discover-tabs" role="group" aria-label="Lists" id="reqDiscoverTabs" hidden></div>
+    </div>
+    {{-- Books only, once the answer carries `genres`: All books · Fiction · Non-fiction,
+         then the chosen shelf's genres as chips. Built by requests-find.js. --}}
+    <div class="req-book-shelves" id="reqBookShelves" hidden>
+        <div class="btn-group segmented req-discover-tabs" role="group" aria-label="Shelf" id="reqBookShelf"></div>
+        <div class="req-genre-chips" role="group" aria-label="Genre" id="reqGenreChips" hidden></div>
     </div>
     <div class="req-discover-sub">
         <p class="req-muted-line">Request anything that isn’t in the library yet.</p>

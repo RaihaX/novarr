@@ -220,7 +220,7 @@ class RequestBrowseTest extends TestCase
         // page() waits up to LOCK_WAIT_SECONDS for another reader's fetch, then gives up.
         $this->chartOnA();
         $this->app->instance(RequestBrowse::class, new class(app(RequestSearch::class), app(Discover::class)) extends RequestBrowse {
-            public function page(string $medium, string $list, int $page): ?array
+            public function page(string $medium, string $list, int $page, ?string $genre = null): ?array
             {
                 throw new \Illuminate\Contracts\Cache\LockTimeoutException();
             }

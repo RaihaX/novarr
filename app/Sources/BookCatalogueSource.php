@@ -2,6 +2,7 @@
 
 namespace App\Sources;
 
+use App\Books\BookGenres;
 use App\Books\BookLookup;
 use App\Books\Hardcover;
 use App\Novel;
@@ -26,7 +27,9 @@ use Illuminate\Support\Facades\Log;
  * paged (PagedDiscover), and with a Hardcover token 'hardcover_trending'
  * (the books most Hardcover readers finished this week) and
  * 'hardcover_popular' (most finished of all time). RequestBrowse caches
- * the pages.
+ * the pages. With a Fiction / Non-fiction shelf or a genre chosen
+ * (App\Books\BookGenres) the shelf shows Open Library's search instead,
+ * through genrePage(): most read, reading now, top rated and recent.
  */
 class BookCatalogueSource extends AbstractSource implements PagedDiscover
 {
@@ -53,6 +56,12 @@ class BookCatalogueSource extends AbstractSource implements PagedDiscover
         'hardcover_trending' => 'week',
         'hardcover_popular' => 'all',
     ];
+
+    /** Open Library's search, which the Fiction / Non-fiction shelves ask (genrePage()). */
+    public const SEARCH_PATH = '/search.json';
+
+    /** Only what workItem() reads: a search hit is otherwise large. */
+    public const SEARCH_FIELDS = 'key,title,author_name,first_publish_year,cover_i';
 
     public function name(): string
     {
@@ -199,7 +208,57 @@ class BookCatalogueSource extends AbstractSource implements PagedDiscover
         return ['items' => $items, 'has_more' => $hasMore && $page < self::MAX_PAGE];
     }
 
-    /** An Open Library work (trending or subject shape) as a discover() item; null without a title or key. */
+    /**
+     * One page of a chart of a Fiction / Non-fiction shelf or one of its
+     * genres (App\Books\BookGenres): Open Library's search, sorted by the
+     * chart (most read, reading now, top rated; recent is most read within
+     * the last two years). Kept apart from discoverPage() because a genre
+     * is not a search query and the shelf charts are not LISTS: without a
+     * genre nothing here is used. Empty for an unknown genre or chart or a
+     * page out of range; null when Open Library could not be reached.
+     *
+     * @return ?array{items: array<int, array>, has_more: bool}
+     */
+    public function genrePage(string $genre, string $chart, int $page): ?array
+    {
+        $search = BookGenres::search($genre, $chart);
+        if ($search === null || $page < 1 || $page > self::MAX_PAGE) {
+            return ['items' => [], 'has_more' => false];
+        }
+
+        try {
+            $response = Http::timeout(max(1, (int) config('novarr.books.timeout', 15)))
+                ->acceptJson()
+                ->withUserAgent('Novarr (self-hosted reading server)')
+                ->get(self::OPEN_LIBRARY . self::SEARCH_PATH, $search + [
+                    'limit' => self::PAGE_SIZE,
+                    'page' => $page,
+                    'fields' => self::SEARCH_FIELDS,
+                ]);
+        } catch (\Throwable $e) {
+            Log::info("Book catalogue: Open Library {$genre} {$chart} failed: " . $e->getMessage());
+
+            return null;
+        }
+        $json = $response->successful() ? $response->json() : null;
+        if (!is_array($json) || !is_array($json['docs'] ?? null)) {
+            Log::info("Book catalogue: Open Library {$genre} {$chart} answered " . $response->status());
+
+            return null;
+        }
+
+        $items = [];
+        foreach ($json['docs'] as $work) {
+            if (is_array($work) && ($item = self::workItem($work)) !== null) {
+                $items[] = $item;
+            }
+        }
+        $hasMore = ($page * self::PAGE_SIZE) < (int) ($json['numFound'] ?? $json['num_found'] ?? 0);
+
+        return ['items' => $items, 'has_more' => $hasMore && $page < self::MAX_PAGE];
+    }
+
+    /** An Open Library work (trending, subject or search shape) as a discover() item; null without a title or key. */
     public static function workItem(array $work): ?array
     {
         $title = trim((string) ($work['title'] ?? ''));
