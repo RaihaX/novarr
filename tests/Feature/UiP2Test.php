@@ -220,7 +220,7 @@ class UiP2Test extends TestCase
         $this->assertMatchesRegularExpression('#href="' . preg_quote(route('bookmarks.index'), '#') . '">Highlights</a>#', $html);
         $this->assertStringContainsString('<title>Web Novels · ', $html);
         $this->assertSame('/library', parse_url(route('library'), PHP_URL_PATH));
-        $this->assertSame('/bookmarks', parse_url(route('bookmarks.index'), PHP_URL_PATH));
+        $this->assertSame('/highlights', parse_url(route('bookmarks.index'), PHP_URL_PATH));
 
         $this->get(route('bookmarks.index'))->assertOk()->assertSee('<title>Highlights · ', false);
         $this->get(route('library'))->assertOk()->assertSee('<title>Offline · ', false);
@@ -360,5 +360,15 @@ class UiP2Test extends TestCase
             [$w, $h] = getimagesize($path);
             $this->assertSame([96, 96], [$w, $h], $src);
         }
+    }
+
+    public function test_highlights_live_at_highlights_and_the_old_address_redirects_for_good(): void
+    {
+        $this->get('/highlights')->assertOk()->assertSee('<title>Highlights · ', false);
+        $this->get('/bookmarks')->assertStatus(301)->assertRedirect(route('bookmarks.index'));
+        $this->get('/bookmarks?novel=3&x=a%20b')->assertStatus(301)->assertRedirect(route('bookmarks.index') . '?novel=3&x=a%20b');
+        // Saving and deleting stay where the reader and its offline queue send them.
+        $this->assertSame('/bookmarks', parse_url(route('bookmarks.store'), PHP_URL_PATH));
+        $this->assertSame('/bookmarks/5', parse_url(route('bookmarks.destroy', 5), PHP_URL_PATH));
     }
 }
