@@ -72,11 +72,11 @@ class RequestNotifier
                 $request->note ?: null,
                 // A book (uploaded, or asked for to be found) is matched on its
                 // own review page; an audiobook is looked for on the audiobooks
-                // page; a comic arrives through Manage comics (its inbox).
+                // page; a comic on Manage comics (its search, pointed at the request).
                 match (true) {
                     $request->isUpload() => static::adminBase() . route('books.review', $request->id, false),
                     $request->isAudiobook() => static::adminBase() . route('audiobooks.manage', ['request' => $request->id], false),
-                    $request->isComic() => static::adminBase() . route('comics.manage', [], false),
+                    $request->isComic() => static::adminBase() . route('comics.manage', ['request' => $request->id], false) . '#comicSearch',
                     default => static::requestsPageUrl(),
                 },
                 // Only a book asked for by title waits for an ePub (not a comic or an audiobook).

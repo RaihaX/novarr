@@ -160,7 +160,7 @@ class DownloadGrab extends Model
             'seeding' => $this->isTorrent(),
             'target' => $request !== null
                 ? ['type' => 'request', 'id' => (int) $request->id, 'title' => $request->title, 'url' => match (true) {
-                    $request->isComic() => route('requests.index'),
+                    $request->isComic() => route('comics.manage', ['request' => $request->id]) . '#comicSearch',
                     $request->isAudiobook() => route('audiobooks.manage', ['request' => $request->id]),
                     default => route('books.review', $request->id),
                 }]

@@ -129,7 +129,8 @@
         <h3 class="dl-attention-head">Pick a result <span class="count-chip">{{ $attention['choice']->count() }}</span></h3>
         <ul class="dl-grabs">
             @foreach($attention['choice'] as $w)
-                @php $url = $w->isAudiobookRequest() ? $w->pageUrl() : ($w->request ? route('books.review', $w->request->id) : ($w->novel ? route('novels.show', $w->novel->id) : null)); @endphp
+                {{-- Where its interactive search is (DownloadWanted::pageUrl(): a comic request's is Manage comics, not the Books review). --}}
+                @php $url = $w->pageUrl() ?? ($w->novel ? route('novels.show', $w->novel->id) : null); @endphp
                 <li class="dl-grab">
                     <div class="dl-grab-body">
                         <span class="dl-grab-title">{{ $w->request?->title ?? $w->novel?->name ?? 'Wanted #' . $w->id }}</span>

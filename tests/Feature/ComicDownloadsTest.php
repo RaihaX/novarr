@@ -198,7 +198,7 @@ class ComicDownloadsTest extends TestCase
         $row = DownloadWanted::where('kind', 'comic')->sole();
         $this->assertSame($request->id, $row->novel_request_id);
         $this->assertSame('Saga', $row->title());
-        $this->assertSame(route('requests.index'), $row->pageUrl());
+        $this->assertSame(route('comics.manage', ['request' => $request->id]) . '#comicSearch', $row->pageUrl());
 
         $this->prowlarr = [$this->row('Saga v01 (2012) (Digital) cbz'), $this->row('Saga v02 (2013) cbz')];
         $outcome = app(WantedSearcher::class)->search($row, false);
@@ -264,6 +264,32 @@ class ComicDownloadsTest extends TestCase
         $this->assertDirectoryDoesNotExist(ComicLibrary::inbox() . '/Done torrent');
         $this->assertDirectoryDoesNotExist(ComicLibrary::inbox() . '/Done usenet');
         $this->assertFileDoesNotExist(ComicLibrary::failedDir() . '/Old.cbr');
+    }
+
+    public function test_choose_for_a_comic_request_opens_a_search_bound_to_it(): void
+    {
+        // Results found, none clear enough: it waits under Downloads → Needs you.
+        $request = $this->comicRequest('Alex Rider');
+        app(WantedList::class)->sync();
+        DownloadWanted::where('kind', 'comic')->sole()->forceFill(['needs_choice' => true, 'results_count' => 4, 'last_searched_at' => now()])->save();
+
+        $page = $this->get(route('downloads.index'))->assertOk()->assertSee('Pick a result');
+        $url = route('comics.manage', ['request' => $request->id]) . '#comicSearch';
+        $page->assertSee('href="' . e($url) . '"', false);
+        $page->assertDontSee(route('books.review', $request->id), false);
+
+        // Where it leads exists (the Books review page is not a comic request's), with the search pointed at the request.
+        $this->get(route('books.review', $request->id))->assertNotFound();
+        $manage = $this->get($url)->assertOk();
+        $manage->assertSee('data-request-id="' . $request->id . '"', false);
+        $manage->assertSee('value="Alex Rider"', false);
+        $manage->assertSee('Search for “Alex Rider”');
+        // Its row under "Asked for by readers" leads to the same search.
+        $manage->assertSee('href="' . e($url) . '"', false);
+
+        // Without ?request= (or with a request that is not a waiting comic) it is the plain search.
+        $this->get(route('comics.manage'))->assertOk()->assertSee('data-request-id=""', false)->assertSee('Search for a comic');
+        $this->get(route('comics.manage', ['request' => 999999]))->assertOk()->assertSee('data-request-id=""', false);
     }
 
     public function test_a_comic_request_search_asks_the_catalogues_for_comics_only_and_takes_book_links(): void

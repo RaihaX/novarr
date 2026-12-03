@@ -68,15 +68,27 @@
 
 @if(\App\Downloads\Downloads::enabled())
 <div class="mb-4" id="comicSearch">
+    @if($requestFor && $requestFor->isUnreleased())
+        {{-- Coming soon: nothing to search for before its day (the server refuses it too). --}}
+        <p class="alert alert-info" role="status" id="comicNotOutYet">{{ \App\Downloads\WantedList::notOutYetMessage($requestFor) }}</p>
+        <p class="form-text"><a href="{{ route('comics.manage') }}#comicSearch">Search for another comic</a></p>
+    @else
+    {{-- ?request=: the search for a reader's comic request (a grab is bound to it, so it is approved when the comic arrives). --}}
     @include('downloads._finder', [
         'kind' => 'comic',
-        'query' => '',
-        'requestId' => null,
+        'query' => $requestFor ? \App\Downloads\DownloadSearch::defaultQuery($requestFor, null, 'comic') : '',
+        'requestId' => $requestFor?->id,
         'novelId' => null,
-        'grabs' => \App\DownloadGrab::where('kind', 'comic')->orderByDesc('id')->limit(15)->get(),
-        'heading' => 'Search for a comic',
+        'grabs' => $requestFor
+            ? \App\DownloadGrab::where('kind', 'comic')->where('novel_request_id', $requestFor->id)->orderByDesc('id')->limit(15)->get()
+            : \App\DownloadGrab::where('kind', 'comic')->orderByDesc('id')->limit(15)->get(),
+        'heading' => $requestFor ? "Search for \u{201C}{$requestFor->title}\u{201D}" : 'Search for a comic',
         'finderId' => 'comicManageFinder',
     ])
+    @if($requestFor)
+        <p class="form-text" id="comicSearchFor">A download taken here answers this request: it is approved when the comic arrives. <a href="{{ route('comics.manage') }}#comicSearch">Search for another comic</a></p>
+    @endif
+    @endif
     <p class="form-text"><a href="{{ route('downloads.index') }}">All downloads</a> · <a href="{{ route('downloads.index', ['tab' => 'wanted']) }}">Wanted</a></p>
 </div>
 @endif
@@ -94,7 +106,7 @@
                 </div>
                 {{-- Not out yet (Coming soon): nothing to search for before its day. --}}
                 @if(\App\Downloads\Downloads::enabled() && !$req->isUnreleased())
-                    <a class="btn btn-sm btn-secondary" href="{{ route('downloads.index', ['tab' => 'wanted']) }}">Find it</a>
+                    <a class="btn btn-sm btn-secondary" href="{{ route('comics.manage', ['request' => $req->id]) }}#comicSearch">Find it<span class="visually-hidden">: {{ $req->title }}</span></a>
                 @endif
             </li>
         @endforeach

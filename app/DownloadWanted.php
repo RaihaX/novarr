@@ -87,7 +87,8 @@ class DownloadWanted extends Model
     /**
      * Where its interactive search is: the wanted book's page, the book's
      * page, the series' "Find more issues", an audiobook request's search on
-     * the audiobooks page (?request=).
+     * the audiobooks page (?request=), a comic request's on Manage comics
+     * (?request=).
      */
     public function pageUrl(): ?string
     {
@@ -102,7 +103,9 @@ class DownloadWanted extends Model
         }
 
         if ($this->kind === DownloadGrab::KIND_COMIC) {
-            return route('requests.index');
+            // A comic request has no review page (books.review is the Books
+            // library's): its search is Manage comics', pointed at it.
+            return route('comics.manage', array_filter(['request' => $this->novel_request_id])) . '#comicSearch';
         }
 
         return $this->novel_request_id ? route('books.review', $this->novel_request_id) : null;

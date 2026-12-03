@@ -27,9 +27,16 @@ use Illuminate\Http\Request;
  */
 class ComicController extends Controller
 {
-    public function manage(ComicInbox $inbox)
+    public function manage(Request $request, ComicInbox $inbox)
     {
+        // ?request= points the download search at a reader's comic request
+        // (Downloads → Needs you → Choose; a grab is then bound to it).
+        $wanted = (int) $request->query('request', 0);
+
         return view('comics.manage', [
+            'requestFor' => $wanted > 0
+                ? NovelRequest::where('medium', Novel::MEDIUM_COMIC)->where('status', NovelRequest::STATUS_PENDING)->find($wanted)
+                : null,
             'status' => $inbox->status(),
             'recent' => ComicLibrary::series()->with('file')->orderByDesc('updated_at')->limit(30)->get(),
             'totals' => [
