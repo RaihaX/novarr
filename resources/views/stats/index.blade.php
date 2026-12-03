@@ -83,7 +83,7 @@
         <div class="card-body">
             <div class="dash-stat-value {{ $h['chapters_per_day'] > 0 ? '' : 'text-muted' }}">{{ $perDay($h['chapters_per_day']) }}<span class="dash-stat-unit">/day</span></div>
             <div class="dash-stat-label">Chapters a day</div>
-            <div class="health-detail">{{ StatsMath::duration((int) round($h['listening_minutes_per_day'] * 60)) }} listening a day · active {{ $rt['active_days'] }} of {{ $rt['days'] }} days</div>
+            <div class="health-detail">{{ $h['listening_minutes_per_day'] > 0 && $h['listening_minutes_per_day'] < 1 ? 'Under 1 min' : StatsMath::duration((int) round($h['listening_minutes_per_day'] * 60)) }} listening a day · active {{ $rt['active_days'] }} of {{ $rt['days'] }} days</div>
         </div>
     </div>
 </div>
