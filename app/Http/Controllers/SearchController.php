@@ -126,19 +126,24 @@ class SearchController extends Controller
         $results = collect();
         $paginator = null;
         $novels = collect();
+        $novelsTotal = 0;
+        // ?series=all lists every matching series (up to SERIES_ALL), not the first few.
+        $allSeries = $request->query('series') === 'all';
 
         if (mb_strlen($q) >= 2) {
             // Novels by title or author — skipped when already scoped to one
             // novel, and only on the first page of chapter results.
             if (!$novelId && (int) $request->query('page', 1) <= 1) {
                 $like = '%' . self::escapeLike($q) . '%';
-                $novels = Novel::where(fn($w) => $w
+                $matching = Novel::where(fn($w) => $w
                         ->whereRaw("name LIKE ? ESCAPE '!'", [$like])
-                        ->orWhereRaw("author LIKE ? ESCAPE '!'", [$like]))
+                        ->orWhereRaw("author LIKE ? ESCAPE '!'", [$like]));
+                $novelsTotal = (clone $matching)->count();
+                $novels = $matching
                     ->withCount(['chapters as downloaded_chapters_count' => fn($c) => $c->where('status', 1)->where('blacklist', 0)])
                     ->orderBy('name')
                     ->orderBy('id')
-                    ->limit(10)
+                    ->limit($allSeries ? self::SERIES_ALL : self::SERIES_FIRST)
                     ->get(['id', 'name', 'author', 'status', 'paused_at']);
             }
 
@@ -193,11 +198,17 @@ class SearchController extends Controller
             'paginator' => $paginator,
             'novelFilter' => $novelFilter,
             'novels' => $novels,
+            'novelsTotal' => $novelsTotal,
+            'allSeries' => $allSeries,
         ]);
     }
 
     /** Chapter hits per page. */
     public const PER_PAGE = 40;
+
+    /** Series listed at first, and at most with "Show all" (?series=all). */
+    public const SERIES_FIRST = 10;
+    public const SERIES_ALL = 200;
 
     /** Characters of raw chapter HTML fetched around the match for a snippet. */
     private const EXCERPT_BEFORE = 80;
@@ -324,9 +335,10 @@ class SearchController extends Controller
     /**
      * A short plain-text snippet from a raw-HTML excerpt that began at
      * character $start of the chapter: tag fragments cut by the excerpt
-     * edges are dropped, tags stripped, whitespace collapsed, and the text
-     * trimmed to about 200 characters around the first match. Plain text
-     * only; the view escapes it.
+     * edges are dropped, tags stripped, entities decoded (the stored text
+     * is already HTML, so "&#039;" must become "'" before the view escapes
+     * it once), whitespace collapsed, and the text trimmed to about 200
+     * characters around the first match. Plain text only; the view escapes it.
      */
     public static function cleanSnippet(string $html, int $start, string $q): string
     {
@@ -337,7 +349,8 @@ class SearchController extends Controller
         // Ends inside an entity ("&am"); an unclosed "<p cla" goes with strip_tags.
         $html = preg_replace('/&[a-z0-9#]{0,10}$/i', '', $html);
 
-        $text = trim(preg_replace('/\s+/u', ' ', strip_tags($html)));
+        $text = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $text = trim(preg_replace('/[\s\x{00A0}]+/u', ' ', $text));
         if ($text === '') {
             return '';
         }
