@@ -1019,6 +1019,109 @@ class AudiobooksTest extends TestCase
         $this->assertSame(2, substr_count($controls, 'disabled aria-disabled="true"'), 'only the chapter buttons');
     }
 
+    public function test_the_player_page_puts_the_player_first_and_the_owners_controls_last(): void
+    {
+        $this->book('The Final Empire');
+        $audiobook = $this->imported();
+        $url = route('audiobooks.show', $audiobook->id);
+
+        // Header, player, chapters, bookmarks, the reader's marks, then Manage.
+        $html = $this->get($url)->assertOk()->getContent();
+        $at = fn(string $needle) => strpos($html, $needle);
+        $order = ['class="page-title', 'id="audiobookBookLine"', 'data-ab-play', 'id="abChaptersTitle"', 'id="abBookmarksTitle"', 'id="audiobookMarks"', 'id="audiobookManage"'];
+        foreach ($order as $needle) {
+            $this->assertNotFalse($at($needle), $needle);
+        }
+        $positions = array_map($at, $order);
+        $sorted = $positions;
+        sort($sorted);
+        $this->assertSame($sorted, $positions, 'the sections in order');
+
+        // Every owner control is inside the one Manage section, closed by default.
+        $this->assertMatchesRegularExpression('#<details class="ab-manage" id="audiobookManage"\s*>\s*<summary>Manage this audiobook</summary>#', $html);
+        $this->assertSame(1, substr_count($html, '<details class="ab-manage"'));
+        $manage = substr($html, $at('id="audiobookManage"'));
+        foreach (['id="audiobookLanguageForm"', 'data-ab-match', 'Change book', 'id="audiobookRemoveForm"'] as $control) {
+            $this->assertStringContainsString($control, $manage, $control);
+            $this->assertFalse(strpos(substr($html, 0, $at('id="audiobookManage"')), $control), "{$control} only under Manage");
+        }
+        // Same route, field and confirmation; Remove set apart as the dangerous one, last.
+        $this->assertStringContainsString('action="' . e(route('audiobooks.manage.language', $audiobook->id)) . '"', $manage);
+        $this->assertStringContainsString('name="language"', $manage);
+        $this->assertStringContainsString('data-confirm-title="Remove from the library?" data-confirm-text="Remove"', $manage);
+        $this->assertStringContainsString('<button type="submit" class="btn btn-sm btn-outline-danger">Remove from the library</button>', $manage);
+        $this->assertGreaterThan(strpos($manage, 'data-ab-match'), strpos($manage, 'id="audiobookRemoveForm"'));
+        // The reading half of the book line stays in the header.
+        $this->assertStringContainsString('Audiobook of <a', substr($html, 0, $at('data-ab-play')));
+
+        // Just saved: back on the page with Manage open, the language with it.
+        $this->from($url)->post(route('audiobooks.manage.language', $audiobook->id), ['language' => 'de'])->assertRedirect($url);
+        $this->assertMatchesRegularExpression('#<details class="ab-manage" id="audiobookManage"\s+open\s*>#', $this->get($url)->getContent());
+        // Opened once: the next visit is closed again.
+        $this->assertMatchesRegularExpression('#<details class="ab-manage" id="audiobookManage"\s*>#', $this->get($url)->getContent());
+
+        // A refused language: open, with the error next to the field.
+        $this->from($url)->post(route('audiobooks.manage.language', $audiobook->id), ['language' => 'xx'])->assertRedirect($url)->assertSessionHasErrors('language');
+        $html = $this->get($url)->getContent();
+        $this->assertMatchesRegularExpression('#<details class="ab-manage" id="audiobookManage"\s+open\s*>#', $html);
+        $this->assertStringContainsString('id="audiobookLanguageError"', $html);
+        $this->assertStringContainsString('aria-describedby="audiobookLanguageError"', $html);
+
+        // Another message on this page (an upload's) leaves Manage closed.
+        $html = $this->withSession(['success' => 'In the library'])->get($url)->getContent();
+        $this->assertMatchesRegularExpression('#<details class="ab-manage" id="audiobookManage"\s*>#', $html);
+    }
+
+    public function test_a_reader_sees_the_player_without_the_owners_section(): void
+    {
+        $this->book('The Final Empire');
+        $audiobook = $this->imported();
+        $this->enableSignIn();
+        $this->asSignedIn($this->makeReader());
+
+        $html = $this->get(route('audiobooks.show', $audiobook->id))->assertOk()->getContent();
+        $this->assertStringContainsString('data-ab-play', $html);
+        $this->assertStringContainsString('id="audiobookMarks"', $html);
+        $this->assertStringContainsString('Audiobook of <a', $html);
+        foreach (['id="audiobookManage"', 'Manage this audiobook', 'id="audiobookLanguageForm"', 'data-ab-match', 'Change book', 'id="audiobookRemoveForm"', 'Remove from the library'] as $owner) {
+            $this->assertStringNotContainsString($owner, $html, $owner);
+        }
+    }
+
+    public function test_the_page_offers_only_the_marks_that_change_something(): void
+    {
+        $this->assertSame(['finished'], \App\Audiobooks\ListeningProgress::markOffered(null));
+        $this->assertSame(['finished'], \App\Audiobooks\ListeningProgress::markOffered(['position_ms' => 0, 'finished' => false]));
+        $this->assertSame(['finished', 'unread'], \App\Audiobooks\ListeningProgress::markOffered(['position_ms' => 60000, 'finished' => false]));
+        $this->assertSame(['unread'], \App\Audiobooks\ListeningProgress::markOffered(['position_ms' => 600000, 'finished' => true]));
+        $this->assertSame(['unread'], \App\Audiobooks\ListeningProgress::markOffered(['position_ms' => 0, 'finished' => true]));
+
+        $audiobook = $this->imported();
+        $url = route('audiobooks.show', $audiobook->id);
+        $shown = function () use ($url): array {
+            preg_match('#<div class="ab-marks".*?</div>#s', $this->get($url)->assertOk()->getContent(), $m);
+            preg_match_all('#data-ab-mark="(\w+)"\s*(hidden)?\s*>#', $m[0] ?? '', $buttons, PREG_SET_ORDER);
+
+            return array_values(array_map(fn($b) => $b[1], array_filter($buttons, fn($b) => ($b[2] ?? '') === '')));
+        };
+
+        $this->assertSame(['finished'], $shown(), 'not started');
+        $this->putJson("/api/v1/audiobooks/{$audiobook->id}/progress", ['position_ms' => 300000, 'speed' => 1])->assertOk();
+        $this->assertSame(['finished', 'unread'], $shown(), 'in progress: the main one first');
+        $this->putJson("/api/v1/audiobooks/{$audiobook->id}/progress", ['position_ms' => 600000, 'speed' => 1, 'finished' => true])->assertOk();
+        $this->assertSame(['unread'], $shown(), 'finished');
+    }
+
+    public function test_the_slider_has_a_visible_caption_that_is_its_name(): void
+    {
+        $html = $this->get(route('audiobooks.show', $this->imported()->id))->assertOk()->getContent();
+
+        $this->assertStringContainsString('<label for="abBookSlider" class="ab-slider-caption" data-ab-slider-caption>Book</label>', $html);
+        $this->assertMatchesRegularExpression('#<input type="range" class="ab-scrubber" id="abBookSlider" data-ab-scrubber [^>]*>#', $html);
+        preg_match('#<input type="range"[^>]*>#', $html, $m);
+        $this->assertStringNotContainsString('aria-label', $m[0], 'the caption names it, nothing else');
+    }
+
     /** The player's transport row. */
     private function controls(string $html): string
     {

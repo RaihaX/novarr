@@ -7,7 +7,7 @@ import {
     humanLength, chapterSkipEnabled,
     resumePosition, progressBody, saveDue, sortBookmarks, bookmarkLabel, keyAction, SLEEP_END_OF_CHAPTER,
     playedClock, isActuallyPlaying, playedUpdate, playedTake, playedSettled, MAX_PLAYED_MS, PLAYED_TOLERANCE_MS,
-    MARK_UNREAD, MARK_FINISHED, MARK_UNREAD_CONFIRM_MS, markOptions, markBody, markUnreadNeedsConfirm,
+    MARK_UNREAD, MARK_FINISHED, MARK_UNREAD_CONFIRM_MS, markOffered, markBody, markUnreadNeedsConfirm,
 } from '../../resources/js/audiobook-player-logic.js';
 
 // Three parts: 0–60 s, 60–150 s, 150–180 s.
@@ -286,12 +286,13 @@ test('one PUT carries at most a day; the rest waits for the next', () => {
 
 // --- Mark as unread / Mark as finished -------------------------------------
 
-test('mark as unread is offered with any progress or when finished; mark as finished when not finished', () => {
-    assert.deepEqual(markOptions(null), { unread: false, finished: true });
-    assert.deepEqual(markOptions({ position_ms: 0, finished: false }), { unread: false, finished: true });
-    assert.deepEqual(markOptions({ position_ms: 60000, finished: false }), { unread: true, finished: true });
-    assert.deepEqual(markOptions({ position_ms: 0, finished: true }), { unread: true, finished: false });
-    assert.deepEqual(markOptions({ position_ms: 9000000, finished: true }), { unread: true, finished: false });
+test('marks offered: not started finished; in progress finished and unread; finished unread', () => {
+    // Only what changes something, the main one first.
+    assert.deepEqual(markOffered(null), [MARK_FINISHED]);
+    assert.deepEqual(markOffered({ position_ms: 0, finished: false }), [MARK_FINISHED]);
+    assert.deepEqual(markOffered({ position_ms: 60000, finished: false }), [MARK_FINISHED, MARK_UNREAD]);
+    assert.deepEqual(markOffered({ position_ms: 0, finished: true }), [MARK_UNREAD]);
+    assert.deepEqual(markOffered({ position_ms: 9000000, finished: true }), [MARK_UNREAD]);
 });
 
 test('the mark bodies are the shared contract: played_ms 0, unread at 0, finished at the stored place', () => {

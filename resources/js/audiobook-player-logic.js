@@ -234,13 +234,14 @@ export const MARK_FINISHED = 'finished';
 export const MARK_UNREAD_CONFIRM_MS = 5 * 60 * 1000;
 
 /**
- * Which marks to offer for a progress ({position_ms, finished} or null):
- * unread when there is any progress or it is finished, finished when it is not.
+ * The marks to offer for a progress ({position_ms, finished} or null), only
+ * those that change something, the main one first: not started
+ * [MARK_FINISHED]; in progress [MARK_FINISHED, MARK_UNREAD]; finished
+ * [MARK_UNREAD]. Mirrored by App\Audiobooks\ListeningProgress::markOffered().
  */
-export function markOptions(progress) {
-    const finished = !!(progress && progress.finished);
-    const started = !!(progress && num(progress.position_ms) > 0);
-    return { unread: started || finished, finished: !finished };
+export function markOffered(progress) {
+    if (progress && progress.finished) return [MARK_UNREAD];
+    return progress && num(progress.position_ms) > 0 ? [MARK_FINISHED, MARK_UNREAD] : [MARK_FINISHED];
 }
 
 /** The PUT body for a mark ($kind MARK_UNREAD / MARK_FINISHED; $storedPositionMs: the server's position, 0 if none). null for an unknown kind. */
