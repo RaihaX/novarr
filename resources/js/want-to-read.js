@@ -6,15 +6,17 @@
  * A button [data-want-to-read][data-novel] or [data-favourite][data-novel]
  * (aria-pressed = on the list) flips at once and saves through
  * PUT / DELETE /api/v1/novels/{id}/want-to-read (or /favourite) with the web
- * session; a failure puts it back and says why in a toast. Used by the
+ * session. A saved change says so in a toast ("Added to Want to read") and
+ * the button's own label [data-toggle-text], when it has one, says the state
+ * ("On Want to read"); a failure puts it back and says why in a toast. Used by the
  * novel page's header buttons and the Want to read / Favourites pages' tiles
  * (a tile taken off stays, dimmed, so a second click puts it back).
  *
  * Bound per Turbo visit (turbo:load); the elements are new on every visit.
  */
 import { api, messageOf, networkMessage } from './api';
-import { wantRequest, wantAnnouncement, wantTitle } from './want-to-read-logic';
-import { favouriteRequest, favouriteAnnouncement, favouriteLabel, favouriteTitle } from './favourite-logic';
+import { wantRequest, wantToast, wantLabel, wantTitle } from './want-to-read-logic';
+import { favouriteRequest, favouriteToast, favouriteLabel, favouriteTitle } from './favourite-logic';
 
 const toast = (msg, type = 'info') => window.Novarr?.showToast?.(msg, type);
 
@@ -27,9 +29,10 @@ const TOGGLES = {
         keepTitle: 'data-want-keep-title',
         keepLabel: null,
         request: wantRequest,
-        announcement: wantAnnouncement,
+        toast: wantToast,
         title: wantTitle,
         label: null,
+        text: wantLabel,
         failOn: 'Could not add it to Want to read',
         failOff: 'Could not remove it from Want to read',
     },
@@ -41,9 +44,10 @@ const TOGGLES = {
         keepTitle: 'data-favourite-keep-title',
         keepLabel: 'data-favourite-keep-label',
         request: favouriteRequest,
-        announcement: favouriteAnnouncement,
+        toast: favouriteToast,
         title: favouriteTitle,
         label: favouriteLabel,
+        text: null,
         failOn: 'Could not add it to Favourites',
         failOff: 'Could not remove it from Favourites',
     },
@@ -54,14 +58,9 @@ function setPressed(kind, button, on) {
     button.classList.toggle(kind.onClass, on);
     if (!button.hasAttribute(kind.keepTitle)) button.title = kind.title(on);
     if (kind.label && !button.hasAttribute(kind.keepLabel)) button.setAttribute('aria-label', kind.label(on));
+    const text = button.querySelector('[data-toggle-text]');
+    if (kind.text && text) text.textContent = kind.text(on);
     button.closest(kind.item)?.classList.toggle('is-removed', !on);
-}
-
-function announce(text) {
-    const status = document.querySelector('[data-want-status]');
-    if (!status) return;
-    status.textContent = '';
-    requestAnimationFrame(() => { status.textContent = text; });
 }
 
 function initButton(kind, button) {
@@ -92,7 +91,7 @@ function initButton(kind, button) {
             toast(failure, 'danger');
             return;
         }
-        announce(kind.announcement(on, button.dataset.name));
+        toast(kind.toast(on), 'success');
     });
 }
 

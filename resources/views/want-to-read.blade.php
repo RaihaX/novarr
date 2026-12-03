@@ -24,8 +24,6 @@
     </div>
 </div>
 
-<p class="visually-hidden" data-want-status role="status" aria-live="polite"></p>
-
 @if($want_to_read['count'] === 0)
     <div class="wtr-empty" id="wantToReadEmpty">
         <p>Nothing here yet. Open a novel, manga or book and tap <strong><x-icon name="bookmark" :size="14" /> Want to read</strong> at the top of its page: it waits here (and on Home) until you get to it.</p>

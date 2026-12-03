@@ -14,6 +14,9 @@
         fill: $brand-amber;
     }
 
+    // The header button looks pressed too, not only its icon.
+    &.btn-secondary[aria-pressed="true"] { border-color: $brand-amber; }
+
     &[aria-busy="true"] { cursor: progress; }
 }
 
@@ -27,6 +30,8 @@
         color: $danger;
         fill: $danger;
     }
+
+    &.btn-secondary[aria-pressed="true"] { border-color: $danger; }
 
     &[aria-busy="true"] { cursor: progress; }
 }

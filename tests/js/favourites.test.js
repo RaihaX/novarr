@@ -1,7 +1,7 @@
 // "Favourites" decisions (resources/js/favourite-logic.js) — `yarn test:js`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FAVOURITES, favouriteRequest, favouriteAnnouncement, favouriteLabel, favouriteTitle } from '../../resources/js/favourite-logic.js';
+import { FAVOURITES, favouriteRequest, favouriteToast, favouriteLabel, favouriteTitle } from '../../resources/js/favourite-logic.js';
 import { nameError, STARTERS, BUILT_IN_NAMES } from '../../resources/js/lists-logic.js';
 
 test('the heart puts a series in with PUT and takes it out with DELETE', () => {
@@ -15,15 +15,14 @@ test('no call for a missing or bad series id', () => {
     }
 });
 
-test('labels, tooltips and announcements', () => {
+test('labels say the state, a saved change says so in a toast', () => {
     assert.equal(FAVOURITES, 'Favourites');
     assert.equal(favouriteLabel(false), 'Favourite');
-    assert.equal(favouriteLabel(true), 'Remove from favourites');
+    assert.equal(favouriteLabel(true), 'In Favourites');
     assert.match(favouriteTitle(true), /remove/);
     assert.match(favouriteTitle(false), /^Add/);
-    assert.equal(favouriteAnnouncement(true, 'Mother of Learning'), '“Mother of Learning” added to Favourites.');
-    assert.equal(favouriteAnnouncement(false, 'Mother of Learning'), '“Mother of Learning” removed from Favourites.');
-    assert.equal(favouriteAnnouncement(false, ''), 'Removed from Favourites.');
+    assert.equal(favouriteToast(true), 'Added to Favourites');
+    assert.equal(favouriteToast(false), 'Removed from Favourites');
 });
 
 test('"Favourites" is reserved like "Want to read" and no longer a starter', () => {

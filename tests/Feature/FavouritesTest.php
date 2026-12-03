@@ -331,7 +331,7 @@ class FavouritesTest extends TestCase
 
         $this->putJson("/api/v1/novels/{$novel->id}/favourite")->assertOk();
         $html = $this->get("/novels/{$novel->id}")->assertOk()->getContent();
-        $this->assertMatchesRegularExpression('/id="favouriteBtn" class="[^"]*is-favourite[^"]*"[^>]*aria-pressed="true" aria-label="Remove from favourites"/', $html);
+        $this->assertMatchesRegularExpression('/id="favouriteBtn" class="[^"]*is-favourite[^"]*"[^>]*aria-pressed="true" aria-label="In Favourites"/', $html);
         // The Lists menu holds the reader's own lists only.
         $this->assertStringNotContainsString('data-list-name="Favourites"', $html);
         $this->assertStringNotContainsString('data-starter="Favourites"', $html);

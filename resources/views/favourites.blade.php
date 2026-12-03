@@ -25,8 +25,6 @@
     </div>
 </div>
 
-<p class="visually-hidden" data-want-status role="status" aria-live="polite"></p>
-
 @if($favourites['count'] === 0)
     <div class="wtr-empty" id="favouritesEmpty">
         <p>Nothing here yet. Open a novel, manga or book and tap the <strong><x-icon name="heart" :size="14" /> heart</strong> at the top of its page: it is kept here (and on Home).</p>
