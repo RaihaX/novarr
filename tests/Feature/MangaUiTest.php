@@ -196,7 +196,7 @@ class MangaUiTest extends TestCase
         $this->assertStringContainsString('34 pages', $html);
         // Text-only controls are gone.
         $this->assertStringNotContainsString('id="offlineControls"', $html);
-        $this->assertStringNotContainsString('Search the text of this novel', $html);
+        $this->assertStringNotContainsString('Search the text of this web novel', $html);
         $this->assertStringNotContainsString('Generate ePub', $html);
         $this->assertStringNotContainsString('Send to Kindle', $html);
         $this->assertStringNotContainsString('min left', $html);
@@ -219,7 +219,7 @@ class MangaUiTest extends TestCase
 
         $html = $this->get(route('novels.show', $text->id))->assertOk()->getContent();
         $this->assertStringContainsString('id="offlineControls"', $html);
-        $this->assertStringContainsString('Search the text of this novel', $html);
+        $this->assertStringContainsString('Search the text of this web novel', $html);
         $this->assertStringNotContainsString(', page ', $html);
     }
 

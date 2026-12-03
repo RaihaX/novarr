@@ -103,7 +103,7 @@
                                 </tr>
                                 <tr>
                                     <td class="nv-muted" style="font-family: {{ $mono }}; font-size: 12px; line-height: 1.6; letter-spacing: 0.04em; color: #8B95A5;">
-                                        CHAPTER {{ number_format($continue['index']) }} OF {{ number_format($continue['total']) }} · {{ $continue['chapter_percent'] }}% OF CHAPTER
+                                        {{ strtoupper($continue['unit'] ?? 'chapter') }} {{ number_format($continue['index']) }} OF {{ number_format($continue['total']) }} · {{ $continue['chapter_percent'] }}% OF {{ strtoupper($continue['unit'] ?? 'chapter') }}
                                     </td>
                                 </tr>
                                 @if (!empty($continue['chapter_label']) && !preg_match('/^\s*chapter\s*[\d.,]+\s*$/i', $continue['chapter_label']))

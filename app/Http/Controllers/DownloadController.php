@@ -111,7 +111,7 @@ class DownloadController extends Controller
             'importRequests' => self::importRequests(),
             // Once per page, not per row: null for a kind with too many to list.
             'importBooks' => self::importNovels(Novel::books(), fn (Novel $n) => $n->name . ($n->author ? ' — ' . $n->author : '')),
-            'importComics' => self::importNovels(Novel::comics(), fn (Novel $n) => $n->name . ($n->start_year ? " ({$n->start_year})" : '')),
+            'importComics' => self::importNovels(Novel::comics(), fn (Novel $n) => \App\Comics\ComicLibrary::label($n)),
             'settings' => [
                 'auto_search' => filter_var(DownloadProfile::setting('auto_search'), FILTER_VALIDATE_BOOLEAN),
                 'auto_grab' => DownloadProfile::autoGrab(),

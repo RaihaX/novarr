@@ -424,7 +424,7 @@ class ApiV1Test extends TestCase
         $json = $this->getJson("/api/v1/novels/{$novel->id}")->assertOk()->json('novel');
 
         $this->assertSame(
-            $this->sorted(array_merge(self::SUMMARY_KEYS, ['description', 'source_url', 'source_unavailable'])),
+            $this->sorted(array_merge(self::SUMMARY_KEYS, ['description', 'source_url', 'source_unavailable', 'missing_issues'])),
             $this->sorted(array_keys($json))
         );
         $this->assertSame("First line of the synopsis & more.\n\nSecond\npart here.", $json['description']);
@@ -438,6 +438,34 @@ class ApiV1Test extends TestCase
         $this->assertNull($json['source_url']);
         $this->assertNull($json['source_unavailable']);
         $this->assertNull($json['resume_chapter_id']);
+        // Not a comic: no missing issues, whatever its numbering.
+        $this->assertSame([], $json['missing_issues']);
+    }
+
+    public function test_a_comics_detail_lists_its_missing_issues(): void
+    {
+        $comic = $this->novel('Night Ferry', ['medium' => Novel::MEDIUM_COMIC, 'translator_url' => 'comic://night-ferry']);
+        foreach ([1, 2, 4, 8] as $n) {
+            $this->chapter($comic, $n, ['unique_id' => "comic:i:{$n}"]);
+        }
+        // Pending (asked for, not downloaded yet) counts as held; 6.5 and a one-off fill nothing.
+        $this->chapter($comic, 5, ['status' => 0, 'unique_id' => 'comic:i:5']);
+        $this->chapter($comic, 6.5, ['unique_id' => 'comic:i:6.5']);
+        $this->chapter($comic, 7, ['unique_id' => 'comic:t:night-ferry-annual']);
+
+        $json = $this->getJson("/api/v1/novels/{$comic->id}")->assertOk()->json('novel');
+        $this->assertSame('Night Ferry', $json['name']);
+        $this->assertSame([
+            ['from' => 3, 'to' => 3, 'count' => 1],
+            ['from' => 6, 'to' => 7, 'count' => 2],
+        ], $json['missing_issues']);
+
+        // A web novel with a hole in its numbering: none (gaps there are the owner's progress card).
+        $novel = $this->novel('Holey Novel');
+        foreach ([1, 3] as $n) {
+            $this->chapter($novel, $n);
+        }
+        $this->getJson("/api/v1/novels/{$novel->id}")->assertOk()->assertJsonPath('novel.missing_issues', []);
     }
 
     public function test_unknown_ids_answer_404_json(): void

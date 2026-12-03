@@ -617,6 +617,18 @@ $amber-text: var(--nv-amber-ink);
         margin: 0;
         vertical-align: middle;
     }
+
+    // A comic's missing issues (App\Comics\MissingIssues): one quiet line
+    // per run, compact and muted between dashed rules, like the gap rows
+    // of a book series page.
+    .ch-gap-row > td {
+        padding-top: $s-2;
+        padding-bottom: $s-2;
+        font-size: $fs-caption;
+        color: $text-muted;
+        border-bottom-style: dashed;
+    }
+    .chapter-row:has(+ .ch-gap-row) > td { border-bottom-style: dashed; }
 }
 
 // Mono "Ch. " / "Book " prefixes only appear in the stacked phone layout.
@@ -804,6 +816,15 @@ $amber-text: var(--nv-amber-ink);
             > .ch-status { grid-column: 4; grid-row: 2; .badge { font-size: 10px; padding: 1px 6px; } }
             > .ch-date   { grid-column: 5; grid-row: 2; justify-self: end; font-size: $fs-micro; }
         }
+
+        > tbody > .ch-gap-row {
+            display: block;
+            padding: $s-2 $s-5;
+            border-top: $hairline dashed $border;
+
+            > td { display: block; padding: 0 !important; border: 0; }
+        }
+        > tbody > .ch-gap-row + .chapter-row { border-top-style: dashed; }
 
         .ch-num-prefix { display: inline; color: $muted; }
 

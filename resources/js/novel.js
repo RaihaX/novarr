@@ -10,6 +10,9 @@
  *     Clearing the filter brings the server page back untouched.
  *   · Enter on a number in the filter opens that chapter (the jump route).
  *   · "Jump to chapter N" and the progress card's "Show" buttons.
+ *   · The server opens the list on the page holding the resume row
+ *     (data-page); refresh() asks for that same page again. Comics say
+ *     "issue" (the panel's data-unit / data-units / data-unit-prefix).
  *   · Row selection, Mark read / unread, and the scoped Mark-read menu
  *     (moved here from the page's inline script so they also work on
  *     filtered rows); after each, the page's progress, counts, Continue and
@@ -22,7 +25,7 @@
 import { showToast } from './toast';
 import { confirmDialog } from './confirm';
 import { deviceHeaders } from './device';
-import { chapterName } from './novel-logic';
+import { chapterName, unitCount } from './novel-logic';
 
 const BATCH = 100;
 const LABEL_LIMIT = 90;
@@ -74,6 +77,12 @@ class ChapterList {
         this.numCol = root.dataset.numCol !== '0';
         // Failure reasons are the admin's (a reader cannot act on them).
         this.showReasons = root.dataset.reasons !== '0';
+        // The list page shown (the server's: the resume row's when no ?page).
+        this.page = parseInt(root.dataset.page || '1', 10);
+        // "chapter" / "chapters" / "Ch. ", or "issue" / "issues" / "#" on a comic.
+        this.unit = root.dataset.unit || 'chapter';
+        this.units = root.dataset.units || 'chapters';
+        this.unitPrefix = root.dataset.unitPrefix ?? 'Ch. ';
         this.filter = 'all';
         this.data = null;       // Promise<chapters[]> once loaded
         this.matches = [];
@@ -144,8 +153,7 @@ class ChapterList {
         this.root.addEventListener('click', (e) => {
             const jump = e.target.closest?.('[data-jump-current]');
             if (!jump) return;
-            const page = parseInt(new URLSearchParams(location.search).get('page') || '1', 10);
-            if (page !== parseInt(jump.dataset.jumpPage, 10)) return;
+            if (this.page !== parseInt(jump.dataset.jumpPage, 10)) return;
             const row = document.getElementById(`ch-${this.continueId}`);
             if (!row) return;
             e.preventDefault();
@@ -187,14 +195,14 @@ class ChapterList {
         }
 
         const seq = ++this.seq;
-        this.setStatus('Loading chapters…');
+        this.setStatus(`Loading ${this.units}…`);
         let chapters;
         try {
             chapters = await this.load();
         } catch (err) {
             if (seq === this.seq) {
                 this.setStatus('');
-                showToast(`Could not load the chapter list: ${err.message}`, 'danger');
+                showToast(`Could not load the ${this.unit} list: ${err.message}`, 'danger');
             }
             return;
         }
@@ -228,7 +236,7 @@ class ChapterList {
         const next = this.matches.slice(this.shown, this.shown + BATCH);
         if (!this.matches.length) {
             const cols = 4 + (this.numCol ? 1 : 0) + (this.bookCol ? 1 : 0);
-            this.filteredBody.innerHTML = `<tr><td colspan="${cols}" class="text-center text-muted py-4">No chapters match.</td></tr>`;
+            this.filteredBody.innerHTML = `<tr><td colspan="${cols}" class="text-center text-muted py-4">No ${esc(this.units)} match.</td></tr>`;
         } else {
             this.filteredBody.insertAdjacentHTML('beforeend', next.map((c) => this.rowHtml(c)).join(''));
         }
@@ -239,8 +247,8 @@ class ChapterList {
         if (this.moreWrap) this.moreWrap.hidden = remaining <= 0;
         if (this.moreBtn) this.moreBtn.textContent = `Show ${Math.min(BATCH, remaining).toLocaleString()} more`;
         this.setStatus(total === 0
-            ? 'No chapters match this filter.'
-            : `Showing ${this.shown.toLocaleString()} of ${total.toLocaleString()} matching ${total === 1 ? 'chapter' : 'chapters'}.`);
+            ? `No ${this.units} match this filter.`
+            : `Showing ${this.shown.toLocaleString()} of ${unitCount(total, `matching ${this.unit}`, `matching ${this.units}`)}.`);
     }
 
     showServer() {
@@ -286,8 +294,8 @@ class ChapterList {
         if (c.read) status += this.readMark();
 
         return `<tr class="${cls}" data-id="${c.id}">`
-            + `<td class="ch-select"><input type="checkbox" class="form-check-input ch-check" value="${c.id}" aria-label="Select ${esc(chapterName(!this.numCol, c.label, c.chapter))}"></td>`
-            + (this.numCol ? `<td class="ch-num"><span class="ch-num-prefix">Ch. </span>${esc(c.chapter)}</td>` : '')
+            + `<td class="ch-select"><input type="checkbox" class="form-check-input ch-check" value="${c.id}" aria-label="Select ${esc(chapterName(!this.numCol, c.label, c.chapter, this.unit))}"></td>`
+            + (this.numCol ? `<td class="ch-num"><span class="ch-num-prefix">${esc(this.unitPrefix)}</span>${esc(c.chapter)}</td>` : '')
             + (this.bookCol ? `<td class="ch-book"><span class="ch-num-prefix">Book </span>${c.book ? esc(c.book) : '—'}</td>` : '')
             + `<td class="ch-title">${title}${pages}${c.note ? this.badges.note || '' : ''}${reason}</td>`
             + `<td class="ch-status">${status}</td>`
@@ -306,13 +314,18 @@ class ChapterList {
      * Continue button, the Reading part of the progress card, "Jump to",
      * the chip counts, the server-rendered rows (read marks and "Up next")
      * and the continue chapter. Everything else (scroll, the chosen chip, a
-     * filter's rows) stays; filtered rows only move their "Up next".
+     * filter's rows) stays; filtered rows only move their "Up next". The
+     * same list page is asked for, so the rows in view stay in view even
+     * when the resume row has moved to the next page ("Jump to" follows it).
      */
     async refresh() {
         const seq = ++this.refreshSeq;
         let doc;
         try {
-            const res = await fetch(location.href, { headers: { Accept: 'text/html' } });
+            const url = new URL(location.href);
+            url.searchParams.set('page', String(this.page));
+            url.hash = '';
+            const res = await fetch(url, { headers: { Accept: 'text/html' } });
             if (!res.ok) return;
             doc = new DOMParser().parseFromString(await res.text(), 'text/html');
         } catch {
@@ -445,7 +458,7 @@ class ChapterList {
         try {
             const data = await this.post({ ids, read });
             if (!data.success) {
-                showToast(data.message || 'Failed to update chapters.', 'danger');
+                showToast(data.message || `Failed to update ${this.units}.`, 'danger');
                 return;
             }
             boxes.forEach((c) => { this.setRowRead(c, read); c.checked = false; });
@@ -453,7 +466,7 @@ class ChapterList {
             showToast(
                 data.queued
                     ? 'Saved offline — will sync when you reconnect.'
-                    : `Marked ${ids.length} chapter(s) as ${read ? 'read' : 'unread'}.`,
+                    : `Marked ${unitCount(ids.length, this.unit, this.units)} as ${read ? 'read' : 'unread'}.`,
                 data.queued ? 'info' : 'success'
             );
             if (!data.queued) this.refresh();
@@ -469,7 +482,7 @@ class ChapterList {
         if (scope === 'up_to' || scope === 'from') {
             const sel = this.selected();
             if (sel.length !== 1) {
-                showToast('Select exactly one chapter as the starting point first.', 'warning');
+                showToast(`Select exactly one ${this.unit} as the starting point first.`, 'warning');
                 return;
             }
             anchorId = parseInt(sel[0].value, 10);
@@ -477,7 +490,7 @@ class ChapterList {
 
         if (scope === 'all') {
             const ok = await confirmDialog(
-                `Mark ALL chapters as ${read ? 'read' : 'unread'}?`,
+                `Mark ALL ${this.units} as ${read ? 'read' : 'unread'}?`,
                 { title: read ? 'Mark all read' : 'Mark all unread', confirmText: 'Continue', danger: !read }
             );
             if (!ok) return;
@@ -489,7 +502,7 @@ class ChapterList {
             if (anchorId !== null) body.anchor_id = anchorId;
             const data = await this.post(body);
             if (!data.success) {
-                showToast(data.message || 'Failed to update chapters.', 'danger');
+                showToast(data.message || `Failed to update ${this.units}.`, 'danger');
                 return;
             }
             const boxes = this.visibleChecks();
@@ -503,7 +516,7 @@ class ChapterList {
             showToast(
                 data.queued
                     ? 'Saved offline — will sync when you reconnect.'
-                    : `Marked ${data.count} chapter(s) as ${read ? 'read' : 'unread'}.`,
+                    : `Marked ${unitCount(data.count, this.unit, this.units)} as ${read ? 'read' : 'unread'}.`,
                 data.queued ? 'info' : 'success'
             );
             if (!data.queued) this.refresh();

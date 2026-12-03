@@ -528,6 +528,8 @@ class EmailSummary extends Command
                 'name' => $novel->name,
                 'url' => $link('novels.show', $novel->id),
                 'medium' => $novel->isManga() ? Novel::MEDIUM_MANGA : Novel::MEDIUM_NOVEL,
+                // Its own medium, for the unit words: a comic's line says "Issues 3 to 5".
+                'series_medium' => $novel->medium,
                 'source' => $source,
                 // "Translated (KO)" / "Original" / null — appended to the subline.
                 // A manga has no origin (its own section says what it is).
@@ -674,6 +676,8 @@ class EmailSummary extends Command
             'chapter_percent' => $item['resume'] ? (int) max(0, min(100, (int) $item['next']->readProgress())) : 0,
             'resume' => (bool) $item['resume'],
             'url' => $link('chapters.show', $chapter->id),
+            // "chapter", or "issue" on a comic (LibraryMedium::unit()).
+            'unit' => \App\Http\Helpers\LibraryMedium::unit($novel->medium),
         ];
     }
 

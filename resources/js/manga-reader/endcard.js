@@ -12,29 +12,34 @@ function el(tag, className, text) {
 }
 
 export function buildEndCard({ chapter, next, novelUrl, novelName }) {
+    // "chapter", or "issue" on a comic: the reader's data-unit (chapters/manga.blade.php).
+    const reader = document.getElementById('manga-reader');
+    const unit = reader?.dataset.unit || 'chapter';
     const card = el('section', 'mr-end');
-    card.setAttribute('aria-label', 'End of chapter');
+    card.setAttribute('aria-label', 'End of ' + unit);
 
-    card.append(el('p', 'mr-end-kicker', 'End of chapter'));
-    card.append(el('h2', 'mr-end-title', chapter.label || 'Chapter'));
+    card.append(el('p', 'mr-end-kicker', 'End of ' + unit));
+    card.append(el('h2', 'mr-end-title', chapter.label || unit[0].toUpperCase() + unit.slice(1)));
 
     const actions = el('div', 'mr-end-actions');
+    // A comic's issues missing before the next one (data-missing-next).
+    if (next && reader?.dataset.missingNext) card.append(el('p', 'mr-end-sub', reader.dataset.missingNext));
     if (next && next.downloaded) {
         const a = el('a', 'btn btn-primary mr-end-next');
         a.href = chapterUrl(next.id);
-        a.textContent = 'Next: ' + (next.label || 'next chapter');
+        a.textContent = 'Next: ' + (next.label || 'next ' + unit);
         a.dataset.endNext = '';
         actions.append(a);
     } else if (next) {
-        card.append(el('p', 'mr-end-note', 'Next chapter not downloaded yet'));
+        card.append(el('p', 'mr-end-note', 'Next ' + unit + ' not downloaded yet'));
         card.append(el('p', 'mr-end-sub', next.label || ''));
     } else {
         card.append(el('p', 'mr-end-note', "You're caught up"));
-        card.append(el('p', 'mr-end-sub', 'No next chapter yet.'));
+        card.append(el('p', 'mr-end-sub', 'No next ' + unit + ' yet.'));
     }
     const back = el('a', 'btn btn-secondary mr-end-back');
     back.href = novelUrl;
-    back.textContent = 'Back to ' + (novelName || 'the novel');
+    back.textContent = 'Back to ' + (novelName || 'the series');
     actions.append(back);
     card.append(actions);
     return card;
