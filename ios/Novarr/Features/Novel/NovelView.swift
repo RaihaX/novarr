@@ -71,6 +71,14 @@ struct NovelView: View {
             .searchable(text: $model.chapterSearch, placement: .navigationBarDrawer(displayMode: .automatic),
                         prompt: "Search \(model.unit.plural)")
             .toolbar { toolbarContent(proxy: proxy) }
+            #if DEBUG
+            // Debug builds only: `-debugScrollToLast YES` scrolls to the end of the list.
+            .task(id: model.visibleChapters.last?.id) {
+                guard UserDefaults.standard.bool(forKey: "debugScrollToLast"), let last = model.visibleChapters.last else { return }
+                try? await Task.sleep(for: .seconds(1))
+                proxy.scrollTo("c\(last.id)", anchor: .bottom)
+            }
+            #endif
         }
         .navigationTitle(model.summary?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
