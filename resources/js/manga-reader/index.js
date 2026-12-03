@@ -14,6 +14,7 @@ import { initToc } from '../reader/toc.js';
 import {
     FIT_LABELS, MODE_LABELS, normaliseMode, nextMode, nextFit, defaultFit,
     resumePage, keyAction, pageToSlider, sliderToPage, pageLabel, percentToPage,
+    nextSide, pageStepState,
 } from './logic.js';
 import { getDevice } from '../device.js';
 import {
@@ -114,6 +115,8 @@ export function mount(root) {
     const modeReset = $('mrModeReset');
     const prevChBtn = $('mrPrevChapter');
     const nextChBtn = $('mrNextChapter');
+    const pagePrevBtn = $('mrPagePrev');
+    const pageNextBtn = $('mrPageNext');
     // The admin saves the series default; anyone else keeps a per-series
     // choice in this browser.
     const modeIsLocal = !ds.modeUrl;
@@ -161,6 +164,18 @@ export function mount(root) {
         root.classList.toggle('is-chrome-hidden', hidden);
     }
     const chromeHidden = () => root.classList.contains('is-chrome-hidden');
+
+    // Fit height fits the page between the bars while they show: their
+    // heights (they wrap on narrow screens) as CSS variables for the stage.
+    let barsObserver = null;
+    if (typeof ResizeObserver !== 'undefined') {
+        barsObserver = new ResizeObserver(() => {
+            root.style.setProperty('--mr-top-h', $('mrTop').offsetHeight + 'px');
+            root.style.setProperty('--mr-bottom-h', $('mrBottom').offsetHeight + 'px');
+        });
+        barsObserver.observe($('mrTop'));
+        barsObserver.observe($('mrBottom'));
+    }
 
     function visit(url) {
         if (!url) return;
@@ -225,8 +240,15 @@ export function mount(root) {
         counter.textContent = `${p} / ${count}`;
     }
 
+    function paintSteps(p, atEnd = false) {
+        const s = pageStepState(p, atEnd);
+        pagePrevBtn.disabled = s.prevDisabled;
+        pageNextBtn.disabled = s.nextDisabled;
+    }
+
     function onPage(p, { user = false } = {}) {
         paintPage(p);
+        paintSteps(p);
         if (mode !== 'vertical') announce.textContent = pageLabel(p, count);
         // Progress: the page on open, then only pages the reader moved to (a
         // layout settling in vertical mode is not a move).
@@ -275,6 +297,11 @@ export function mount(root) {
         counter.textContent = `${p} / ${count}`;
         slider.setAttribute('aria-valuetext', pageLabel(p, count));
     }, { signal });
+    // The page steps beside the slider: pages only, never a chapter (and
+    // they leave the bars up, unlike a tap on the page).
+    pagePrevBtn.addEventListener('click', () => { if (view && (view.atEnd || view.current() > 1)) view.prev(); }, { signal });
+    pageNextBtn.addEventListener('click', () => { if (view && !view.atEnd) view.next(); }, { signal });
+
     slider.addEventListener('change', () => {
         if (!view) return;
         view.show(sliderToPage(slider.value, count, mode), { user: true });
@@ -288,6 +315,8 @@ export function mount(root) {
             b.setAttribute('aria-pressed', on ? 'true' : 'false');
         });
         root.dataset.mode = mode;
+        // Mirrors the slider's row and the chapter buttons (CSS).
+        root.dataset.nextSide = nextSide(mode);
         fitBtn.hidden = mode === 'vertical';
         if (modeReset) modeReset.hidden = !(modeIsLocal && readModeOverride(storage, novelId));
     }
@@ -379,6 +408,7 @@ export function mount(root) {
             stage, pages: data.pages, chapter: data.chapter, next: data.next,
             novelUrl: ds.novelUrl, novelName: ds.novelName, retryIcon, reducedMotion,
             onPage, onAction: run,
+            onEnd: () => paintSteps(count, true),
         };
         if (mode === 'vertical') {
             view = createVerticalView({
@@ -564,6 +594,7 @@ export function mount(root) {
         try { progress?.flush(); } catch (e) { /* best effort */ }
         view?.destroy();
         view = null;
+        barsObserver?.disconnect();
         tocCleanup();
         clearTimeout(idleTimer);
         wake.release();

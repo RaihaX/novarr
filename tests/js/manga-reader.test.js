@@ -8,6 +8,7 @@ import {
     pageToPercent, percentToPage, resumePage, shouldSaveProgress,
     zoneAction, zoneAt, keyAction, swipeAction, pageToSlider, sliderToPage,
     preloadWindow, nextMode, normaliseMode, nextFit, defaultFit, clampPan, zoomAt, pageLabel,
+    nextSide, sideAction, pageStepState,
 } from '../../resources/js/manga-reader/logic.js';
 import { createProgress, readLocalPosition } from '../../resources/js/manga-reader/progress.js';
 
@@ -92,6 +93,42 @@ test('shouldSaveProgress never lowers the stored value unless the reader moved b
 
 // ---- direction ----
 
+const k = (key, extra = {}) => ({ key, shiftKey: false, ...extra });
+
+test('nextSide: next is on the left in rtl only; vertical reads its page row left to right', () => {
+    assert.equal(nextSide('rtl'), 'left');
+    assert.equal(nextSide('ltr'), 'right');
+    assert.equal(nextSide('vertical'), 'right');
+    assert.equal(nextSide(undefined), 'right', 'an unknown mode reads left to right');
+    assert.equal(sideAction('left', 'rtl'), 'next');
+    assert.equal(sideAction('right', 'rtl'), 'prev');
+    assert.equal(sideAction('right', 'ltr'), 'next');
+    assert.equal(sideAction('left', 'vertical'), 'prev');
+});
+
+test('taps, arrow keys, swipes and the slider all put next on nextSide()', () => {
+    for (const mode of ['rtl', 'ltr']) {
+        const side = nextSide(mode);
+        const other = side === 'left' ? 'right' : 'left';
+        assert.equal(zoneAction(side, mode), 'next', mode);
+        assert.equal(zoneAction(other, mode), 'prev', mode);
+        assert.equal(keyAction(k(side === 'left' ? 'ArrowLeft' : 'ArrowRight'), mode), 'next', mode);
+        // A finger moving away from the next side (dragging the page in).
+        assert.equal(swipeAction(side === 'left' ? 120 : -120, 0, 200, mode), 'next', mode);
+        // The slider's next-side end is the last page.
+        const nextEnd = side === 'left' ? 1 : 30;
+        assert.equal(sliderToPage(nextEnd, 30, mode), 30, mode);
+    }
+});
+
+test('page steps: Previous page is off on page 1 and Next page once the end card shows', () => {
+    assert.deepEqual(pageStepState(1, false), { prevDisabled: true, nextDisabled: false });
+    assert.deepEqual(pageStepState(2, false), { prevDisabled: false, nextDisabled: false });
+    assert.deepEqual(pageStepState(30, false), { prevDisabled: false, nextDisabled: false }, 'the last page leads to the end card');
+    assert.deepEqual(pageStepState(30, true), { prevDisabled: false, nextDisabled: true });
+    assert.deepEqual(pageStepState(1, true), { prevDisabled: false, nextDisabled: true }, 'a one-page chapter at its end card goes back to the page');
+});
+
 test('tap zones: rtl LEFT is next, ltr RIGHT is next; centre (and any tap in vertical) is the chrome', () => {
     assert.equal(zoneAction('left', 'rtl'), 'next');
     assert.equal(zoneAction('right', 'rtl'), 'prev');
@@ -104,8 +141,6 @@ test('tap zones: rtl LEFT is next, ltr RIGHT is next; centre (and any tap in ver
     assert.equal(zoneAt(890, 900), 'right');
     assert.equal(zoneAt(5, 0), 'center');
 });
-
-const k = (key, extra = {}) => ({ key, shiftKey: false, ...extra });
 
 test('keys: arrows follow the reading direction', () => {
     assert.equal(keyAction(k('ArrowLeft'), 'rtl'), 'next');

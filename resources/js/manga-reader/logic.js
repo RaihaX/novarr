@@ -80,14 +80,28 @@ export function shouldSaveProgress(pct, stored, movedBack = false) {
 }
 
 /**
- * A tap zone → an action. Paged modes: in rtl the LEFT third turns to the
- * next page, in ltr the right third does; the centre toggles the chrome.
+ * Which side of the screen "next" is on: 'left' in right-to-left reading,
+ * 'right' otherwise (left to right, and vertical, whose page row reads left
+ * to right). The one place that decides it: tap zones, arrow keys, swipes,
+ * the page slider and the bar's page / chapter buttons all follow it.
+ */
+export function nextSide(mode) {
+    return mode === 'rtl' ? 'left' : 'right';
+}
+
+/** A side of the screen → 'next' or 'prev' in this mode. */
+export function sideAction(side, mode) {
+    return side === nextSide(mode) ? 'next' : 'prev';
+}
+
+/**
+ * A tap zone → an action. Paged modes: the third on the next side turns to
+ * the next page (the LEFT one in rtl); the centre toggles the chrome.
  * Vertical (scrolled) mode: every tap toggles the chrome.
  */
 export function zoneAction(zone, mode) {
     if (zone === 'center' || mode === 'vertical') return 'chrome';
-    if (zone === 'left') return mode === 'rtl' ? 'next' : 'prev';
-    if (zone === 'right') return mode === 'rtl' ? 'prev' : 'next';
+    if (zone === 'left' || zone === 'right') return sideAction(zone, mode);
     return null;
 }
 
@@ -107,8 +121,8 @@ export function keyAction(e, mode) {
     const k = e.key;
     const paged = mode !== 'vertical';
     switch (k) {
-        case 'ArrowLeft': return mode === 'rtl' ? 'next' : 'prev';
-        case 'ArrowRight': return mode === 'rtl' ? 'prev' : 'next';
+        case 'ArrowLeft': return sideAction('left', mode);
+        case 'ArrowRight': return sideAction('right', mode);
         case 'ArrowDown': return paged ? 'next' : null;   // vertical: native scroll
         case 'ArrowUp': return paged ? 'prev' : null;
         case ' ': case 'Spacebar': return e.shiftKey ? (paged ? 'prev' : 'screenUp') : (paged ? 'next' : 'screenDown');
@@ -133,7 +147,8 @@ export function keyAction(e, mode) {
 export function swipeAction(dx, dy, dt, mode) {
     if (mode === 'vertical') return null;
     if (dt > 700 || Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return null;
-    const forward = mode === 'rtl' ? dx > 0 : dx < 0;
+    // The finger moves away from the next side: leftwards when next is on the right.
+    const forward = nextSide(mode) === 'right' ? dx < 0 : dx > 0;
     return forward ? 'next' : 'prev';
 }
 
@@ -143,12 +158,21 @@ export function swipeAction(dx, dy, dt, mode) {
  */
 export function pageToSlider(page, count, mode) {
     const p = clampInt(page, 1, Math.max(1, count));
-    return mode === 'rtl' ? Math.max(1, count) + 1 - p : p;
+    return nextSide(mode) === 'left' ? Math.max(1, count) + 1 - p : p;
 }
 
 export function sliderToPage(value, count, mode) {
     const v = clampInt(Number(value), 1, Math.max(1, count));
-    return mode === 'rtl' ? Math.max(1, count) + 1 - v : v;
+    return nextSide(mode) === 'left' ? Math.max(1, count) + 1 - v : v;
+}
+
+/**
+ * The page-step buttons beside the slider: "Previous page" is off on the
+ * first page (it never leaves the chapter), "Next page" once the end card
+ * shows (paged modes; the last page's "Next page" opens the end card).
+ */
+export function pageStepState(page, atEnd = false) {
+    return { prevDisabled: !atEnd && !(page > 1), nextDisabled: !!atEnd };
 }
 
 /** Pages to keep decoded around `page`: the next three, then the previous one. */
