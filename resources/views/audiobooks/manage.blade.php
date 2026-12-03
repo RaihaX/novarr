@@ -12,7 +12,7 @@
        requests, "mark ready" for one the library has: $inLibrary) and, with
        downloads on, Find a download (?request= for one request). --}}
 
-@section('title', 'Manage audiobooks')
+@section('title', 'Audiobook inbox')
 @section('content')
 @php
     $h = fn ($bytes) => \App\Support\Bytes::human($bytes);
@@ -29,7 +29,7 @@
 <div class="ab-page ab-manage">
 <div class="page-head">
     <div class="page-head-titles">
-        <h1 class="page-title mb-0">Manage audiobooks</h1>
+        <h1 class="page-title mb-0">Audiobook inbox</h1>
         <p class="page-head-sub mb-0">
             Drop an audiobook (an <code>.m4b</code>, <code>.mp3</code>… file, or a folder of them) into
             <code>{{ $status['inbox'] }}</code>. Every ten minutes the ones whose copy has finished
@@ -163,7 +163,7 @@
 @endphp
 {{-- The bar scrolls sideways on a narrow screen (the tablist never wraps). --}}
 <div class="req-tabs-bar ab-manage-tabs-bar">
-    <div class="btn-group segmented req-tabs" role="tablist" aria-label="Manage audiobooks" id="abManageTabs" data-page-tabs data-page-tab-keys="{{ implode(',', array_keys($abTabs)) }}">
+    <div class="btn-group segmented req-tabs" role="tablist" aria-label="Audiobook inbox" id="abManageTabs" data-page-tabs data-page-tab-keys="{{ implode(',', array_keys($abTabs)) }}">
         @foreach($abTabs as $key => $t)
             <button type="button" role="tab" class="btn btn-secondary{{ $tab === $key ? ' active' : '' }}" id="abTab-{{ $key }}" data-page-tab="{{ $key }}"
                     aria-controls="abPanel-{{ $key }}" aria-selected="{{ $tab === $key ? 'true' : 'false' }}" tabindex="{{ $tab === $key ? '0' : '-1' }}"@if($t['count'] > 0) aria-label="{{ $t['label'] }}, {{ $t['words'] }}"@endif>{{ $t['label'] }}@if($t['count'] > 0) <span class="req-tab-badge" data-tab-count="{{ $key }}" aria-hidden="true">{{ $t['count'] }}</span>@endif</button>

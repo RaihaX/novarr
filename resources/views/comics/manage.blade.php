@@ -4,7 +4,7 @@
      comic requests waiting to arrive, the recent series and a Usenet &
      torrents search (App\Http\Controllers\ComicController::manage()). --}}
 
-@section('title', 'Manage comics')
+@section('title', 'Comics inbox')
 @section('content')
 @php
     $h = fn ($bytes) => \App\Support\Bytes::human($bytes);
@@ -20,7 +20,7 @@
 <div class="ab-page ab-manage">
 <div class="page-head">
     <div class="page-head-titles">
-        <h1 class="page-title mb-0">Manage comics</h1>
+        <h1 class="page-title mb-0">Comics inbox</h1>
         <p class="page-head-sub mb-0">
             Drop a comic (a <code>.cbz</code>, <code>.cbr</code>, <code>.cb7</code>, <code>.cbt</code> or <code>.pdf</code> file,
             a folder of them, or a folder of page images) into <code>{{ $status['inbox'] }}</code>; downloads finish there too.

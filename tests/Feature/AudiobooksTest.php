@@ -595,7 +595,7 @@ class AudiobooksTest extends TestCase
         $this->drop('Arriving.m4b', FakeAudioProbe::audioFile(1000, [], [], false, 'z'));
 
         $this->get(route('audiobooks.manage'))->assertOk()
-            ->assertSee('Manage audiobooks')
+            ->assertSee('Audiobook inbox')
             ->assertSee('Arriving.m4b')
             ->assertSee('Settling')
             ->assertSee('It has no audio in it.')

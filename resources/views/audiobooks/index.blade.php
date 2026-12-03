@@ -43,7 +43,7 @@
             <a href="{{ route('audiobooks.upload') }}" class="btn btn-secondary" id="uploadAudiobookLink">Upload an audiobook</a>
         @endif
         @can('admin')
-            <a href="{{ route('audiobooks.manage') }}" class="btn btn-secondary" id="manageAudiobooksLink">Manage audiobooks</a>
+            <a href="{{ route('audiobooks.manage') }}" class="btn btn-secondary" id="manageAudiobooksLink">Audiobook inbox</a>
         @endcan
     </div>
 </div>

@@ -87,7 +87,7 @@ class AudiobookManagePageTest extends TestCase
     {
         $html = $this->get(route('audiobooks.manage'))->assertOk()->getContent();
 
-        $this->assertStringContainsString('role="tablist" aria-label="Manage audiobooks" id="abManageTabs" data-page-tabs data-page-tab-keys="inbox,asked,find"', $html);
+        $this->assertStringContainsString('role="tablist" aria-label="Audiobook inbox" id="abManageTabs" data-page-tabs data-page-tab-keys="inbox,asked,find"', $html);
         $this->assertSame(3, substr_count($html, 'role="tab"'));
         $this->assertSame(3, substr_count($html, 'role="tabpanel"'));
         // The header and Scan now sit above the tabs.

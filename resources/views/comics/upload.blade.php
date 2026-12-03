@@ -20,7 +20,7 @@
             </p>
         </div>
         <div class="page-head-actions">
-            <a href="{{ route('comics.manage') }}" class="btn btn-secondary">Manage comics</a>
+            <a href="{{ route('comics.manage') }}" class="btn btn-secondary">Comics inbox</a>
         </div>
     </div>
     @include('comics._upload', ['novel' => null, 'config' => $config, 'uploads' => $recent])

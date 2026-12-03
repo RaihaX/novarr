@@ -659,7 +659,7 @@ class AudiobookRequestsTest extends TestCase
 
             return $m->hasTo('owner@example.test')
                 && !$m->wantedBook
-                && $m->buttonText === 'Open Manage comics'
+                && $m->buttonText === 'Open the Comics inbox'
                 // Manage comics with its search pointed at this request.
                 && str_ends_with($m->buttonUrl, "/comics/manage?request={$id}#comicSearch")
                 && $m->subjectLine() === 'Sam requested Saga'

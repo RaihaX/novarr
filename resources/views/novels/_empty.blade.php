@@ -69,7 +69,7 @@
                 <a href="{{ route('requests.index', ['medium' => 'comic']) }}" class="btn btn-primary">Request a comic</a>
             @endif
             @can('admin')
-                <a href="{{ route('comics.manage') }}" class="btn btn-secondary">Manage comics</a>
+                <a href="{{ route('comics.manage') }}" class="btn btn-secondary">Comics inbox</a>
             @endcan
         </div>
     @elsecannot('admin')

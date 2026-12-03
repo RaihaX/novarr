@@ -331,7 +331,7 @@ class ComicInbox
         @file_put_contents(
             $target . self::REASON_SUFFIX,
             'Not imported on ' . now()->toDayDateTimeString() . ":\n" . $reason . "\n\n"
-            . "Fix it and move it back into the inbox (or use Retry on the Manage comics page).\n"
+            . "Fix it and move it back into the inbox (or use Retry on the Comics inbox page).\n"
         );
         Log::info("Comics inbox: {$path} moved to _failed: {$reason}");
 
