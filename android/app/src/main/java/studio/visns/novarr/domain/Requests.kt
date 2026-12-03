@@ -250,6 +250,24 @@ object Requests {
         return if (distinct.isEmpty()) null else "Couldn't reach: ${distinct.joinToString(", ")}."
     }
 
+    /** A search's empty state: what it says, and whether "Try again" is its main action. */
+    data class EmptySearch(val title: String, val body: String, val retry: Boolean)
+
+    /**
+     * No results. When a source could not be reached ([skipped] names), the
+     * search can't say the title doesn't exist: it says which sources it
+     * missed and offers to try again. Only when every source answered is it
+     * "Nothing found".
+     */
+    fun emptySearch(query: String, skipped: List<String>): EmptySearch {
+        val names = skipped.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (names.isEmpty()) {
+            return EmptySearch("Nothing found for “$query”", "No source has it under that title. You can still ask the owner to find it.", retry = false)
+        }
+        val list = if (names.size == 1) names[0] else names.dropLast(1).joinToString(", ") + " and " + names.last()
+        return EmptySearch("Couldn't reach $list.", "It may be there: try again in a moment, or request it anyway.", retry = true)
+    }
+
     /**
      * Marks [key] as requested by this account after a successful request
      * (or "Me too"), so its card updates at once; a joined request keeps its
@@ -379,10 +397,61 @@ object Requests {
      * downloaded or dropped into the audiobooks inbox (approving it without
      * an audiobook is refused, 422 `audiobook_inbox`). Decline still works.
      */
-    fun approvableInApp(request: ReaderRequest): Boolean = !request.isAudiobook
+    fun approvableInApp(request: ReaderRequest): Boolean = reviewWay(request) == ReviewWay.IN_APP
 
     /** The review card's line for a request the app can't approve ([approvableInApp]). */
     const val AUDIOBOOK_REVIEW_NOTE = "Added when its audiobook arrives: find it from Manage audiobooks on the web."
+    const val UPLOAD_REVIEW_NOTE = "Uploaded files are checked on the website."
+    const val WANTED_BOOK_REVIEW_NOTE = "Requested books are added from an ePub on the website."
+    const val OPEN_ON_WEBSITE = "Open on the website"
+
+    /** How the owner settles a pending request: here, or on a website page. */
+    enum class ReviewWay { IN_APP, UPLOAD_ON_WEBSITE, WANTED_BOOK_ON_WEBSITE, AUDIOBOOK }
+
+    /**
+     * A book request can't be approved through the API either: an uploaded
+     * ePub is matched and added on its review page, and a book asked for by
+     * title is added by uploading its ePub there (approve without a novel_id
+     * is refused, 422 `review_upload`). An audiobook see [approvableInApp].
+     */
+    fun reviewWay(request: ReaderRequest): ReviewWay = when {
+        request.isAudiobook -> ReviewWay.AUDIOBOOK
+        request.isBook && request.wanted -> ReviewWay.WANTED_BOOK_ON_WEBSITE
+        request.isBook -> ReviewWay.UPLOAD_ON_WEBSITE
+        else -> ReviewWay.IN_APP
+    }
+
+    /** The line that replaces Approve on a card [reviewWay] sends elsewhere; null for [ReviewWay.IN_APP]. */
+    fun reviewNote(request: ReaderRequest): String? = when (reviewWay(request)) {
+        ReviewWay.IN_APP -> null
+        ReviewWay.UPLOAD_ON_WEBSITE -> UPLOAD_REVIEW_NOTE
+        ReviewWay.WANTED_BOOK_ON_WEBSITE -> WANTED_BOOK_REVIEW_NOTE
+        ReviewWay.AUDIOBOOK -> AUDIOBOOK_REVIEW_NOTE
+    }
+
+    /** The website page for "Open on the website": only for a card settled there, and only an http(s) address. */
+    fun websiteReviewUrl(request: ReaderRequest): String? {
+        if (approvableInApp(request)) return null
+        val url = request.reviewUrl?.trim().orEmpty()
+        return url.takeIf { it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true) }
+    }
+
+    const val APPROVE_OFFLINE = "You're offline."
+    const val APPROVE_NEEDS_URL = "Paste the series page to approve."
+    const val APPROVE_NEEDS_CHOICE = "Choose one of the results to approve."
+
+    /**
+     * The one line under a card's buttons that says why Approve is disabled;
+     * null while it can be pressed, or while the card is busy (its spinner
+     * says enough). Mirrors the button's `enabled` rule.
+     */
+    fun approveBlockedReason(online: Boolean, busy: Boolean, needsUrl: Boolean, url: String, selected: Int?): String? = when {
+        busy -> null
+        !online -> APPROVE_OFFLINE
+        needsUrl && url.isBlank() -> APPROVE_NEEDS_URL
+        !needsUrl && selected == null -> APPROVE_NEEDS_CHOICE
+        else -> null
+    }
 
     /** No candidate to choose (a free-text request, or every source failed): approve takes a series page URL instead. */
     fun needsUrl(request: ReaderRequest): Boolean = shortlist(request.candidates).none(::selectable)
