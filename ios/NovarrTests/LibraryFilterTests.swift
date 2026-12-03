@@ -25,6 +25,17 @@ struct LibraryFilterTests {
         LibraryFilter.apply(library, filter: filter, sort: sort, search: search).map(\.id)
     }
 
+    @Test func activeChoicesCountStatusAndOrigin() {
+        #expect(LibraryFilter.activeCount(filter: .all, origin: .all) == 0)
+        #expect(LibraryFilter.activeCount(filter: .reading, origin: .all) == 1)
+        #expect(LibraryFilter.activeCount(filter: .all, origin: .korean) == 1)
+        #expect(LibraryFilter.activeCount(filter: .finished, origin: .unknown) == 2)
+        #expect(LibraryFilter.activeChoices(filter: .newChapters, origin: .unknown).map(\.title)
+                == ["New chapters", "Unknown origin"])
+        #expect(LibraryFilter.filtersLabel(activeCount: 0) == "Filters")
+        #expect(LibraryFilter.filtersLabel(activeCount: 2) == "Filters · 2")
+    }
+
     @Test func filters() {
         #expect(ids(.all) == [4, 2, 5, 1, 3])
         #expect(ids(.reading) == [1, 3])
