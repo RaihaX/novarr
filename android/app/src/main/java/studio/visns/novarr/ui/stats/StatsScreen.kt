@@ -71,6 +71,7 @@ import studio.visns.novarr.api.StatsListeningNow
 import studio.visns.novarr.api.StatsMilestone
 import studio.visns.novarr.api.StatsYear
 import studio.visns.novarr.domain.StatsFormat
+import studio.visns.novarr.domain.StatsTiles
 import studio.visns.novarr.ui.NovelRoute
 import studio.visns.novarr.ui.PlayerRoute
 import studio.visns.novarr.ui.components.CenteredProgress
@@ -199,7 +200,7 @@ private fun Tile(label: String, value: String, modifier: Modifier = Modifier, se
         Column(
             Modifier.padding(horizontal = 14.dp, vertical = 12.dp).semantics(mergeDescendants = true) {},
         ) {
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
             Text(
                 value,
                 style = MaterialTheme.typography.headlineSmall.copy(fontFamily = BrandFonts.GeistMono),
@@ -207,7 +208,8 @@ private fun Tile(label: String, value: String, modifier: Modifier = Modifier, se
                 maxLines = 1,
             )
             secondary?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                // Up to a breakdown and the all-time line, each of which may wrap at a large font.
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -238,37 +240,29 @@ private fun dateLabels(dates: List<String>): Map<Int, String> {
 @Composable
 private fun HeadlineTiles(stats: ReadingStats, modifier: Modifier) {
     val h = stats.headline
-    val t = stats.rangeTotals
-    val days = if (t.days > 0) t.days else stats.range
-    val range = if (stats.range >= 365) "the last year" else StatsFormat.rangeLabel(stats.range)
-    val chaptersPerDay = if (t.days > 0) StatsFormat.perDay(t.chapters.toDouble(), days) else h.chaptersPerDay
-    val minutesPerDay = if (t.days > 0) StatsFormat.perDay(t.listeningSeconds / 60.0, days) else h.listeningMinutesPerDay
     val streakAccent = if (h.activeToday) MaterialTheme.colorScheme.brandAmber else null
-    TwoColumns(
-        listOf(
-            { m -> Tile("Chapters read", StatsFormat.compact(h.chaptersRead), m, "${StatsFormat.grouped(t.chapters.toLong())} in $range") },
-            { m -> Tile("Words read", StatsFormat.compact(h.wordsRead), m, "${StatsFormat.compact(t.words)} in $range") },
-            { m ->
-                val extra = listOfNotNull(
-                    h.booksFinished.takeIf { it > 0 }?.let { "$it books" },
-                    h.audiobooksFinished.takeIf { it > 0 }?.let { "$it audiobooks" },
-                ).joinToString(" · ").ifEmpty { "All time" }
-                Tile("Series finished", StatsFormat.grouped(h.seriesFinished.toLong()), m, extra)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // The tiles follow the range; the all-time figure is the small line under each.
+        Text(StatsTiles.heading(stats.range), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TwoColumns(
+            StatsTiles.tiles(stats).map { tile ->
+                { m: Modifier -> Tile(tile.label, tile.value, m, tile.lines.joinToString("\n").ifEmpty { null }) }
             },
-            { m -> Tile("Hours listened", StatsFormat.hours(h.listeningSeconds), m, "${StatsFormat.duration(t.listeningSeconds)} in $range") },
-            { m ->
-                Tile(
-                    "Current streak",
-                    StatsFormat.days(h.currentStreak),
-                    m,
-                    "Best ${StatsFormat.days(h.bestStreak)}" + if (h.activeToday) " · read today" else "",
-                    accent = streakAccent,
-                )
-            },
-            { m -> Tile("Average per day", "${StatsFormat.decimal(chaptersPerDay)} ch", m, "${StatsFormat.decimal(minutesPerDay)} min listening") },
-        ),
-        modifier,
-    )
+        )
+        // Streaks are not about the range: a group of their own.
+        Text(
+            "Streaks · every day counts, whatever the range",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp).semantics { heading() },
+        )
+        TwoColumns(
+            listOf(
+                { m -> Tile("Current streak", StatsFormat.days(h.currentStreak), m, if (h.activeToday) "Read today" else "Not yet today", accent = streakAccent) },
+                { m -> Tile("Best streak", StatsFormat.days(h.bestStreak), m, "Your longest run") },
+            ),
+        )
+    }
 }
 
 @Composable
@@ -317,8 +311,8 @@ private fun ListeningCard(stats: ReadingStats, modifier: Modifier) {
         if (most != null && most.listeningSeconds >= 60) append(", most ${StatsFormat.duration(most.listeningSeconds)} ${if (series.weekly) "in the week of" else "on"} ${StatsFormat.shortDate(most.date)}")
         append(".")
     }
-    StatCard("Listening minutes per $unit", modifier, subtitle = "${StatsFormat.duration(total)} · ${StatsFormat.rangeLabel(stats.range)}") {
-        LineChart(values, description, xLabels = dateLabels(series.points.map { it.date }))
+    StatCard("Listening per $unit", modifier, subtitle = "${StatsFormat.duration(total)} · ${StatsFormat.rangeLabel(stats.range)}") {
+        BarChart(values, description, xLabels = dateLabels(series.points.map { it.date }), color = MaterialTheme.colorScheme.tertiary)
     }
 }
 
@@ -333,7 +327,7 @@ private fun MediumCard(stats: ReadingStats, modifier: Modifier) {
     val totalMinutes = mediums.sumOf { it.minutes }
     StatCard("By medium", modifier, subtitle = StatsFormat.rangeLabel(stats.range)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            Donut(shares, colors, description, center = StatsFormat.duration(totalMinutes * 60L), centerCaption = "in total")
+            Donut(shares, colors, description, center = StatsFormat.durationLines(totalMinutes * 60L), centerCaption = "in total")
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 mediums.forEachIndexed { i, medium ->
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics(mergeDescendants = true) {}) {
@@ -496,7 +490,7 @@ private fun TopAudiobooksCard(stats: ReadingStats, nav: NavController, modifier:
                 i + 1,
                 book.title.ifBlank { "Audiobook ${book.id}" },
                 book.author?.takeIf { it.isNotBlank() },
-                "${StatsFormat.hours(book.listeningSeconds)} h",
+                StatsFormat.duration(book.listeningSeconds),
                 onClick = if (book.id > 0) ({ nav.navigate(PlayerRoute(book.id)) }) else null,
             )
         }
@@ -573,7 +567,7 @@ private fun YearCard(year: StatsYear, nav: NavController, modifier: Modifier) {
             val figures = listOf(
                 "Chapters" to StatsFormat.grouped(year.chapters.toLong()),
                 "Words" to StatsFormat.compact(year.words),
-                "Hours listened" to StatsFormat.hours(year.listeningSeconds),
+                "Time listened" to StatsFormat.duration(year.listeningSeconds),
                 "Active days" to StatsFormat.grouped(year.activeDays.toLong()),
                 "Series finished" to StatsFormat.grouped(year.seriesFinished.toLong()),
                 "Books · audiobooks" to "${year.booksFinished} · ${year.audiobooksFinished}",
@@ -707,7 +701,7 @@ fun HomeStatsCard(stats: ReadingStats, modifier: Modifier = Modifier, onOpen: ()
             }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                 CardFigure(StatsFormat.grouped(h.chaptersToday.toLong()), if (h.chaptersToday == 1) "chapter" else "chapters", Modifier.weight(1f))
-                CardFigure(StatsFormat.minutes(h.listeningSecondsToday).toString(), "min listened", Modifier.weight(1f))
+                CardFigure(listening, "listened", Modifier.weight(1f))
                 CardFigure(
                     h.currentStreak.toString(),
                     if (h.currentStreak == 1) "day streak" else "days streak",

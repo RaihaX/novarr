@@ -87,6 +87,13 @@ object StatsFormat {
         }
     }
 
+    /** [duration] in lines for a small space (the donut's centre): "11 h 5 min" → "11 h", "5 min". */
+    fun durationLines(seconds: Long): List<String> {
+        val text = duration(seconds)
+        val split = text.indexOf(" h ")
+        return if (split < 0) listOf(text) else listOf(text.substring(0, split + 2), text.substring(split + 3))
+    }
+
     /** Hours with one decimal: 36000 s → "10.0", 5400 s → "1.5". */
     fun hours(seconds: Long): String = String.format(Locale.ROOT, "%.1f", seconds.coerceAtLeast(0) / 3600.0)
 
