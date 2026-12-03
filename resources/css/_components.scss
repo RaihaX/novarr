@@ -256,6 +256,16 @@ hr { border-top-color: $border; }
     &:focus { color: $text; }
 }
 
+// The mark and the home link side by side; the menu half only shows on the
+// tab-bar layout (below).
+.navbar-brand-group {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+}
+
+.navbar-brand-menu { display: none; }
+
 .brand-mark {
     display: block;
     width: 28px;
@@ -2007,6 +2017,31 @@ $tabbar-height: 56px;
     body.has-tabbar .navbar .navbar-toggler,
     body.has-tabbar .navbar .navbar-collapse { display: none !important; }
     body.has-tabbar .navbar > .container { justify-content: space-between; }
+
+    // The brand splits: the mark opens the More sheet (a 44px target, its
+    // padding pulled back so the bars stay on the container edge), the
+    // wordmark goes home.
+    body.has-tabbar .navbar-brand-menu {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: none;
+        width: 44px;
+        height: 44px;
+        margin: 0 #{$s-1} 0 -#{$s-2};
+        padding: 0;
+        background: transparent;
+        border: 0;
+        border-radius: $radius;
+        -webkit-tap-highlight-color: transparent;
+
+        &:hover { background: $surface-alt; }
+    }
+    body.has-tabbar .navbar-brand {
+        min-height: 44px;
+
+        .brand-mark { display: none; }
+    }
 }
 
 // ===========================================================================

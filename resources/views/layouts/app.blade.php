@@ -99,12 +99,21 @@
     @php $navMenuCount = (int) ($requestsPending ?? 0) + (int) ($downloadsAttention ?? 0); @endphp
     <nav class="navbar navbar-expand-xl">
         <div class="container d-flex align-items-center">
-            {{-- Brand lockup: 28px mark + 15px wordmark (handoff §4) --}}
-            <a class="navbar-brand" href="{{ url('/') }}">
-                <x-brand-mark :size="28" />
-                <span class="brand-wordmark">NOVARR<span class="brand-dot">.</span></span>
-                <span class="visually-hidden">Novarr home</span>
-            </a>
+            {{-- Brand lockup: 28px mark + 15px wordmark (handoff §4). On the
+                 tab-bar layout the four bars read as a menu icon, so there the
+                 mark is its own button opening the tab bar's More sheet and only
+                 the wordmark links home; from md up the menu button is hidden
+                 and the link carries the mark again. --}}
+            <div class="navbar-brand-group">
+                <button type="button" class="navbar-brand-menu" data-sheet-open="#moreSheet" aria-haspopup="dialog" aria-controls="moreSheet" aria-expanded="false" aria-label="Menu">
+                    <x-brand-mark :size="28" />
+                </button>
+                <a class="navbar-brand" href="{{ url('/') }}">
+                    <x-brand-mark :size="28" />
+                    <span class="brand-wordmark">NOVARR<span class="brand-dot">.</span></span>
+                    <span class="visually-hidden">Novarr home</span>
+                </a>
+            </div>
             {{-- Phones only (the tab-bar layout): a page may put one short
                  status line at the right of the bar (Home: today · queued). --}}
             @hasSection('nav-status')

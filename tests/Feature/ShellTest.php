@@ -170,6 +170,19 @@ class ShellTest extends TestCase
         $this->assertSame(2, substr_count($html, 'data-theme-toggle'));
     }
 
+    public function test_the_brand_mark_opens_the_more_sheet_and_the_wordmark_goes_home(): void
+    {
+        $html = $this->get('/')->assertOk()->getContent();
+
+        // The mark: a "Menu" button on the same sheet as More (CSS shows it on the tab-bar layout only).
+        $this->assertMatchesRegularExpression('#<button type="button" class="navbar-brand-menu" data-sheet-open="\#moreSheet" aria-haspopup="dialog" aria-controls="moreSheet" aria-expanded="false" aria-label="Menu">\s*<svg[^>]*class="brand-mark"#', $html);
+        // The wordmark (and, from md up, the mark again) still links home.
+        $this->assertMatchesRegularExpression('#<a class="navbar-brand" href="' . preg_quote(url('/'), '#') . '">\s*<svg[^>]*class="brand-mark".*?NOVARR.*?Novarr home</span>\s*</a>#s', $html);
+        // One sheet, opened from two places.
+        $this->assertSame(1, substr_count($html, 'id="moreSheet"'));
+        $this->assertSame(2, substr_count($html, 'data-sheet-open="#moreSheet"'));
+    }
+
     public function test_the_chromeless_reader_has_no_tab_bar_and_yields_the_theme(): void
     {
         $novel = $this->novel('Reader Novel');
