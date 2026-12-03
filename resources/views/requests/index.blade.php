@@ -53,14 +53,13 @@
         'review' => ['label' => 'To review', 'shown' => $ownerAway],
     ];
 @endphp
-{{-- The bar scrolls sideways on a narrow screen (the tablist never wraps). --}}
-<div class="req-tabs-bar">
-    <div class="btn-group segmented req-tabs" role="tablist" aria-label="Requests" id="reqTabs">
+{{-- The site's one tabs look (.nv-tabs, the Downloads tabs'), as an ARIA tablist;
+     one row that scrolls sideways on a narrow screen (scroll-strip.js). --}}
+<div class="nv-tabs" role="tablist" aria-label="Requests" id="reqTabs" data-scroll-strip>
         @foreach($reqTabs as $key => $t)
-            <button type="button" role="tab" class="btn btn-secondary{{ $initialTab === $key ? ' active' : '' }}" id="reqTab-{{ $key }}" data-req-tab="{{ $key }}"
-                    aria-controls="reqPanel-{{ $key }}" aria-selected="{{ $initialTab === $key ? 'true' : 'false' }}" tabindex="{{ $initialTab === $key ? '0' : '-1' }}"@unless($t['shown']) hidden @endunless>{{ $t['label'] }}@if($key !== 'find') <span class="req-tab-badge" data-req-tab-badge="{{ $key }}" aria-hidden="true" hidden></span>@endif</button>
+            <button type="button" role="tab" class="nv-tab{{ $initialTab === $key ? ' active' : '' }}" id="reqTab-{{ $key }}" data-req-tab="{{ $key }}"
+                    aria-controls="reqPanel-{{ $key }}" aria-selected="{{ $initialTab === $key ? 'true' : 'false' }}" tabindex="{{ $initialTab === $key ? '0' : '-1' }}"@unless($t['shown']) hidden @endunless>{{ $t['label'] }}@if($key !== 'find') <span class="count-chip" data-req-tab-badge="{{ $key }}" aria-hidden="true" hidden></span>@endif</button>
         @endforeach
-    </div>
 </div>
 
 {{-- Find: A and A2. --}}

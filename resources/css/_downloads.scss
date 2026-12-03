@@ -133,58 +133,6 @@
 .dl-status-failed { color: $danger; }
 .dl-status-done { color: $success; }
 
-.dl-tabs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: $s-1;
-    margin: 0 0 $s-5;
-    border-bottom: 1px solid $border;
-
-    .dl-tab {
-        padding: $s-2 $s-3;
-        color: $text-muted;
-        text-decoration: none;
-        border-bottom: 2px solid transparent;
-        margin-bottom: -1px;
-
-        &:hover { color: $text; }
-        &.is-active { color: $text; border-bottom-color: $accent; font-weight: 600; }
-    }
-}
-
-// Phone and tablet: one row that scrolls sideways (./scroll-strip.js scrolls
-// the current tab into view and sets .has-more-*; the edge with more fades)
-// instead of wrapping "Settings" onto a line of its own. The rule line is an
-// inset shadow, as a scroller clips the tabs' -1px overlap of a border.
-@media (max-width: 991.98px) {
-    .dl-tabs {
-        position: relative;
-        flex-wrap: nowrap;
-        overflow-x: auto;
-        overscroll-behavior-x: contain;
-        -webkit-overflow-scrolling: touch;
-        scrollbar-width: none;
-        border-bottom: 0;
-        box-shadow: inset 0 -1px 0 $border;
-
-        &::-webkit-scrollbar { display: none; }
-
-        &.has-more-end { mask-image: linear-gradient(to right, #000 calc(100% - #{$s-7}), transparent); }
-        &.has-more-start { mask-image: linear-gradient(to left, #000 calc(100% - #{$s-7}), transparent); }
-        &.has-more-start.has-more-end { mask-image: linear-gradient(to right, transparent, #000 #{$s-7}, #000 calc(100% - #{$s-7}), transparent); }
-
-        .dl-tab {
-            flex: 0 0 auto;
-            display: inline-flex;
-            align-items: center;
-            gap: $s-1;
-            min-height: 44px;
-            white-space: nowrap;
-            margin-bottom: 0;
-        }
-    }
-}
-
 // A phone shows the page's place once: the breadcrumb, not the eyebrow too.
 @media (max-width: 575.98px) {
     .dl-page .page-head-kicker { display: none; }

@@ -56,9 +56,9 @@
     <div class="alert alert-warning" role="status">No download client is set up: results can be searched but not grabbed.</div>
 @endif
 
-<nav class="dl-tabs" aria-label="Downloads" data-scroll-strip>
+<nav class="nv-tabs" aria-label="Downloads" data-scroll-strip>
     @foreach($tabs as $key => $label)
-        <a href="{{ route('downloads.index', ['tab' => $key]) }}" class="dl-tab {{ $tab === $key ? 'is-active' : '' }}" @if($tab === $key) aria-current="page" @endif>
+        <a href="{{ route('downloads.index', ['tab' => $key]) }}" class="nv-tab" @if($tab === $key) aria-current="page" @endif>
             {{ $label }}@if(isset($counts[$key]) && $counts[$key] > 0) <span class="count-chip">{{ $counts[$key] }}</span>@endif
         </a>
     @endforeach

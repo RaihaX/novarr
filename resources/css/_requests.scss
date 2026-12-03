@@ -14,6 +14,8 @@
     min-width: 0;
 
     .page-head { margin-bottom: 0; }
+    // The page's gap spaces its tabs (.nv-tabs) already.
+    > .nv-tabs { margin-bottom: 0; }
 }
 
 .req-section {
@@ -44,10 +46,10 @@
     color: $text-muted;
 }
 
-// --- The page's tabs (Find / My requests / To review) --------------------------
-// The segmented control (_dashboard) as an ARIA tablist. On a narrow screen
-// it scrolls sideways inside itself instead of wrapping or widening the page.
-// The padding keeps the focus ring inside the scroller (which clips).
+// --- A segmented row that scrolls sideways (Discover's kinds) -------------------
+// On a narrow screen it scrolls inside itself instead of wrapping or widening
+// the page. The padding keeps the focus ring inside the scroller (which clips).
+// (The page's tabs are the site's .nv-tabs, _views.scss.)
 .req-tabs-bar {
     max-width: 100%;
     min-width: 0;
@@ -69,29 +71,6 @@
         flex: 0 0 auto;
         white-space: nowrap;
     }
-}
-
-.req-tabs {
-    flex-wrap: nowrap;
-
-    .btn {
-        flex: 0 0 auto;
-        height: 36px;
-        display: inline-flex;
-        align-items: center;
-        gap: $s-2;
-        white-space: nowrap;
-
-        &[hidden] { display: none; }
-    }
-}
-
-.req-tab-badge {
-    font-family: $font-mono;
-    font-size: $fs-mono;
-    color: $text-muted;
-
-    .active > & { color: $text; }
 }
 
 // A tab's panel: the areas it holds, spaced as the page.
@@ -773,6 +752,5 @@
     .req-discover-tabs .btn { height: 44px; }
     .req-genre-chips .btn { height: 44px; }
     .req-mine-filters .btn { height: 44px; }
-    .req-tabs .btn { height: 44px; }
     .req-shelf-card.req-card .req-card-action .req-action { min-height: max(44px, calc(2.5em + 10px)); }
 }

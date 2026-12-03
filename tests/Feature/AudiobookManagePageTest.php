@@ -152,11 +152,11 @@ class AudiobookManagePageTest extends TestCase
         $html = $this->get(route('audiobooks.manage'))->assertOk()->getContent();
         $inbox = $this->tabButton($html, 'inbox');
         $this->assertStringContainsString('aria-label="Inbox, 3 to look at"', $inbox);
-        $this->assertStringContainsString('<span class="req-tab-badge" data-tab-count="inbox" aria-hidden="true">3</span>', $inbox);
+        $this->assertStringContainsString('<span class="count-chip" data-tab-count="inbox" aria-hidden="true">3</span>', $inbox);
         $asked = $this->tabButton($html, 'asked');
         $this->assertStringContainsString('aria-label="Asked for, 2 waiting"', $asked);
         $this->assertStringContainsString('aria-hidden="true">2</span>', $asked);
-        $this->assertStringNotContainsString('req-tab-badge', $this->tabButton($html, 'find'));
+        $this->assertStringNotContainsString('data-tab-count', $this->tabButton($html, 'find'));
 
         // The seeding one: one closed line at the bottom, its row inside.
         $this->assertMatchesRegularExpression('/<details class="ab-seeding" id="inboxSeeding">\s*<summary>1 imported already, still seeding<\/summary>/', $html);
@@ -173,7 +173,7 @@ class AudiobookManagePageTest extends TestCase
         $this->assertStringContainsString('Nothing waiting.', $html);
         $this->assertStringNotContainsString('id="inboxPending"', $html);
         $this->assertStringNotContainsString('id="inboxSeeding"', $html);
-        $this->assertStringNotContainsString('req-tab-badge', $this->tabButton($html, 'inbox'));
+        $this->assertStringNotContainsString('data-tab-count', $this->tabButton($html, 'inbox'));
     }
 
     // --- What happens next --------------------------------------------------------

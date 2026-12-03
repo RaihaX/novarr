@@ -224,16 +224,7 @@
 }
 
 // --- Media (?medium=) ----------------------------------------------------------
-// The medium switch: one segmented row; on a narrow phone it scrolls inside
-// itself instead of pushing the page sideways.
-.reader-medium-switch {
-    max-width: 100%;
-    overflow-x: auto;
-    scrollbar-width: thin;
-
-    .segmented { flex-wrap: nowrap; }
-    .btn { white-space: nowrap; }
-}
+// The medium switch is the site's tabs (.nv-tabs in _views.scss).
 
 // A unit word after a figure ("12 chapters", "3 issues").
 .reader-unit {

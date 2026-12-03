@@ -1015,7 +1015,7 @@ class DownloadsTest extends TestCase
         $this->get(route('downloads.index', ['tab' => 'blocklist']))->assertOk()->assertSee('Bad release');
         // The tabs are one sideways-scrolling row on a narrow screen (scroll-strip.js), the current one marked for it.
         $this->get(route('downloads.index', ['tab' => 'settings']))->assertOk()->assertSee('Searches a day')
-            ->assertSee('<nav class="dl-tabs" aria-label="Downloads" data-scroll-strip>', false)
+            ->assertSee('<nav class="nv-tabs" aria-label="Downloads" data-scroll-strip>', false)
             ->assertSee('aria-current="page"', false);
 
         $this->post(route('downloads.settings'), ['auto_grab' => '1', 'min_seeders' => 5, 'prefer_protocol' => 'torrent', 'searches_per_day' => 30])->assertRedirect();
