@@ -195,6 +195,7 @@ Route::post('/books/review/{id}/decline', [\App\Http\Controllers\BookReviewContr
 Route::get('/series', [\App\Http\Controllers\SeriesController::class, 'show'])->name('series.show');
 Route::post('/series/refresh', [\App\Http\Controllers\SeriesController::class, 'refresh'])->name('series.refresh');
 Route::post('/series/description', [\App\Http\Controllers\SeriesController::class, 'description'])->name('series.description');
+Route::post('/series/entries', [\App\Http\Controllers\SeriesController::class, 'entries'])->name('series.entries');
 
 // Audiobooks (App\Audiobooks): every reader's shelf and player (its data and
 // saves through /api/v1/audiobooks…); the owner's inbox / matching page.

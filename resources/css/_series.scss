@@ -203,6 +203,29 @@
         .series-entry-cover { opacity: 0.55; filter: grayscale(0.6); }
         .series-entry-title { color: $text-muted; }
     }
+
+    // A run of numbers no book holds (SeriesPage::gaps()): quieter than a
+    // missing book with a title. Compact, muted, dashed rules above and
+    // below, and no cover: its range ("11–26") takes the number's and the
+    // cover's columns, on one line, so the text still lines up.
+    &.is-gap {
+        align-items: center;
+        padding-top: $s-2;
+        padding-bottom: $s-2;
+        border-top-style: dashed;
+
+        .series-entry-number {
+            grid-column: 1 / span 2;
+            padding-top: 0;
+            font-size: $fs-body;
+            text-align: left;
+            white-space: nowrap;
+        }
+        .series-entry-title { font-size: $fs-body; font-weight: 400; color: $text-muted; }
+        .series-request { margin-top: 0; }
+    }
+
+    &.is-gap + & { border-top-style: dashed; }
 }
 
 .series-entry-number {

@@ -24,7 +24,14 @@ use Illuminate\Support\Facades\Log;
  * audiobook alone) is a catalogue entry when:
  *   1. its title and author are the entry's (BookLookup's rules, also by a
  *      book's other names and an audiobook's files' title); the best match
- *      when several entries would do;
+ *      when several entries would do (BookLookup compares titles without
+ *      their subtitle and numbers, so every "Star Force: …" is the same
+ *      title to it): the most similar title, +1 for the very same words
+ *      (titleWords(): case and punctuation aside), up to +0.2 for how alike
+ *      the whole titles are, +0.5 when both hold numbers and the same ones
+ *      in the same order (titleNumbers(): "Mak'to'ran (3)" is "Mak'to'ran
+ *      3", not "Mak'to'ran 4"), +0.25 when the work's number in the series
+ *      is the entry's position; ties: the first entry;
  *   2. else, for an entry no work matched by title, its number in the
  *      series is the entry's position and its authors do not contradict
  *      the entry's (AuthorNames::compatible()).
@@ -33,6 +40,12 @@ use Illuminate\Support\Facades\Log;
  *
  * Entries are in series order: SeriesCard::compare's (unnumbered first,
  * then the number, then the title).
+ *
+ * Gaps (gaps()) are the whole numbers from 1 to the highest number on the
+ * page that no row holds, in the library or in the catalogue's list, as
+ * runs ("Books 11–26"): what lies between when the catalogue has no list
+ * or a short one. Novellas (2.5) and unnumbered rows hold no number; past
+ * 500 a "number" is a year or a code and nothing is worked out.
  */
 final class SeriesPage
 {
@@ -42,7 +55,8 @@ final class SeriesPage
      * @return ?array{
      *     key: string, name: string, info: ?BookSeriesInfo, author: ?string, description: ?string,
      *     books_count: ?int, completed: ?bool, source: ?string, url: ?string, in_library: int,
-     *     entries: list<array>, books: \Illuminate\Support\Collection, audiobooks: \Illuminate\Support\Collection
+     *     entries: list<array>, gaps: list<array{from: int, to: int, count: int}>,
+     *     books: \Illuminate\Support\Collection, audiobooks: \Illuminate\Support\Collection
      * }
      *   each entry: {position: ?float, title: string, authors: list<string>, author: ?string, year: ?int,
      *   cover_url: ?string (the library's own cover, absolute, else the catalogue's), catalogue_cover_url: ?string,
@@ -59,7 +73,8 @@ final class SeriesPage
             return null;
         }
         $info = BookSeriesInfo::where('key', $key)->first();
-        if ($info !== null && is_array($info->entries) && $info->entries !== []) {
+        // The owner's list (SeriesList) brings no work in: the nightly job adopts by Hardcover's only.
+        if ($info !== null && is_array($info->entries) && $info->entries !== [] && !$info->hasOwnersList()) {
             $works = static::withListedWorks($works, (string) $info->name, $info->entries);
         }
         $units = SeriesWorks::units($works['books'], $works['audiobooks']);
@@ -80,6 +95,7 @@ final class SeriesPage
             'url' => $info?->hardcoverUrl(),
             'in_library' => count(array_filter($entries, fn(array $e) => $e['in_library'])),
             'entries' => $entries,
+            'gaps' => static::gaps($entries),
             'books' => $works['books'],
             'audiobooks' => $works['audiobooks'],
         ];
@@ -175,6 +191,87 @@ final class SeriesPage
         return array_map(fn(int $i) => $entries[$i], $order);
     }
 
+    /** A number above this is a year or a code, not a count: no gaps are worked out. */
+    public const MAX_GAP_NUMBER = 500;
+
+    /**
+     * The whole numbers of the series no row holds, as runs, ascending: in
+     * 1..the highest number held, each maximal run of numbers no entry's
+     * position is (within 0.005). Every entry counts, in the library or
+     * not; novellas (2.5) and unnumbered entries hold nothing. [] when no
+     * number is held or the highest is past MAX_GAP_NUMBER. Pure.
+     *
+     * @param  list<array{position: ?float}>  $entries
+     * @return list<array{from: int, to: int, count: int}>
+     */
+    public static function gaps(array $entries): array
+    {
+        $held = [];
+        foreach ($entries as $entry) {
+            $position = $entry['position'] ?? null;
+            if (!is_int($position) && !is_float($position)) {
+                continue;
+            }
+            $n = (int) round($position);
+            if ($n >= 1 && abs($position - $n) <= 0.005) {
+                $held[$n] = true;
+            }
+        }
+        if ($held === []) {
+            return [];
+        }
+        $top = max(array_keys($held));
+        if ($top > self::MAX_GAP_NUMBER) {
+            return [];
+        }
+
+        $gaps = [];
+        $from = null;
+        for ($n = 1; $n <= $top; $n++) {
+            if (!isset($held[$n])) {
+                $from ??= $n;
+                continue;
+            }
+            if ($from !== null) {
+                $gaps[] = ['from' => $from, 'to' => $n - 1, 'count' => $n - $from];
+                $from = null;
+            }
+        }
+
+        return $gaps;
+    }
+
+    /**
+     * The page's rows in order: ['entry' => …] for each entry (in their
+     * order) and ['gap' => …] for each gap, placed just before the first
+     * entry numbered past the gap's end (unnumbered entries come first and
+     * never follow a gap). Pure.
+     *
+     * @param  list<array>  $entries  in series order (entries())
+     * @param  list<array{from: int, to: int, count: int}>  $gaps  gaps()'s
+     * @return list<array{entry: array}|array{gap: array{from: int, to: int, count: int}}>
+     */
+    public static function withGaps(array $entries, array $gaps): array
+    {
+        $rows = [];
+        $g = 0;
+        foreach ($entries as $entry) {
+            $position = $entry['position'] ?? null;
+            if (is_int($position) || is_float($position)) {
+                while (isset($gaps[$g]) && $position > $gaps[$g]['to']) {
+                    $rows[] = ['gap' => $gaps[$g++]];
+                }
+            }
+            $rows[] = ['entry' => $entry];
+        }
+        // Never by gaps()'s construction; kept so no gap is lost.
+        while (isset($gaps[$g])) {
+            $rows[] = ['gap' => $gaps[$g++]];
+        }
+
+        return $rows;
+    }
+
     /**
      * Which works are which catalogue entries (the class comment's rules).
      * Pure.
@@ -195,11 +292,21 @@ final class SeriesPage
             foreach ($catalogue as $i => $c) {
                 $title = trim((string) $c['title']);
                 $authors = array_values(array_map('strval', (array) ($c['authors'] ?? [])));
+                $theirNumbers = static::titleNumbers($title);
+                $theirWords = static::titleWords($title);
+                $position = BookSeries::index($c['position'] ?? null);
+                $atPosition = $position !== null && $unit['series_index'] !== null && abs($unit['series_index'] - $position) <= 0.001;
                 foreach ($unit['titles'] as $ours) {
                     if (!BookLookup::sameTitleAndAuthor($ours, $unit['authors'], $title, $authors)) {
                         continue;
                     }
-                    $score = BookLookup::similarity($ours, $title) + (mb_strtolower(trim($ours)) === mb_strtolower($title) ? 1 : 0);
+                    $ourNumbers = static::titleNumbers($ours);
+                    $ourWords = static::titleWords($ours);
+                    similar_text($ourWords, $theirWords, $alike);
+                    $score = BookLookup::similarity($ours, $title) + ($ourWords === $theirWords ? 1 : 0)
+                        + 0.2 * $alike / 100
+                        + ($ourNumbers !== [] && $ourNumbers === $theirNumbers ? 0.5 : 0)
+                        + ($atPosition ? 0.25 : 0);
                     if ($score > $bestScore) {
                         [$best, $bestScore] = [$i, $score];
                     }
@@ -239,6 +346,30 @@ final class SeriesPage
         }
 
         return [$assigned, array_values($left)];
+    }
+
+    /**
+     * The numbers in a title, every run of digits as an integer, in order:
+     * "Box Set (1-4)" is [1, 4], "Mak'to'ran 3 (SF29)" [3, 29]. Pure.
+     *
+     * @return list<int>
+     */
+    public static function titleNumbers(string $title): array
+    {
+        preg_match_all('/\d+/', $title, $m);
+
+        return array_map('intval', $m[0]);
+    }
+
+    /**
+     * A whole title as its words: lower case, anything that is not a letter
+     * or a digit a space ("Star Force: Mak'to'ran (3)" and "Star Force:
+     * Mak'to'ran 3" are both "star force mak to ran 3"). Nothing is cut
+     * away, unlike BookLookup's cleaned title. Pure.
+     */
+    public static function titleWords(string $title): string
+    {
+        return trim(preg_replace('/[^\p{L}\p{N}]+/u', ' ', mb_strtolower($title)) ?? '');
     }
 
     /**

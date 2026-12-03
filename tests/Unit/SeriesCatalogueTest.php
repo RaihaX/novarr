@@ -213,4 +213,99 @@ class SeriesCatalogueTest extends TestCase
         $this->assertSame([1 => 2.1, 2 => 2.2, 3 => 3.1, 9 => 1.0], $decided['books']);
         $this->assertSame([10 => 2.0, 13 => 3.2], $decided['audiobooks']);
     }
+
+    public function test_among_same_titles_the_numbers_in_them_then_the_position_decide(): void
+    {
+        // BookLookup takes "Mak'to'ran (3)" and "Mak'to'ran 4" for the same title.
+        $catalogue = [];
+        foreach (range(1, 5) as $n) {
+            $catalogue[] = ['position' => (float) (26 + $n), 'title' => "Star Force: Mak'to'ran {$n}", 'authors' => ['Aer-ki Jyr']];
+        }
+        $units = [
+            self::work("Star Force: Mak'to'ran (1)", 'Aer-ki Jyr', 27.0),
+            self::work("Star Force: Mak'to'ran (2)", 'Aer-ki Jyr', 28.0),
+            self::work("Star Force: Mak'to'ran (3)", 'Aer-ki Jyr', 30.0),
+            self::work("Star Force: Mak'to'ran (4)", 'Aer-ki Jyr', 31.0),
+        ];
+        [$assigned, $left] = SeriesPage::assign($catalogue, $units);
+        // The numbers in the titles win over the numbers in the series (27, 28, 29, 30); 31 is missing.
+        $this->assertSame([0 => [0], 1 => [1], 2 => [2], 3 => [3]], $assigned);
+        $this->assertSame([], $left);
+        $entries = SeriesPage::entries($catalogue, $units);
+        $this->assertSame([false, false, false, false, true], array_map(fn(array $e) => $e['novel'] === null, $entries));
+        $this->assertSame("Star Force: Mak'to'ran 5", $entries[4]['title']);
+
+        // Numbers that differ ([1, 4] is not [1]): the work's own position decides.
+        $catalogue = [];
+        foreach (range(1, 3) as $n) {
+            $catalogue[] = ['position' => (float) $n, 'title' => "Origin Series {$n}", 'authors' => ['Aer-ki Jyr']];
+        }
+        [$assigned, $left] = SeriesPage::assign($catalogue, [
+            self::work('Origin Series Box Set (1-4)', 'Aer-ki Jyr', 1.0),
+            self::work('Origin Series Box Set (5-8)', 'Aer-ki Jyr', 2.0),
+            self::work('Origin Series Box Set (9-12)', 'Aer-ki Jyr', 3.0),
+        ]);
+        $this->assertSame([0 => [0], 1 => [1], 2 => [2]], $assigned);
+        $this->assertSame([], $left);
+    }
+
+    /**
+     * A series whose every title starts the same ("Star Force: …") is one
+     * title to BookLookup (it compares titles without their subtitle):
+     * the whole titles decide, so a volume is not taken for another
+     * sub-series' book with the same number in its title.
+     */
+    public function test_a_shared_series_prefix_does_not_send_a_volume_to_another_sub_series(): void
+    {
+        $catalogue = [];
+        foreach (range(1, 3) as $n) {
+            $catalogue[] = ['position' => (float) $n, 'title' => "Star Force: Origin Series {$n}", 'authors' => ['Aer-ki Jyr']];
+        }
+        $catalogue[] = ['position' => 26.0, 'title' => 'Star Force: Earth Evacuation', 'authors' => ['Aer-ki Jyr']];
+        foreach (range(1, 5) as $n) {
+            $catalogue[] = ['position' => (float) (26 + $n), 'title' => "Star Force: Mak'to'ran {$n}", 'authors' => ['Aer-ki Jyr']];
+        }
+        $catalogue[] = ['position' => 49.0, 'title' => 'Star Force: Instinct', 'authors' => ['Aer-ki Jyr']];
+        $units = [
+            self::work('Star Force: Origin Series Box Set (1-4)', 'Aer-Ki Jyr', 1.0),
+            self::work('Star Force: Origin Series Box Set (5-8)', 'Aer-Ki Jyr', 2.0),
+            self::work('Star Force: Origin Series Box Set (9-12)', 'Aer-Ki Jyr', 3.0),
+            self::work("Star Force: Mak'to'ran (1)", 'Aer-Ki Jyr', 27.0),
+            self::work("Star Force: Mak'to'ran (2)", 'Aer-Ki Jyr', 28.0),
+            self::work("Star Force: Mak'to'ran (3)", 'Aer-Ki Jyr', 30.0),
+            self::work("Star Force: Mak'to'ran (4)", 'Aer-Ki Jyr', 31.0),
+            self::work('Star Force: Instinct', 'Aer-Ki Jyr', 49.0),
+        ];
+        $entries = SeriesPage::entries($catalogue, $units);
+        $held = [];
+        foreach ($entries as $e) {
+            $held[$e['title']] = $e['novel']?->name;
+        }
+        $this->assertSame([
+            'Star Force: Origin Series 1' => 'Star Force: Origin Series Box Set (1-4)',
+            'Star Force: Origin Series 2' => 'Star Force: Origin Series Box Set (5-8)',
+            'Star Force: Origin Series 3' => 'Star Force: Origin Series Box Set (9-12)',
+            'Star Force: Earth Evacuation' => null,
+            "Star Force: Mak'to'ran 1" => "Star Force: Mak'to'ran (1)",
+            "Star Force: Mak'to'ran 2" => "Star Force: Mak'to'ran (2)",
+            "Star Force: Mak'to'ran 3" => "Star Force: Mak'to'ran (3)",
+            "Star Force: Mak'to'ran 4" => "Star Force: Mak'to'ran (4)",
+            "Star Force: Mak'to'ran 5" => null,
+            'Star Force: Instinct' => 'Star Force: Instinct',
+        ], $held);
+        $this->assertSame('star force mak to ran 3', SeriesPage::titleWords("Star Force: Mak'to'ran (3)"));
+    }
+
+    public function test_the_very_same_title_still_wins_over_the_position(): void
+    {
+        $catalogue = [
+            ['position' => 1.0, 'title' => 'Skyward', 'authors' => ['Brandon Sanderson']],
+            ['position' => 2.0, 'title' => 'Skyward 2', 'authors' => ['Brandon Sanderson']],
+        ];
+        [$assigned] = SeriesPage::assign($catalogue, [self::work('Skyward', 'Brandon Sanderson', 2.0)]);
+        $this->assertSame([0 => [0]], $assigned);
+        $this->assertSame([3, 29], SeriesPage::titleNumbers("Mak'to'ran 3 (SF29)"));
+        $this->assertSame([1, 4], SeriesPage::titleNumbers('Box Set (1-4)'));
+        $this->assertSame([], SeriesPage::titleNumbers('Skyward'));
+    }
 }

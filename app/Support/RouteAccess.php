@@ -258,8 +258,8 @@ final class RouteAccess
         'api.v1.requests.approve', 'api.v1.requests.decline', 'api.v1.requests.rerank', 'api.v1.requests.release_date',
         'books.review', 'books.review.search', 'books.review.approve', 'books.review.decline', 'books.review.upload', 'books.review.use_existing', 'downloads.seed_forever',
         'books.calibre', 'books.calibre.import', 'books.calibre.cover',
-        // A book series: refresh from Hardcover, the description
-        'series.refresh', 'series.description',
+        // A book series: refresh from Hardcover, the description, the owner's book list
+        'series.refresh', 'series.description', 'series.entries',
         // Audiobooks: the inbox, matching, "Scan now", removing one (a duplicate copy)
         'audiobooks.manage', 'audiobooks.manage.scan', 'audiobooks.manage.retry', 'audiobooks.manage.discard', 'audiobooks.manage.match', 'audiobooks.manage.lookup', 'audiobooks.manage.request_ready', 'audiobooks.manage.language', 'audiobooks.manage.remove',
         'comics.manage', 'comics.manage.scan', 'comics.manage.retry', 'comics.manage.discard', 'comics.lookup',

@@ -80,26 +80,43 @@ class BookSeriesPageTest extends TestCase
         return json_decode((string) file_get_contents(base_path('tests/fixtures/hardcover/series-skyward.json')), true);
     }
 
-    /** Hardcover answers $eq to the exact-name query and $ilike to the retry (a status code: that failure). */
-    private function fakeHardcover(array|int $eq, array|int $ilike = ['data' => ['series' => []]], ?callable $byName = null, array $search = ['data' => ['search' => ['results' => ['hits' => []]]]]): void
-    {
+    /**
+     * Hardcover answers $eq to the exact-name query (or $byName(name) when
+     * given), $seriesHits (search documents) to the series search, $byId to
+     * the by-id query that reads the hits, and $search to the book search.
+     * A status code is that failure.
+     */
+    private function fakeHardcover(
+        array|int $eq,
+        array|int $seriesHits = [],
+        array|int $byId = ['data' => ['series' => []]],
+        ?callable $byName = null,
+        array $search = ['data' => ['search' => ['results' => ['hits' => []]]]],
+    ): void {
         // A fresh fake each time (stubs would add up), and no day's cache of the last answers.
         Http::swap(new \Illuminate\Http\Client\Factory());
         Cache::flush();
         Cache::put('dashboard_attention', [], 900);
-        Http::fake(['api.hardcover.app/*' => function (HttpRequest $request) use ($eq, $ilike, $byName, $search) {
+        Http::fake(['api.hardcover.app/*' => function (HttpRequest $request) use ($eq, $seriesHits, $byId, $byName, $search) {
             $query = (string) ($request->data()['query'] ?? '');
-            if (str_contains($query, 'search(')) {
-                return Http::response($search);
-            }
-            // $byName: the answer for a series name (the _eq query), when given.
-            if ($byName !== null && !str_contains($query, '_ilike')) {
-                return Http::response($byName((string) ($request->data()['variables']['name'] ?? '')));
-            }
-            $answer = str_contains($query, '_ilike') ? $ilike : $eq;
+            $answer = match (true) {
+                str_contains($query, 'query_type: "Series"') => is_int($seriesHits) ? $seriesHits
+                    // Typesense's answer as a JSON string, as Hardcover sends it.
+                    : ['data' => ['search' => ['results' => json_encode(['hits' => array_map(fn(array $d) => ['document' => $d], $seriesHits)])]]],
+                str_contains($query, 'search(') => $search,
+                str_contains($query, '_in: $ids') => $byId,
+                $byName !== null => $byName((string) ($request->data()['variables']['name'] ?? '')),
+                default => $eq,
+            };
 
             return is_int($answer) ? Http::response('nope', $answer) : Http::response($answer);
         }]);
+    }
+
+    /** No request sent to Hardcover used a case-insensitive filter. */
+    private function assertNoIlikeSent(): void
+    {
+        Http::assertNotSent(fn(HttpRequest $r) => str_contains(strtolower($r->body()), 'ilike'));
     }
 
     /** The library's Skyward: books 1 and 3, the audiobook of 1, and Starsight's audiobook alone. */
@@ -179,10 +196,11 @@ class BookSeriesPageTest extends TestCase
         SeriesCatalogue::sync();
         $info = BookSeriesInfo::findByName('Skyward');
 
-        // _eq finds nothing for "skyward"; _ilike finds it.
-        $this->fakeHardcover(['data' => ['series' => []]], self::skyward());
+        // _eq finds nothing for "skyward"; the series search finds "Skyward", read by its id.
+        $this->fakeHardcover(['data' => ['series' => []]], [['id' => '999', 'name' => 'Skyward', 'books_count' => 9]], self::skyward());
         $this->assertTrue(app(SeriesCatalogue::class)->refresh($info));
         $this->assertSame(4, $info->fresh()->books_count);
+        $this->assertNoIlikeSent();
 
         // Unknown: checked, nothing else touched.
         $this->book('Nowhere Book', 'Nowhere', 1);
@@ -512,7 +530,8 @@ class BookSeriesPageTest extends TestCase
 
         $json = $this->getJson('/api/v1/series?name=skyward')->assertOk()->json('series');
 
-        $this->assertSame(['name', 'author', 'description', 'books_count', 'completed', 'in_library', 'source', 'url', 'entries'], array_keys($json));
+        $this->assertSame(['name', 'author', 'description', 'books_count', 'completed', 'in_library', 'source', 'url', 'entries', 'missing_numbers'], array_keys($json));
+        $this->assertSame([], $json['missing_numbers']);
         $this->assertSame(['Skyward', 'Brandon Sanderson', null, 4, true, 3, 'hardcover', 'https://hardcover.app/series/skyward-brandon-sanderson'],
             [$json['name'], $json['author'], $json['description'], $json['books_count'], $json['completed'], $json['in_library'], $json['source'], $json['url']]);
         $this->assertCount(9, $json['entries']);
@@ -746,10 +765,10 @@ class BookSeriesPageTest extends TestCase
         $byName = fn(string $name) => $name === 'Skyward' ? self::skyward() : ['data' => ['series' => []]];
 
         // "The Skyward Series": Hardcover has no such series; Sunreach is in "Skyward", which the library has.
-        $this->fakeHardcover(['data' => ['series' => []]], ['data' => ['series' => []]], $byName, $hit);
+        $this->fakeHardcover(['data' => ['series' => []]], byName: $byName, search: $hit);
         $info = BookSeriesInfo::findByName('The Skyward Series');
         $this->assertTrue(app(SeriesCatalogue::class)->refresh($info));
-        // Four calls: the name, ignoring case, Sunreach's series, "Skyward".
+        // Four calls: the name, the series search (no hit of that name), Sunreach's series, "Skyward".
         Http::assertSentCount(4);
 
         // The catalogue went to Skyward's row and the novellas joined it; this row is checked and goes next sync.
@@ -772,7 +791,7 @@ class BookSeriesPageTest extends TestCase
             'featured_series' => ['position' => 2.1, 'series' => ['name' => 'Skyward']],
         ]]]]]]];
         $byName = fn(string $name) => $name === 'Skyward' ? self::skyward() : ['data' => ['series' => []]];
-        $this->fakeHardcover(['data' => ['series' => []]], ['data' => ['series' => []]], $byName, $hit);
+        $this->fakeHardcover(['data' => ['series' => []]], byName: $byName, search: $hit);
 
         $info = BookSeriesInfo::findByName('Sunreach Saga');
         $this->assertTrue(app(SeriesCatalogue::class)->refresh($info));
@@ -782,9 +801,294 @@ class BookSeriesPageTest extends TestCase
         $this->assertSame('Sunreach Saga', $book->fresh()->series);
 
         // Neither name known anywhere: checked, false, two calls more at most.
-        $this->fakeHardcover(['data' => ['series' => []]], ['data' => ['series' => []]], null, ['data' => ['search' => ['results' => ['hits' => []]]]]);
+        $this->fakeHardcover(['data' => ['series' => []]]);
         $info->forceFill(['hardcover_id' => null])->save();
         $this->assertFalse(app(SeriesCatalogue::class)->refresh($info));
         Http::assertSentCount(3);
+    }
+
+    // --- A name in another case: the series search, never a case-insensitive filter ---
+
+    /** Hardcover's "Star Force Universe" (its real search document's id and name), with no books. */
+    private static function starForce(): array
+    {
+        return ['data' => ['series' => [[
+            'id' => 208881, 'name' => 'Star Force Universe', 'slug' => 'star-force-universe-aer-ki-jyr', 'description' => null,
+            'books_count' => 0, 'primary_books_count' => 0, 'is_completed' => null, 'author' => ['name' => 'Aer-ki Jyr'], 'book_series' => [],
+        ]]]];
+    }
+
+    public function test_a_name_in_another_case_is_found_through_the_series_search(): void
+    {
+        $this->book('Star Force: Origin', 'Star force universe', 1, 'Aer-ki Jyr');
+        SeriesCatalogue::sync();
+        $info = BookSeriesInfo::findByName('Star force universe');
+        $this->fakeHardcover(['data' => ['series' => []]], [
+            ['id' => '1', 'name' => 'Star Force', 'books_count' => 3],
+            ['id' => '208881', 'name' => 'Star Force Universe', 'books_count' => 0, 'primary_books_count' => 0, 'author_name' => 'Aer-ki Jyr', 'slug' => 'star-force-universe-aer-ki-jyr'],
+            ['id' => '208881', 'name' => 'Star Force Universe'],
+        ], self::starForce());
+
+        $this->assertTrue(app(SeriesCatalogue::class)->refresh($info));
+        $info->refresh();
+        $this->assertSame([208881, 'hardcover', 'Aer-ki Jyr'], [(int) $info->hardcover_id, $info->source, $info->author]);
+        $this->assertNotNull($info->checked_at);
+        // Three calls: the exact name, the series search, the hit of that name read by its id (once).
+        Http::assertSentCount(3);
+        Http::assertSent(fn(HttpRequest $r) => str_contains($r->data()['query'], 'query_type: "Series"') && $r->data()['variables']['q'] === 'Star force universe');
+        Http::assertSent(fn(HttpRequest $r) => str_contains($r->data()['query'], '{id: {_in: $ids}}') && $r->data()['variables'] === ['ids' => [208881]]);
+        $this->assertNoIlikeSent();
+    }
+
+    public function test_a_search_hit_of_another_series_is_not_taken(): void
+    {
+        $this->book('Skyward', 'skyward', 1);
+        SeriesCatalogue::sync();
+        $info = BookSeriesInfo::findByName('Skyward');
+        // Searching "skyward" finds "Skyward Flight" only: not this series.
+        $this->fakeHardcover(['data' => ['series' => []]], [['id' => '555', 'name' => 'Skyward Flight', 'books_count' => 3]], self::skyward());
+
+        $this->assertSame([], app(SeriesCatalogue::class)->fetch('skyward'));
+        Http::assertNotSent(fn(HttpRequest $r) => str_contains($r->data()['query'], '_in: $ids'));
+
+        $this->assertFalse(app(SeriesCatalogue::class)->refresh($info));
+        $info->refresh();
+        $this->assertNotNull($info->checked_at);
+        $this->assertNull($info->source);
+        $this->assertNull($info->hardcover_id);
+        $this->assertNoIlikeSent();
+
+        // The search failing is "could not be asked": nothing changes.
+        $info->forceFill(['checked_at' => null])->save();
+        $this->fakeHardcover(['data' => ['series' => []]], 403);
+        $this->assertNull(app(SeriesCatalogue::class)->refresh($info));
+        $this->assertNull($info->fresh()->checked_at);
+    }
+
+    public function test_the_command_counts_names_hardcover_lacks_as_not_known_and_goes_on(): void
+    {
+        $names = ['Alpha Saga', 'Beta Saga', 'Gamma Saga', 'Delta Saga', 'Epsilon Saga'];
+        foreach ($names as $name) {
+            $this->book("{$name} One", $name, 1, 'Jane Doe');
+        }
+        SeriesCatalogue::sync();
+        // No exact name; the series search finds others' series only.
+        $this->fakeHardcover(['data' => ['series' => []]], [['id' => '42', 'name' => 'Saga', 'books_count' => 12]]);
+
+        $this->artisan('books:series-info', ['--limit' => 10])->assertSuccessful()
+            ->expectsOutputToContain('Hardcover: 5 series asked, 0 found, 5 not known there, 0 could not be asked.')
+            ->doesntExpectOutputToContain('stopping');
+        $this->assertSame(0, BookSeriesInfo::whereNull('checked_at')->count());
+        $this->assertNoIlikeSent();
+    }
+
+    // --- Gaps: the numbers no book holds ------------------------------------------
+
+    public function test_a_series_without_a_catalogue_list_shows_its_gaps(): void
+    {
+        Bus::fake();
+        foreach ([1, 2, 5] as $n) {
+            $this->book("Star Force {$n}", 'Star Force Universe', $n, 'Aer-ki Jyr');
+        }
+
+        $html = $this->get(route('series.show', ['name' => 'Star Force Universe']))->assertOk()->getContent();
+        $this->assertSame(1, substr_count($html, 'data-gap='));
+        $this->assertStringContainsString('<li class="series-entry is-gap" data-gap="3-4">', $html);
+        $this->assertStringContainsString('<span class="series-entry-number mono-num">3–4</span>', $html);
+        $this->assertStringContainsString('<h3 class="series-entry-title">Books 3–4</h3>', $html);
+        $this->assertStringContainsString('<span class="series-entry-state">2 books not in the library</span>', $html);
+        $look = e(route('requests.index', ['medium' => 'book', 'q' => 'Star Force Universe Aer-ki Jyr']));
+        $this->assertStringContainsString('<a href="' . $look . '" class="btn btn-secondary btn-sm series-request" data-gap-search>Look for them<span class="visually-hidden">: books 3 to 4 of Star Force Universe</span></a>', $html);
+        $this->assertStringContainsString('<span id="seriesMissing"><span class="mono-num">2</span> not in your library</span>', $html);
+        $this->assertStringContainsString("Gaps are worked out from the book numbers: no catalogue lists this series' books.", $html);
+        $this->assertStringContainsString('id="seriesGapsNote"', $html);
+        $this->assertStringNotContainsString("in Hardcover's list", $html);
+        // Between book 2 and book 5; the books' own rows as before.
+        $this->assertLessThan(strpos($html, 'data-gap="3-4"'), strpos($html, '>Star Force 2</a>'));
+        $this->assertLessThan(strpos($html, '>Star Force 5</a>'), strpos($html, 'data-gap="3-4"'));
+        $this->assertSame(3, substr_count($html, 'class="series-entry is-owned"'));
+
+        $json = $this->getJson('/api/v1/series?name=Star%20Force%20Universe')->assertOk()->json('series');
+        $this->assertSame([['from' => 3, 'to' => 4, 'count' => 2]], $json['missing_numbers']);
+        $this->assertCount(3, $json['entries']);
+        foreach ($json['entries'] as $entry) {
+            $this->assertSame(['position', 'title', 'author', 'year', 'cover_url', 'in_library', 'novel', 'audiobooks', 'request_query'], array_keys($entry));
+        }
+
+        // One number missing, no author: "Book 2", Look for it, the number in the search.
+        $this->book('Lone 1', 'Lone Gap', 1, null);
+        $this->book('Lone 3', 'Lone Gap', 3, null);
+        $html = $this->get(route('series.show', ['name' => 'Lone Gap']))->assertOk()->getContent();
+        $this->assertStringContainsString('<li class="series-entry is-gap" data-gap="2-2">', $html);
+        $this->assertStringContainsString('<h3 class="series-entry-title">Book 2</h3>', $html);
+        $this->assertStringContainsString('<span class="series-entry-state">Not in the library</span>', $html);
+        $this->assertStringContainsString('<a href="' . e(route('requests.index', ['medium' => 'book', 'q' => 'Lone Gap 2'])) . '" class="btn btn-secondary btn-sm series-request" data-gap-search>Look for it<span class="visually-hidden">: book 2 of Lone Gap</span></a>', $html);
+        $this->assertStringContainsString('<span id="seriesMissing"><span class="mono-num">1</span> not in your library</span>', $html);
+    }
+
+    public function test_a_series_with_every_number_has_no_gap(): void
+    {
+        Bus::fake();
+        foreach ([1, 2, 3] as $n) {
+            $this->book("Whole {$n}", 'Whole Saga', $n, 'Jane Doe');
+        }
+
+        $html = $this->get(route('series.show', ['name' => 'Whole Saga']))->assertOk()->getContent();
+        $this->assertStringNotContainsString('is-gap', $html);
+        $this->assertStringNotContainsString('data-gap-search', $html);
+        $this->assertStringNotContainsString('id="seriesMissing"', $html);
+        $this->assertStringNotContainsString('id="seriesGapsNote"', $html);
+
+        $json = $this->getJson('/api/v1/series?name=Whole%20Saga')->assertOk()->json('series');
+        $this->assertSame([], $json['missing_numbers']);
+        $this->assertSame(['Whole 1', 'Whole 2', 'Whole 3'], array_column($json['entries'], 'title'));
+    }
+
+    public function test_the_catalogues_missing_books_are_not_gaps(): void
+    {
+        Bus::fake();
+        $this->book('Listed One', 'Listed Saga', 1, 'Jane Doe');
+        $this->book('Listed Five', 'Listed Saga', 5, 'Jane Doe');
+        SeriesCatalogue::sync();
+        $titles = [1 => 'Listed One', 2 => 'Listed Two', 3 => 'Listed Three', 4 => 'Listed Four', 5 => 'Listed Five'];
+        $entries = [];
+        foreach ($titles as $n => $title) {
+            $entries[] = ['position' => (float) $n, 'title' => $title, 'authors' => ['Jane Doe'], 'year' => null, 'cover_url' => null,
+                'hardcover_book_id' => 100 + $n, 'hardcover_slug' => 'listed-' . $n];
+        }
+        BookSeriesInfo::where('key', 'listed saga')->first()->forceFill(['entries' => $entries, 'checked_at' => now(), 'source' => 'hardcover'])->save();
+
+        $html = $this->get(route('series.show', ['name' => 'Listed Saga']))->assertOk()->getContent();
+        $this->assertSame(3, substr_count($html, 'class="series-entry is-missing"'));
+        $this->assertSame(2, substr_count($html, 'class="series-entry is-owned"'));
+        foreach (['Listed Two', 'Listed Three', 'Listed Four'] as $title) {
+            $this->assertStringContainsString(e(route('requests.index', ['medium' => 'book', 'q' => "{$title} Jane Doe"])), $html, $title);
+        }
+        $this->assertStringNotContainsString('is-gap', $html);
+        $this->assertStringNotContainsString('id="seriesGapsNote"', $html);
+        $this->assertStringContainsString('<span id="seriesMissing"><span class="mono-num">3</span> not in your library</span>', $html);
+        $this->assertSame([], $this->getJson('/api/v1/series?name=Listed%20Saga')->assertOk()->json('series.missing_numbers'));
+
+        // A library book past the list (7): 6 is a gap, and the note says the list was looked at.
+        $this->book('Listed Seven', 'Listed Saga', 7, 'Jane Doe');
+        $html = $this->get(route('series.show', ['name' => 'Listed Saga']))->assertOk()->getContent();
+        $this->assertStringContainsString('<li class="series-entry is-gap" data-gap="6-6">', $html);
+        $this->assertStringContainsString("A gap is a number no book has, in the library or in Hardcover's list, so its title is not known.", $html);
+        $this->assertStringContainsString('<span id="seriesMissing"><span class="mono-num">4</span> not in your library</span>', $html);
+
+        // Hardcover not set up: the note cannot speak of its list.
+        config(['novarr.books.hardcover_token' => '']);
+        $html = $this->get(route('series.show', ['name' => 'Listed Saga']))->assertOk()->getContent();
+        $this->assertStringContainsString("Gaps are worked out from the book numbers: no catalogue lists this series' books.", $html);
+    }
+
+    // --- The owner's book list -----------------------------------------------------
+
+    public function test_the_owner_gives_a_series_its_book_list(): void
+    {
+        Bus::fake();
+        $this->book('Origin', 'Star Force Universe', 1, 'Aer-ki Jyr');
+        $this->book('Exodus', 'Star Force Universe', 2, 'Aer-ki Jyr');
+        $this->book('Fifth Book', 'Star Force Universe', 5, 'Aer-ki Jyr');
+        $list = "1. Origin\n2. Exodus\n3. Third Book\n4. Fourth Book\n5. Fifth Book\n6. Sixth Book";
+
+        $this->post(route('series.entries'), ['name' => 'star force universe', 'entries' => $list])
+            ->assertRedirect(route('series.show', ['name' => 'Star Force Universe']))
+            ->assertSessionHas('success', 'Book list saved: 6 books.');
+        $info = BookSeriesInfo::findByName('Star Force Universe');
+        $this->assertNotNull($info->entries_edited_at);
+        // The list is the owner's by entries_edited_at alone: the row's source is not touched.
+        $this->assertSame([6, null], [$info->books_count, $info->source]);
+        // Stored as JSON: 3.0 reads back as 3, as the catalogue's positions do.
+        $this->assertEquals(['position' => 3.0, 'title' => 'Third Book', 'authors' => ['Aer-ki Jyr'], 'year' => null, 'cover_url' => null], $info->entries[2]);
+        $this->assertSame(['position', 'title', 'authors', 'year', 'cover_url'], array_keys($info->entries[2]));
+        $this->assertCount(6, $info->entries);
+
+        $html = $this->get(route('series.show', ['name' => 'Star Force Universe']))->assertOk()->getContent();
+        $this->assertSame(3, substr_count($html, 'class="series-entry is-owned"'));
+        $this->assertSame(3, substr_count($html, 'class="series-entry is-missing"'));
+        foreach (['Third Book', 'Fourth Book', 'Sixth Book'] as $title) {
+            $this->assertStringContainsString(e(route('requests.index', ['medium' => 'book', 'q' => "{$title} Aer-ki Jyr"])), $html, $title);
+        }
+        $this->assertStringNotContainsString('is-gap', $html);
+        $this->assertStringNotContainsString('id="seriesGapsNote"', $html);
+        $this->assertStringContainsString('<span id="seriesMissing"><span class="mono-num">3</span> not in your library</span>', $html);
+        $this->assertStringContainsString('<p class="series-source" id="seriesListSource">Book list by the owner</p>', $html);
+        $this->assertStringContainsString('<details class="series-edit" id="seriesEditEntries">', $html);
+        $this->assertStringContainsString('>' . e($list) . '</textarea>', $html);
+        $this->assertStringContainsString('<span class="mono-num">6</span> books</span>', $html);
+
+        // A reader: no form, and the route is the owner's.
+        $this->enableSignIn();
+        $this->asSignedIn($this->makeReader());
+        $html = $this->get(route('series.show', ['name' => 'Star Force Universe']))->assertOk()->getContent();
+        $this->assertStringNotContainsString('seriesEditEntries', $html);
+        $this->assertStringContainsString('id="seriesListSource"', $html);
+        $this->post(route('series.entries'), ['name' => 'Star Force Universe', 'entries' => '1. Vandal'])->assertForbidden();
+        $this->assertCount(6, BookSeriesInfo::findByName('Star Force Universe')->entries);
+    }
+
+    public function test_a_refresh_keeps_the_owners_list_and_clearing_it_takes_hardcovers_again(): void
+    {
+        Bus::fake();
+        $this->book('Skyward', 'Skyward', 1);
+        $this->post(route('series.entries'), ['name' => 'Skyward', 'entries' => "1. Skyward\n3. Ghostly Tale"])->assertSessionHas('success', 'Book list saved: 2 books.');
+        // The owner's list names no work: nothing joins the series by it.
+        $other = $this->book('Ghostly Tale', null, null);
+
+        $answer = self::skyward();
+        $answer['data']['series'][0]['description'] = 'Hardcover says this.';
+        $this->fakeHardcover($answer);
+        $info = BookSeriesInfo::findByName('Skyward');
+        $this->assertTrue(app(SeriesCatalogue::class)->refresh($info));
+        $info->refresh();
+        $this->assertSame(['Skyward', 'Ghostly Tale'], array_column($info->entries, 'title'));
+        $this->assertSame(2, $info->books_count);
+        $this->assertSame(['Hardcover says this.', 'Brandon Sanderson', 999], [$info->description, $info->author, (int) $info->hardcover_id]);
+        $this->assertNotNull($info->entries_edited_at);
+        $this->assertNull($other->fresh()->series);
+
+        // Number 2 is a gap of the owner's list; with a Hardcover source both owner's words are named.
+        BookSeriesInfo::where('id', $info->id)->update(['source' => 'hardcover', 'description_edited_at' => now()]);
+        $html = $this->get(route('series.show', ['name' => 'Skyward']))->assertOk()->getContent();
+        // The library's "Ghostly Tale" (no series) is not shown as the list's entry either.
+        $this->assertSame(1, substr_count($html, 'class="series-entry is-owned"'));
+        $this->assertStringContainsString(e(route('requests.index', ['medium' => 'book', 'q' => 'Ghostly Tale Brandon Sanderson'])), $html);
+        $this->assertStringContainsString('<li class="series-entry is-gap" data-gap="2-2">', $html);
+        $this->assertStringContainsString('A gap is a number no book has, in the library or in the book list, so its title is not known.', $html);
+        $this->assertStringContainsString('>Hardcover</a> · description by the owner · book list by the owner</p>', $html);
+        $this->assertStringNotContainsString('id="seriesListSource"', $html);
+
+        // Cleared: the owner's count goes too, and the next refresh stores Hardcover's list.
+        $this->post(route('series.entries'), ['name' => 'Skyward', 'entries' => "  \n "])
+            ->assertRedirect(route('series.show', ['name' => 'Skyward']))
+            ->assertSessionHas('success', 'Book list cleared: the next refresh takes Hardcover\'s.');
+        $info->refresh();
+        $this->assertSame([null, null, null], [$info->entries, $info->entries_edited_at, $info->books_count]);
+        $this->assertTrue(app(SeriesCatalogue::class)->refresh($info));
+        $info->refresh();
+        $this->assertSame(4, $info->books_count);
+        $this->assertCount(9, $info->entries);
+
+        // Clearing Hardcover's list (not the owner's) leaves its book count; without Hardcover the word is shorter.
+        config(['novarr.books.hardcover_token' => '']);
+        $this->post(route('series.entries'), ['name' => 'Skyward', 'entries' => ''])->assertSessionHas('success', 'Book list cleared.');
+        $this->assertSame([null, 4], [$info->fresh()->entries, $info->fresh()->books_count]);
+    }
+
+    public function test_sync_keeps_a_row_with_the_owners_list_or_description_when_its_series_leaves(): void
+    {
+        $listed = $this->book('Listed', 'Listed Saga', 1);
+        $described = $this->book('Described', 'Described Saga', 1);
+        $plain = $this->book('Plain', 'Plain Saga', 1);
+        SeriesCatalogue::sync();
+        BookSeriesInfo::where('key', 'listed saga')->update(['entries' => json_encode([['position' => 1.0, 'title' => 'Listed', 'authors' => [], 'year' => null, 'cover_url' => null]]), 'entries_edited_at' => now()]);
+        BookSeriesInfo::where('key', 'described saga')->update(['description' => 'Mine', 'description_edited_at' => now()]);
+        foreach ([$listed, $described, $plain] as $book) {
+            $book->update(['series' => null]);
+        }
+
+        $this->assertSame(1, SeriesCatalogue::sync()['deleted']);
+        $this->assertSame(['described saga', 'listed saga'], BookSeriesInfo::orderBy('key')->pluck('key')->all());
     }
 }

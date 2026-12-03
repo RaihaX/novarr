@@ -29,14 +29,25 @@ class SeriesCatalogue
     /** Days before a checked series is asked again. */
     public const STALE_DAYS = 30;
 
-    /**
-     * The series and its reading order (verified against the live API).
-     * `__OP__` is `_eq` (exact, case-sensitive) or `_ilike` (the retry).
-     */
-    private const QUERY = 'query ($name: String!) { series(where: {name: {__OP__: $name}}, order_by: {books_count: desc}, limit: 3) {
-    id name slug description books_count primary_books_count is_completed author { name }
+    /** The fields read of a series and its reading order (verified against the live API). */
+    private const SERIES_FIELDS = 'id name slug description books_count primary_books_count is_completed author { name }
     book_series(order_by: {position: asc}, limit: 60) { position details featured
-      book { id title slug release_year users_count compilation image { url } contributions { author { name } } } } } }';
+      book { id title slug release_year users_count compilation image { url } contributions { author { name } } } }';
+
+    /** The series of exactly that name (`_eq`: case-sensitive), most books first. */
+    private const QUERY_BY_NAME = 'query ($name: String!) { series(where: {name: {_eq: $name}}, order_by: {books_count: desc}, limit: 3) { '
+        . self::SERIES_FIELDS . ' } }';
+
+    /**
+     * The series of those ids (the series search's hits), most books first.
+     * Hardcover refuses case-insensitive filters (a 403): a name in another
+     * case is found through the series search instead (fetch()).
+     */
+    private const QUERY_BY_IDS = 'query ($ids: [Int!]) { series(where: {id: {_in: $ids}}, order_by: {books_count: desc}, limit: 3) { '
+        . self::SERIES_FIELDS . ' } }';
+
+    /** Series search hits of the same name taken at most (one by-id query reads them). */
+    private const SEARCH_IDS = 3;
 
     public function __construct(private Hardcover $hardcover)
     {
@@ -58,7 +69,7 @@ class SeriesCatalogue
         $names = static::libraryNames();
         $counts = ['series' => count($names), 'created' => 0, 'renamed' => 0, 'deleted' => 0];
 
-        $rows = BookSeriesInfo::query()->get(['id', 'key', 'name', 'source', 'description_edited_at'])->keyBy('key');
+        $rows = BookSeriesInfo::query()->get(['id', 'key', 'name', 'source', 'description_edited_at', 'entries_edited_at'])->keyBy('key');
         $now = now();
         $insert = [];
         foreach ($names as $key => $name) {
@@ -229,7 +240,9 @@ class SeriesCatalogue
     /**
      * Store a Hardcover series on a row (its reading order reduced with the
      * library's works: those of the series and those its entries name), then
-     * adopt the works its entries name.
+     * adopt the works its entries name. A row with the owner's book list
+     * (BookSeriesInfo::hasOwnersList()) keeps its entries and books_count;
+     * the works still join by Hardcover's list, as without one.
      */
     private function store(BookSeriesInfo $info, array $series, array $units): void
     {
@@ -246,9 +259,16 @@ class SeriesCatalogue
 
         $values = ['checked_at' => now()];
         $manual = $info->source === BookSeriesInfo::SOURCE_MANUAL;
-        foreach (static::seriesValues($series, $library) as $field => $value) {
-            // The owner's own series keeps what the owner gave it; an edited description is kept.
+        $fromHardcover = static::seriesValues($series, $library);
+        // The works join by Hardcover's list, never by the owner's (SeriesList: it moves no work).
+        $adoptFrom = $info->hasOwnersList() ? $fromHardcover['entries'] : null;
+        foreach ($fromHardcover as $field => $value) {
+            // The owner's own series keeps what the owner gave it; an edited description is kept,
+            // and so are the owner's book list and the book count that came with it.
             if ($field === 'description' && $info->description_edited_at !== null) {
+                continue;
+            }
+            if (in_array($field, ['entries', 'books_count'], true) && $info->hasOwnersList()) {
                 continue;
             }
             if ($manual && $info->{$field} !== null && $info->{$field} !== '') {
@@ -259,7 +279,7 @@ class SeriesCatalogue
         $values['source'] = $manual ? BookSeriesInfo::SOURCE_MANUAL : BookSeriesInfo::SOURCE_HARDCOVER;
         $info->forceFill($values)->save();
 
-        static::adopt((string) $info->name, is_array($info->entries) ? $info->entries : [], $candidates);
+        static::adopt((string) $info->name, $adoptFrom ?? (is_array($info->entries) ? $info->entries : []), $candidates);
     }
 
     /**
@@ -475,9 +495,12 @@ class SeriesCatalogue
 
     /**
      * The series of that name on Hardcover (up to three, most books
-     * first): the exact name, else (unless !$ignoringCase) the same
-     * ignoring case. [] when none,
-     * null when Hardcover could not be asked.
+     * first): the exact name (`_eq`), else (unless !$ignoringCase) the same
+     * name ignoring case and spacing (BookSeriesInfo::keyOf()), found
+     * through Hardcover's series search (Hardcover::searchSeries(): the
+     * hits of that name, up to three, read by id in one more query; the
+     * API refuses case-insensitive filters). [] when none, null when
+     * Hardcover could not be asked.
      *
      * @return ?list<array>
      */
@@ -487,7 +510,7 @@ class SeriesCatalogue
         if ($name === '') {
             return [];
         }
-        $data = $this->hardcover->query(str_replace('__OP__', '_eq', self::QUERY), ['name' => $name]);
+        $data = $this->hardcover->query(self::QUERY_BY_NAME, ['name' => $name]);
         if ($data === null) {
             return null;
         }
@@ -495,13 +518,51 @@ class SeriesCatalogue
         if ($series !== [] || !$ignoringCase) {
             return $series;
         }
-        // _ilike: % and _ would be wildcards there.
-        $data = $this->hardcover->query(str_replace('__OP__', '_ilike', self::QUERY), ['name' => addcslashes($name, '%_\\')]);
+
+        $hits = $this->hardcover->searchSeries($name);
+        if ($hits === null) {
+            return null;
+        }
+        $ids = static::sameNameIds($hits, $name);
+        if ($ids === []) {
+            return [];
+        }
+        $data = $this->hardcover->query(self::QUERY_BY_IDS, ['ids' => $ids]);
         if ($data === null) {
             return null;
         }
 
         return array_values(array_filter((array) ($data['series'] ?? []), 'is_array'));
+    }
+
+    /**
+     * The ids of the series search hits named $name (BookSeriesInfo::keyOf():
+     * case and spacing aside), in search order, each once, at most
+     * SEARCH_IDS. Pure.
+     *
+     * @param  list<array>  $hits  Hardcover::searchSeries()'s documents
+     * @return list<int>
+     */
+    public static function sameNameIds(array $hits, string $name): array
+    {
+        $key = BookSeriesInfo::keyOf($name);
+        $ids = [];
+        foreach ($hits as $doc) {
+            $id = $doc['id'] ?? null;
+            // "208881": a string of digits; never a negative or fractional one.
+            if (!is_numeric($id) || (int) $id <= 0 || (string) (int) $id !== trim((string) $id)) {
+                continue;
+            }
+            if (BookSeriesInfo::keyOf((string) ($doc['name'] ?? '')) !== $key || in_array((int) $id, $ids, true)) {
+                continue;
+            }
+            $ids[] = (int) $id;
+            if (count($ids) >= self::SEARCH_IDS) {
+                break;
+            }
+        }
+
+        return $ids;
     }
 
     /**

@@ -13,8 +13,10 @@
 {{-- One BOOK series (App\Http\Controllers\SeriesController, App\Books\SeriesPage):
      what the catalogue knows of it, then its reading order, a row per entry
      with the library's book and audiobooks side by side, a missing one muted
-     with a Request link to the Requests page's search. $reading is the
-     Library's per-book index, $listening the reader's audiobook rows. --}}
+     with a Request link to the Requests page's search, and each run of
+     numbers no book holds (SeriesPage::gaps()) as one quiet gap row with a
+     link to look for them. $reading is the Library's per-book index,
+     $listening the reader's audiobook rows. --}}
 @section('content')
 @php
     $entries = $series['entries'];
@@ -24,6 +26,14 @@
     $longDescription = mb_strlen($description) > 420 || substr_count($description, "\n") > 3;
     $blank = ['read' => 0, 'new' => 0, 'total' => 0, 'percent' => 0, 'finished' => false];
     $seriesAuthor = (string) ($series['author'] ?? '');
+    // The book list is the owner's (App\Books\SeriesList), kept by refreshes.
+    $ownersList = $series['info']?->entries_edited_at !== null;
+    $fromHardcover = $series['source'] === \App\BookSeriesInfo::SOURCE_HARDCOVER && $series['url'];
+    $gaps = $series['gaps'];
+    // Not in the library: the catalogue's missing entries and every number of a gap.
+    $missing = count(array_filter($entries, fn(array $e) => !$e['in_library'])) + array_sum(array_column($gaps, 'count'));
+    // The search for a gap: the series' name (and the number, for one book), then its author.
+    $gapQuery = fn(array $gap) => trim(preg_replace('/\s+/u', ' ', $series['name'] . ($gap['count'] === 1 ? ' ' . $gap['from'] : '') . ' ' . $seriesAuthor));
 @endphp
 <div class="series-page" data-series="{{ $series['name'] }}">
     <header class="page-head series-head">
@@ -41,6 +51,9 @@
                     <span>{{ $series['completed'] ? 'Complete' : 'Ongoing' }}</span>
                 @endif
                 <span><span class="mono-num">{{ number_format($series['in_library']) }}</span> in your library</span>
+                @if($missing > 0)
+                    <span id="seriesMissing"><span class="mono-num">{{ number_format($missing) }}</span> not in your library</span>
+                @endif
             </p>
         </div>
         <div class="page-head-actions">
@@ -56,7 +69,7 @@
         </div>
     </header>
 
-    @if($description !== '' || $isOwner)
+    @if($description !== '' || $isOwner || $ownersList)
         <section class="series-about" aria-label="About the series">
             @if($description !== '')
                 <div class="series-description" id="seriesDescription" @if($longDescription) data-series-clamp @endif>
@@ -66,9 +79,11 @@
                     @endif
                 </div>
             @endif
-            @if($series['source'] === \App\BookSeriesInfo::SOURCE_HARDCOVER && $series['url'])
+            @if($fromHardcover)
                 @php $ownersWords = $series['info']?->description_edited_at !== null; @endphp
-                <p class="series-source" id="seriesSource">From <a href="{{ $series['url'] }}" rel="noopener" target="_blank">Hardcover</a>{{ $ownersWords ? ' · description by the owner' : '' }}</p>
+                <p class="series-source" id="seriesSource">From <a href="{{ $series['url'] }}" rel="noopener" target="_blank">Hardcover</a>{{ $ownersWords ? ' · description by the owner' : '' }}{{ $ownersList ? ' · book list by the owner' : '' }}</p>
+            @elseif($ownersList)
+                <p class="series-source" id="seriesListSource">Book list by the owner</p>
             @endif
             @if($isOwner)
                 <details class="series-edit" id="seriesEditDescription">
@@ -89,8 +104,26 @@
     <section aria-labelledby="seriesOrderTitle">
         <h2 class="series-order-title" id="seriesOrderTitle">Reading order</h2>
         <ol class="series-order" role="list" id="seriesOrder">
-            @foreach($entries as $entry)
+            @foreach(\App\Books\SeriesPage::withGaps($entries, $gaps) as $row)
+                @if(isset($row['gap']))
+                    @php
+                        $gap = $row['gap'];
+                        $single = $gap['count'] === 1;
+                        $range = $single ? (string) $gap['from'] : $gap['from'] . '–' . $gap['to'];
+                    @endphp
+                    <li class="series-entry is-gap" data-gap="{{ $gap['from'] }}-{{ $gap['to'] }}">
+                        <span class="series-entry-number mono-num">{{ $range }}</span>
+                        {{-- No cover: the range takes the number's and the cover's columns (_series.scss), so the text lines up with the other rows. --}}
+                        <div class="series-entry-body">
+                            <h3 class="series-entry-title">{{ $single ? 'Book' : 'Books' }} {{ $range }}</h3>
+                            <p class="series-entry-meta"><span class="series-entry-state">{{ $single ? 'Not in the library' : number_format($gap['count']) . ' books not in the library' }}</span></p>
+                            <a href="{{ route('requests.index', ['medium' => 'book', 'q' => $gapQuery($gap)]) }}" class="btn btn-secondary btn-sm series-request" data-gap-search>{{ $single ? 'Look for it' : 'Look for them' }}<span class="visually-hidden">: {{ $single ? 'book ' . $gap['from'] : 'books ' . $gap['from'] . ' to ' . $gap['to'] }} of {{ $series['name'] }}</span></a>
+                        </div>
+                    </li>
+                    @continue
+                @endif
                 @php
+                    $entry = $row['entry'];
                     $novel = $entry['novel'];
                     $number = \App\Books\BookSeries::formatIndex($entry['position']);
                     $entryAuthor = (string) ($entry['author'] ?? '');
@@ -166,6 +199,30 @@
                 </li>
             @endforeach
         </ol>
+        @if($gaps !== [])
+            <p class="series-source" id="seriesGapsNote">
+                @if($ownersList && !empty($series['info']?->entries))
+                    A gap is a number no book has, in the library or in the book list, so its title is not known.
+                @elseif($hardcover && !empty($series['info']?->entries))
+                    A gap is a number no book has, in the library or in Hardcover's list, so its title is not known.
+                @else
+                    Gaps are worked out from the book numbers: no catalogue lists this series' books.
+                @endif
+            </p>
+        @endif
+        @if($isOwner)
+            <details class="series-edit" id="seriesEditEntries">
+                <summary class="btn btn-ghost btn-sm">Edit the book list</summary>
+                <form method="POST" action="{{ route('series.entries') }}" class="series-edit-form">
+                    @csrf
+                    <input type="hidden" name="name" value="{{ $series['name'] }}">
+                    <label for="seriesEntriesInput" class="form-label">Book list</label>
+                    <textarea id="seriesEntriesInput" name="entries" rows="12" class="form-control" maxlength="60000">{{ \App\Books\SeriesList::format(is_array($series['info']?->entries) ? $series['info']->entries : []) }}</textarea>
+                    <p class="series-edit-hint">One book per line, with its number: "27. Title" or "Title (SF27)". Kept when the series is refreshed; leave it empty to take Hardcover's list again.</p>
+                    <button type="submit" class="btn btn-primary btn-sm">Save book list</button>
+                </form>
+            </details>
+        @endif
         @if($series['info']?->checked_at === null && $isOwner && $hardcover)
             <p class="series-source" id="seriesNotChecked">Hardcover has not been asked about this series yet: it is being looked up.</p>
         @endif
