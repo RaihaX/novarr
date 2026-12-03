@@ -59,6 +59,7 @@ import studio.visns.novarr.domain.HomeShelves
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import studio.visns.novarr.domain.ReadingLists
+import studio.visns.novarr.domain.SavedCopy
 import studio.visns.novarr.store.OfflineStore
 import studio.visns.novarr.ui.NovelRoute
 import studio.visns.novarr.ui.components.CenteredProgress
@@ -75,7 +76,11 @@ class LibraryNovels(private val app: AppModel) {
         private set
     var loaded by mutableStateOf(false)
         private set
+    /** Showing the saved copy (not yet the server's). */
     var fromCache by mutableStateOf(false)
+        private set
+    /** The last fetch failed (with [fromCache]: offline, see [SavedCopy]). */
+    var fetchFailed by mutableStateOf(false)
         private set
     var failure by mutableStateOf<String?>(null)
         private set
@@ -89,6 +94,7 @@ class LibraryNovels(private val app: AppModel) {
         val result = app.load(OfflineStore.Key.novels) { it.novels() }
         result.value?.let { novels = it.associateBy { n -> n.id }; loaded = true }
         fromCache = result.fromCache || (result.error != null && loaded)
+        fetchFailed = result.error != null
         failure = if (!loaded) result.error?.userMessage ?: "Couldn't load your library." else null
     }
 
@@ -211,7 +217,7 @@ fun FolderScreen(nav: NavController, listId: Int) {
                 modifier = Modifier.fillMaxSize(),
             ) {
                 val full: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
-                if (model.library.fromCache) item(span = full) { Box(contentAlignment = Alignment.Center) { OfflinePill() } }
+                if (SavedCopy.showsOfflinePill(model.library.fromCache, model.library.fetchFailed, reachable)) item(span = full) { Box(contentAlignment = Alignment.Center) { OfflinePill() } }
                 when {
                     list == null && loadedLists -> item(span = full) {
                         EmptyState("This category is gone", "It may have been deleted on another device.", Icons.Outlined.Folder)
