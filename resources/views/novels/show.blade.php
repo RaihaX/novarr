@@ -23,7 +23,7 @@
     // Reading progress is read ÷ chapters known to the source, the same
     // figure the Library grid and table show.
     $readTotal = max((int) $dl['total'], (int) $read_count);
-    $readPct = $readTotal > 0 ? (int) min(100, floor($read_count / $readTotal * 100)) : 0;
+    $readPct = \App\Services\NovelHealth::readPercent((int) $read_count, $readTotal);
     $dlState = \App\Services\NovelHealth::progressState(
         $dl['percent'],
         (bool) $data->status,
@@ -32,14 +32,17 @@
     );
     $dlComplete = $dl['total'] > 0 && $dl['downloaded'] >= $dl['total'];
 
-    $continueLabel = $continue_number !== null && $continue_number !== '' ? 'chapter ' . $continue_number : null;
+    // "chapter 12", or for a book its section's title (App\Support\ChapterName).
+    // A long section title would stretch the button.
+    $continueLabel = \App\Support\ChapterName::of($data->isBook(), Str::limit((string) ($continue_title ?? ''), 60), $continue_number);
 
     $metaItems = [];
     // An uploaded book's book:// identity is no page to link to.
     $isBook = $data->isBook();
-    if ($data->translator_url && !$data->hasLibraryFile() && preg_match('#^https?://#i', $data->translator_url)) $metaItems[] = ['href' => $data->translator_url, 'text' => parse_url($data->translator_url, PHP_URL_HOST)];
+    // The source by name, never a LAN address (App\Support\SourceLabel); a link for the owner only.
+    if ($data->translator_url && !$data->hasLibraryFile() && preg_match('#^https?://#i', $data->translator_url)) $metaItems[] = ['href' => $isAdmin ? $data->translator_url : null, 'text' => \App\Support\SourceLabel::forNovel($data)];
     // A book moved to Novels: where the story was published (its ePub's source, the Royal Road page).
-    elseif ($data->web_source_url && preg_match('#^https?://#i', $data->web_source_url)) $metaItems[] = ['href' => $data->web_source_url, 'text' => preg_replace('/^www\./', '', (string) parse_url($data->web_source_url, PHP_URL_HOST))];
+    elseif ($data->web_source_url && preg_match('#^https?://#i', $data->web_source_url)) $metaItems[] = ['href' => $isAdmin ? $data->web_source_url : null, 'text' => \App\Support\SourceLabel::forUrl($data->web_source_url)];
     if ($data->isManga()) $metaItems[] = ['text' => 'Manga'];
     if ($isBook) $metaItems[] = ['text' => 'Book'];
     if ($data->isComic()) $metaItems[] = ['text' => 'Comic'];
@@ -92,14 +95,16 @@
                 $seriesPos = $series_books->search(fn($b) => (int) $b->id === (int) $data->id);
                 $seriesPrev = $seriesPos !== false && $seriesPos > 0 ? $series_books[$seriesPos - 1] : null;
                 $seriesNext = $seriesPos !== false ? $series_books->get($seriesPos + 1) : null;
-                $seriesNumber = \App\Books\BookSeries::formatIndex($data->series_index);
+                // Its own series, else the one stored reading order that lists it (SeriesPage::listedSeriesOf()).
+                $seriesName = $series_name ?? $data->series;
+                $seriesNumber = \App\Books\BookSeries::formatIndex($series_index ?? $data->series_index);
                 // The series page (SeriesController): its reading order, books and audiobooks.
-                $seriesUrl = route('series.show', ['name' => $data->series]);
+                $seriesUrl = route('series.show', ['name' => $seriesName]);
             @endphp
             <nav class="nv-series" aria-label="Series">
                 <span class="nv-series-of">
                     {{ $seriesNumber !== null ? "Book {$seriesNumber} of" : 'Part of' }}
-                    <a href="{{ $seriesUrl }}" class="nv-series-link">{{ $data->series }}</a>
+                    <a href="{{ $seriesUrl }}" class="nv-series-link">{{ $seriesName }}</a>
                     @if($series_books->count() > 1)
                         <span class="nv-series-count">· {{ $series_books->count() }} books</span>
                     @endif
@@ -122,14 +127,17 @@
         @endif
         <p class="nv-byline">
             <span class="nv-author">{{ $data->author ?: 'Unknown author' }}</span>
+            {{-- A series' publication status; a book is one whole book: none. --}}
+            @unless($isBook)
             <span class="nv-sep" aria-hidden="true">·</span>
             @if($data->status)
-                <x-status state="completed" as="text" id="novelStatusBadge" data-completed="1" />
+                <x-status state="completed" as="text" id="novelStatusBadge" data-completed="1" publication />
             @elseif($data->paused_at)
                 <x-status state="paused" as="text" id="novelStatusBadge" title="Paused {{ $data->paused_at->format('j M Y') }} — automatic downloads skip this novel" />
             @else
-                <x-status state="active" as="text" id="novelStatusBadge" />
+                <x-status state="active" as="text" id="novelStatusBadge" publication />
             @endif
+            @endunless
             <x-origin :novel="$data" class="nv-origin" />
             @foreach($metaItems as $item)
                 <span class="nv-sep" aria-hidden="true">·</span>
@@ -388,15 +396,16 @@
 
     {{-- Actions: one primary, Download for offline, and the overflow menu. --}}
     <div class="nv-actions">
+        {{-- #nvContinue, #nvReading, #nvJump, the chip counts and #chRows are
+             fetched again after a Mark read / unread (resources/js/novel.js). --}}
         @if($continue_chapter_id)
-            <a href="{{ route('chapters.show', $continue_chapter_id) }}" class="btn btn-primary nv-continue">
+            <a href="{{ route('chapters.show', $continue_chapter_id) }}" class="btn btn-primary nv-continue" id="nvContinue">
                 <x-icon name="play" :size="13" />
-                @if($read_count > 0 || !empty($continue_started) || !empty($continue_page_number))
-                    Continue{{ $continueLabel ? ' at ' . $continueLabel : ' reading' }}{{ !empty($continue_page_number) ? ', page ' . number_format($continue_page_number) : '' }}
-                @else
-                    Start reading
-                @endif
+                @php $continueStarted = $read_count > 0 || !empty($continue_started) || !empty($continue_page_number); @endphp
+                {{ \App\Support\ChapterName::action($isBook, $continueStarted, $continueLabel) }}{{ $continueStarted && !empty($continue_page_number) ? ', page ' . number_format($continue_page_number) : '' }}
             </a>
+        @else
+            <span id="nvContinue" hidden></span>
         @endif
         {{-- Offline copies hold chapter pages' HTML only: a manga's page
              images are not saved, so it has no "Download for offline". --}}
@@ -592,7 +601,7 @@
         <section class="nv-progress" aria-labelledby="nvProgressTitle">
             <h2 class="visually-hidden" id="nvProgressTitle">Progress</h2>
 
-            <div class="nv-progress-part">
+            <div class="nv-progress-part" id="nvReading">
                 <h3 class="nv-progress-key">Reading</h3>
                 @if($current_chapters > 0)
                     <p class="nv-progress-figure">
@@ -713,6 +722,12 @@
 {{-- Chapters — server-rendered page of rows; the filter (resources/js/    --}}
 {{-- novel.js) loads chapters-json once and filters it in memory.          --}}
 {{-- ===================================================================== --}}
+@php
+    // A book's sections are numbered 1..n in file order, not by the book:
+    // its rows are named by title, with no number column (ChapterName).
+    $showNumCol = !$isBook;
+    $tableCols = 4 + ($showNumCol ? 1 : 0) + ($showBookCol ? 1 : 0);
+@endphp
 <section class="card chapter-panel nv-chapters" id="chapterPanel" aria-labelledby="chaptersTitle"
          data-novel-chapters
          data-novel-id="{{ $data->id }}"
@@ -720,7 +735,9 @@
          data-chapter-url="{{ $chapterUrl }}"
          data-bulk-url="{{ route('chapters.bulk_read') }}"
          data-continue-id="{{ $continue_chapter_id }}"
+         data-continue-label="{{ !empty($continue_resumed) ? 'In progress' : 'Up next' }}"
          data-book-col="{{ $showBookCol ? 1 : 0 }}"
+         data-num-col="{{ $showNumCol ? 1 : 0 }}"
          data-reasons="{{ $isAdmin ? 1 : 0 }}">
     <div class="nv-ch-head">
         <h2 class="panel-title" id="chaptersTitle">Chapters <span class="count-chip">{{ number_format($chapters->total()) }}</span></h2>
@@ -743,7 +760,9 @@
         </div>
 
         @if($continue_chapter_id)
-            <a href="{{ request()->fullUrlWithQuery(['page' => $continue_page > 1 ? $continue_page : null]) }}#ch-{{ $continue_chapter_id }}" class="nv-jump" data-jump-current data-jump-page="{{ $continue_page }}">Jump to {{ $continueLabel ?? 'the next chapter' }}</a>
+            <a href="{{ request()->fullUrlWithQuery(['page' => $continue_page > 1 ? $continue_page : null]) }}#ch-{{ $continue_chapter_id }}" class="nv-jump" id="nvJump" data-jump-current data-jump-page="{{ $continue_page }}">Jump to {{ $continueLabel ?? 'the next chapter' }}</a>
+        @else
+            <span id="nvJump" hidden></span>
         @endif
 
         <span class="nv-ch-spacer"></span>
@@ -781,12 +800,14 @@
     <p class="nv-filter-status" id="chFilterStatus" role="status" aria-live="polite"></p>
 
     <div class="table-responsive">
-        <table class="table chapter-table align-middle" id="chapterTable">
+        <table class="table chapter-table align-middle{{ $showNumCol ? '' : ' no-num-col' }}" id="chapterTable">
             <caption class="visually-hidden">Chapters of {{ $data->name }}</caption>
             <thead>
                 <tr>
                     <th class="ch-select" style="width: 46px"><input type="checkbox" id="chSelectAll" class="form-check-input" aria-label="Select all chapters shown"></th>
-                    <th style="width: 84px">Ch.</th>
+                    @if($showNumCol)
+                        <th style="width: 84px">Ch.</th>
+                    @endif
                     @if($showBookCol)
                         <th style="width: 60px">Book</th>
                     @endif
@@ -806,8 +827,10 @@
                         $review = !$unavailable && $state !== 'downloaded' && (int) ($chapter->attempts ?? 0) >= \App\NovelChapter::REVIEW_ATTEMPTS;
                     @endphp
                     <tr class="chapter-row is-{{ $unavailable ? 'unavailable' : $state }}{{ $isRead ? ' is-read' : '' }}{{ $isCurrent ? ' is-current' : '' }}" id="ch-{{ $chapter->id }}">
-                        <td class="ch-select"><input type="checkbox" class="form-check-input ch-check" value="{{ $chapter->id }}" aria-label="Select chapter {{ $chapter->chapter }}"></td>
-                        <td class="ch-num"><span class="ch-num-prefix">Ch. </span>{{ $chapter->chapter }}</td>
+                        <td class="ch-select"><input type="checkbox" class="form-check-input ch-check" value="{{ $chapter->id }}" aria-label="Select {{ \App\Support\ChapterName::of($isBook, $chapter->label, (string) $chapter->chapter) }}"></td>
+                        @if($showNumCol)
+                            <td class="ch-num"><span class="ch-num-prefix">Ch. </span>{{ $chapter->chapter }}</td>
+                        @endif
                         @if($showBookCol)
                             <td class="ch-book"><span class="ch-num-prefix">Book </span>{{ $chapter->book ?: '—' }}</td>
                         @endif
@@ -829,7 +852,7 @@
                         </td>
                         <td class="ch-status">
                             @if($isCurrent)
-                                <span class="ch-current">Up next</span>
+                                <span class="ch-current">{{ !empty($continue_resumed) ? 'In progress' : 'Up next' }}</span>
                             @endif
                             @if($state !== 'downloaded' && !$isAdmin)
                                 <x-status state="queued">Not downloaded yet</x-status>
@@ -850,7 +873,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="{{ $showBookCol ? 6 : 5 }}" class="text-center text-muted py-4">No chapters found.</td>
+                        <td colspan="{{ $tableCols }}" class="text-center text-muted py-4">No chapters found.</td>
                     </tr>
                 @endforelse
             </tbody>

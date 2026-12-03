@@ -205,7 +205,46 @@ final class AudiobookLibrary
         return Audiobook::where('novel_id', $novelId)->listeningOrder()->get();
     }
 
-    /** "41234000" ms → "11 h 27 min" (under an hour: "27 min"; under a minute: "45 s"). */
+    /**
+     * A whole book's length, rounded to the NEAREST minute: 95 s → "2 min",
+     * 3,570 s → "1 h" (under a minute: "45 s"). The player's header, next to
+     * a slider that shows the seconds; humanDuration() rounds down, as the
+     * "… left" lines want. Mirrored by humanLength() in audiobook-player-logic.js.
+     */
+    public static function humanLength(int $ms): string
+    {
+        $seconds = intdiv(max(0, $ms), 1000);
+        if ($seconds < 60) {
+            return "{$seconds} s";
+        }
+        $total = (int) round($seconds / 60);
+        $hours = intdiv($total, 60);
+        $minutes = $total % 60;
+        if ($hours > 0) {
+            return $minutes > 0 ? "{$hours} h {$minutes} min" : "{$hours} h";
+        }
+
+        return "{$minutes} min";
+    }
+
+    /**
+     * Whether an audiobook's tracks are its files ("parts") rather than
+     * chapter marks: recorded at import (chapters_source 'files'); for books
+     * imported before that was recorded, one track per file starting where
+     * each file starts. Audible's or the files' own chapters are chapters.
+     */
+    public static function tracksAreParts(Audiobook $audiobook): bool
+    {
+        if ($audiobook->chapters_source !== null) {
+            return $audiobook->chapters_source === 'files';
+        }
+        $partStarts = $audiobook->parts->pluck('start_ms')->map(fn($v) => (int) $v)->values()->all();
+
+        return count($partStarts) > 1
+            && $audiobook->chapters->pluck('start_ms')->map(fn($v) => (int) $v)->values()->all() === $partStarts;
+    }
+
+    /** "41234000" ms → "11 h 27 min" (under an hour: "27 min"; under a minute: "45 s"). Rounds down. */
     public static function humanDuration(int $ms): string
     {
         $seconds = intdiv(max(0, $ms), 1000);

@@ -897,6 +897,79 @@ class DownloadsTest extends TestCase
         $this->asSignedIn($this->reader)->postJson('/downloads/search', ['kind' => 'ebook', 'q' => 'x'])->assertForbidden();
     }
 
+    public function test_a_failed_import_says_what_it_imports_as_by_title_and_still_imports(): void
+    {
+        Bus::fake([\App\Jobs\RunNovelCommand::class, \App\Jobs\PushBookToCalibre::class, \App\Jobs\ScanAudiobooks::class, \App\Jobs\ScanComics::class]);
+        $orchard = $this->wantedRequest();
+        $twin = $this->wantedRequest('Harbour Lights', 'Lena Moss');
+        $twin2 = $this->wantedRequest('Harbour Lights', 'Lena Moss');
+        $decided = $this->wantedRequest('Old News', 'Nobody');
+        $decided->forceFill(['status' => NovelRequest::STATUS_DECLINED])->save();
+        $book = $this->book('The Well of Ascension');
+        $series = Novel::create(['name' => 'Saga', 'status' => 0, 'group_id' => 1, 'medium' => Novel::MEDIUM_COMIC, 'translator_url' => 'comic://library/saga']);
+
+        $ebook = $this->grab(['status' => 'failed', 'novel_request_id' => $orchard->id, 'completed_path' => 'orchard', 'error' => 'There is no ePub in this download.']);
+        $audio = $this->grab(['kind' => 'audiobook', 'guid' => 'g-2', 'status' => 'failed', 'novel_id' => $book->id, 'completed_path' => 'well', 'error' => 'No audio.']);
+        $comic = $this->grab(['kind' => 'comic', 'guid' => 'g-3', 'status' => 'failed', 'novel_id' => $series->id, 'completed_path' => 'saga', 'error' => 'Unreadable.']);
+
+        $html = $this->asSignedIn($this->owner())->get(route('downloads.index', ['tab' => 'queue']))->assertOk()->getContent();
+        foreach (['Request id', 'Comic series id', 'aria-label="Book id"'] as $old) {
+            $this->assertStringNotContainsString($old, $html);
+        }
+
+        // An ebook: a labelled select of the books waiting for their ePub, by title, the current one chosen.
+        $this->assertStringContainsString('<label class="dl-import-label" for="importAs' . $ebook->id . '">Import as</label>', $html);
+        $this->assertMatchesRegularExpression('#<select class="form-select form-select-sm" id="importAs' . $ebook->id . '" name="request_id">.*?</select>#s', $html);
+        preg_match('#id="importAs' . $ebook->id . '" name="request_id">(.*?)</select>#s', $html, $m);
+        $this->assertMatchesRegularExpression('#<option value="' . $orchard->id . '"\s+selected>The Quiet Orchard — Ada Wren</option>#', $m[1]);
+        $this->assertMatchesRegularExpression('#<option value="' . $twin->id . '"\s*>Harbour Lights — Lena Moss \(\#' . $twin->id . '\)</option>#', $m[1], 'two alike carry their number');
+        $this->assertStringContainsString('Harbour Lights — Lena Moss (#' . $twin2->id . ')', $m[1]);
+        $this->assertStringNotContainsString('Old News', $m[1], 'a decided request is no target');
+        $this->assertMatchesRegularExpression('#<option value=""\s*>A new book to check and add</option>#', $m[1]);
+
+        // An audiobook and a comic, in a small library: a select of books / comic series by title (same field name).
+        $twinBook = $this->book('The Well of Ascension');
+        Novel::create(['name' => 'Saga', 'status' => 0, 'group_id' => 1, 'medium' => Novel::MEDIUM_COMIC, 'translator_url' => 'comic://library/saga-2'])->forceFill(['start_year' => 2012])->save();
+        $html = $this->get(route('downloads.index', ['tab' => 'queue']))->assertOk()->getContent();
+        preg_match('#id="importAs' . $audio->id . '" name="novel_id">(.*?)</select>#s', $html, $m);
+        $this->assertMatchesRegularExpression('#<option value="' . $book->id . '"\s+selected>The Well of Ascension — Brandon Sanderson \(\#' . $book->id . '\)</option>#', $m[1], 'two alike carry their number');
+        $this->assertStringContainsString('(#' . $twinBook->id . ')', $m[1]);
+        $this->assertStringNotContainsString('Saga', $m[1], 'books only');
+        preg_match('#id="importAs' . $comic->id . '" name="novel_id">(.*?)</select>#s', $html, $m);
+        $this->assertMatchesRegularExpression('#<option value="' . $series->id . '"\s+selected>Saga</option>#', $m[1]);
+        $this->assertStringContainsString('>Saga (2012)</option>', $m[1], 'a year tells them apart');
+        $this->assertStringNotContainsString('Well of Ascension', $m[1], 'comic series only');
+
+        // More than the list holds: the title, then the labelled number field.
+        $max = \App\Http\Controllers\DownloadController::$importListMax;
+        \App\Http\Controllers\DownloadController::$importListMax = 1;
+        try {
+            $big = $this->get(route('downloads.index', ['tab' => 'queue']))->assertOk()->getContent();
+        } finally {
+            \App\Http\Controllers\DownloadController::$importListMax = $max;
+        }
+        foreach ([[$audio, 'The Well of Ascension', $book->id], [$comic, 'Saga', $series->id]] as [$grab, $title, $id]) {
+            $this->assertMatchesRegularExpression('#action="' . preg_quote(route('downloads.grabs.import', $grab->id), '#') . '" class="dl-import">.*?Import as</span>\s*<span class="dl-import-current">' . $title . '</span>\s*<input type="number"[^>]*name="novel_id" value="' . $id . '"#s', $big);
+        }
+        $this->assertStringContainsString('aria-label="Or another book, by its number"', $big);
+        $this->assertSame(3, substr_count($html, '<button type="submit" class="btn btn-sm btn-secondary">Import</button>'));
+
+        // A finished one not imported (Needs you) gets the same form.
+        $stuck = $this->grab(['guid' => 'g-4', 'status' => 'completed', 'novel_request_id' => $twin->id, 'completed_path' => 'harbour']);
+        DownloadGrab::whereKey($stuck->id)->update(['updated_at' => now()->subHour()]);
+        $needs = $this->get(route('downloads.index', ['tab' => 'attention']))->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('#id="importAs' . $stuck->id . '" name="request_id">.*?<option value="' . $twin->id . '"\s+selected>#s', $needs);
+
+        // Posting the select's value still imports: the ePub is attached to the request chosen.
+        $this->finishedEpub('orchard');
+        $this->post(route('downloads.grabs.import', $ebook->id), ['request_id' => (string) $orchard->id])->assertRedirect()->assertSessionHas('success');
+        $this->assertSame($orchard->id, $ebook->fresh()->novel_request_id);
+        $this->assertNotSame('failed', $ebook->fresh()->status);
+        $this->post(route('downloads.grabs.import', $audio->id), ['novel_id' => (string) $book->id])->assertRedirect()->assertSessionHas('success');
+        $this->assertSame('completed', $audio->fresh()->status);
+        Bus::assertDispatched(\App\Jobs\ScanAudiobooks::class);
+    }
+
     public function test_the_downloads_page_tabs(): void
     {
         $request = $this->wantedRequest();
@@ -910,7 +983,10 @@ class DownloadsTest extends TestCase
         $this->get(route('downloads.index', ['tab' => 'history']))->assertOk()->assertSee('Some release');
         $this->get(route('downloads.index', ['tab' => 'wanted']))->assertOk()->assertSee('The Quiet Orchard')->assertSee('Search now')->assertSee('Unmonitor')->assertSee('Interactive search');
         $this->get(route('downloads.index', ['tab' => 'blocklist']))->assertOk()->assertSee('Bad release');
-        $this->get(route('downloads.index', ['tab' => 'settings']))->assertOk()->assertSee('Searches a day');
+        // The tabs are one sideways-scrolling row on a narrow screen (scroll-strip.js), the current one marked for it.
+        $this->get(route('downloads.index', ['tab' => 'settings']))->assertOk()->assertSee('Searches a day')
+            ->assertSee('<nav class="dl-tabs" aria-label="Downloads" data-scroll-strip>', false)
+            ->assertSee('aria-current="page"', false);
 
         $this->post(route('downloads.settings'), ['auto_grab' => '1', 'min_seeders' => 5, 'prefer_protocol' => 'torrent', 'searches_per_day' => 30])->assertRedirect();
         $this->assertSame([false, true, false, 5, 'torrent', 30], [

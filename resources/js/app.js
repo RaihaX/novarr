@@ -79,10 +79,23 @@ import { initGeneratedCover, teardownGeneratedCover } from './generated-cover';
 document.addEventListener('turbo:load', initGeneratedCover);
 document.addEventListener('turbo:before-render', teardownGeneratedCover);
 
+// The phone More sheet's Manage / System groups, opened as last left; per visit.
+import { initMoreSheetGroups } from './more-sheet';
+document.addEventListener('turbo:load', initMoreSheetGroups);
+
 // Server-painted page tabs (Manage audiobooks: Inbox / Asked for / Find a download); per visit.
 import { initPageTabs, teardownPageTabs } from './page-tabs';
 document.addEventListener('turbo:load', initPageTabs);
 document.addEventListener('turbo:before-render', teardownPageTabs);
+
+// /offline opened while online says so (offline-page.js).
+import { initOfflinePage } from './offline-page';
+document.addEventListener('turbo:load', initOfflinePage);
+
+// Sideways-scrolling link rows (the Downloads tabs on a narrow screen); per visit.
+import { initScrollStrips, teardownScrollStrips } from './scroll-strip';
+document.addEventListener('turbo:load', initScrollStrips);
+document.addEventListener('turbo:before-render', teardownScrollStrips);
 
 // Reader requests page (search, my requests, review); re-initialised per visit.
 import { initRequestsPage } from './requests';

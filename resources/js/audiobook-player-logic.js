@@ -94,6 +94,11 @@ export function previousChapterTarget(chapters, positionMs, threshold = RESTART_
     return num(chapters[i - 1].start_ms);
 }
 
+/** Whether previous / next chapter can do anything: only with two chapters or more. */
+export function chapterSkipEnabled(chapters) {
+    return Array.isArray(chapters) && chapters.length > 1;
+}
+
 /** "Next chapter": the next chapter's start, or null in the last one. */
 export function nextChapterTarget(chapters, positionMs) {
     if (!Array.isArray(chapters) || chapters.length === 0) return null;
@@ -168,6 +173,22 @@ export function humanDuration(ms) {
     if (h > 0) return m > 0 ? `${h} h ${m} min` : `${h} h`;
     if (m > 0) return `${m} min`;
     return `${seconds % 60} s`;
+}
+
+/**
+ * A whole book's length, rounded to the NEAREST minute ("2 min" for 95 s;
+ * "45 s" under a minute; "1 h 2 min"): the player's header, next to a
+ * slider that shows the seconds — App\Audiobooks\AudiobookLibrary::humanLength().
+ * humanDuration() rounds down, as time left should.
+ */
+export function humanLength(ms) {
+    const seconds = Math.max(0, Math.floor(num(ms) / 1000));
+    if (seconds < 60) return `${seconds} s`;
+    const total = Math.round(seconds / 60);
+    const h = Math.floor(total / 60);
+    const m = total % 60;
+    if (h > 0) return m > 0 ? `${h} h ${m} min` : `${h} h`;
+    return `${m} min`;
 }
 
 /**

@@ -152,11 +152,68 @@
     }
 }
 
+// Phone and tablet: one row that scrolls sideways (./scroll-strip.js scrolls
+// the current tab into view and sets .has-more-*; the edge with more fades)
+// instead of wrapping "Settings" onto a line of its own. The rule line is an
+// inset shadow, as a scroller clips the tabs' -1px overlap of a border.
+@media (max-width: 991.98px) {
+    .dl-tabs {
+        position: relative;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        border-bottom: 0;
+        box-shadow: inset 0 -1px 0 $border;
+
+        &::-webkit-scrollbar { display: none; }
+
+        &.has-more-end { mask-image: linear-gradient(to right, #000 calc(100% - #{$s-7}), transparent); }
+        &.has-more-start { mask-image: linear-gradient(to left, #000 calc(100% - #{$s-7}), transparent); }
+        &.has-more-start.has-more-end { mask-image: linear-gradient(to right, transparent, #000 #{$s-7}, #000 calc(100% - #{$s-7}), transparent); }
+
+        .dl-tab {
+            flex: 0 0 auto;
+            display: inline-flex;
+            align-items: center;
+            gap: $s-1;
+            min-height: 44px;
+            white-space: nowrap;
+            margin-bottom: 0;
+        }
+    }
+}
+
+// A phone shows the page's place once: the breadcrumb, not the eyebrow too.
+@media (max-width: 575.98px) {
+    .dl-page .page-head-kicker { display: none; }
+}
+
 .dl-import {
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: $s-2;
+    max-width: 100%;
 
+    .dl-import-label { font-size: $fs-caption; color: $text-muted; }
+    .dl-import-current { font-weight: 600; overflow-wrap: anywhere; }
+    .form-select { width: auto; max-width: 320px; min-width: 0; }
     .form-control { width: 110px; }
+}
+
+// Phone: the label, the choice and the button stack, each a full-width 44px target.
+@media (max-width: 575.98px) {
+    .dl-import {
+        flex-direction: column;
+        align-items: stretch;
+        width: 100%;
+
+        .form-select,
+        .form-control,
+        .btn { width: 100%; max-width: none; min-height: 44px; justify-content: center; }
+    }
 }
 
 .dl-settings { max-width: 760px; }

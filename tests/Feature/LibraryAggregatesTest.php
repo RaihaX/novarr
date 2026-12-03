@@ -349,7 +349,7 @@ class LibraryAggregatesTest extends TestCase
         }
     }
 
-    public function test_opening_a_chapter_or_toggling_read_invalidates_the_readers_index_only(): void
+    public function test_a_read_mark_or_toggling_read_invalidates_the_readers_index_only(): void
     {
         $key = CacheHelper::libraryReadingKey($this->owner()->id);
         $a = $this->novel('Aaa Read Before');
@@ -364,10 +364,10 @@ class LibraryAggregatesTest extends TestCase
         $this->assertTrue(Cache::has(CacheHelper::LIBRARY_AGGREGATES_KEY));
         $this->assertTrue(Cache::has($key));
 
-        // Opening a downloaded chapter marks it read now: b becomes the most
-        // recent. Only the reader's index is dropped; the chapter counts,
-        // the same for everyone, stay.
-        $this->get(route('chapters.show', $target->id))->assertOk();
+        // The reader's read mark (chapters.progress, once the chapter has
+        // been read): b becomes the most recent. Only the reader's index is
+        // dropped; the chapter counts, the same for everyone, stay.
+        $this->post(route('chapters.progress', $target->id), ['read' => true])->assertOk();
         $this->assertFalse(Cache::has($key));
         $this->assertTrue(Cache::has(CacheHelper::LIBRARY_AGGREGATES_KEY));
         $this->assertSame([$b->id, $a->id], $order());

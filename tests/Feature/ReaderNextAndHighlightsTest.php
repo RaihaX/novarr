@@ -8,6 +8,7 @@ use App\Novel;
 use App\NovelChapter;
 use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\UsesAccounts;
 use Tests\TestCase;
 
 /**
@@ -19,6 +20,7 @@ use Tests\TestCase;
 class ReaderNextAndHighlightsTest extends TestCase
 {
     use RefreshDatabase;
+    use UsesAccounts;
 
     private Novel $novel;
 
@@ -143,6 +145,99 @@ class ReaderNextAndHighlightsTest extends TestCase
         $this->assertStringContainsString('No content available for this chapter yet.', $empty);
         $this->assertStringContainsString('data-check-novel="' . $this->novel->id . '"', $empty);
         $this->assertStringContainsString('Check for new chapters', $empty);
+    }
+
+    /**
+     * Controls (buttons, links) a reader can see in $html — neither they nor
+     * an ancestor hidden with d-none — whose visible text is exactly $label.
+     */
+    private function visibleControls(string $html, string $label): int
+    {
+        $hidden = fn(\DOMNode $n) => $n instanceof \DOMElement && preg_match('/(^|\s)d-none(\s|$)/', $n->getAttribute('class'));
+        $text = function (\DOMNode $n) use (&$text, $hidden): string {
+            if ($n instanceof \DOMText) {
+                return $n->data;
+            }
+            if ($hidden($n)) {
+                return '';
+            }
+            $t = '';
+            foreach ($n->childNodes as $child) {
+                $t .= $text($child);
+            }
+
+            return $t;
+        };
+
+        $doc = new \DOMDocument();
+        @$doc->loadHTML($html);
+        $count = 0;
+        foreach ((new \DOMXPath($doc))->query('//button | //a') as $node) {
+            if (trim(preg_replace('/\s+/u', ' ', $text($node))) !== $label) {
+                continue;
+            }
+            for ($n = $node; $n instanceof \DOMElement; $n = $n->parentNode) {
+                if ($hidden($n)) {
+                    continue 2;
+                }
+            }
+            $count++;
+        }
+
+        return $count;
+    }
+
+    public function test_a_chapter_not_downloaded_offers_each_action_once(): void
+    {
+        $this->chapter(1);
+        $pending = $this->chapter(2, downloaded: false);
+        $this->chapter(3, downloaded: false);   // the next one is not downloaded either
+
+        $html = $this->get(route('chapters.show', $pending->id))->assertOk()->getContent();
+
+        $this->assertSame(1, $this->visibleControls($html, 'Download this chapter now'));
+        $this->assertSame(1, $this->visibleControls($html, 'Mark read'));
+        $this->assertSame(1, $this->visibleControls($html, 'Check for new chapters'));
+        $this->assertSame(0, $this->visibleControls($html, 'Mark read & continue'));
+        // The download is the one primary action; the check is secondary.
+        $this->assertMatchesRegularExpression('#id="downloadChapterBtn" class="btn btn-primary"#', $html);
+        $this->assertMatchesRegularExpression('#class="btn btn-secondary reader-check-btn"#', $html);
+        $this->assertStringContainsString('<span class="reader-kicker-pending">Not downloaded yet</span>', $html);
+        $this->assertStringNotContainsString('>Pending<', $html);
+        // The Next card still says the next one is not downloaded.
+        $this->assertStringContainsString('Chapter 3</span> &mdash; not downloaded yet', $html);
+    }
+
+    public function test_a_chapter_not_downloaded_with_a_downloaded_next_offers_no_second_mark(): void
+    {
+        $pending = $this->chapter(1, downloaded: false);
+        $next = $this->chapter(2);
+
+        $html = $this->get(route('chapters.show', $pending->id))->assertOk()->getContent();
+
+        $this->assertSame(1, $this->visibleControls($html, 'Mark read'));
+        $this->assertSame(0, $this->visibleControls($html, 'Mark read & continue'));
+        $this->assertSame(1, $this->visibleControls($html, 'Check for new chapters'));
+        // Going on to the next chapter is still a plain link.
+        $this->assertMatchesRegularExpression('#<a href="' . preg_quote(route('chapters.show', $next->id), '#') . '" id="navNext" class="reader-navblock reader-navblock-next ">#', $html);
+    }
+
+    public function test_a_reader_who_is_not_the_owner_gets_no_download_button(): void
+    {
+        $this->chapter(1);
+        $pending = $this->chapter(2, downloaded: false);
+        $this->chapter(3, downloaded: false);
+        $this->enableSignIn();
+        $this->asSignedIn($this->makeReader());
+
+        $html = $this->get(route('chapters.show', $pending->id))->assertOk()->getContent();
+
+        $this->assertSame(0, $this->visibleControls($html, 'Download this chapter now'));
+        $this->assertStringNotContainsString('downloadChapterBtn', $html);
+        $this->assertSame(1, $this->visibleControls($html, 'Mark read'));
+        // Without the download, the check is the reader's primary action.
+        $this->assertSame(1, $this->visibleControls($html, 'Check for new chapters'));
+        $this->assertMatchesRegularExpression('#class="btn btn-primary reader-check-btn"#', $html);
     }
 
     public function test_the_check_the_reader_buttons_use_is_open_to_readers(): void

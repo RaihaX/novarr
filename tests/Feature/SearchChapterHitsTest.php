@@ -75,7 +75,7 @@ class SearchChapterHitsTest extends TestCase
 
         $ids = $response->viewData('results')->map(fn($r) => $r['chapter']->id)->all();
         $this->assertSame([$both->id, $labelOnly->id, $textOnly->id], $ids);
-        $response->assertSee('3 matching chapter(s)');
+        $response->assertSee('3 matching chapters across 1 series on this page');
     }
 
     public function test_filters_exclude_undownloaded_blacklisted_and_deleted_chapters(): void
@@ -139,8 +139,12 @@ class SearchChapterHitsTest extends TestCase
         $this->assertSame(array_slice($chapters, 0, SearchController::PER_PAGE), $first->viewData('results')->map(fn($r) => $r['chapter']->id)->all());
         $first->assertSee('Matches 1–40')->assertSee('more on the next page')->assertSee('page=2', false);
         foreach ($log as $entry) {
-            // paginate()'s total ran as "select count(*) as aggregate".
-            $this->assertStringNotContainsStringIgnoringCase('as aggregate', $entry['query']);
+            // paginate()'s total ran as "select count(*) as aggregate". The
+            // series count (a LIKE over the small novels table, for "Show
+            // all N") is the one allowed.
+            if (!str_contains($entry['query'], 'from "novels"')) {
+                $this->assertStringNotContainsStringIgnoringCase('as aggregate', $entry['query']);
+            }
         }
 
         $second = $this->get(route('search.index', ['q' => 'meteor', 'page' => 2]))->assertOk();
@@ -165,7 +169,7 @@ class SearchChapterHitsTest extends TestCase
         $row = $response->viewData('results')->first();
         $this->assertSame($chapter->id, $row['chapter']->id);
         $this->assertFalse($row['chapter']->relationLoaded('text'));
-        $this->assertStringContainsString('The Phoenix &amp; the sea.', $row['snippet']);
+        $this->assertStringContainsString('The Phoenix & the sea.', $row['snippet']);
         $this->assertStringStartsWith('… ', $row['snippet']);
         $this->assertStringNotContainsString('<', $row['snippet']);
         $this->assertStringNotContainsString('>', $row['snippet']);
@@ -253,5 +257,53 @@ class SearchChapterHitsTest extends TestCase
             $snippet->toSql()
         );
         $this->assertSame(['blue rivers', 'blue', 'blue rivers', 'blue', 5, 6], $snippet->getBindings());
+    }
+
+    public function test_a_snippet_shows_a_stored_entity_as_its_character_escaped_once(): void
+    {
+        $this->skipWhereFullTextCannotSeeTestRows();
+
+        $novel = $this->novel('Entity Saga');
+        $this->chapter($novel, 1, 'Chapter 1', '<p>Lin Feng&#039;s sword met a starlit <b>blade</b> &amp; &lt;script&gt; stayed text.</p>');
+
+        $response = $this->get(route('search.index', ['q' => 'starlit']))->assertOk();
+
+        $this->assertSame("Lin Feng's sword met a starlit blade & <script> stayed text. …", $response->viewData('results')->first()['snippet']);
+        $html = $response->getContent();
+        $this->assertStringContainsString('Lin Feng&#039;s sword met a starlit blade &amp; &lt;script&gt; stayed text.', $html);
+        $this->assertStringNotContainsString('&amp;#039;', $html);
+        $this->assertStringNotContainsString('<script> stayed', $html);
+    }
+
+    public function test_series_results_show_ten_then_all_on_request(): void
+    {
+        foreach (range(1, 12) as $i) {
+            $this->novel(sprintf('Star Force %02d', $i));
+        }
+        $this->novel('Unrelated');
+
+        $response = $this->get(route('search.index', ['q' => 'star force']))->assertOk();
+        $this->assertCount(SearchController::SERIES_FIRST, $response->viewData('novels'));
+        $all = route('search.index', ['q' => 'star force', 'series' => 'all']);
+        $response->assertSee('<a href="' . e($all) . '" id="searchShowAllSeries">Show all 12</a>', false);
+        $response->assertSee('<span class="count-chip">12</span>', false);
+
+        $response = $this->get($all)->assertOk();
+        $this->assertCount(12, $response->viewData('novels'));
+        $response->assertDontSee('id="searchShowAllSeries"', false);
+        $response->assertSee('Star Force 12');
+
+        // Everything fits: no link.
+        $this->get(route('search.index', ['q' => 'unrelated']))->assertOk()->assertDontSee('Show all');
+    }
+
+    public function test_show_all_series_is_capped(): void
+    {
+        $now = now();
+        Novel::insert(array_map(fn($i) => ['name' => "Comet {$i}", 'author' => 'Author', 'status' => 0, 'group_id' => 42, 'no_of_chapters' => 0, 'created_at' => $now, 'updated_at' => $now], range(1, SearchController::SERIES_ALL + 5)));
+
+        $response = $this->get(route('search.index', ['q' => 'comet', 'series' => 'all']))->assertOk();
+        $this->assertCount(SearchController::SERIES_ALL, $response->viewData('novels'));
+        $response->assertSee('Showing the first 200 of 205 series.');
     }
 }

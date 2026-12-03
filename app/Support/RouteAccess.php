@@ -111,6 +111,7 @@ final class RouteAccess
         'palette',
         'stats.index',
         'bookmarks.index',
+        'bookmarks.legacy', // /bookmarks, redirects to /highlights
         'bookmarks.store',
         'bookmarks.destroy',
         // Own account

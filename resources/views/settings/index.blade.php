@@ -1,11 +1,10 @@
 @extends('layouts.app')
 
+@section('title', 'Settings')
+
+{{-- "Settings saved." shows in the layout's flash area (once). --}}
 @section('content')
 <h1 class="page-title mb-4">Settings</h1>
-
-@if(session('status'))
-    <div class="alert alert-success">{{ session('status') }}</div>
-@endif
 
 <div class="row justify-content-center">
     <div class="col-lg-8">
@@ -190,7 +189,17 @@
                     <div class="form-check form-switch funnel-switch">
                         <input type="checkbox" class="form-check-input" id="tsFunnel" aria-describedby="tsFunnelHelp">
                         <label class="form-check-label" for="tsFunnel">Funnel <span class="badge badge-failed ms-1">Public</span></label>
-                        <div class="form-text funnel-switch-help" id="tsFunnelHelp">Exposes Novarr to anyone on the internet who has the address. Novarr has no login, so they can read, add and delete everything. You'll be asked to confirm.</div>
+                        {{-- The risk depends on whether Novarr asks people to sign in. --}}
+                        @php
+                            $funnelSignIn = \App\Support\AuthMode::required();
+                            $funnelHelp = $funnelSignIn
+                                ? "Puts Novarr's sign-in page on the public internet for anyone who has the address. Only people with an account can get in. You'll be asked to confirm."
+                                : "Exposes Novarr to anyone on the internet who has the address. Novarr has no login, so they can read, add and delete everything. You'll be asked to confirm.";
+                            $funnelConfirm = $funnelSignIn
+                                ? "Funnel puts Novarr's sign-in page on the public internet for anyone who has the address. Only people with an account can get in. Turn it off when you no longer need it."
+                                : 'Funnel publishes Novarr on the public internet. Novarr has no login, so anyone with the address can read, add and delete novels and run commands. Only turn this on briefly, and turn it off when you are done.';
+                        @endphp
+                        <div class="form-text funnel-switch-help" id="tsFunnelHelp">{{ $funnelHelp }}</div>
                     </div>
                 </div>
             </div>
@@ -343,7 +352,7 @@
         if (checkbox.checked) {
             checkbox.checked = false;   // stays off unless confirmed
             const ok = await Novarr.confirmDialog(
-                'Funnel publishes Novarr on the public internet. Novarr has no login, so anyone with the address can read, add and delete novels and run commands. Only turn this on briefly, and turn it off when you are done.',
+                @json($funnelConfirm),
                 { title: 'Expose Novarr publicly?', confirmText: 'Turn on Funnel', cancelText: 'Keep private', danger: true },
             );
             if (!ok) return;

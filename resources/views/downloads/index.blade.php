@@ -60,7 +60,7 @@
     <div class="alert alert-warning" role="status">No download client is set up: results can be searched but not grabbed.</div>
 @endif
 
-<nav class="dl-tabs" aria-label="Downloads">
+<nav class="dl-tabs" aria-label="Downloads" data-scroll-strip>
     @foreach($tabs as $key => $label)
         <a href="{{ route('downloads.index', ['tab' => $key]) }}" class="dl-tab {{ $tab === $key ? 'is-active' : '' }}" @if($tab === $key) aria-current="page" @endif>
             {{ $label }}@if(isset($counts[$key]) && $counts[$key] > 0) <span class="count-chip">{{ $counts[$key] }}</span>@endif
@@ -152,11 +152,7 @@
                         <span class="dl-grab-title">{{ $grab->title }}</span>
                         <span class="dl-grab-meta">{{ \App\Downloads\Downloads::kindLabel($grab->kind) }} · in the inbox as “{{ $grab->completed_path }}” · {{ $grab->updated_at?->diffForHumans() }}</span>
                     </div>
-                    <form method="POST" action="{{ route('downloads.grabs.import', $grab->id) }}" class="dl-import">
-                        @csrf
-                        <input type="number" min="1" class="form-control form-control-sm" name="{{ $grab->kind !== 'ebook' ? 'novel_id' : 'request_id' }}" value="{{ $grab->kind !== 'ebook' ? $grab->novel_id : $grab->novel_request_id }}" aria-label="{{ $grab->kind === 'comic' ? 'Comic series id' : ($grab->kind === 'audiobook' ? 'Book id' : 'Request id') }}">
-                        <button type="submit" class="btn btn-sm btn-secondary">Import</button>
-                    </form>
+                    @include('downloads._import', ['grab' => $grab])
                 </li>
             @endforeach
         </ul>
@@ -281,14 +277,7 @@
                     </div>
                     @if($p['next_url'])<a class="btn btn-sm btn-secondary" href="{{ $p['next_url'] }}">Open</a>@endif
                     @if($grab->status === 'failed' && $grab->completed_path)
-                        {{-- Manual import: into a wanted request (ebook) or a book (audiobook), by id. --}}
-                        <form method="POST" action="{{ route('downloads.grabs.import', $grab->id) }}" class="dl-import">
-                            @csrf
-                            <input type="number" min="1" class="form-control form-control-sm" name="{{ $grab->kind !== 'ebook' ? 'novel_id' : 'request_id' }}"
-                                   value="{{ $grab->kind !== 'ebook' ? $grab->novel_id : $grab->novel_request_id }}"
-                                   aria-label="{{ $grab->kind === 'comic' ? 'Comic series id' : ($grab->kind === 'audiobook' ? 'Book id' : 'Request id') }}" placeholder="{{ $grab->kind === 'comic' ? 'Series #' : ($grab->kind === 'audiobook' ? 'Book #' : 'Request #') }}">
-                            <button type="submit" class="btn btn-sm btn-ghost">Import</button>
-                        </form>
+                        @include('downloads._import', ['grab' => $grab])
                     @endif
                 </li>
             @endforeach

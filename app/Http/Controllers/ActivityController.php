@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\NovelChapter;
 use App\Services\DownloadLanes;
 use App\Services\NovelHealth;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 
 /**
@@ -54,8 +55,13 @@ class ActivityController extends Controller
      * (DownloadLanes::overview()) plus the section rendered, for the page's
      * 10-second refresh. Database and cache only: never a request to a site.
      */
-    public function downloads(DownloadLanes $lanes)
+    public function downloads(Request $request, DownloadLanes $lanes)
     {
+        // Opened in the address bar: the page this panel belongs to.
+        if (\App\Support\PanelRequest::isDirectVisit($request)) {
+            return redirect()->route('activity.index');
+        }
+
         $downloads = $lanes->overview();
 
         return response()->json($downloads + [

@@ -194,4 +194,18 @@ class A11yTest extends TestCase
             $this->assertStringContainsString($sel, $scss);
         }
     }
+
+    public function test_discover_add_shows_without_hover_and_on_keyboard_focus(): void
+    {
+        $scss = File::get(resource_path('css/_library.scss'));
+        $hoverNone = \Illuminate\Support\Str::between($scss, '@media (hover: none) {', '}' . "\n}");
+        // Touch and e-ink: the button and its "Add" label on every card.
+        $this->assertStringContainsString('.disc-add { opacity: 1; }', $hoverNone);
+        $this->assertStringContainsString('.disc-add .disc-add-label { display: inline; }', $hoverNone);
+        // Keyboard focus anywhere in the card shows it, label included.
+        $this->assertStringContainsString('.disc-card:focus-within .disc-add,', $scss);
+        $this->assertStringContainsString('.disc-card:focus-within .disc-add .disc-add-label,', $scss);
+        // A 44 px touch target.
+        $this->assertMatchesRegularExpression('/\.disc-add \{[^}]*min-width: 44px;[^}]*height: 44px;/s', $scss);
+    }
 }

@@ -71,7 +71,8 @@ class UiP2Test extends TestCase
             $this->assertSame($progress, $state->progressClass(), $value);
             $this->assertSame($bar, $state->barClass(), $value);
             $this->assertSame('panel-' . $tone, $state->panelClass(), $value);
-            $this->assertSame('tone-' . $tone, $state->textClass(), $value);
+            // Completed (a series' publication status) is muted text, whatever its tone.
+            $this->assertSame($value === 'completed' ? 'tone-muted' : 'tone-' . $tone, $state->textClass(), $value);
         }
 
         $this->assertSame('Needs attention', NovelState::Attention->label());
@@ -97,6 +98,41 @@ class UiP2Test extends TestCase
         $text = Blade::render('<x-status :state="$s" as="text">42</x-status>', ['s' => NovelState::Failed]);
         $this->assertStringContainsString('class="tone-danger"', $text);
         $this->assertStringContainsString('>42</span>', $text);
+    }
+
+    public function test_a_publication_status_is_titled_and_never_the_success_green(): void
+    {
+        $completed = Blade::render('<x-status state="completed" publication />');
+        $this->assertStringContainsString('class="badge badge-completed"', $completed);
+        $this->assertStringContainsString('title="Publication status: complete"', $completed);
+        $this->assertStringContainsString('title="Publication status: ongoing"', Blade::render('<x-status state="active" publication />'));
+        $this->assertStringContainsString('class="tone-muted"', Blade::render('<x-status state="completed" as="text" publication />'));
+        // Download states say nothing of publication; a given title wins; without the prop, no title.
+        $this->assertStringNotContainsString('title=', Blade::render('<x-status state="attention" publication />'));
+        $this->assertStringContainsString('title="Mine"', Blade::render('<x-status state="completed" publication title="Mine" />'));
+        $this->assertStringNotContainsString('title=', Blade::render('<x-status state="active">Downloading</x-status>'));
+
+        // The badge is drawn muted, as Paused is; Active keeps the success triad.
+        $css = (string) file_get_contents(resource_path('css/_components.scss'));
+        $this->assertMatchesRegularExpression('/\.badge-completed,\s*\.badge-muted \{ @include status-muted\(\); \}/', $css);
+        $this->assertDoesNotMatchRegularExpression('/\.badge-completed[^{]*\{ @include status\(\$success\)/', $css);
+    }
+
+    public function test_pages_title_the_publication_status_and_a_book_page_has_none(): void
+    {
+        $done = $this->novel(['name' => 'Finished Serial', 'status' => 1, 'translator_url' => 'https://example.test/finished']);
+        $this->chapter($done, 1);
+        $html = $this->get(route('novels.show', $done->id))->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('#<span class="tone-muted" data-state="completed" title="Publication status: complete" id="novelStatusBadge"#', $html);
+
+        // Library list and table, search results.
+        foreach ([route('novels.index', ['view' => 'list']), route('novels.index', ['view' => 'table']), route('search.index', ['q' => 'Finished'])] as $url) {
+            $this->assertStringContainsString('class="badge badge-completed" data-state="completed" title="Publication status: complete"', $this->get($url)->assertOk()->getContent(), $url);
+        }
+
+        $book = $this->novel(['name' => 'A Whole Book', 'status' => 1, 'medium' => Novel::MEDIUM_BOOK, 'translator_url' => 'book://library/whole']);
+        $this->chapter($book, 1);
+        $this->get(route('novels.show', $book->id))->assertOk()->assertDontSee('id="novelStatusBadge"', false)->assertDontSee('Publication status', false);
     }
 
     // ---- Item 19: icon set -------------------------------------------------
@@ -220,7 +256,7 @@ class UiP2Test extends TestCase
         $this->assertMatchesRegularExpression('#href="' . preg_quote(route('bookmarks.index'), '#') . '">Highlights</a>#', $html);
         $this->assertStringContainsString('<title>Web Novels · ', $html);
         $this->assertSame('/library', parse_url(route('library'), PHP_URL_PATH));
-        $this->assertSame('/bookmarks', parse_url(route('bookmarks.index'), PHP_URL_PATH));
+        $this->assertSame('/highlights', parse_url(route('bookmarks.index'), PHP_URL_PATH));
 
         $this->get(route('bookmarks.index'))->assertOk()->assertSee('<title>Highlights · ', false);
         $this->get(route('library'))->assertOk()->assertSee('<title>Offline · ', false);
@@ -265,9 +301,9 @@ class UiP2Test extends TestCase
         $html = $this->get(route('chapters.show', $pending->id))->assertOk()->getContent();
         preg_match('#<p class="reader-kicker">(.*?)</p>#s', $html, $kicker);
         $this->assertNotEmpty($kicker);
-        $this->assertStringContainsString('Pending', $kicker[1]);
+        $this->assertStringContainsString('Not downloaded yet', $kicker[1]);
         $this->assertStringNotContainsString('data-mins', $kicker[1]);
-        $this->assertMatchesRegularExpression('#Pending</span>\s*$#', $kicker[1]);
+        $this->assertMatchesRegularExpression('#Not downloaded yet</span>\s*$#', $kicker[1]);
 
         // A downloaded chapter still gets its minutes-left slot.
         $done = NovelChapter::where('novel_id', $novel->id)->where('chapter', 1)->first();
@@ -360,5 +396,15 @@ class UiP2Test extends TestCase
             [$w, $h] = getimagesize($path);
             $this->assertSame([96, 96], [$w, $h], $src);
         }
+    }
+
+    public function test_highlights_live_at_highlights_and_the_old_address_redirects_for_good(): void
+    {
+        $this->get('/highlights')->assertOk()->assertSee('<title>Highlights · ', false);
+        $this->get('/bookmarks')->assertStatus(301)->assertRedirect(route('bookmarks.index'));
+        $this->get('/bookmarks?novel=3&x=a%20b')->assertStatus(301)->assertRedirect(route('bookmarks.index') . '?novel=3&x=a%20b');
+        // Saving and deleting stay where the reader and its offline queue send them.
+        $this->assertSame('/bookmarks', parse_url(route('bookmarks.store'), PHP_URL_PATH));
+        $this->assertSame('/bookmarks/5', parse_url(route('bookmarks.destroy', 5), PHP_URL_PATH));
     }
 }

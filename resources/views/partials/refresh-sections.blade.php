@@ -3,7 +3,8 @@
      is visible, and once more when it becomes visible again. The server
      renders the panel (all text escaped there); this only swaps it in. The
      endpoint answers JSON {html: "…"} (Activity → Downloads) or the HTML
-     fragment itself (Readers → Reading now). Stops when Turbo leaves the
+     fragment itself (Readers → Reading now); opened in the address bar
+     either redirects to its page. Stops when Turbo leaves the
      page. Include it once, inside @push('scripts'). --}}
 <script>
 (function () {
@@ -16,7 +17,9 @@
     async function refresh(section) {
         if (document.visibilityState !== 'visible') return;
         try {
-            const response = await fetch(section.dataset.refreshUrl, { headers: { 'Accept': 'application/json, text/html' } });
+            // X-Novarr-Panel: a background refresh (App\Support\PanelRequest),
+            // so the endpoint never redirects it to its page.
+            const response = await fetch(section.dataset.refreshUrl, { headers: { 'Accept': 'application/json, text/html', 'X-Novarr-Panel': '1' } });
             // A redirect (signed out: the login page) is not the panel.
             if (!response.ok || response.redirected) return;
             if ((response.headers.get('Content-Type') || '').includes('application/json')) {

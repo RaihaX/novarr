@@ -556,8 +556,10 @@
     &:hover { color: $link-hover; }
 }
 
-// "+": an accent square on the cover's bottom-right. Shown on hover/focus
-// where there is hover; always on touch.
+// "+ Add": an accent button on the cover's bottom-right (never over the
+// title, which sits under the cover). With a mouse it shows on hover; while
+// the card has keyboard focus, and on devices without hover (touch, e-ink),
+// it is always there with its label.
 .disc-add {
     position: absolute;
     right: 8px;
@@ -600,12 +602,14 @@
 .disc-add:focus-visible { opacity: 1; }
 
 .disc-card:hover .disc-add .disc-add-label,
+.disc-card:focus-within .disc-add .disc-add-label,
 .disc-add:focus-visible .disc-add-label,
 .disc-add.is-added .disc-add-label,
 .disc-add:disabled .disc-add-label { display: inline; }
 
 @media (hover: none) {
     .disc-add { opacity: 1; }
+    .disc-add .disc-add-label { display: inline; }
 }
 
 // Loading skeleton: cover silhouettes while the source answers.

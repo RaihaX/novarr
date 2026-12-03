@@ -6,13 +6,18 @@
      audiobook detail (AudiobookPresenter::detail()), parts signed for this reader. --}}
 @section('content')
 @php
-    $abDuration = \App\Audiobooks\AudiobookLibrary::humanDuration((int) $detail['duration_ms']);
+    // Rounded to the nearest minute: the slider below shows the seconds.
+    $abDuration = \App\Audiobooks\AudiobookLibrary::humanLength((int) $detail['duration_ms']);
+    // Tracks that are whole files are "parts", not chapters; with one track
+    // there is nothing to skip to (audiobook-player-logic.js chapterSkipEnabled()).
+    $abTrack = \App\Audiobooks\AudiobookLibrary::tracksAreParts($audiobook) ? 'part' : 'chapter';
+    $abSkipOff = count($detail['chapters']) < 2;
     $fmt = function (int $ms) {
         $s = intdiv(max(0, $ms), 1000);
         return $s >= 3600 ? sprintf('%d:%02d:%02d', intdiv($s, 3600), intdiv($s % 3600, 60), $s % 60) : sprintf('%d:%02d', intdiv($s, 60), $s % 60);
     };
 @endphp
-<div class="ab-page" id="audiobookPlayer" data-audiobook="{{ $detail['id'] }}">
+<div class="ab-page" id="audiobookPlayer" data-audiobook="{{ $detail['id'] }}" data-ab-track="{{ $abTrack }}">
     <a href="{{ $detail['novel_id'] ? route('novels.show', $detail['novel_id']) : route('audiobooks.index') }}" class="back-link">
         <x-icon name="chevron-left" :size="14" :stroke="1.5" /> {{ $detail['novel_id'] ? 'The book' : 'Audiobooks' }}
     </a>
@@ -81,7 +86,7 @@
             </div>
 
             <div class="ab-controls" role="group" aria-label="Player">
-                <button type="button" class="btn btn-secondary btn-sm" data-ab-prev-chapter aria-label="Previous chapter" title="Previous chapter"><x-icon name="chevron-left" :size="14" /><x-icon name="chevron-left" :size="14" /></button>
+                <button type="button" class="btn btn-secondary btn-sm" data-ab-prev-chapter aria-label="Previous {{ $abTrack }}" title="Previous {{ $abTrack }}" @if($abSkipOff) disabled aria-disabled="true" @endif><x-icon name="chevron-left" :size="14" /><x-icon name="chevron-left" :size="14" /></button>
                 <button type="button" class="btn btn-secondary btn-sm" data-ab-skip="-30" aria-label="Back 30 seconds" title="Back 30 seconds">−30</button>
                 <button type="button" class="btn btn-secondary btn-sm" data-ab-skip="-15" aria-label="Back 15 seconds" title="Back 15 seconds (←)">−15</button>
                 <button type="button" class="btn btn-primary ab-play" data-ab-play aria-pressed="false" aria-label="Play" title="Play / pause (space)">
@@ -89,7 +94,7 @@
                 </button>
                 <button type="button" class="btn btn-secondary btn-sm" data-ab-skip="15" aria-label="Forward 15 seconds" title="Forward 15 seconds (→)">+15</button>
                 <button type="button" class="btn btn-secondary btn-sm" data-ab-skip="30" aria-label="Forward 30 seconds" title="Forward 30 seconds">+30</button>
-                <button type="button" class="btn btn-secondary btn-sm" data-ab-next-chapter aria-label="Next chapter" title="Next chapter"><x-icon name="chevron-right" :size="14" /><x-icon name="chevron-right" :size="14" /></button>
+                <button type="button" class="btn btn-secondary btn-sm" data-ab-next-chapter aria-label="Next {{ $abTrack }}" title="Next {{ $abTrack }}" @if($abSkipOff) disabled aria-disabled="true" @endif><x-icon name="chevron-right" :size="14" /><x-icon name="chevron-right" :size="14" /></button>
             </div>
 
             <div class="ab-options">
@@ -105,7 +110,7 @@
                         <option value="30">30 min</option>
                         <option value="45">45 min</option>
                         <option value="60">60 min</option>
-                        <option value="chapter">End of chapter</option>
+                        <option value="chapter">End of {{ $abTrack }}</option>
                     </select>
                 </span>
                 <span class="ab-sleep-status" data-ab-sleep-status></span>
@@ -131,7 +136,7 @@
 
     <div class="ab-panels">
         <section aria-labelledby="abChaptersTitle">
-            <h2 class="panel-title" id="abChaptersTitle">Chapters <span class="count-chip">{{ count($detail['chapters']) }}</span></h2>
+            <h2 class="panel-title" id="abChaptersTitle">{{ $abTrack === 'part' ? 'Parts' : 'Chapters' }} <span class="count-chip">{{ count($detail['chapters']) }}</span></h2>
             <ol class="ab-chapters" data-ab-chapters>
                 @foreach($detail['chapters'] as $i => $c)
                     <li class="ab-chapter" data-ab-chapter="{{ $i }}">
