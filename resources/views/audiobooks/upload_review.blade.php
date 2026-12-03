@@ -148,10 +148,13 @@
             @endif
 
             <form method="GET" action="{{ route('audiobooks.uploads.review', $upload->id) }}" class="book-review-search" role="search">
-                <input type="search" name="q" class="form-control" placeholder="Title or author" aria-label="Book to search for" value="{{ $q }}">
+                <input type="search" name="q" class="form-control" placeholder="Title, author or both" aria-label="Book to search for" value="{{ $q }}">
                 <button type="submit" class="btn btn-secondary">Search</button>
             </form>
             @if($searched)
+                @if($closest)
+                    <p class="form-text mb-2" data-search-closest>No book matches every word of “{{ $q }}”. Closest:</p>
+                @endif
                 <ul class="book-review-matches" aria-label="Books found">
                     @forelse($results as $r)
                         <li class="book-match {{ $chosen && $chosen->id === $r->id ? 'is-chosen' : '' }}">

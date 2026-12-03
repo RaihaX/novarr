@@ -33,7 +33,9 @@ use Illuminate\Http\Request;
  *                         audiobook (a book search to match it, or leave it
  *                         standalone; a book that has audiobooks takes
  *                         another as a part of it; the collections it is
- *                         probably a part of, AudiobookMatcher::suggestions())
+ *                         probably a part of, AudiobookMatcher::suggestions();
+ *                         "Ask for the ebook" when the library has no book
+ *                         for it, askEbook())
  */
 class AudiobookController extends Controller
 {
@@ -152,10 +154,16 @@ class AudiobookController extends Controller
             if ($q === '') {
                 $q = AudiobookMatcher::cleanTitle((string) $searchFor->title);
             }
+            // Full matches, else the closest (exact false: the page says so).
+            $search = AudiobookMatcher::searchBooksDetailed($q);
+            // The ebook asked for it ("Ask for the ebook"), while that request still waits.
+            $bound = $searchFor->novel_id === null && $searchFor->book_request_id !== null ? $searchFor->bookRequest : null;
 
             return view('audiobooks.manage', $page + [
                 'q' => $q,
-                'results' => AudiobookMatcher::searchBooks($q),
+                'results' => $search['books'],
+                'closest' => !$search['exact'] && $search['books']->isNotEmpty(),
+                'askedEbook' => $bound !== null && $bound->isPending() ? $bound : null,
                 // Each book's audiobooks in listening order (the cached map: no query per row).
                 'parts' => AudiobookLibrary::novelParts(),
                 // The collections it is probably a part of (AudiobookMatcher::suggestions()).
@@ -390,6 +398,47 @@ class AudiobookController extends Controller
         }
 
         return $back->with($report['files_left'] !== null ? 'error' : 'success', AudiobookRemoval::message($report));
+    }
+
+    /**
+     * "Ask for the ebook" on the match page of an audiobook without a book
+     * (Requests::createBookForAudiobook()): a wanted-book request with the
+     * title and author the owner left in the form, the audiobook waiting on
+     * it (matched to its book when it arrives). Back to the match page.
+     * When the library has that book already nothing is asked: the search
+     * shows that book (q), for "It's this one".
+     */
+    public function askEbook(Request $request, \App\Services\Requests\Requests $requests, CurrentReader $reader, int $id)
+    {
+        $audiobook = Audiobook::findOrFail($id);
+        $data = $request->validate([
+            'title' => 'nullable|string|max:255',
+            'author' => 'nullable|string|max:255',
+            'return' => 'nullable|string|max:20',
+        ]);
+        // return=shelf: the match page was opened from the shelf, so it keeps that.
+        $toShelf = ($data['return'] ?? null) === 'shelf';
+        $back = fn(array $query = []) => $toShelf
+            ? redirect()->to(route('audiobooks.manage', ['for' => $id, 'return' => 'shelf'] + $query) . '#matchPanel')
+            : redirect()->route('audiobooks.manage', ['for' => $id] + $query);
+
+        try {
+            $made = $requests->createBookForAudiobook($reader->user(), $audiobook, $data['title'] ?? null, $data['author'] ?? null);
+        } catch (\App\Services\Requests\RequestRefused $e) {
+            $book = $e->errorCode === 'in_library' && !empty($e->extra['novel_id']) ? \App\Novel::find((int) $e->extra['novel_id']) : null;
+            if ($book !== null) {
+                return $back(['q' => (string) $book->name])
+                    ->with('error', "The library has “{$book->name}” already: if it is this audiobook's book, choose “It’s this one”.");
+            }
+
+            return $back()->with('error', $e->getMessage());
+        }
+
+        $title = $made['request']->title;
+
+        return $back()->with('success', $made['joined']
+            ? "“{$title}” was already asked for. The audiobook is matched to it when it arrives."
+            : "Asked for the ebook of “{$title}”. The audiobook is matched to it when it arrives.");
     }
 
     public function match(Request $request, AudiobookMatcher $matcher, int $id)

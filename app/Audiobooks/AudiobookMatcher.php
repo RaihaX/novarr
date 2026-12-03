@@ -65,6 +65,41 @@ class AudiobookMatcher
     }
 
     /**
+     * A book was just added to the library (BookLibrary::import()): the
+     * audiobooks still waiting for the owner (unmatched; never a standalone
+     * one, that was the owner's choice) that are probably of it (one of
+     * candidates()' titles is sameTitle() as its name) are matched again
+     * with the usual confident rule (find()). Those it finds are linked;
+     * the others are left exactly as they were (status and note). A book
+     * that already has an audiobook is not linked a second one (find()).
+     *
+     * @return int  how many were linked
+     */
+    public function recheckFor(Novel $book): int
+    {
+        $name = (string) $book->name;
+        // A name with nothing to compare would be "the same title" as any (sameTitle()).
+        if (DuplicateSeries::normalize(static::cleanTitle($name)) === '') {
+            return 0;
+        }
+        $linked = 0;
+        foreach (Audiobook::where('status', Audiobook::STATUS_UNMATCHED)->whereNull('novel_id')->orderBy('id')->get() as $audiobook) {
+            $titles = array_map(fn(array $pair) => $pair[0], $this->candidates($audiobook));
+            if (!collect($titles)->contains(fn(string $title) => static::sameTitle($title, $name))) {
+                continue;
+            }
+            [$found] = $this->find($audiobook);
+            if ($found === null) {
+                continue;
+            }
+            $audiobook->forceFill(['novel_id' => (int) $found->id, 'status' => Audiobook::STATUS_READY, 'match_note' => null])->save();
+            $linked++;
+        }
+
+        return $linked;
+    }
+
+    /**
      * The expected book for this inbox entry: the owner grabbed the download
      * for $novelId (App\Downloads\AudiobookGrabs), so it is linked to that
      * book without guessing, also when the book already has audiobooks (the
@@ -339,30 +374,181 @@ class AudiobookMatcher
         return trim($t, " \t\n\r\0\x0B-–—:,.");
     }
 
+    /** Words the "closest" fallback of searchBooksDetailed() ignores in the query. */
+    public const SEARCH_STOP_WORDS = ['the', 'a', 'an', 'of', 'and', 'by'];
+
     /**
-     * Books for the owner's match search: title, author or series like $q
-     * (books and books moved to Novels), up to $limit, best first: titles
-     * that start with it, then the rest by title.
+     * Books for the owner's match search (books and books moved to Novels),
+     * up to $limit, best first. searchBooksDetailed() says how it matches
+     * and whether the list is full matches or only the closest ones.
      *
      * @return \Illuminate\Support\Collection<int, Novel>
      */
     public static function searchBooks(string $q, int $limit = 20)
     {
-        $q = trim($q);
-        if ($q === '') {
-            return collect();
-        }
-        $like = '%' . str_replace(['%', '_'], ['\%', '\_'], $q) . '%';
+        return static::searchBooksDetailed($q, $limit)['books'];
+    }
 
-        return Novel::with('file')
+    /**
+     * The match search, word by word. The query and every book's title,
+     * author and series are read the same way (searchWords(): lower case,
+     * accents folded, apostrophes dropped, other punctuation a space), so
+     * "The Way of Shadows Brent Weeks" finds the book by its title and
+     * author together, in any order, and "Shadows Edge" finds "Shadow's
+     * Edge". A query word is found in a book when one of the book's words
+     * starts with it ("shad" finds "shadows"), or, for a word of 5 letters
+     * or more, is one letter off ("radience" finds "radiance").
+     *
+     * A book matches when EVERY query word is found in its title, author or
+     * series (exact: true). When no book does, the closest are listed
+     * instead (exact: false): books with at least half (rounded up) of the
+     * query's words, "the", "a", "an", "of", "and" and "by" left out, one of
+     * them in the title.
+     *
+     * Best first: the title is the query (or the query is the title then
+     * its author); the title starts with the query's words; every query
+     * word is in the title; the rest. Then more words found, then title
+     * A–Z, then number in the series.
+     *
+     * The library's books are read once (id, name, author, series) and
+     * compared here: a few thousand rows, and the same on every database.
+     *
+     * @return array{books: \Illuminate\Support\Collection<int, Novel>, exact: bool}
+     */
+    public static function searchBooksDetailed(string $q, int $limit = 20): array
+    {
+        $words = static::searchWords($q);
+        if ($words === [] || $limit < 1) {
+            return ['books' => collect(), 'exact' => true];
+        }
+
+        $books = Novel::query()
             ->where(fn($w) => $w->where('medium', Novel::MEDIUM_BOOK)->orWhere('translator_url', 'like', BookLibrary::URL_PREFIX . '%'))
-            ->where(fn($w) => $w->where('name', 'like', $like)->orWhere('author', 'like', $like)->orWhere('series', 'like', $like))
-            ->orderBy('name')
-            ->limit(200)
-            ->get(['id', 'name', 'author', 'medium', 'translator_url', 'series', 'series_index'])
-            ->sortBy(fn(Novel $n) => (Str::startsWith(mb_strtolower($n->name), mb_strtolower($q)) ? '0' : '1') . mb_strtolower($n->name))
-            ->take($limit)
-            ->values();
+            ->get(['id', 'name', 'author', 'medium', 'translator_url', 'series', 'series_index']);
+
+        // Each book's words, read once: the title alone, and title + author + series.
+        $read = [];
+        foreach ($books as $book) {
+            $title = static::searchWords((string) $book->name);
+            $read[] = [
+                'book' => $book,
+                'title' => $title,
+                'all' => array_merge($title, static::searchWords((string) $book->author), static::searchWords((string) $book->series)),
+            ];
+        }
+
+        // Every query word found: the full matches.
+        $hits = [];
+        foreach ($read as $entry) {
+            $found = static::wordsFound($words, $entry['all']);
+            if ($found === count($words)) {
+                $hits[] = $entry + ['found' => $found];
+            }
+        }
+        $exact = $hits !== [];
+
+        if (!$exact) {
+            // The closest: half the query's words that say something, one of them in the title.
+            $content = array_values(array_diff($words, self::SEARCH_STOP_WORDS));
+            $needed = (int) ceil(count($content) / 2);
+            if ($content !== []) {
+                foreach ($read as $entry) {
+                    $found = static::wordsFound($content, $entry['all']);
+                    if ($found >= $needed && static::wordsFound($content, $entry['title']) > 0) {
+                        $hits[] = $entry + ['found' => $found];
+                    }
+                }
+            }
+        }
+
+        // The order as one key per book: group, more words found, title A–Z, series number (none last), id.
+        $key = fn(array $hit) => [
+            static::searchRank($words, $hit['title']),
+            -$hit['found'],
+            mb_strtolower((string) $hit['book']->name),
+            $hit['book']->series_index !== null ? (float) $hit['book']->series_index : PHP_FLOAT_MAX,
+            (int) $hit['book']->id,
+        ];
+        foreach ($hits as $i => $hit) {
+            $hits[$i]['key'] = $key($hit);
+        }
+        usort($hits, fn(array $a, array $b) => $a['key'] <=> $b['key']);
+
+        $chosen = new \Illuminate\Database\Eloquent\Collection(array_map(fn(array $hit) => $hit['book'], array_slice($hits, 0, $limit)));
+        $chosen->load('file');
+
+        return ['books' => $chosen->values(), 'exact' => $exact];
+    }
+
+    /**
+     * Text as the match search compares it, in words: lower case, accents
+     * folded to plain letters, apostrophes (straight and curly) dropped
+     * ("Shadow's" is "shadows"), every other mark a space.
+     *
+     * @return list<string>
+     */
+    public static function searchWords(string $text): array
+    {
+        $apostrophes = ["'", '’', '‘', 'ʼ', '`', '´'];
+        $t = str_replace($apostrophes, '', mb_strtolower($text));
+        $t = str_replace($apostrophes, '', mb_strtolower(Str::ascii($t)));
+        $t = trim(preg_replace('/[^a-z0-9]+/', ' ', $t) ?? '');
+
+        return $t === '' ? [] : explode(' ', $t);
+    }
+
+    /** Is the query word $q found as the book word $word: its start, or (5 letters or more) one letter off? */
+    private static function wordFound(string $q, string $word): bool
+    {
+        return str_starts_with($word, $q) || (strlen($q) >= 5 && levenshtein($q, $word) === 1);
+    }
+
+    /** How many of the query words $words are found among $bookWords. */
+    private static function wordsFound(array $words, array $bookWords): int
+    {
+        $found = 0;
+        foreach ($words as $q) {
+            foreach ($bookWords as $word) {
+                if (static::wordFound($q, $word)) {
+                    $found++;
+                    break;
+                }
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * A book's group in the search order (lower is better):
+     *   0  the title is the query, or the query is the title then more
+     *      words (its author): every title word is the query's word there;
+     *   1  the title starts with the query: word for word from the first,
+     *      as far as both go, each query word found in the title's word;
+     *   2  every query word is in the title;
+     *   3  the rest.
+     */
+    private static function searchRank(array $words, array $title): int
+    {
+        if ($title === []) {
+            return 3;
+        }
+        if (count($title) <= count($words) && array_slice($words, 0, count($title)) === $title) {
+            return 0;
+        }
+        $leading = min(count($words), count($title));
+        $starts = true;
+        for ($i = 0; $i < $leading; $i++) {
+            if (!static::wordFound($words[$i], $title[$i])) {
+                $starts = false;
+                break;
+            }
+        }
+        if ($starts) {
+            return 1;
+        }
+
+        return static::wordsFound($words, $title) === count($words) ? 2 : 3;
     }
 
     /**

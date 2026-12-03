@@ -61,6 +61,7 @@ class Audiobook extends Model
         'added_at' => 'datetime',
         'enriched_at' => 'datetime',
         'series_index' => 'float',
+        'book_request_id' => 'integer',
     ];
 
     protected static function booted(): void
@@ -100,6 +101,30 @@ class Audiobook extends Model
     public function novel(): BelongsTo
     {
         return $this->belongsTo(Novel::class);
+    }
+
+    /**
+     * The book request it waits on ("Ask for the ebook" on its match page,
+     * Requests::createBookForAudiobook()): when that request is approved with
+     * a book, this audiobook is matched to it. Null for most audiobooks.
+     */
+    public function bookRequest(): BelongsTo
+    {
+        return $this->belongsTo(NovelRequest::class, 'book_request_id');
+    }
+
+    /**
+     * Without a book, and waiting on a book request still pending (the
+     * lists' "ebook asked for"). Never lazy-loads: false unless
+     * `bookRequest` is loaded.
+     */
+    public function ebookAskedFor(): bool
+    {
+        return $this->novel_id === null
+            && $this->book_request_id !== null
+            && $this->relationLoaded('bookRequest')
+            && $this->bookRequest !== null
+            && $this->bookRequest->isPending();
     }
 
     public function parts(): HasMany

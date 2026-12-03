@@ -4,7 +4,9 @@
      The header ("Scan now", totals, last scan) and the alerts, then either
      - ?for=: only the match panel of one audiobook (a book search to match it,
        or leave it standalone; a book with audiobooks takes another as a part;
-       the collections it is probably a part of, $searchSuggestions), with Back
+       the collections it is probably a part of, $searchSuggestions; "Closest:" when
+       no book has every word; "Ask for the ebook" without a book, or the line of
+       the request it waits on, $askedEbook), with Back
        (to the shelf with return=shelf); or
      - three tabs, the site's one tabs look as the Requests page's tablist (.nv-tabs, resources/js/page-tabs.js;
        the server paints $tab, ?tab= keeps a choice): Inbox (waiting and failed
@@ -107,6 +109,10 @@
             @endforeach
         </ul>
     @endif
+    @if($closest)
+        {{-- No book has every word: the closest instead (AudiobookMatcher::searchBooksDetailed()). --}}
+        <p class="ab-empty" id="matchClosest">No book matches every word of “{{ $q }}”. Closest:</p>
+    @endif
     <ul class="ab-list" id="matchResults">
         @forelse($results as $book)
             @php
@@ -141,6 +147,44 @@
             <li class="ab-row"><span class="ab-row-meta">No book in the library matches “{{ $q }}”.</span></li>
         @endforelse
     </ul>
+    @if($searchFor->novel_id === null)
+        {{-- Its ebook is not in the library: ask for it (AudiobookController::askEbook(), a wanted book Novarr looks
+             for); the audiobook is matched to it when it arrives. While that request waits, only a line saying so. --}}
+        @if($askedEbook)
+            <p class="ab-empty" id="askEbookWaiting">
+                Ebook asked for: “{{ $askedEbook->title }}”. This audiobook is matched to it when it arrives.
+                <a href="{{ route('requests.index') }}">See Requests</a>
+            </p>
+        @else
+            @php $askPrimary = $results->isEmpty() || $closest; @endphp
+            <ul class="ab-list" id="askEbook">
+                <li class="ab-row">
+                    <form method="POST" action="{{ route('audiobooks.manage.ask_ebook', $searchFor->id) }}" class="d-flex flex-wrap gap-2 align-items-center w-100">
+                        @csrf
+                        @if($abReturn)<input type="hidden" name="return" value="shelf">@endif
+                        <x-form-errors class="w-100 mb-0" :fields="['title' => 'askEbookTitle', 'author' => 'askEbookAuthor']" />
+                        <div class="ab-row-body">
+                            <span class="ab-row-title">Not in the library?</span>
+                            <span class="ab-row-meta">Novarr looks for the ebook, and matches this audiobook to it when it arrives.</span>
+                        </div>
+                        <div>
+                            <label for="askEbookTitle" class="visually-hidden">Title of the ebook</label>
+                            <input type="text" name="title" id="askEbookTitle" class="form-control form-control-sm @error('title') is-invalid @enderror" maxlength="255" placeholder="Title"
+                                   value="{{ old('title', \App\Audiobooks\AudiobookMatcher::cleanTitle((string) $searchFor->title)) }}" @invalid('title', 'askEbookTitle')>
+                            <x-field-error field="title" input="askEbookTitle" />
+                        </div>
+                        <div>
+                            <label for="askEbookAuthor" class="visually-hidden">Author of the ebook</label>
+                            <input type="text" name="author" id="askEbookAuthor" class="form-control form-control-sm @error('author') is-invalid @enderror" maxlength="255" placeholder="Author"
+                                   value="{{ old('author', $searchFor->author) }}" @invalid('author', 'askEbookAuthor')>
+                            <x-field-error field="author" input="askEbookAuthor" />
+                        </div>
+                        <button type="submit" class="btn btn-sm {{ $askPrimary ? 'btn-primary' : 'btn-secondary' }}">Ask for the ebook</button>
+                    </form>
+                </li>
+            </ul>
+        @endif
+    @endif
     <form method="POST" action="{{ route('audiobooks.manage.match', $searchFor->id) }}" class="d-flex gap-2 align-items-center">
         @csrf
         @if($abReturn)<input type="hidden" name="return" value="shelf">@endif

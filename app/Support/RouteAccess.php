@@ -262,7 +262,7 @@ final class RouteAccess
         // A book series: refresh from Hardcover, the description, the owner's book list
         'series.refresh', 'series.description', 'series.entries',
         // Audiobooks: the inbox, matching, "Scan now", removing one (a duplicate copy)
-        'audiobooks.manage', 'audiobooks.manage.scan', 'audiobooks.manage.retry', 'audiobooks.manage.discard', 'audiobooks.manage.match', 'audiobooks.manage.lookup', 'audiobooks.manage.request_ready', 'audiobooks.manage.language', 'audiobooks.manage.remove',
+        'audiobooks.manage', 'audiobooks.manage.scan', 'audiobooks.manage.retry', 'audiobooks.manage.discard', 'audiobooks.manage.match', 'audiobooks.manage.ask_ebook', 'audiobooks.manage.lookup', 'audiobooks.manage.request_ready', 'audiobooks.manage.language', 'audiobooks.manage.remove',
         'comics.manage', 'comics.manage.scan', 'comics.manage.retry', 'comics.manage.discard', 'comics.lookup',
         // A comic series' Comic Vine run (App\Comics\ComicIdentity)
         'comics.identity.choose', 'comics.identity.link', 'comics.identity.none',

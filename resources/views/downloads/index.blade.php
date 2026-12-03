@@ -96,7 +96,7 @@
                 <li class="dl-grab">
                     <div class="dl-grab-body">
                         <span class="dl-grab-title">{{ $a->title }}</span>
-                        <span class="dl-grab-meta">{{ $a->author ?: 'Unknown author' }}{{ $a->narrator ? ' · read by ' . $a->narrator : '' }} · added {{ $a->created_at?->diffForHumans() }}</span>
+                        <span class="dl-grab-meta">{{ $a->author ?: 'Unknown author' }}{{ $a->narrator ? ' · read by ' . $a->narrator : '' }} · added {{ $a->created_at?->diffForHumans() }}@if($a->ebookAskedFor()) · <span data-ebook-asked>ebook asked for</span>@endif</span>
                         <span class="dl-grab-status">{{ $a->match_note ?: 'Which book is it?' }}</span>
                     </div>
                     <a class="btn btn-sm btn-primary" href="{{ route('audiobooks.manage', ['for' => $a->id]) }}#matchPanel">Match it</a>

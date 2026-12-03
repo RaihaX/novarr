@@ -397,6 +397,17 @@ class BookLibrary
             $this->queueLookup((int) $novel->id);
         }
 
+        // Audiobooks still waiting for their book may be of this one: matched
+        // with the usual confident rule. Never fails the import.
+        try {
+            $linked = app(\App\Audiobooks\AudiobookMatcher::class)->recheckFor($novel);
+            if ($linked > 0) {
+                Log::info("Book {$novel->id}: {$linked} unmatched " . ($linked === 1 ? 'audiobook' : 'audiobooks') . ' matched to it.');
+            }
+        } catch (\Throwable $e) {
+            Log::warning("Book {$novel->id}: unmatched audiobooks were not checked against it: " . $e->getMessage());
+        }
+
         return $outcome;
     }
 
