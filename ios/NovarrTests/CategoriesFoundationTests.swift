@@ -100,3 +100,29 @@ struct CategoriesFoundationTests {
         #expect(after.requestedCategories == [3])
     }
 }
+
+extension CategoriesFoundationTests {
+    @Test func categoriesButtonKeepsItsName() {
+        #expect(Categories.buttonTitle(inCount: 0) == "Categories")
+        #expect(Categories.buttonTitle(inCount: 1) == "Categories · 1")
+        #expect(Categories.buttonTitle(inCount: 3) == "Categories · 3")
+    }
+
+    @Test func wantToReadShowsOneStatusLine() {
+        // Started on the server, nothing read here: "STARTED" in place of "NOT STARTED".
+        let fresh = makeNovel(id: 1, name: "Orbit", read: 0)
+        #expect(fresh.caption == "NOT STARTED")
+        #expect(ReadingLists.statusOverride(WantToReadItem(novel: fresh, started: true)) == "STARTED")
+        // Not started: the cell's own "NOT STARTED".
+        #expect(ReadingLists.statusOverride(WantToReadItem(novel: fresh, started: false)) == nil)
+        // Progress or new chapters already say it: nothing added.
+        let reading = makeNovel(id: 2, name: "Glass", read: 3)
+        #expect(ReadingLists.statusOverride(WantToReadItem(novel: reading, started: true)) == nil)
+        #expect(ReadingLists.statusOverride(WantToReadItem(novel: reading, started: false)) == nil)
+        let new = makeNovel(id: 3, name: "Letters", read: 0, new: 1)
+        #expect(new.caption == "1 NEW")
+        #expect(ReadingLists.statusOverride(WantToReadItem(novel: new, started: true)) == nil)
+        let finished = makeNovel(id: 4, name: "Done", read: 0, finished: true)
+        #expect(ReadingLists.statusOverride(WantToReadItem(novel: finished, started: true)) == nil)
+    }
+}

@@ -52,24 +52,41 @@ struct LibraryView: View {
         .searchable(text: $model.search, prompt: "Title or author")
         .toolbar {
             if !selection.active {
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink(value: HighlightsRoute(novelId: nil, novelName: nil)) {
-                        Label("Highlights", systemImage: "highlighter")
+                if sizeClass == .regular {
+                    // iPad: the sidebar lists Highlights too; this layout stays as it was.
+                    ToolbarItem(placement: .topBarLeading) {
+                        NavigationLink(value: HighlightsRoute(novelId: nil, novelName: nil)) {
+                            Label("Highlights", systemImage: "highlighter")
+                        }
                     }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Picker("Sort by", selection: $model.sort) {
-                            ForEach(LibraryFilter.Sort.allCases) { Text($0.title).tag($0) }
-                        }
-                        if listsOffered {
-                            Divider()
-                            NavigationLink(value: CategoriesRoute()) {
-                                Label("Manage categories", systemImage: "tag")
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            sortPicker
+                            if listsOffered {
+                                Divider()
+                                NavigationLink(value: CategoriesRoute()) {
+                                    Label("Manage categories", systemImage: "tag")
+                                }
                             }
+                        } label: { sortLabel }
+                    }
+                } else {
+                    // Phone: sorting alone under the sort button; the rest under one labelled "More"
+                    // (an icon-only highlighter read as Edit).
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        Menu { sortPicker } label: { sortLabel }
+                        Menu {
+                            NavigationLink(value: HighlightsRoute(novelId: nil, novelName: nil)) {
+                                Label("Highlights", systemImage: "highlighter")
+                            }
+                            if listsOffered {
+                                NavigationLink(value: CategoriesRoute()) {
+                                    Label("Manage categories", systemImage: "tag")
+                                }
+                            }
+                        } label: {
+                            Label("More", systemImage: "ellipsis.circle")
                         }
-                    } label: {
-                        Label("Sort by \(model.sort.title)", systemImage: "arrow.up.arrow.down")
                     }
                 }
             }
@@ -82,6 +99,16 @@ struct LibraryView: View {
         .onChange(of: app.lists.lists) {
             if app.lists.loaded, listsOffered, model.tab(app.lists.lists) == nil { model.select(.all) }
         }
+    }
+
+    private var sortPicker: some View {
+        Picker("Sort by", selection: $model.sort) {
+            ForEach(LibraryFilter.Sort.allCases) { Text($0.title).tag($0) }
+        }
+    }
+
+    private var sortLabel: some View {
+        Label("Sort by \(model.sort.title)", systemImage: "arrow.up.arrow.down")
     }
 
     // MARK: Tabs and filters
@@ -319,6 +346,8 @@ struct TabStrip: View {
 struct LibraryCell: View {
     let novel: NovelSummary
     var selected = false
+    /// A status line in place of the cell's own (Want to read's "STARTED"), in the accent colour.
+    var status: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -350,10 +379,10 @@ struct LibraryCell: View {
                 .font(.ui(.subheadline, .medium))
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
-            Text(novel.caption)
+            Text(status ?? novel.caption)
                 .font(.ui(.caption2, .semibold))
                 .tracking(0.5)
-                .foregroundStyle(novel.chaptersNew > 0 ? Color.brandAccent : Color.secondary)
+                .foregroundStyle(status != nil || novel.chaptersNew > 0 ? Color.brandAccent : Color.secondary)
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)

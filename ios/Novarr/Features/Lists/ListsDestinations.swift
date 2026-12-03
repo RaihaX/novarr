@@ -56,7 +56,7 @@ struct NovelCategoryActions: View {
                     .disabled(!app.isReachable || lists.state.busy(listId: want.id, novelId: novelId))
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
-                actionButton(own.isEmpty ? "Categories" : "In \(own.count)",
+                actionButton(Categories.buttonTitle(inCount: own.count),
                              systemImage: own.isEmpty ? "text.badge.plus" : "text.badge.checkmark", on: !own.isEmpty) {
                     showCategories = true
                 }

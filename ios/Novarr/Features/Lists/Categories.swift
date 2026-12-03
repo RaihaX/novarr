@@ -211,6 +211,12 @@ enum Categories {
         }
     }
 
+    /// The series page's categories button: always "Categories" (it said
+    /// "In 1", which did not say in what), with how many it is in.
+    static func buttonTitle(inCount: Int) -> String {
+        inCount > 0 ? "Categories · \(inCount)" : "Categories"
+    }
+
     // MARK: Browse / Discover
 
     /// A Browse card already put somewhere: shown greyed, with a short badge.
