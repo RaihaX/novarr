@@ -1,11 +1,10 @@
 @extends('layouts.app')
 
+@section('title', 'Settings')
+
+{{-- "Settings saved." shows in the layout's flash area (once). --}}
 @section('content')
 <h1 class="page-title mb-4">Settings</h1>
-
-@if(session('status'))
-    <div class="alert alert-success">{{ session('status') }}</div>
-@endif
 
 <div class="row justify-content-center">
     <div class="col-lg-8">

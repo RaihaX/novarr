@@ -86,6 +86,15 @@ class SettingsTest extends TestCase
         $this->assertStringNotContainsString('no login', $html);
     }
 
+    public function test_saving_shows_settings_saved_once_and_the_tab_has_a_title(): void
+    {
+        $this->post('/settings', $this->validPayload())->assertRedirect(route('settings.index'));
+
+        $html = $this->get('/settings')->assertOk()->getContent();
+        $this->assertSame(1, substr_count($html, 'Settings saved.'));
+        $this->assertStringContainsString('<title>Settings · ', $html);
+    }
+
     public function test_saving_valid_values_persists_them(): void
     {
         $this->post('/settings', $this->validPayload())
