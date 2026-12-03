@@ -2,6 +2,7 @@ package studio.visns.novarr
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import studio.visns.novarr.domain.BigButton
 import studio.visns.novarr.store.ListeningPrefs
@@ -35,6 +36,40 @@ class BigButtonTest {
     fun clockNeverShowsANegativeRemainder() {
         assertEquals("10:00 · -0:00", BigButton.clock(600_000, 300_000))
         assertEquals("0:00 · -0:00", BigButton.clock(-5_000, 0))
+    }
+
+    @Test
+    fun theMenuItemSaysWhatTheModeDoes() {
+        assertEquals("Big button", BigButton.MENU_LABEL)
+        assertEquals("The whole screen plays and pauses", BigButton.MENU_SUPPORT)
+    }
+
+    @Test
+    fun aHintStandsInForTheLeaveLabel() {
+        assertEquals("Hold to leave big button", BigButton.leaveLabel(null))
+        assertEquals("Keep holding to leave", BigButton.leaveLabel(BigButton.Hint.KEEP_HOLDING))
+        assertEquals("Press Back again to leave", BigButton.leaveLabel(BigButton.Hint.BACK_AGAIN))
+    }
+
+    @Test
+    fun aFirstBackNeverLeaves() {
+        assertFalse(BigButton.backLeaves(previousBackAt = null, now = 10_000))
+    }
+
+    @Test
+    fun aSecondBackWithinTwoSecondsLeaves() {
+        assertTrue(BigButton.backLeaves(previousBackAt = 10_000, now = 10_000))
+        assertTrue(BigButton.backLeaves(previousBackAt = 10_000, now = 10_300))
+        assertTrue(BigButton.backLeaves(previousBackAt = 10_000, now = 11_999))
+    }
+
+    @Test
+    fun afterTwoSecondsBackCountsAsAFirstAgain() {
+        assertEquals(2_000L, BigButton.HINT_MS)
+        assertFalse(BigButton.backLeaves(previousBackAt = 10_000, now = 12_000))
+        assertFalse(BigButton.backLeaves(previousBackAt = 10_000, now = 60_000))
+        // A clock that went backwards (another clock's time) is not a quick second press.
+        assertFalse(BigButton.backLeaves(previousBackAt = 10_000, now = 9_000))
     }
 
     @Test
