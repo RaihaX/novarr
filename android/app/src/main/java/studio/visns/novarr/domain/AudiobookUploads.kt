@@ -23,7 +23,7 @@ object AudiobookUploads {
     const val MAX_FILES = 200
     const val NOTE_MAX = 500
     const val PARALLEL_CHUNKS = 3
-    val EXTENSIONS = setOf("m4b", "m4a", "mp3", "aac", "ogg", "opus", "flac")
+    val EXTENSIONS = setOf("m4b", "m4a", "mp4", "mp3", "aac", "ogg", "opus", "flac")
 
     // Picked files
 
@@ -38,7 +38,16 @@ object AudiobookUploads {
     fun isAudio(name: String?, mime: String?): Boolean {
         val ext = extension(name)
         if (ext != null) return ext in EXTENSIONS
-        return mime?.lowercase()?.startsWith("audio/") == true
+        return isAudioType(mime)
+    }
+
+    /**
+     * A type an audiobook file can arrive as: any audio type, or `video/mp4`
+     * (an .mp4 that holds only sound is often labelled as a video).
+     */
+    fun isAudioType(mime: String?): Boolean {
+        val type = mime?.lowercase()?.substringBefore(';')?.trim() ?: return false
+        return type.startsWith("audio/") || type == "video/mp4"
     }
 
     /** What stops this file from being uploaded; null when it can go. The size must be known (it is sent first). */
@@ -52,7 +61,7 @@ object AudiobookUploads {
     }
 
     fun message(problem: Problem): String = when (problem) {
-        Problem.NOT_AUDIO -> "Not an audiobook file (.m4b, .m4a, .mp3, .aac, .ogg, .opus or .flac)."
+        Problem.NOT_AUDIO -> "Not an audiobook file (.m4b, .m4a, .mp4, .mp3, .aac, .ogg, .opus or .flac)."
         Problem.TOO_LARGE -> "Too large: each file can be up to 3 GB."
         Problem.EMPTY -> "This file is empty."
         Problem.UNKNOWN_SIZE -> "Couldn't tell this file's size. Save it to your phone first, then pick it from Files."
@@ -79,6 +88,7 @@ object AudiobookUploads {
         "audio/mpeg", "audio/mp3" -> "mp3"
         "audio/mp4", "audio/m4a", "audio/x-m4a" -> "m4a"
         "audio/x-m4b", "audio/m4b" -> "m4b"
+        "video/mp4" -> "mp4"
         "audio/aac", "audio/aacp" -> "aac"
         "audio/ogg", "application/ogg" -> "ogg"
         "audio/opus" -> "opus"

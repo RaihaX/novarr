@@ -205,23 +205,29 @@ class ApiClient(
      * A page of the Discover shelf: [list] null is the medium's first list.
      * 502 `browse_unavailable`, 503 `browse_busy` (+ Retry-After), 422 a list
      * the shelf doesn't offer. Never from the HTTP cache (the app keeps its own copy).
+     * [genre] (Books: `fiction`, `nonfiction`, `fiction:fantasy`) null is all books.
      */
-    suspend fun requestBrowse(medium: String, list: String?, page: Int = 1): BrowsePage {
+    suspend fun requestBrowse(medium: String, list: String?, page: Int = 1, genre: String? = null): BrowsePage {
         val query = buildMap {
             put("medium", medium)
             if (list != null) put("list", list)
+            if (genre != null) put("genre", genre)
             put("page", page.toString())
         }
         return get("requests/browse", BrowsePage.serializer(), query = query, timeout = 45, fresh = true)
     }
 
-    /** Requests a shelf result: the same answers as [createRequest] (201 new, 200 joined). */
-    suspend fun createRequestFromBrowse(medium: String, list: String, page: Int, key: String, note: String?, categories: List<Int>? = null, format: String? = null): CreatedRequest {
+    /**
+     * Requests a shelf result: the same answers as [createRequest] (201 new, 200 joined).
+     * [genre]: the genre page it came from (else the server looks on the wrong page).
+     */
+    suspend fun createRequestFromBrowse(medium: String, list: String, page: Int, key: String, note: String?, categories: List<Int>? = null, format: String? = null, genre: String? = null): CreatedRequest {
         val body = buildJsonObject {
             put("list", list)
             put("page", page)
             put("key", key)
             put("medium", medium)
+            genre?.let { put("genre", it) }
             note?.let { put("note", it) }
             categories?.let { put("categories", it.toJsonArray()) }
             format?.let { put("format", it) }

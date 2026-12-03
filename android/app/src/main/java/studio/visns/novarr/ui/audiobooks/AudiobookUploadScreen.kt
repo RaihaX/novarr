@@ -238,7 +238,7 @@ fun AudiobookUploadScreen(model: AudiobookUploadViewModel, onClose: () -> Unit, 
             else -> LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 32.dp)) {
                 item {
                     Text(
-                        "One .m4b, or every part of one book (.mp3, .m4a, .aac, .ogg, .opus, .flac). It uploads in the background, even with the app closed; the owner approves it before it joins the library.",
+                        "One .m4b, or every part of one book (.mp3, .m4a, .mp4, .aac, .ogg, .opus, .flac). It uploads in the background, even with the app closed; the owner approves it before it joins the library.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.readableWidth().padding(16.dp),
@@ -266,7 +266,7 @@ fun AudiobookUploadScreen(model: AudiobookUploadViewModel, onClose: () -> Unit, 
                 item {
                     Column(Modifier.readableWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         OutlinedButton(
-                            onClick = { picker.launch(arrayOf("audio/*", "application/octet-stream")) },
+                            onClick = { picker.launch(arrayOf("audio/*", "video/mp4", "application/octet-stream")) },
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text(if (files.isEmpty()) "Choose files" else "Add more files") }
                         val sendable = model.sendable

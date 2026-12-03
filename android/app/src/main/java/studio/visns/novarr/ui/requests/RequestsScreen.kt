@@ -104,6 +104,7 @@ import kotlinx.coroutines.delay
 import studio.visns.novarr.api.ReaderRequest
 import studio.visns.novarr.api.RequestCandidate
 import studio.visns.novarr.api.SearchResult
+import studio.visns.novarr.domain.BookGenres
 import studio.visns.novarr.domain.Categories
 import studio.visns.novarr.domain.ComingSoon
 import studio.visns.novarr.domain.Requests
@@ -422,6 +423,7 @@ private fun DiscoverShelf(model: RequestsViewModel, online: Boolean, nav: NavCon
             Spacer(Modifier.weight(1f))
             if (model.browseLoading && model.browseResults.isNotEmpty()) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
         }
+        if (model.genresShown) BookGenreChoice(model)
         if (model.browseLists.size > 1) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(model.browseLists, key = { "list-${it.id}" }) { list ->
@@ -432,6 +434,9 @@ private fun DiscoverShelf(model: RequestsViewModel, online: Boolean, nav: NavCon
                     )
                 }
             }
+        }
+        model.browseHeading?.let {
+            Text(it, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
         }
         if (model.browseFromCache) {
             Text("Saved copy · ${model.browseError ?: "offline"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -475,6 +480,53 @@ private fun DiscoverShelf(model: RequestsViewModel, online: Boolean, nav: NavCon
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Books only, when the server offers genres: All books · Fiction · Non-fiction,
+ * then (for Fiction or Non-fiction) one scrolling row of that shelf's genres,
+ * "All fiction" first. The same chips as the chart row, so it stays compact
+ * (and still) on e-ink.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BookGenreChoice(model: RequestsViewModel) {
+    val genres = model.browseGenres ?: return
+    val chosenShelf = BookGenres.shelf(genres, model.browseGenre)
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        item(key = "shelf-all") {
+            FilterChip(
+                selected = model.browseGenre == null,
+                onClick = { model.selectBrowseGenre(null) },
+                label = { Text(BookGenres.ALL_BOOKS) },
+            )
+        }
+        items(genres.shelves, key = { "shelf-${it.id}" }) { shelf ->
+            FilterChip(
+                selected = chosenShelf?.id == shelf.id,
+                // A tap on the chosen shelf goes back to its "All …" (from one of its genres).
+                onClick = { model.selectBrowseGenre(shelf.id) },
+                label = { Text(shelf.name.ifBlank { shelf.id }) },
+            )
+        }
+    }
+    val shelf = chosenShelf ?: return
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        item(key = "genre-${shelf.id}") {
+            FilterChip(
+                selected = model.browseGenre == shelf.id,
+                onClick = { model.selectBrowseGenre(shelf.id) },
+                label = { Text(BookGenres.allName(shelf)) },
+            )
+        }
+        items(shelf.genres, key = { "genre-${it.id}" }) { genre ->
+            FilterChip(
+                selected = model.browseGenre == genre.id,
+                onClick = { model.selectBrowseGenre(genre.id) },
+                label = { Text(genre.name.ifBlank { genre.id }) },
+            )
         }
     }
 }

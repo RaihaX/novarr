@@ -91,7 +91,9 @@
 
         <!-- "Share to Novarr" / "Open with Novarr" for ePubs: sent to the owner's approval queue.
              octet-stream too, as many apps share ePubs that way; ShareEpubActivity keeps only .epub names.
-             Shared audio files (audio/*, or .m4b etc. as octet-stream) go to the audiobook upload instead. -->
+             Shared audio files (audio/*, or .m4b etc. as octet-stream) go to the audiobook upload instead.
+             video/mp4 is deliberately not listed (Novarr would be offered for every video): a sound-only
+             .mp4 is chosen with the upload screen's own picker. -->
         <activity
             android:name=".ShareEpubActivity"
             android:exported="true"
