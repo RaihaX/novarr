@@ -218,3 +218,22 @@ struct ComicIssuesTests {
         #expect(saved.missingIssues == detail.missingIssues)
     }
 }
+
+/// A check and the Library's filter speak of issues on comics.
+@Suite("Comic check and filter wording")
+struct ComicCheckWordingTests {
+    @Test func checkStatusInIssues() {
+        #expect(CheckDisplay.found(2).text(.issue) == "2 new issues")
+        #expect(CheckDisplay.found(1).text(.issue) == "1 new issue")
+        #expect(CheckDisplay.noneYet.text(.issue) == "No new issues yet")
+        #expect(CheckDisplay.checking(found: 0).text(.issue) == "Checking for new issues…")
+        #expect(CheckDisplay.found(3).text == "3 new chapters")
+    }
+
+    @Test func newChaptersFilterOnTheComicsTab() {
+        #expect(LibraryFilter.Filter.newChapters.title(LibraryFilter.Shelf.comics.unit) == "New issues")
+        #expect(LibraryFilter.Filter.newChapters.title(LibraryFilter.Shelf.manga.unit) == "New chapters")
+        #expect(LibraryFilter.ActiveChoice.status(.newChapters).title(.issue) == "New issues")
+        #expect(LibraryFilter.Filter.reading.title(.issue) == "Reading")
+    }
+}

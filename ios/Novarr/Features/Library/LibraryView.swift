@@ -187,12 +187,12 @@ struct LibraryView: View {
                 ForEach(choices) { choice in
                     Button { model.clear(choice) } label: {
                         Chip(selected: true) {
-                            Text(choice.title)
+                            Text(choice.title(unit))
                             Image(systemName: "xmark").font(.caption2.weight(.semibold))
                         }
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Remove filter: \(choice.title)")
+                    .accessibilityLabel("Remove filter: \(choice.title(unit))")
                 }
             }
             .padding(.vertical, 2)
@@ -208,7 +208,7 @@ struct LibraryView: View {
                 Section("Status") {
                     Picker("Status", selection: $model.filter) {
                         ForEach(LibraryFilter.Filter.allCases) { filter in
-                            countedRow(filter.title, model.novels.isEmpty ? nil
+                            countedRow(filter.title(unit), model.novels.isEmpty ? nil
                                        : model.count(filter, list: list, comics: comics)).tag(filter)
                         }
                     }
@@ -331,11 +331,14 @@ struct LibraryView: View {
         return "the \(others.dropLast().joined(separator: ", ")) and \(others.last!) tabs"
     }
 
+    /// Chapters, or issues on the Comics tab.
+    private var unit: ChapterUnit { model.shelf(comics: comics).unit }
+
     /// "Reading", "Korean", or "Reading · Korean": the filters in effect, for the empty state.
     private var filtersText: String {
         let origin = model.origin(comics: comics)
         return [
-            (model.filter != .all || origin == .all) ? model.filter.title : nil,
+            (model.filter != .all || origin == .all) ? model.filter.title(unit) : nil,
             origin == .all ? nil : (origin == .unknown ? "Unknown origin" : origin.title),
         ].compactMap { $0 }.joined(separator: " · ")
     }

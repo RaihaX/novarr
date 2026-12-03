@@ -16,6 +16,9 @@ enum LibraryFilter {
             }
         }
 
+        /// What the shelf's series are made of: issues on Comics.
+        var unit: ChapterUnit { self == .comics ? .issue : .chapter }
+
         /// The shelf's series in running text ("No books yet").
         var noun: String {
             switch self {
@@ -63,11 +66,14 @@ enum LibraryFilter {
     enum Filter: String, CaseIterable, Identifiable, Sendable {
         case all, reading, newChapters, notStarted, finished
         var id: String { rawValue }
-        var title: String {
+        var title: String { title(.chapter) }
+
+        /// "New issues" on the Comics tab (`unit`); the others read the same.
+        func title(_ unit: ChapterUnit) -> String {
             switch self {
             case .all: "All"
             case .reading: "Reading"
-            case .newChapters: "New chapters"
+            case .newChapters: "New \(unit.plural)"
             case .notStarted: "Not started"
             case .finished: "Finished"
             }
@@ -108,9 +114,11 @@ enum LibraryFilter {
             }
         }
 
-        var title: String {
+        var title: String { title(.chapter) }
+
+        func title(_ unit: ChapterUnit) -> String {
             switch self {
-            case .status(let filter): filter.title
+            case .status(let filter): filter.title(unit)
             case .origin(let origin): origin == .unknown ? "Unknown origin" : origin.title
             }
         }

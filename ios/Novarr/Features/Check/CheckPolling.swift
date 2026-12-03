@@ -16,19 +16,22 @@ enum CheckDisplay: Equatable, Sendable {
         return false
     }
 
-    var text: String {
+    var text: String { text(.chapter) }
+
+    /// The line in the series' unit: "2 new issues" on a comic.
+    func text(_ unit: ChapterUnit) -> String {
         switch self {
         case .checking(let found):
-            found > 0 ? "Checking… \(Self.chapters(found)) so far" : "Checking for new chapters…"
-        case .found(let count): Self.chapters(count)
-        case .noneYet: "No new chapters yet"
+            found > 0 ? "Checking… \(Self.chapters(found, unit)) so far" : "Checking for new \(unit.plural)…"
+        case .found(let count): Self.chapters(count, unit)
+        case .noneYet: "No new \(unit.plural) yet"
         case .failed(let message): message
         case .stillRunning: "Still checking on the server. Look again in a while."
         }
     }
 
-    static func chapters(_ count: Int) -> String {
-        count == 1 ? "1 new chapter" : "\(count.formatted()) new chapters"
+    static func chapters(_ count: Int, _ unit: ChapterUnit = .chapter) -> String {
+        count == 1 ? "1 new \(unit.noun)" : "\(count.formatted()) new \(unit.plural)"
     }
 }
 

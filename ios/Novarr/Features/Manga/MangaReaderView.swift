@@ -141,7 +141,7 @@ struct MangaReaderView: View {
                 Text("You're all caught up.")
                     .font(.ui(.footnote))
                     .foregroundStyle(Color(white: 0.6))
-                CheckForChaptersControl(novelId: model.novelId, compact: true)
+                CheckForChaptersControl(novelId: model.novelId, compact: true, unit: model.unit)
                     .foregroundStyle(Color(white: 0.6))
                 Button("Back to series") { dismiss() }
                     .font(.ui(.footnote, .semibold))
