@@ -498,6 +498,15 @@
     margin-top: $s-1;
 }
 
+// A pending row's Decline: the outline-danger button, pushed to the far end
+// of the row so it never sits against Release date (tab order unchanged).
+// The phone layout's buttons are full 44 px targets.
+.req-row-actions .req-decline-btn { margin-left: auto; }
+
+@include media-breakpoint-down(md) {
+    .req-row-actions .btn { min-height: 44px; }
+}
+
 .req-row-error {
     margin: 0;
 
