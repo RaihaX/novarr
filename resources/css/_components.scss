@@ -2151,6 +2151,59 @@ $tabbar-height: 56px;
     background: $border;
 }
 
+// Collapsible group (the More sheet's Manage / System): a full-width header
+// row in the section-title voice, a chevron that turns when open.
+.nv-sheet-group-head {
+    margin: 0;
+    padding: 0 $s-2;
+}
+
+.nv-sheet-group-toggle {
+    display: flex;
+    align-items: center;
+    gap: $s-2;
+    width: 100%;
+    min-height: 48px;
+    padding: $s-2 $s-4;
+    font-size: $fs-micro;
+    font-weight: $fw-micro;
+    letter-spacing: $ls-micro;
+    text-transform: uppercase;
+    color: $text-muted;
+    background: transparent;
+    border: 0;
+    border-radius: $radius;
+    text-align: left;
+    transition: $transition-base;
+
+    &:hover,
+    &:focus-visible { color: $text; background: $surface-alt; }
+
+    .nav-count { margin-left: 0; letter-spacing: normal; }
+
+    .nv-sheet-group-chevron {
+        width: 18px;
+        height: 18px;
+        margin-left: auto;
+        flex: none;
+        transition: transform 160ms ease-out;
+    }
+
+    &[aria-expanded="true"] .nv-sheet-group-chevron { transform: rotate(180deg); }
+}
+
+// Sign out: after a wider gap, in the danger ink.
+.nv-sheet-sep-end { margin-top: $s-7; }
+
+.nv-sheet-item.nv-sheet-item-danger {
+    color: $danger;
+
+    .icon { color: $danger; }
+
+    &:hover,
+    &:focus-visible { color: $danger; }
+}
+
 // Sheet-hosted theme toggle reads as a row, not an icon button.
 .nv-sheet .theme-toggle {
     justify-content: flex-start;
@@ -2166,6 +2219,7 @@ $tabbar-height: 56px;
 
 @media (prefers-reduced-motion: reduce) {
     .nv-sheet-panel { transition: none; transform: none; }
+    .nv-sheet-group-chevron { transition: none; }
 }
 
 // Modal open: the page behind doesn't scroll.
