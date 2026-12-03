@@ -87,6 +87,7 @@ import studio.visns.novarr.api.ChapterListItem
 import studio.visns.novarr.api.NovelDetail
 import studio.visns.novarr.api.NovelSummary
 import studio.visns.novarr.domain.AudiobookParts
+import studio.visns.novarr.domain.ContinueButton
 import studio.visns.novarr.domain.ReadingLists
 import studio.visns.novarr.domain.Requests
 import studio.visns.novarr.domain.SendToKindle
@@ -247,7 +248,10 @@ fun NovelScreen(nav: NavController, novelId: Int) {
                             HorizontalDivider()
                             val canDownload = model.chapters.isNotEmpty() && reachable
                             DropdownMenuItem(text = { Text("Download all chapters") }, enabled = canDownload, onClick = { menu = false; model.download(false) })
-                            DropdownMenuItem(text = { Text("Download unread chapters") }, enabled = canDownload, onClick = { menu = false; model.download(true) })
+                            // Nothing unread: nothing for "unread" to fetch (hidden, like "Remove downloads" with none).
+                            if (ContinueButton.hasUnread(model.chapters)) {
+                                DropdownMenuItem(text = { Text("Download unread chapters") }, enabled = canDownload, onClick = { menu = false; model.download(true) })
+                            }
                             if (model.cachedIds.isNotEmpty()) {
                                 DropdownMenuItem(text = { Text("Remove downloads") }, onClick = { menu = false; confirmRemove = true })
                             }
@@ -272,7 +276,10 @@ fun NovelScreen(nav: NavController, novelId: Int) {
                                 if (model.fromCache && model.loaded) OfflinePill(modifier = Modifier.align(Alignment.CenterHorizontally))
                                 NovelHeader(summary, model.detail, wide)
                                 ProgressBlock(summary)
-                                PrimaryButton(summary, model.resumeChapterId, model.hasStarted) { id -> open(id) }
+                                PrimaryButton(
+                                    summary,
+                                    ContinueButton.of(summary.finished, model.hasStarted, model.resumeChapterId, model.chapters),
+                                ) { action -> open(action.chapterId, offerLatest = !action.again) }
                                 // The book has an audiobook (and the server still offers them):
                                 // one Listen button, or a button per audiobook when it has several.
                                 val parts = summary.audiobookParts
@@ -616,10 +623,11 @@ private fun ProgressBlock(summary: NovelSummary) {
 }
 
 @Composable
-private fun PrimaryButton(summary: NovelSummary, resume: Int?, started: Boolean, onOpen: (Int) -> Unit) {
-    if (resume != null) {
-        Button(onClick = { onOpen(resume) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-            Text(if (started) "Continue reading" else "Start reading", style = MaterialTheme.typography.titleSmall)
+private fun PrimaryButton(summary: NovelSummary, action: ContinueButton.Action?, onOpen: (ContinueButton.Action) -> Unit) {
+    if (action != null) {
+        Button(onClick = { onOpen(action) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+            // "Continue · <chapter>": a long chapter title ends in an ellipsis rather than a second line.
+            Text(action.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     } else {
         Text(
@@ -669,7 +677,9 @@ private fun DownloadBlock(model: NovelViewModel, reachable: Boolean, onDownload:
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Download all chapters") }, onClick = { menu = false; onDownload(false) })
-                    DropdownMenuItem(text = { Text("Download unread chapters") }, onClick = { menu = false; onDownload(true) })
+                    if (ContinueButton.hasUnread(model.chapters)) {
+                        DropdownMenuItem(text = { Text("Download unread chapters") }, onClick = { menu = false; onDownload(true) })
+                    }
                     if (offline > 0) DropdownMenuItem(text = { Text("Remove downloads") }, onClick = { menu = false; onRemove() })
                 }
             }

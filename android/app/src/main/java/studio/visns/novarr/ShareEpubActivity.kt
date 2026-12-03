@@ -1,5 +1,7 @@
 package studio.visns.novarr
 
+import android.content.ClipData
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -76,6 +78,27 @@ class ShareEpubActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    companion object {
+        /** What the in-app file picker may choose: the share sheet's ePub types (octet-stream: many apps store ePubs so). */
+        val PICKER_TYPES = arrayOf("application/epub+zip", "application/octet-stream")
+
+        /**
+         * Library › "Upload a book": the files chosen in the system picker,
+         * handed to this activity as a share, so they take the same screens
+         * and server calls as an ePub shared from another app.
+         */
+        fun uploadIntent(context: Context, uris: List<Uri>): Intent {
+            val intent = Intent(context, ShareEpubActivity::class.java)
+                .setAction(if (uris.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE)
+                .setType("application/epub+zip")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (uris.size == 1) intent.putExtra(Intent.EXTRA_STREAM, uris[0]) else intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+            // ClipData carries the read grant on to the activity.
+            intent.clipData = ClipData.newRawUri(null, uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
+            return intent
         }
     }
 

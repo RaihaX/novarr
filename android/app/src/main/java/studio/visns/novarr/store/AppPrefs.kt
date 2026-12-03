@@ -89,16 +89,15 @@ enum class StartOn(val title: String) { HOME("Home"), LIBRARY("Library"), LISTEN
 /**
  * Home's choices (Settings › Home): the start tab, and 1.16's shelves that
  * 1.18's category-first Home leaves out unless turned back on — the compact
- * Continue strip (with its two halves), Favourites, Want to read, and
- * Reading & listening.
+ * Continue strip (with its two halves) and Reading & listening.
+ * Favourites and Want to read are categories, shown by their eye in Manage
+ * categories (their old switches: [AppPrefs.retiredHomeRows]).
  */
 data class HomeLayout(
     val continueReading: Boolean = true,
     val continueListening: Boolean = true,
     val startOn: StartOn = StartOn.HOME,
     val showContinue: Boolean = false,
-    val showFavourites: Boolean = false,
-    val showWantToRead: Boolean = false,
     val showInProgress: Boolean = false,
 )
 
@@ -303,8 +302,6 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
             continueListening = p[H_CONTINUE_LISTENING] ?: true,
             startOn = enumOr(p[H_START_ON], StartOn.HOME),
             showContinue = p[H_SHOW_CONTINUE] ?: false,
-            showFavourites = p[H_SHOW_FAVOURITES] ?: false,
-            showWantToRead = p[H_SHOW_WANT_TO_READ] ?: false,
             showInProgress = p[H_SHOW_IN_PROGRESS] ?: false,
         )
     }
@@ -316,10 +313,21 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
             it[H_CONTINUE_LISTENING] = next.continueListening
             it[H_START_ON] = next.startOn.name
             it[H_SHOW_CONTINUE] = next.showContinue
-            it[H_SHOW_FAVOURITES] = next.showFavourites
-            it[H_SHOW_WANT_TO_READ] = next.showWantToRead
             it[H_SHOW_IN_PROGRESS] = next.showInProgress
         }
+    }
+
+    /**
+     * The retired "Show Favourites / Want to read on Home" switches, read once for [studio.visns.novarr.domain.HomeRowsMigration]:
+     * (favourites, want to read), each false when never set.
+     */
+    suspend fun retiredHomeRows(): Pair<Boolean, Boolean> =
+        snapshot().let { (it[H_SHOW_FAVOURITES] ?: false) to (it[H_SHOW_WANT_TO_READ] ?: false) }
+
+    /** Forgets the retired switches once their choice has been carried over. */
+    suspend fun clearRetiredHomeRows() = store.edit {
+        it.remove(H_SHOW_FAVOURITES)
+        it.remove(H_SHOW_WANT_TO_READ)
     }
 
     suspend fun string(name: String): String? = snapshot()[stringPreferencesKey(name)]

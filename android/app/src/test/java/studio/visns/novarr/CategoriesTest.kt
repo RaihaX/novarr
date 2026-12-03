@@ -85,6 +85,25 @@ class CategoriesTest {
         assertFalse(s.exit().active)
     }
 
+    @Test
+    fun selectFromTheMenuStaysOnWithNothingChosen() {
+        var s = Categories.Selection<Int>().start()
+        assertTrue(s.active)
+        assertEquals(0, s.count)
+        // Taps select rather than open.
+        s = s.tap(4)!!
+        assertEquals(setOf(4), s.keys)
+        // Taking the last one out keeps selecting (it was started on purpose).
+        s = s.tap(4)!!
+        assertTrue(s.active)
+        assertEquals(setOf(1, 2), s.selectAll(listOf(1, 2)).keys)
+        assertTrue(s.retain(emptyList()).active)
+        // Closing ends it; the next long-press starts an ordinary selection again.
+        s = s.exit()
+        assertFalse(s.active)
+        assertFalse(s.longPress(5).tap(5)!!.active)
+    }
+
     // The tri-state sheet
 
     @Test
@@ -282,15 +301,13 @@ class CategoriesTest {
 
     @Test
     fun settingsBringBackTheOldShelves() {
-        val layout = HomeLayout(showContinue = true, showFavourites = true, showWantToRead = true, showInProgress = true)
+        val layout = HomeLayout(showContinue = true, showInProgress = true)
         val shown = sections(layout = layout).map { it.key }
+        // Favourites and Want to read stay category rows (their eye decides); no shelf of their own.
         assertEquals(
-            listOf("search", "quick", "favourites", "want-to-read", "in-progress", "category-13", "category-12", "manage-categories", "new-chapters", "library"),
+            listOf("search", "quick", "in-progress", "category-10", "category-11", "category-13", "category-12", "manage-categories", "new-chapters", "library"),
             shown,
         )
-        // Favourites back as its own shelf isn't repeated as a category; Want to read still is.
-        val onlyFavourites = sections(layout = HomeLayout(showFavourites = true)).map { it.key }
-        assertTrue("favourites" in onlyFavourites && "category-11" !in onlyFavourites && "category-10" in onlyFavourites)
     }
 
     @Test
