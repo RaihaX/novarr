@@ -72,7 +72,7 @@ struct AudiobookUploadView: View {
         @Bindable var listening = listening
         return Form {
             Section {
-                Text("One .m4b or .mp4, or every part of one book (.mp3, .m4a, .aac, .ogg, .opus, .flac). It uploads while Novarr is open (and carries on where it stopped next time); the owner approves it before it joins the library.")
+                Text(OwnerWording.text(.audiobookUploadIntro, isOwner: app.isOwner) ?? "")
                     .font(.ui(.subheadline))
                     .foregroundStyle(.secondary)
                 if let book {
@@ -108,7 +108,7 @@ struct AudiobookUploadView: View {
                 }
                 if !files.isEmpty {
                     VStack(alignment: .trailing, spacing: 4) {
-                        TextField("Note for the owner (optional)", text: $note, axis: .vertical)
+                        TextField(OwnerWording.text(.noteLabel, isOwner: app.isOwner) ?? "", text: $note, axis: .vertical)
                             .lineLimit(1...4)
                             .onChange(of: note) { _, value in
                                 if value.count > AudiobookUploads.noteMax { note = AudiobookUploads.clampNote(value) }
@@ -222,6 +222,7 @@ struct AudiobookUploadsList: View {
 }
 
 private struct UploadRow: View {
+    @Environment(AppModel.self) private var app
     let upload: AudiobookUploadItem
     let manager: AudiobookUploadManager
 
@@ -232,7 +233,8 @@ private struct UploadRow: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(entry.title).font(.ui(.body)).lineLimit(2)
                 Spacer()
-                Text(state.label).font(.ui(.caption, .semibold)).foregroundStyle(color(state))
+                Text(state == .pending ? OwnerWording.text(.audiobookWaiting, isOwner: app.isOwner) ?? state.label : state.label)
+                    .font(.ui(.caption, .semibold)).foregroundStyle(color(state))
             }
             Text(line).font(.ui(.caption)).foregroundStyle(.secondary)
             if state == .uploading || state == .queued {

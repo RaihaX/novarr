@@ -90,9 +90,9 @@ extension Requests {
     /// typed-in form): `requestedNotice` / `joinedNotice`, or, when it isn't
     /// out yet, "Requested." with the Coming soon sentence instead of the wait
     /// for the owner.
-    static func createdNotice(_ created: CreatedRequest, locale: Locale = .current) -> String {
+    static func createdNotice(_ created: CreatedRequest, locale: Locale = .current, isOwner: Bool = false) -> String {
         outcomeMessage([FormatOutcome(format: .book, result: .created(joined: created.joined), request: created.request)],
-                       locale: locale)
+                       locale: locale, isOwner: isOwner)
     }
 
     /// The confirmation after a request made with categories ("Add to

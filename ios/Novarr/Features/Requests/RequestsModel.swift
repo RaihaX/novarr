@@ -532,7 +532,7 @@ final class RequestsModel {
                 app?.noteSuccess()
                 updateResults { Requests.markRequested($0, key: result.key) }
                 requestSheet = nil
-                notice = Requests.createdNotice(created)
+                notice = Requests.createdNotice(created, isOwner: isAdmin)
                 loadLists()
             } catch {
                 let api = APIError.from(error)
@@ -571,7 +571,7 @@ final class RequestsModel {
                     outcomes.append(.init(format: format, result: .refused(message: Requests.message(api))))
                 }
             }
-            let message = Requests.outcomeMessage(outcomes)
+            let message = Requests.outcomeMessage(outcomes, isOwner: isAdmin)
             let anySucceeded = outcomes.contains(where: \.succeeded)
             if outcomes.allSatisfy(\.succeeded) {
                 requestSheet = nil
@@ -601,7 +601,7 @@ final class RequestsModel {
                 app?.noteSuccess()
                 updateResults { Requests.markAudiobookTaken($0, key: key, byMe: true) }
                 notice = Requests.outcomeMessage([.init(format: .audiobook, result: .created(joined: created.joined),
-                                                        request: created.request)])
+                                                        request: created.request)], isOwner: isAdmin)
                 loadLists()
             } catch {
                 let api = APIError.from(error)
@@ -625,7 +625,7 @@ final class RequestsModel {
                     : try await client.createRequest(searchId: searchId!, key: result.key, note: nil)
                 app?.noteSuccess()
                 updateResults { Requests.markRequested($0, key: result.key) }
-                notice = Requests.createdNotice(created)
+                notice = Requests.createdNotice(created, isOwner: isAdmin)
                 loadLists()
             } catch {
                 let api = APIError.from(error)
@@ -722,7 +722,7 @@ final class RequestsModel {
                         outcomes.append(.init(format: format, result: .refused(message: Requests.message(error))))
                     }
                 }
-                let message = Requests.outcomeMessage(outcomes)
+                let message = Requests.outcomeMessage(outcomes, isOwner: isAdmin)
                 if outcomes.allSatisfy(\.succeeded) {
                     freeText = nil
                     notice = message
@@ -743,7 +743,7 @@ final class RequestsModel {
                                                                      link: link.isEmpty ? nil : link, note: note)
                 app?.noteSuccess()
                 freeText = nil
-                notice = Requests.createdNotice(created)
+                notice = Requests.createdNotice(created, isOwner: isAdmin)
                 loadLists()
             } catch {
                 app?.noteFailure(APIError.from(error))

@@ -289,3 +289,42 @@ struct RequestFormatsTests {
         #expect(Requests.openLabel(.novel(4)) == "Open")
     }
 }
+
+/// What the owner is told instead of "the owner will…" (theme 12).
+@Suite("Owner wording")
+struct OwnerWordingTests {
+    @Test func whoCountsAsTheOwner() {
+        #expect(OwnerWording.isOwner(role: .admin))
+        #expect(OwnerWording.isOwner(role: nil)) // sign-in off
+        #expect(!OwnerWording.isOwner(role: .reader))
+        #expect(!OwnerWording.isOwner(role: .other("guest")))
+    }
+
+    @Test func aReaderHearsAboutTheOwner() {
+        #expect(OwnerWording.text(.requested, isOwner: false) == Requests.requestedNotice)
+        #expect(OwnerWording.text(.wanted, isOwner: false) == Requests.wantedLine)
+        #expect(OwnerWording.text(.nothingFound, isOwner: false)?.contains("You can still ask the owner") == true)
+        #expect(OwnerWording.text(.noteLabel, isOwner: false) == "Note for the owner (optional)")
+        #expect(OwnerWording.cancelMessage(title: "Dune", isOwner: false) == "Dune will no longer be waiting for the owner.")
+    }
+
+    @Test func theOwnerIsNeverToldAboutTheOwner() {
+        for line in OwnerWording.Line.allCases {
+            let text = OwnerWording.text(line, isOwner: true) ?? ""
+            #expect(!text.localizedCaseInsensitiveContains("owner"), "\(line): \(text)")
+            #expect(!text.contains("ask the"), "\(line): \(text)")
+        }
+        #expect(OwnerWording.text(.nothingFound, isOwner: true) == "No source has it under that title.")
+        #expect(OwnerWording.text(.requested, isOwner: true) == "Requested. It waits for you to approve it.")
+        #expect(OwnerWording.text(.noteLabel, isOwner: true) == "Note (optional)")
+        #expect(!OwnerWording.cancelMessage(title: "Dune", isOwner: true).contains("owner"))
+    }
+
+    @Test func requestNoticesFollowTheUser() {
+        let made = Requests.FormatOutcome(format: .book, result: .created(joined: false), request: nil)
+        #expect(Requests.outcomeMessage([made]) == Requests.requestedNotice)
+        #expect(Requests.outcomeMessage([made], isOwner: true) == "Requested. It waits for you to approve it.")
+        let audio = Requests.FormatOutcome(format: .audiobook, result: .created(joined: false), request: nil)
+        #expect(Requests.outcomeMessage([audio], isOwner: true) == "Requested the audiobook. It waits for you to approve it.")
+    }
+}
