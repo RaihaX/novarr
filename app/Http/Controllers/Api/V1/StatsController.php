@@ -24,6 +24,15 @@ use Illuminate\Http\Request;
  * spent listening (an hour at 1.8x covers 1.8 hours of the book), as
  * recorded by App\Audiobooks\ListeningTime.
  *
+ * Each headline figure has its range value beside its all-time one:
+ * chapters_read / words_read / listening_seconds / series_finished /
+ * books_finished / audiobooks_finished (all time, headline) and the keys of
+ * the same names in range_totals (the range; range chapters and words leave
+ * bulk marks out, as all activity does). audiobooks_finished is its own
+ * count, never part of series_finished; series_finished_by_medium breaks
+ * series_finished down (novel + manga + book + comic = series_finished).
+ * A series counts as finished on the day its last chapter was read.
+ *
  * listening_now (the last key; [] when none): the reader's started,
  * unfinished audiobooks, at most 3, most recently listened first, whatever
  * the range. title is the matched book's name, else the audiobook's;
@@ -43,9 +52,12 @@ use Illuminate\Http\Request;
  *       "chapters_today": 3, "words_today": 9000, "listening_seconds_today": 1200,
  *       "chapters_week": 20, "listening_seconds_week": 5400,       // last 7 days
  *       "chapters_per_day": 4.2, "words_per_day": 9000.5,          // over the range
- *       "listening_minutes_per_day": 12.3
+ *       "listening_minutes_per_day": 12.3,
+ *       "series_finished_by_medium": {"novel": 7, "manga": 2, "book": 3, "comic": 0}  // all time; adds up to series_finished
  *     },
- *     "range_totals": {"days": 30, "chapters": 126, "words": 270015, "listening_seconds": 22140, "active_days": 18},
+ *     "range_totals": {"days": 30, "chapters": 126, "words": 270015, "listening_seconds": 22140, "active_days": 18,
+ *                      "series_finished": 2, "books_finished": 1, "audiobooks_finished": 1,      // finished in the range
+ *                      "series_finished_by_medium": {"novel": 1, "manga": 0, "book": 1, "comic": 0}}, // adds up to series_finished
  *     "daily":   [{"date": "2026-10-29", "chapters": 0, "words": 0, "listening_seconds": 0}, ...],  // `range` entries, oldest first
  *     "weekly":  [{"start": "2026-10-27", "chapters": 10, "words": 20000, "listening_seconds": 600}, ...], // Monday weeks covering the range
  *     "heatmap": {"start": "2025-11-24", "end": "2026-11-27", "max_minutes": 180,       // start: a Monday ~52 weeks back

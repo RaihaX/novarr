@@ -98,7 +98,7 @@ class ReaderStats
 
     public static function cacheKey(int $userId, int $range): string
     {
-        return "reader_stats_v3_u{$userId}_r{$range}";
+        return "reader_stats_v4_u{$userId}_r{$range}";
     }
 
     /** Forgets the reader's cached stats, every range (ListeningProgress::record() on a started / finished change). */
@@ -285,6 +285,8 @@ class ReaderStats
         $seriesFinished = count($finished);
         $booksFinished = count(array_filter($finished, fn($f) => $f['medium'] === Novel::MEDIUM_BOOK));
         $finishedThisYear = array_filter($finished, fn($f) => $f['at'] >= $yearStart);
+        // The same finished series, in the range (finished = its last chapter's read date, as the year's).
+        $finishedRange = array_filter($finished, fn($f) => $f['at'] >= $rangeStart);
         $audiobooksFinished = DB::table('audiobook_progress as p')
             ->join('audiobooks as a', 'a.id', '=', 'p.audiobook_id')
             ->whereNull('a.deleted_at')
@@ -460,6 +462,8 @@ class ReaderStats
             'chapters_per_day' => round($rangeChapters / $range, 1),
             'words_per_day' => round($rangeWords / $range, 1),
             'listening_minutes_per_day' => round($rangeListen / 60 / $range, 1),
+            // Appended: series_finished by medium (the parts add up to it).
+            'series_finished_by_medium' => self::finishedByMedium($finished),
         ];
 
         return [
@@ -474,6 +478,11 @@ class ReaderStats
                 'words' => $rangeWords,
                 'listening_seconds' => $rangeListen,
                 'active_days' => $rangeActive,
+                // Appended: the headline's finished counts, finished within the range.
+                'series_finished' => count($finishedRange),
+                'books_finished' => count(array_filter($finishedRange, fn($f) => $f['medium'] === Novel::MEDIUM_BOOK)),
+                'audiobooks_finished' => count(array_filter($audiobooksFinished, fn($d) => $d >= $rangeStart)),
+                'series_finished_by_medium' => self::finishedByMedium($finishedRange),
             ],
             'daily' => $daily,
             'weekly' => $weekly,
@@ -541,6 +550,24 @@ class ReaderStats
                 'speed' => (float) $r->speed,
                 'updated_at' => Presenter::timestamp($r->updated_at),
             ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Finished series counted per medium: novel, manga, book, comic (each
+     * key always there; an unknown medium counts as a web novel, as reads
+     * do). The values add up to count($finished).
+     *
+     * @param  array<int, array{medium:string, at:string}>  $finished
+     * @return array{novel:int, manga:int, book:int, comic:int}
+     */
+    private static function finishedByMedium(array $finished): array
+    {
+        $out = [Novel::MEDIUM_NOVEL => 0, Novel::MEDIUM_MANGA => 0, Novel::MEDIUM_BOOK => 0, Novel::MEDIUM_COMIC => 0];
+        foreach ($finished as $f) {
+            $out[isset($out[$f['medium']]) ? $f['medium'] : Novel::MEDIUM_NOVEL]++;
         }
 
         return $out;

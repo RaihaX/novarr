@@ -70,6 +70,11 @@ class StatsMathTest extends TestCase
         $this->assertSame('1 h', StatsMath::duration(3600));
         $this->assertSame('3 h 20 min', StatsMath::duration(3 * 3600 + 20 * 60));
         $this->assertSame('120 h', StatsMath::duration(120 * 3600 + 59 * 60));
+        // The one duration format of the Stats page: never "5.0" or "2.5 h".
+        $this->assertSame('0 min', StatsMath::duration(0));
+        $this->assertSame('37 min', StatsMath::duration(37 * 60));
+        $this->assertSame('4 h 37 min', StatsMath::duration(4 * 3600 + 37 * 60));
+        $this->assertSame('2 h 30 min', StatsMath::duration(9000));
         $this->assertSame(3.3, StatsMath::hours(3 * 3600 + 20 * 60));
         $this->assertSame(0.0, StatsMath::hours(-5));
     }

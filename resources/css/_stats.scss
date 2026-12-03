@@ -33,7 +33,19 @@ $stats-comic: $danger;
 
     .stats-tile { height: 100%; }
     .stats-tile.is-hero .dash-stat-value { font-size: 2.1rem; }
+    // "4 h 37 min": each unit carries its own (narrow) space.
+    .dash-stat-value.is-duration { white-space: nowrap; }
+    .dash-stat-value.is-duration .dash-stat-unit { margin-left: 1px; white-space: pre; }
     .health-detail { color: $text-muted; font-size: $fs-micro; margin-top: 2px; }
+}
+
+// The caption over each group of tiles: the range ones, then the streaks
+// (which no range changes).
+.stats-tiles-head {
+    margin: 0 0 $s-2;
+    font-family: $font-mono;
+    font-size: $fs-micro;
+    color: $text;
 }
 
 .stats-grid {
@@ -84,6 +96,8 @@ $stats-comic: $danger;
     display: block;
 
     .hm-label { font-family: $font-mono; font-size: 10px; fill: $text-muted; }
+    // A month label cut by the scroll edge (resources/js/stats-heatmap.js).
+    .hm-month.is-clipped { visibility: hidden; }
     rect { shape-rendering: geometricPrecision; }
 }
 
@@ -124,7 +138,8 @@ $stats-comic: $danger;
     .donut-arc.is-book { stroke: $stats-book; }
     .donut-arc.is-audio { stroke: $stats-audio; }
     .donut-arc.is-comic { stroke: $stats-comic; }
-    .donut-total { font-family: $font-mono; font-size: 15px; fill: $text; }
+    // "11 h 5 min" must fit inside the ring.
+    .donut-total { font-family: $font-mono; font-size: 13px; fill: $text; }
     .donut-caption { font-size: 11px; fill: $text-muted; }
 }
 
@@ -218,7 +233,8 @@ $stats-comic: $danger;
     @media (min-width: 768px) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 
     > div { display: flex; flex-direction: column; }
-    .year-figure { font-family: $font-mono; font-size: 1.9rem; line-height: 1.1; color: $text; }
+    .year-figure { font-family: $font-mono; font-size: 1.9rem; line-height: 1.1; color: $text; white-space: nowrap; }
+    .year-figure .dash-stat-unit { font-family: $font-ui; font-size: $fs-caption; font-weight: 500; color: $text-muted; white-space: pre; }
     .year-label { color: $text-muted; font-size: $fs-micro; text-transform: uppercase; letter-spacing: 0.06em; }
 }
 
