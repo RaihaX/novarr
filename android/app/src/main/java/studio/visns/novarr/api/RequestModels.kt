@@ -239,8 +239,17 @@ data class ReaderRequest(
     @SerialName("release_date") @Serializable(with = LooseString::class) val releaseDate: String? = null,
     /** Not released yet (the server holds its automatic searching until then); false on an older server. */
     @Serializable(with = LooseFlag::class) val unreleased: Boolean = false,
+    /**
+     * The owner's view: the website page where it is settled (an uploaded or
+     * wanted book's review page, an audiobook request's search on Manage
+     * audiobooks); null otherwise or on an older server.
+     */
+    @SerialName("review_url") @Serializable(with = LooseString::class) val reviewUrl: String? = null,
 ) {
     val isManga: Boolean get() = medium == "manga"
+
+    /** A book request (medium `book`): a reader's uploaded ePub, or a book asked for by title ([wanted]). */
+    val isBook: Boolean get() = medium.trim().lowercase() == "book"
 
     /** A request for a book's audiobook (medium `audiobook`). */
     val isAudiobook: Boolean get() = medium.trim().lowercase() == "audiobook"

@@ -25,6 +25,26 @@ class WantToReadTest {
     private fun item(id: Int, started: Boolean = false, read: Int = 0) =
         WantToReadItem(NovelSummary(id, "Series $id", chaptersRead = read), "2026-12-08T10:00:00Z", started)
 
+    // One status line per cover
+
+    @Test
+    fun aStartedItemSaysStartedInPlaceOfNotStarted() {
+        assertEquals("NOT STARTED", ReadingLists.caption(item(1)))
+        assertEquals("STARTED", ReadingLists.caption(item(1, started = true)))
+    }
+
+    @Test
+    fun progressNewAndFinishedAreNotJoinedByStarted() {
+        val progress = WantToReadItem(NovelSummary(2, "B", chaptersRead = 3, chaptersTotal = 10), null, started = true)
+        assertEquals("3 / 10", ReadingLists.caption(progress))
+        val fresh = WantToReadItem(NovelSummary(3, "C", chaptersNew = 4), null, started = true)
+        assertEquals("4 NEW", ReadingLists.caption(fresh))
+        val done = WantToReadItem(NovelSummary(4, "D", chaptersRead = 10, chaptersTotal = 10, finished = true), null, started = true)
+        assertEquals("FINISHED", ReadingLists.caption(done))
+        // Not started: the cell's own words, whatever they are.
+        assertEquals("4 NEW", ReadingLists.caption(fresh.copy(started = false)))
+    }
+
     // Decoding
 
     @Test

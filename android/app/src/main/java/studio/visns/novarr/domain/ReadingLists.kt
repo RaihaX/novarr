@@ -203,6 +203,19 @@ object ReadingLists {
     /** "Started" under a cover: the server's word, or reading seen here since (a chapter read). */
     fun started(item: WantToReadItem): Boolean = item.started || item.novel.chaptersRead > 0
 
+    const val STARTED = "STARTED"
+
+    /**
+     * The one status line under a Want to read cover: the cell's own caption,
+     * except that a started item says "STARTED" in place of "NOT STARTED"
+     * (the server may know of reading the series' read count doesn't show).
+     * Progress, "N NEW" and "FINISHED" already say more, so they stay.
+     */
+    fun caption(item: WantToReadItem): String {
+        val own = item.novel.caption
+        return if (started(item) && item.novel.chaptersRead == 0 && item.novel.chaptersNew == 0 && !item.novel.finished) STARTED else own
+    }
+
     /** The remembered list choice, if that list still exists. */
     fun selected(lists: List<ReadingList>, listId: Int?): ReadingList? = listId?.let { id -> lists.firstOrNull { it.id == id } }
 }

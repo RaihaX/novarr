@@ -41,6 +41,7 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Clear
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.TaskAlt
@@ -353,20 +354,25 @@ private fun SearchPart(model: RequestsViewModel, online: Boolean, nav: NavContro
 
         // A refused new search (such as "Search is busy") keeps the last results under its message.
         if (search != null && search.isDone) {
-            Requests.skippedLabel(search.skippedSources.map { it.sourceName.ifBlank { it.source } })?.let { skipped ->
+            val skippedNames = search.skippedSources.map { it.sourceName.ifBlank { it.source } }
+            // With no results the empty state names the sources it missed itself.
+            if (search.results.isNotEmpty()) Requests.skippedLabel(skippedNames)?.let { skipped ->
                 item(key = "skipped") {
                     Text(skipped, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.readableWidth())
                 }
             }
             if (search.results.isEmpty()) {
                 item(key = "empty") {
+                    val empty = Requests.emptySearch(search.query, skippedNames)
                     Column(Modifier.readableWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        EmptyState(
-                            "Nothing found for “${search.query}”",
-                            "No source has it under that title. You can still ask the owner to find it.",
-                            Icons.Outlined.Search,
-                        )
-                        Button(onClick = model::openFreeText, enabled = online) { Text("Request it anyway") }
+                        EmptyState(empty.title, empty.body, if (empty.retry) Icons.Outlined.CloudOff else Icons.Outlined.Search)
+                        if (empty.retry) {
+                            // A source was missed: searching again comes first, asking anyway second.
+                            Button(onClick = { model.retrySearch(search.query) }, enabled = online && !model.searching && wait == 0L) { Text("Try again") }
+                            TextButton(onClick = model::openFreeText, enabled = online) { Text("Request it anyway") }
+                        } else {
+                            Button(onClick = model::openFreeText, enabled = online) { Text("Request it anyway") }
+                        }
                     }
                 }
             } else {
@@ -988,8 +994,10 @@ private fun ReviewCard(request: ReaderRequest, model: RequestsViewModel, online:
     val needsUrl = Requests.needsUrl(request)
     val selected = Requests.selectedCandidate(request.candidates, model.choices[request.id])
     val url = model.urls[request.id].orEmpty()
-    // An audiobook request: no series approve (no shortlist, URL or Approve), just why, and Decline.
+    // An audiobook or book request: no series approve (no shortlist, URL or Approve), just why, the website page, and Decline.
     val approvable = Requests.approvableInApp(request)
+    val websiteUrl = Requests.websiteReviewUrl(request)
+    val blockedReason = if (approvable) Requests.approveBlockedReason(online, busy, needsUrl, url, selected) else null
 
     Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = modifier) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1035,8 +1043,8 @@ private fun ReviewCard(request: ReaderRequest, model: RequestsViewModel, online:
                 }
             }
 
-            if (!approvable) {
-                Text(Requests.AUDIOBOOK_REVIEW_NOTE, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Requests.reviewNote(request)?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (approvable && shortlist.isNotEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1075,9 +1083,21 @@ private fun ReviewCard(request: ReaderRequest, model: RequestsViewModel, online:
                 if (approvable) {
                     Button(
                         onClick = { model.approve(request) },
-                        enabled = online && !busy && (if (needsUrl) url.isNotBlank() else selected != null),
+                        enabled = blockedReason == null && !busy,
                         modifier = Modifier.semantics { contentDescription = "Approve ${request.title}" },
                     ) { Text("Approve") }
+                } else if (websiteUrl != null) {
+                    // Settled on the website (a book's review page, an audiobook's search): open it there.
+                    Button(onClick = {
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(websiteUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (_: ActivityNotFoundException) {
+                            Toast.makeText(context, "No app can open this link.", Toast.LENGTH_SHORT).show()
+                        }
+                    }) {
+                        Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text(" ${Requests.OPEN_ON_WEBSITE}")
+                    }
                 }
                 OutlinedButton(
                     onClick = { model.openDecline(request) },
@@ -1085,6 +1105,9 @@ private fun ReviewCard(request: ReaderRequest, model: RequestsViewModel, online:
                     modifier = Modifier.semantics { contentDescription = "Decline ${request.title}" },
                 ) { Text("Decline") }
                 if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            }
+            blockedReason?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

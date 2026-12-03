@@ -1,6 +1,7 @@
 package studio.visns.novarr.ui.audiobooks
 
 import android.os.SystemClock
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
@@ -15,6 +16,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -90,6 +93,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -148,9 +153,35 @@ fun PlayerScreen(nav: NavController, audiobookId: Int) {
     // Big button mode: the whole screen plays / pauses and nothing on it seeks (a reader who cannot look at the phone).
     val bigButton = prefs.bigButton && now != null
     // Its sheets cannot be reached from the mode; one left open when it starts is closed.
-    LaunchedEffect(bigButton) { if (bigButton) sheet = null }
-    // Back leaves the mode and stays on the player.
-    BackHandler(enabled = bigButton) { listening.setBigButton(false) }
+    // The leave hints start afresh each time.
+    var lastBackAt by remember { mutableStateOf<Long?>(null) }
+    var leaveHint by remember { mutableStateOf<BigButton.Hint?>(null) }
+    var hintShownAt by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(bigButton) {
+        if (bigButton) sheet = null
+        lastBackAt = null
+        leaveHint = null
+    }
+    // A hint stands in for the leave label for a moment, then goes.
+    LaunchedEffect(hintShownAt) {
+        if (leaveHint == null) return@LaunchedEffect
+        delay(BigButton.HINT_MS)
+        leaveHint = null
+    }
+    fun showLeaveHint(hint: BigButton.Hint) {
+        leaveHint = hint
+        hintShownAt = SystemClock.elapsedRealtime()
+    }
+    // Back (a swipe in from the edge too) leaves only when pressed twice within the hint's time; it stays on the player.
+    BackHandler(enabled = bigButton) {
+        val at = SystemClock.elapsedRealtime()
+        if (BigButton.backLeaves(lastBackAt, at)) {
+            listening.setBigButton(false)
+        } else {
+            lastBackAt = at
+            showLeaveHint(BigButton.Hint.BACK_AGAIN)
+        }
+    }
 
     /** Play, asking once (Android 13+) for notifications first: the download and playback notifications need them. */
     fun play() {
@@ -199,7 +230,12 @@ fun PlayerScreen(nav: NavController, audiobookId: Int) {
                                     onClick = { listening.setBoost(!prefs.boost) },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Big button") },
+                                    text = {
+                                        Column(Modifier.padding(vertical = 6.dp)) {
+                                            Text(BigButton.MENU_LABEL)
+                                            Text(BigButton.MENU_SUPPORT, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    },
                                     trailingIcon = { Switch(checked = prefs.bigButton, onCheckedChange = null) },
                                     onClick = { menu = false; listening.setBigButton(!prefs.bigButton) },
                                 )
@@ -226,6 +262,8 @@ fun PlayerScreen(nav: NavController, audiobookId: Int) {
                 now = now,
                 modifier = Modifier.fillMaxSize().padding(padding),
                 onPlay = ::play,
+                leaveLabel = BigButton.leaveLabel(leaveHint),
+                onTapLeave = { showLeaveHint(BigButton.Hint.KEEP_HOLDING) },
                 onLeave = { listening.setBigButton(false) },
             )
             now != null -> PlayerBody(
@@ -235,9 +273,6 @@ fun PlayerScreen(nav: NavController, audiobookId: Int) {
                 modifier = Modifier.fillMaxSize().padding(padding),
                 onPlay = ::play,
                 onSheet = { sheet = it },
-                onBookmark = {
-                    scope.launch { listening.addBookmark(null)?.let { snackbar.showSnackbar(it) } ?: snackbar.showSnackbar("Bookmark added.") }
-                },
             )
             openError != null -> LoadFailed("Couldn't open this audiobook", openError.orEmpty(), Modifier.padding(padding).padding(top = 60.dp)) {
                 listening.open(audiobookId, play = false)
@@ -291,7 +326,6 @@ private fun PlayerBody(
     modifier: Modifier,
     onPlay: () -> Unit,
     onSheet: (PlayerSheet) -> Unit,
-    onBookmark: () -> Unit,
 ) {
     val listening = LocalApp.current.listening
     val summary = now.detail.summary
@@ -393,8 +427,8 @@ private fun PlayerBody(
             ToolButton(Icons.Outlined.Speed, speedLabel(now.speed), "Playback speed ${speedLabel(now.speed)}") { onSheet(PlayerSheet.SPEED) }
             SleepToolButton(now) { onSheet(PlayerSheet.SLEEP) }
             ToolButton(Icons.AutoMirrored.Outlined.List, "Chapters", "Chapters") { onSheet(PlayerSheet.CHAPTERS) }
-            ToolButton(Icons.Outlined.BookmarkAdd, "Bookmark", "Add a bookmark here", onBookmark)
-            ToolButton(Icons.Outlined.Bookmarks, "Bookmarks", "Bookmarks (${now.bookmarks.size})") { onSheet(PlayerSheet.BOOKMARKS) }
+            // One button for both: its sheet opens on "Add bookmark here", then the list.
+            ToolButton(Icons.Outlined.Bookmarks, "Bookmarks", "Bookmarks (${now.bookmarks.size}), or add one here") { onSheet(PlayerSheet.BOOKMARKS) }
         }
         when (download) {
             is AudiobookDownloadState.Running -> Column(Modifier.readableWidth(560.dp)) {
@@ -438,11 +472,12 @@ private fun Modifier.pressesOnly(): Modifier = pointerInput(Unit) {
  * Big button mode's body: one tap target over the whole screen that plays /
  * pauses (presses only: a swipe does nothing, [pressesOnly]), with the state in
  * big words, and nothing that seeks or skips. Leaving takes a long press on
- * the control at the bottom (or Back), so a stray tap cannot leave it.
+ * the control at the bottom (or Back twice), so a stray tap cannot leave it;
+ * a short tap on the control only says to keep holding ([leaveLabel]).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BigButtonBody(now: NowPlaying, modifier: Modifier, onPlay: () -> Unit, onLeave: () -> Unit) {
+private fun BigButtonBody(now: NowPlaying, modifier: Modifier, onPlay: () -> Unit, leaveLabel: String, onTapLeave: () -> Unit, onLeave: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     val view = LocalView.current
     // The screen stays on while the mode shows (as the readers do), so the button is there without unlocking.
@@ -496,7 +531,7 @@ private fun BigButtonBody(now: NowPlaying, modifier: Modifier, onPlay: () -> Uni
             now.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center) }
         }
 
-        // Looks like an OutlinedButton, but only a long press acts: a tap does nothing (and does not reach the tap target).
+        // Looks like an OutlinedButton, but only a long press leaves: a tap only shows the hint (and does not reach the tap target).
         val shape = CircleShape
         Box(
             Modifier
@@ -511,11 +546,16 @@ private fun BigButtonBody(now: NowPlaying, modifier: Modifier, onPlay: () -> Uni
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         onLeave()
                     },
-                    onClick = {},
+                    onClick = {
+                        // A light tick, unlike the toggle's buzz: something answered, nothing changed.
+                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        onTapLeave()
+                    },
                 )
+                .semantics { liveRegion = LiveRegionMode.Polite }
                 .padding(horizontal = 24.dp, vertical = 14.dp),
         ) {
-            Text("Hold to leave big button", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text(leaveLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
     }
 }
@@ -675,12 +715,7 @@ private fun BookmarksSheet(now: NowPlaying, snackbar: SnackbarHostState, onDismi
     NovarrBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Bookmarks", style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(
-                value = note,
-                onValueChange = { note = it.take(500) },
-                label = { Text("Note (optional)") },
-                modifier = Modifier.fillMaxWidth(),
-            )
+            // First: add one where the player is (the tools row has no separate add button).
             Button(
                 onClick = {
                     busy = true
@@ -691,7 +726,18 @@ private fun BookmarksSheet(now: NowPlaying, snackbar: SnackbarHostState, onDismi
                     }
                 },
                 enabled = !busy,
-            ) { Text("Bookmark ${ListeningSync.clock(now.positionMs)}") }
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            ) {
+                Icon(Icons.Outlined.BookmarkAdd, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Add bookmark here · ${ListeningSync.clock(now.positionMs)}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            OutlinedTextField(
+                value = note,
+                onValueChange = { note = it.take(500) },
+                label = { Text("Note (optional)") },
+                modifier = Modifier.fillMaxWidth(),
+            )
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         }
         LazyColumn(contentPadding = PaddingValues(bottom = 28.dp, top = 8.dp)) {

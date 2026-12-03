@@ -585,7 +585,7 @@ private fun OriginSheet(selected: Origin.Filter, count: (Origin.Filter) -> Int, 
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun LibraryCell(novel: NovelSummary, selected: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+fun LibraryCell(novel: NovelSummary, selected: Boolean = false, onLongClick: (() -> Unit)? = null, caption: String = novel.caption, onClick: () -> Unit) {
     Column(
         Modifier
             .then(
@@ -633,7 +633,7 @@ fun LibraryCell(novel: NovelSummary, selected: Boolean = false, onLongClick: (()
         }
         Text(novel.name, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(
-            novel.caption,
+            caption,
             style = MaterialTheme.typography.labelSmall,
             color = if (novel.chaptersNew > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         )
