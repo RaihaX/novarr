@@ -53,9 +53,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
-import java.time.OffsetDateTime
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
+import studio.visns.novarr.domain.Dates
 import kotlinx.coroutines.launch
 import studio.visns.novarr.api.ApiError
 import studio.visns.novarr.api.Highlight
@@ -280,7 +278,5 @@ fun HighlightRow(highlight: Highlight, showsNovel: Boolean, modifier: Modifier =
 private fun caption(highlight: Highlight, showsNovel: Boolean): String = buildList {
     if (showsNovel && highlight.novelName.isNotBlank()) add(highlight.novelName)
     add(highlight.chapterLabel)
-    highlight.createdAt?.let { raw ->
-        runCatching { OffsetDateTime.parse(raw).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) }.getOrNull()?.let(::add)
-    }
+    Dates.day(highlight.createdAt)?.let(::add)
 }.joinToString(" · ")

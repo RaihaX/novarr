@@ -418,9 +418,8 @@ object Requests {
 
     fun instant(raw: String?): Instant? = raw?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
 
-    /** "3 Nov 2026" in [zone]; null for none or an unreadable value. */
-    fun date(raw: String?, zone: ZoneId = ZoneId.systemDefault()): String? =
-        instant(raw)?.atZone(zone)?.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH))
+    /** "3 Nov 2026" in [zone] ([Dates.day]); null for none or an unreadable value. */
+    fun date(raw: String?, zone: ZoneId = ZoneId.systemDefault()): String? = Dates.day(raw, zone)
 
     /**
      * A pending request for a title that is not out yet: "Not out yet · out
@@ -446,7 +445,7 @@ object Requests {
 
     /** The release day as "12 Mar 2027" in [locale]; null without a readable one. */
     fun releaseDayLabel(request: ReaderRequest, locale: Locale = Locale.getDefault()): String? =
-        releaseDay(request)?.format(DateTimeFormatter.ofPattern("d MMM yyyy", locale))
+        releaseDay(request)?.let { Dates.day(it, locale) }
 
     private fun trimNumber(raw: String): String = raw.trim().removeSuffix(".0")
 }
