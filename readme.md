@@ -818,7 +818,7 @@ Every 429 from the sign-in endpoints is `{"code":"throttled","message":"… Try 
 
 ### iPhone / iPad app (`ios/`)
 
-A native SwiftUI app (iOS 17+, **version 2.6 (8)** in `ios/project.yml`; what changed in each version is in `ios/CHANGELOG.md`, bundle id `au.com.atomicinsights.novarr`) that does what the Android app does. Connect to the server by address and sign in when the server has accounts (name and password, then a sign-in code when the address asks for a second step: authenticator app, emailed code or recovery code; or **Link with a code instead**, entered on the website under Account → Link a device). Then:
+A native SwiftUI app (iOS 17+, **version 2.7 (9)** in `ios/project.yml`; what changed in each version is in `ios/CHANGELOG.md`, bundle id `au.com.atomicinsights.novarr`) that does what the Android app does. Connect to the server by address and sign in when the server has accounts (name and password, then a sign-in code when the address asks for a second step: authenticator app, emailed code or recovery code; or **Link with a code instead**, entered on the website under Account → Link a device). Then:
 
 - **Home** — a summary of your categories, new chapters underneath, your stats; Settings › Home turns Continue, Favourites, Want to read and Reading & listening back on and picks the tab Novarr opens on.
 - **Library** — tabs Web Novels · Manga · Comics (when the server has comics) · Books (when the library has books), a tab per category plus Uncategorised; press and hold a cover → **Select** to set categories (three-state sheet, new category), mark read / unread (with Undo) or download several at once; Favourites and Want to read; Manage categories (create, rename, reorder, hide on Home, delete).

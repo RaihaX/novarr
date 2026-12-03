@@ -3,6 +3,19 @@
 Newest first. Each section is `## <MARKETING_VERSION> (<CURRENT_PROJECT_VERSION>)`
 from `project.yml`, then a short list in plain English for readers.
 
+## 2.7 (9)
+
+- Reading while an audiobook is loaded: the mini-player no longer covers the reader's bottom bar or the last lines. It comes back when you leave the reader, and listening carries on as before.
+- Want to read shows one status under each cover: Started, Not started, new chapters or how far you are, never two at once.
+- Requests: when a source can't be reached, the search says so, with Try again, instead of "Nothing found".
+- Library: Highlights and Manage categories are in a More menu at the top right; the sort button only sorts.
+- Player: Speed, Sleep, Chapters and Bookmarks fit on the first screen, even with larger text; the cover shrinks to make room. The two sliders are labelled Chapter and Book.
+- Player: one Bookmarks button. Its sheet starts with "Add bookmark here", then your bookmarks.
+- The Listen tab's screen is called Listen.
+- Connecting to a server: the Connect button stays above the keyboard.
+- A series' categories button always says Categories, with how many it's in.
+- Your stats: "1 audiobook", not "1 audiobooks"; all figures in one style; the streak is easier to read in light mode.
+
 ## 2.6 (8)
 
 - Discover: browse books by Fiction or Non-fiction, then by genre (Fantasy, Science fiction, History, Biography and more), each with its own Most read, Reading now, Top rated and Recent lists. Request straight from any of them.

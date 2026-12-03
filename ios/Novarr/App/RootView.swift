@@ -271,6 +271,19 @@ extension View {
     func miniPlayerInset() -> some View {
         safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerBar() }
     }
+
+    /// A reader on screen: the mini-player stays out of the way until it is left.
+    func hidesMiniPlayer() -> some View { modifier(HidesMiniPlayer()) }
+}
+
+private struct HidesMiniPlayer: ViewModifier {
+    @Environment(AppModel.self) private var app
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { app.listening.readerAppeared() }
+            .onDisappear { app.listening.readerDisappeared() }
+    }
 }
 
 #if DEBUG

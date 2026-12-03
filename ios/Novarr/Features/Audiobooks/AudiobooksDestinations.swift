@@ -77,7 +77,7 @@ struct NovelAudiobookActions: View {
 }
 
 /// The mini-player shown at the bottom of every tab while an audiobook is
-/// loaded: tap for the full player, play / pause, close (when paused).
+/// loaded (not over a full player or a reader): tap for the full player, play / pause, close (when paused).
 struct MiniPlayerBar: View {
     @Environment(AppModel.self) private var app
     @State private var presented: PlayerRoute?
@@ -86,7 +86,10 @@ struct MiniPlayerBar: View {
         let listening = app.listening
         // One stable container, so the full player stays up while the bar hides under it.
         VStack(spacing: 0) {
-            if let now = listening.nowPlaying, listening.playerScreens == 0 {
+            if ListeningModel.showsMiniPlayer(loaded: listening.nowPlaying != nil,
+                                              playerScreens: listening.playerScreens,
+                                              readerScreens: listening.readerScreens),
+               let now = listening.nowPlaying {
                 MiniPlayerContent(now: now, listening: listening) { presented = PlayerRoute(id: now.id) }
             }
         }

@@ -41,11 +41,15 @@ struct ReaderView: View {
     }
 
     var body: some View {
-        if let mangaRoute {
-            MangaReaderView(route: mangaRoute)
-        } else {
-            textReader
+        Group {
+            if let mangaRoute {
+                MangaReaderView(route: mangaRoute)
+            } else {
+                textReader
+            }
         }
+        // Held across the hand-over to the manga reader, so the mini-player never shows between them.
+        .hidesMiniPlayer()
     }
 
     private var textSize: CGFloat { CGFloat(fontSize) * dynamicBody / 17 }

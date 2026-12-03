@@ -188,14 +188,7 @@ struct WantToReadView: View {
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
                         ForEach(shown) { item in
                             NavigationLink(value: NovelRoute(id: item.novel.id, summary: item.novel)) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    LibraryCell(novel: item.novel)
-                                    if ReadingLists.started(item) {
-                                        Text("STARTED")
-                                            .font(.ui(.caption2, .semibold))
-                                            .foregroundStyle(Color.brandAccent)
-                                    }
-                                }
+                                LibraryCell(novel: item.novel, status: ReadingLists.statusOverride(item))
                             }
                             .buttonStyle(.plain)
                         }

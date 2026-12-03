@@ -319,3 +319,15 @@ struct StatsTests {
         #expect(calls.value == 2)
     }
 }
+
+extension StatsTests {
+    @Test func countsTakeTheRightNumber() {
+        let british = Locale(identifier: "en_GB")
+        #expect(StatsFormat.count(1, "audiobook", locale: british) == "1 audiobook")
+        #expect(StatsFormat.count(2, "audiobook", locale: british) == "2 audiobooks")
+        #expect(StatsFormat.count(0, "book", locale: british) == "0 books")
+        #expect(StatsFormat.count(Int64(1_200), "chapter", locale: british) == "1,200 chapters")
+        #expect(StatsFormat.count(1, "active day", locale: british) == "1 active day")
+        #expect(StatsFormat.count(3, "series", plural: "series", locale: british) == "3 series")
+    }
+}

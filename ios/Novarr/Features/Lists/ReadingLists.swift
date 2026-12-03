@@ -214,6 +214,15 @@ enum ReadingLists {
     /// "Started" under a cover: the server's word, or reading seen here since.
     static func started(_ item: WantToReadItem) -> Bool { item.started || item.novel.chaptersRead > 0 }
 
+    /// The one status line under a Want to read cover, when it differs from
+    /// the cell's own: "STARTED" in place of "NOT STARTED" once the server
+    /// says it is started. Progress, "N NEW" and "FINISHED" stay as they are.
+    static func statusOverride(_ item: WantToReadItem) -> String? {
+        let novel = item.novel
+        guard started(item), novel.chaptersNew == 0, !novel.finished, novel.chaptersRead == 0 else { return nil }
+        return "STARTED"
+    }
+
     /// The remembered list choice, if that list still exists.
     static func selected(_ lists: [ReadingList], listId: Int?) -> ReadingList? {
         guard let listId else { return nil }
