@@ -40,6 +40,11 @@ class ReaderActivityController extends Controller
     /** GET /readers/now — the "Reading now" panel alone, for its 30-second refresh. */
     public function now(Request $request, ReaderActivity $activity)
     {
+        // Opened in the address bar: the Readers page, with the same filters.
+        if (\App\Support\PanelRequest::isDirectVisit($request)) {
+            return redirect()->route('readers.index', $request->query());
+        }
+
         $medium = ReaderActivity::normaliseMedium($request->query('medium'));
 
         return response()->view('readers._now', [
