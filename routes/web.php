@@ -277,9 +277,12 @@ Route::get('/commands/{command}', [CommandController::class, 'showForm'])->name(
 Route::get('/search', [SearchController::class, 'index'])->name('search.index');
 Route::get('/palette', [SearchController::class, 'palette'])->middleware($conditionalGet)->name('palette');
 
-// Reading stats + bookmarks
+// Reading stats + highlights (stored as bookmarks: the page is /highlights,
+// its old address redirects; saving and deleting stay on /bookmarks, where
+// the reader and the offline queue send them)
 Route::get('/stats', [\App\Http\Controllers\StatsController::class, 'index'])->name('stats.index');
-Route::get('/bookmarks', [\App\Http\Controllers\BookmarkController::class, 'index'])->name('bookmarks.index');
+Route::get('/highlights', [\App\Http\Controllers\BookmarkController::class, 'index'])->name('bookmarks.index');
+Route::get('/bookmarks', [\App\Http\Controllers\BookmarkController::class, 'legacyIndex'])->name('bookmarks.legacy');
 Route::post('/bookmarks', [\App\Http\Controllers\BookmarkController::class, 'store'])->name('bookmarks.store');
 Route::delete('/bookmarks/{id}', [\App\Http\Controllers\BookmarkController::class, 'destroy'])->name('bookmarks.destroy');
 

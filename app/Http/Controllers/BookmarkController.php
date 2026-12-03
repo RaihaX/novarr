@@ -25,6 +25,14 @@ class BookmarkController extends Controller
         ]);
     }
 
+    /** The page's old address (/bookmarks): a permanent redirect, query kept. */
+    public function legacyIndex(Request $request)
+    {
+        $query = $request->getQueryString();
+
+        return redirect()->to(route('bookmarks.index') . ($query ? '?' . $query : ''), 301);
+    }
+
     /**
      * Save a highlight from the reader.
      */
