@@ -84,6 +84,32 @@ object LibraryFilter {
     fun count(novels: List<NovelSummary>, list: ReadingList?, filter: Filter, origin: Origin.Filter = Origin.Filter.ALL): Int =
         ReadingLists.filter(novels, list).count { filter.matches(it) && origin.matches(it) }
 
+    /** A choice in Library's Filters sheet that narrows the grid: one removable chip under the search field. */
+    sealed interface Active {
+        val label: String
+
+        data class Status(val filter: Filter) : Active {
+            override val label: String get() = filter.title
+        }
+
+        data class FromOrigin(val origin: Origin.Filter) : Active {
+            override val label: String get() = if (origin == Origin.Filter.UNKNOWN) "Unknown origin" else origin.title
+        }
+    }
+
+    /**
+     * The choices in effect that hide series: a status other than All and an
+     * origin other than All ([origin] already the one in effect, so a hidden
+     * Origin filter is never counted). The sort hides nothing and is not one.
+     */
+    fun active(filter: Filter, origin: Origin.Filter): List<Active> = listOfNotNull(
+        Active.Status(filter).takeIf { filter != Filter.ALL },
+        Active.FromOrigin(origin).takeIf { origin != Origin.Filter.ALL },
+    )
+
+    /** "Filters", or "Filters · 2" with [count] choices in effect. */
+    fun filtersLabel(count: Int): String = if (count > 0) "Filters · $count" else "Filters"
+
     fun sorted(novels: List<NovelSummary>, sort: Sort): List<NovelSummary> = when (sort) {
         Sort.NAME -> novels.sortedWith(nameOrder)
         Sort.LAST_READ -> novels.sortedWith(descendingDate { it.lastReadAt })
