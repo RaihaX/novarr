@@ -17,21 +17,30 @@
                     <th>File name</th>
                     <th style="width: 110px;">Size</th>
                     <th style="width: 190px;">Last modified</th>
-                    <th style="width: 300px;">Actions</th>
+                    <th style="width: 170px;">Actions</th>
                 </tr>
             </thead>
             <tbody>
                 @forelse($logFiles as $file)
                     <tr>
-                        <td class="cell-primary"><span class="log-name">{{ $file['name'] }}</span></td>
+                        <td class="cell-primary"><a href="{{ route('logs.show', $file['name']) }}" class="log-name">{{ $file['name'] }}</a></td>
                         <td class="mono-muted" data-label="Size">{{ $file['size'] }}</td>
                         <td class="mono-muted" data-label="Modified">{{ $file['modified'] }}</td>
                         <td class="cell-actions">
+                            {{-- The name opens the log; Download is the row's one button,
+                                 the destructive actions sit in its ⋯ menu (each still asks
+                                 first). A fixed menu so the table's scroller can't clip it. --}}
                             <div class="job-actions justify-content-start">
-                                <a href="{{ route('logs.show', $file['name']) }}" class="btn btn-secondary">View</a>
-                                <a href="{{ route('logs.download', $file['name']) }}" class="btn btn-secondary" data-turbo="false" data-turbo-prefetch="false">Download</a>
-                                <button type="button" class="btn btn-warning log-clear-btn" data-filename="{{ $file['name'] }}" aria-label="Clear {{ $file['name'] }}">Clear</button>
-                                <button type="button" class="btn btn-danger log-delete-btn" data-filename="{{ $file['name'] }}" aria-label="Delete {{ $file['name'] }}">Delete</button>
+                                <a href="{{ route('logs.download', $file['name']) }}" class="btn btn-secondary" data-turbo="false" data-turbo-prefetch="false" aria-label="Download {{ $file['name'] }}">Download</a>
+                                <div class="dropdown">
+                                    <button type="button" class="btn btn-secondary btn-icon" id="logMenu{{ $loop->index }}" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" aria-label="More actions for {{ $file['name'] }}" title="More actions">
+                                        <x-icon name="more-horizontal" :size="16" />
+                                    </button>
+                                    <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="logMenu{{ $loop->index }}">
+                                        <li><button type="button" class="dropdown-item log-clear-btn" data-filename="{{ $file['name'] }}" aria-label="Clear {{ $file['name'] }}"><x-icon name="x" :size="14" />Clear</button></li>
+                                        <li><button type="button" class="dropdown-item item-danger log-delete-btn" data-filename="{{ $file['name'] }}" aria-label="Delete {{ $file['name'] }}"><x-icon name="trash-2" :size="14" />Delete</button></li>
+                                    </ul>
+                                </div>
                             </div>
                         </td>
                     </tr>
