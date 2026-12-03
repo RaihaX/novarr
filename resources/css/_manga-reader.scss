@@ -77,7 +77,11 @@ body.mr-open {
 
     .mr-img { margin: auto; }
 
+    // Fit height fits the page into what is visible: between the bars
+    // while they show (their heights come from the script), the whole
+    // viewport once they hide.
     &.fit-height {
+        transition: padding 200ms ease;
         .mr-zoom { height: 100%; min-width: 100%; width: max-content; }
         .mr-img { height: 100%; width: auto; max-width: none; }
     }
@@ -106,6 +110,11 @@ body.mr-open {
         place-items: center;
         padding: $s-6 $s-4;
     }
+}
+
+.mr:not(.is-chrome-hidden) .mr-paged.fit-height {
+    padding-top: var(--mr-top-h, 0px);
+    padding-bottom: var(--mr-bottom-h, 0px);
 }
 
 // Vertical (webtoon): one centred column, no gaps.
@@ -305,7 +314,7 @@ body.mr-open {
     bottom: 0;
     display: grid;
     grid-template-columns: auto auto minmax(0, 1fr) auto auto;
-    grid-template-areas: "modes prev scrub next end";
+    grid-template-areas: "chapL modes scrub end chapR";
     align-items: center;
     gap: $s-4;
     padding: $s-3 max($s-4, env(safe-area-inset-right, 0px)) calc(#{$s-3} + env(safe-area-inset-bottom, 0px)) max($s-4, env(safe-area-inset-left, 0px));
@@ -323,9 +332,19 @@ body.mr-open {
     gap: 6px;
 }
 .mr-mode-reset[hidden] { display: none; }
-.mr-chap-prev { grid-area: prev; }
-.mr-chap-next { grid-area: next; }
-.mr-chap:disabled { opacity: 0.4; pointer-events: none; }
+// Chapter buttons at the bar's two ends; "next" sits on the next side
+// (the left in right-to-left reading), its icon pointing outwards.
+.mr-chap-prev { grid-area: chapL; }
+.mr-chap-next { grid-area: chapR; }
+.mr-chap:disabled,
+.mr-step:disabled { opacity: 0.4; pointer-events: none; }
+.mr[data-next-side="left"] {
+    .mr-chap-prev { grid-area: chapR; }
+    .mr-chap-next { grid-area: chapL; }
+    .mr-chap,
+    .mr-pager { flex-direction: row-reverse; }
+    .mr-dir-icon { transform: scaleX(-1); }
+}
 .mr-controls-end {
     grid-area: end;
     display: flex;
@@ -344,6 +363,23 @@ body.mr-open {
     align-items: center;
     gap: $s-3;
     min-width: 0;
+}
+
+// The page row: "Previous page", the slider, "Next page".
+.mr-pager {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    gap: $s-2;
+    min-width: 0;
+}
+.mr .mr-step {
+    flex-shrink: 0;
+    justify-content: center;
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0;
+    border-color: transparent;
 }
 
 .mr-counter {
@@ -416,6 +452,18 @@ body.mr-open {
 // Nothing to page through: no page controls.
 .mr.is-empty .mr-bottom { display: none; }
 
+// --- Narrower than a desktop: the page row on its own line ------------------
+@media (max-width: 991.98px) {
+    .mr-bottom {
+        grid-template-columns: auto minmax(0, 1fr) auto auto;
+        grid-template-areas:
+            "scrub scrub scrub scrub"
+            "chapL modes end   chapR";
+        row-gap: $s-2;
+    }
+    .mr-modes-wrap { justify-self: start; }
+}
+
 // --- Phones -----------------------------------------------------------------
 @media (max-width: 767.98px) {
     .mr-top { gap: $s-2; }
@@ -423,14 +471,9 @@ body.mr-open {
     .mr-back-title { display: none; }
     .mr-title { text-align: left; }
 
-    .mr-bottom {
-        grid-template-columns: auto minmax(0, 1fr) auto;
-        grid-template-areas:
-            "prev  scrub next"
-            "modes modes end";
-        row-gap: $s-2;
-    }
-    .mr-modes-wrap { justify-self: start; }
+    .mr-bottom { column-gap: $s-2; }
+    .mr .mr-bottom .mr-step,
+    .mr .mr-bottom .mr-chap { min-width: 44px; min-height: 44px; }
     .mr .mr-mode-reset { min-height: 36px; }
 
     .mr .reader-ctl-text { @include visually-hidden(); }

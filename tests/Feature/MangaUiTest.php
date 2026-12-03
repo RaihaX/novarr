@@ -243,4 +243,28 @@ class MangaUiTest extends TestCase
         $this->assertStringContainsString('aria-label="Back to Comic Shell"', $html);
         $this->assertNull($this->readAtOf($c));
     }
+
+    public function testThePageRowStepsPagesAndTheChapterButtonsSayChapter(): void
+    {
+        $manga = $this->novel('Comic Controls', true);
+        $c = $this->chapter($manga, 1);
+
+        $html = $this->get(route('chapters.show', $c->id))->assertOk()->getContent();
+
+        // The page row: a step button either side of the slider, pages only.
+        $this->assertSame(1, preg_match('#<div class="mr-pager">(.*?)</div>#s', $html, $m));
+        $pager = $m[1];
+        $this->assertMatchesRegularExpression('#id="mrPagePrev"[^>]*aria-label="Previous page"[^>]*title="Previous page"#', $pager);
+        $this->assertStringContainsString('id="mrSlider"', $pager);
+        $this->assertMatchesRegularExpression('#id="mrPageNext"[^>]*aria-label="Next page"[^>]*title="Next page"#', $pager);
+        $this->assertStringNotContainsString('chapter', strtolower(strip_tags($pager)));
+        $this->assertStringNotContainsString('mrPrevChapter', $pager);
+
+        // The chapter buttons name themselves, outside the page row.
+        $this->assertMatchesRegularExpression('#id="mrPrevChapter"[^>]*aria-label="Previous chapter"#', $html);
+        $this->assertMatchesRegularExpression('#id="mrNextChapter"[^>]*aria-label="Next chapter"#', $html);
+        $this->assertStringContainsString('<span class="reader-ctl-text">Previous chapter</span>', $html);
+        $this->assertStringContainsString('<span class="reader-ctl-text">Next chapter</span>', $html);
+        $this->assertStringNotContainsString('>Prev<', $html);
+    }
 }

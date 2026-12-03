@@ -3,6 +3,7 @@
 // #readerState are lifted out; the page's own <script> tags are never
 // inserted, so the reader module is not evaluated again by an append.
 import { nextReady } from './navigation.js';
+import { endBarIds } from './end-bar-logic.js';
 
 const MAX_APPENDED = 15;
 
@@ -59,9 +60,13 @@ export function initContinuous(ctx) {
             body.innerHTML = content.innerHTML;
             section.appendChild(body);
             sectionsEl.appendChild(section);
+            // Its end bar comes along (hidden until a chapter follows it).
+            const endBar = doc.querySelector('.reader-endbar');
+            if (endBar) sectionsEl.appendChild(endBar);
 
             const entry = { ...nextState, el: section, words: parseInt(section.dataset.words, 10) || 0 };
             sections.push(entry);
+            syncEndBars();
             // Its highlights rode in with its reader state (reader/highlights.js).
             ctx.drawSectionHighlights?.(entry);
             // Read marks for it come from automark.js once it is the chapter
@@ -69,6 +74,15 @@ export function initContinuous(ctx) {
         } catch (err) {
             ctx.autoLoadStopped = true; // fall back to the CTA link
         }
+    }
+
+    // The chapter that just ended gets its slim end bar ("End of chapter N"
+    // + its read control) before the next one's heading.
+    function syncEndBars() {
+        const shown = new Set(endBarIds(sections));
+        sectionsEl.querySelectorAll('.reader-endbar').forEach((bar) => {
+            bar.hidden = !shown.has(bar.dataset.endbarFor);
+        });
     }
 
     let sentinelObserver = null;

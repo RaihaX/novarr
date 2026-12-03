@@ -51,10 +51,14 @@ export function initReadState(ctx) {
 
     // Record a chapter's read state on its section; the footer toggle shows
     // the current section, so only repaint it when that's the one that changed.
+    // The chapter's own end bar (continuous reading) always follows it, the
+    // automatic mark included.
     function setSectionRead(id, read) {
         const s = sections.find(x => String(x.id) === String(id));
         if (s) s.read = read;
         if (String(sections[ctx.currentIdx]?.id) === String(id)) applyReadUi(readToggle, read);
+        ctx.sectionsEl?.querySelectorAll(`[data-endbar-read][data-id="${CSS.escape(String(id))}"]`)
+            .forEach((b) => applyReadUi(b, read));
     }
     ctx.setSectionRead = setSectionRead;
 
@@ -114,13 +118,13 @@ export function initReadState(ctx) {
         }
     });
 
-    // ---- Manual read/unread toggle ----
+    // ---- Manual read/unread toggle (the footer's, and each end bar's) ----
     // Uses the idempotent bulk-read endpoint (set, not toggle) so a queued
     // replay applies the exact state we intended regardless of ordering.
-    readToggle.addEventListener('click', async () => {
-        readToggle.disabled = true;
-        const id = readToggle.dataset.id;
-        const desired = readToggle.dataset.read !== '1';
+    async function toggleRead(btn) {
+        btn.disabled = true;
+        const id = btn.dataset.id;
+        const desired = btn.dataset.read !== '1';
         try {
             const data = await readFetch(BULK_READ_URL, { ids: [id], read: desired });
             if (data.success) {
@@ -131,8 +135,13 @@ export function initReadState(ctx) {
         } catch (err) {
             window.Novarr.showToast('Error: ' + err.message, 'danger');
         } finally {
-            readToggle.disabled = false;
+            btn.disabled = false;
         }
+    }
+    readToggle.addEventListener('click', () => toggleRead(readToggle));
+    ctx.sectionsEl?.addEventListener('click', (e) => {
+        const btn = e.target.closest?.('[data-endbar-read]');
+        if (btn) toggleRead(btn);
     });
 
     // ---- "Mark read & continue": the dominant binge-reading action ----

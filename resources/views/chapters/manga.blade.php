@@ -65,11 +65,22 @@
         </div>
     </div>
 
-    {{-- Bottom bar: page slider + counter, reading mode, fit, fullscreen. --}}
+    {{-- Bottom bar: the page row (page steps either side of the slider, the
+         counter), then the chapter buttons, reading mode, fit, fullscreen.
+         In right-to-left mode the script sets data-next-side="left" on the
+         reader and everything with a direction is mirrored (CSS). --}}
     <div class="mr-chrome mr-bottom" id="mrBottom">
         <div class="mr-scrub">
-            <input type="range" class="mr-slider" id="mrSlider" min="1" max="1" value="1" step="1"
-                   aria-label="Page" aria-valuetext="Page 1 of 1">
+            <div class="mr-pager">
+                <button type="button" class="reader-ctl reader-ctl-icon mr-step mr-step-prev" id="mrPagePrev" aria-label="Previous page" title="Previous page" disabled>
+                    <x-icon name="chevron-left" :size="16" :stroke="1.75" class="mr-dir-icon" />
+                </button>
+                <input type="range" class="mr-slider" id="mrSlider" min="1" max="1" value="1" step="1"
+                       aria-label="Page" aria-valuetext="Page 1 of 1">
+                <button type="button" class="reader-ctl reader-ctl-icon mr-step mr-step-next" id="mrPageNext" aria-label="Next page" title="Next page" disabled>
+                    <x-icon name="chevron-right" :size="16" :stroke="1.75" class="mr-dir-icon" />
+                </button>
+            </div>
             <span class="mr-counter" id="mrCounter" aria-hidden="true">– / –</span>
         </div>
         <div class="mr-controls">
@@ -86,12 +97,13 @@
                 <button type="button" class="reader-ctl mr-mode-reset" id="mrModeReset" hidden title="Use this series' default reading mode again">Series default</button>
                 @endcannot
             </div>
-            {{-- Previous / next chapter, either side of the page slider. --}}
+            {{-- Previous / next chapter: at the bar's two ends, away from the
+                 page slider (text at desktop width, the icon on a phone). --}}
             <button type="button" class="reader-ctl reader-ctl-icon mr-chap mr-chap-prev" id="mrPrevChapter" aria-label="Previous chapter" title="Previous chapter ( [ )" disabled>
-                <x-icon name="chevron-left" :size="14" :stroke="1.75" /><span class="reader-ctl-text">Prev</span>
+                <x-icon name="skip-back" :size="14" :stroke="1.75" class="mr-dir-icon" /><span class="reader-ctl-text">Previous chapter</span>
             </button>
             <button type="button" class="reader-ctl reader-ctl-icon mr-chap mr-chap-next" id="mrNextChapter" aria-label="Next chapter" title="Next chapter ( ] )" disabled>
-                <span class="reader-ctl-text">Next</span><x-icon name="chevron-right" :size="14" :stroke="1.75" />
+                <span class="reader-ctl-text">Next chapter</span><x-icon name="skip-forward" :size="14" :stroke="1.75" class="mr-dir-icon" />
             </button>
             <div class="mr-controls-end">
                 <button type="button" class="reader-ctl" id="mrFit" aria-label="Page fit: fit height">Fit height</button>
