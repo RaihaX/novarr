@@ -556,6 +556,22 @@ $amber-text: var(--nv-amber-ink);
         &:hover { color: $link-hover; }
     }
 
+    // The whole row opens its chapter (a stretched link over the row), for
+    // touch above all; the checkbox and the state badges stay above it.
+    // A row with nothing to open has no .chapter-link, so no dead link.
+    .chapter-row { position: relative; }
+    .chapter-link::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+    }
+    .chapter-row > .ch-select,
+    .chapter-row > .ch-status > * {
+        position: relative;
+        z-index: 2;
+    }
+
     .chapter-label { color: $text-muted; }
 
     // Read rows recede; the amber tick in the State column carries the signal.
@@ -796,6 +812,8 @@ $amber-text: var(--nv-amber-ink);
     }
 
     .chapter-panel.is-selecting .chapter-table > tbody > .chapter-row > .ch-select { display: block; }
+    // Picking rows: a stray tap on a row must not leave the page.
+    .chapter-panel.is-selecting .chapter-link::after { content: none; }
 
     // A stacked table no longer needs the horizontal scroller.
     .chapter-panel > .table-responsive { overflow-x: visible; }
