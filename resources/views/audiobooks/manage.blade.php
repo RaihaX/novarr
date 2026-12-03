@@ -215,7 +215,7 @@
     @if(count($status['failed']) > 0)
     <section aria-labelledby="failedTitle">
         <h2 class="panel-title" id="failedTitle">Not imported <span class="count-chip">{{ count($status['failed']) }}</span></h2>
-        <p class="ab-empty">Moved to <code>{{ $status['inbox'] }}/_failed</code> with the reason beside it; nothing was deleted. Fix it, then Retry puts it back in the inbox.</p>
+        <p class="ab-empty">Moved to <code>{{ $status['inbox'] }}/_failed</code> with the reason beside it; nothing was deleted. Fix it, then Retry puts it back in the inbox; Delete removes one you do not need.</p>
         <ul class="ab-list" id="inboxFailed">
             @foreach($status['failed'] as $f)
                 <li class="ab-row">
@@ -223,11 +223,20 @@
                         <span class="ab-row-title">{{ $f['name'] }}</span>
                         <span class="ab-row-meta">{{ $f['reason'] }}@if($f['failed_at']) · {{ \Carbon\Carbon::createFromTimestamp($f['failed_at'])->diffForHumans() }}@endif</span>
                     </div>
-                    <form method="POST" action="{{ route('audiobooks.manage.retry') }}" class="ab-row-actions">
-                        @csrf
-                        <input type="hidden" name="name" value="{{ $f['name'] }}">
-                        <button type="submit" class="btn btn-sm btn-secondary">Retry</button>
-                    </form>
+                    <div class="ab-row-actions">
+                        <form method="POST" action="{{ route('audiobooks.manage.retry') }}" class="d-inline">
+                            @csrf
+                            <input type="hidden" name="name" value="{{ $f['name'] }}">
+                            <button type="submit" class="btn btn-sm btn-secondary">Retry<span class="visually-hidden">: {{ $f['name'] }}</span></button>
+                        </form>
+                        {{-- For good: the files and the reason leave the failed folder (asked first). --}}
+                        <form method="POST" action="{{ route('audiobooks.manage.discard') }}" class="d-inline"
+                              data-confirm="Delete “{{ $f['name'] }}” from the failed folder? Its files are deleted for good. This cannot be undone." data-confirm-title="Delete it?" data-confirm-text="Delete">
+                            @csrf
+                            <input type="hidden" name="name" value="{{ $f['name'] }}">
+                            <button type="submit" class="btn btn-sm btn-outline-danger" data-failed-delete>Delete<span class="visually-hidden">: {{ $f['name'] }}</span></button>
+                        </form>
+                    </div>
                 </li>
             @endforeach
         </ul>

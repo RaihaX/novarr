@@ -284,6 +284,17 @@ class AudiobookController extends Controller
         return redirect()->route('audiobooks.manage')->with('success', "“{$name}” is back in the inbox: the next scan tries it again.");
     }
 
+    /** "Delete" on a Not imported entry: gone for good, its reason too. */
+    public function discard(Request $request, AudiobookInbox $inbox)
+    {
+        $name = (string) $request->validate(['name' => 'required|string|max:255'])['name'];
+        if (($error = $inbox->discard($name)) !== null) {
+            return redirect()->route('audiobooks.manage')->with('error', $error);
+        }
+
+        return redirect()->route('audiobooks.manage')->with('success', "“{$name}” was deleted from the failed folder.");
+    }
+
     /**
      * "Look up on Audible": fill what the files leave out (AudiobookEnricher);
      * cover=1 takes Audible's cover even when it has one. Then it is named

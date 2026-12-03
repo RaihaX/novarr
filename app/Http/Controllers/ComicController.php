@@ -67,6 +67,17 @@ class ComicController extends Controller
         return redirect()->route('comics.manage')->with('success', "“{$name}” is back in the inbox: the next scan tries it again.");
     }
 
+    /** "Delete" on a Not imported entry: gone for good, its reason too. */
+    public function discard(Request $request, ComicInbox $inbox)
+    {
+        $name = (string) $request->validate(['name' => 'required|string|max:255'])['name'];
+        if (($error = $inbox->discard($name)) !== null) {
+            return redirect()->route('comics.manage')->with('error', $error);
+        }
+
+        return redirect()->route('comics.manage')->with('success', "“{$name}” was deleted from the failed folder.");
+    }
+
     /** "Identify" / "Look up details": Comic Vine asked again (the run, then its details), the catalogues, filling only what is missing. */
     public function lookup(ComicMetadata $metadata, int $id)
     {

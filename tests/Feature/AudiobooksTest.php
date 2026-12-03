@@ -393,6 +393,60 @@ class AudiobooksTest extends TestCase
         $this->assertNotNull(app(AudiobookInbox::class)->retry('missing.mp3'));
     }
 
+    public function test_delete_removes_a_failed_entry_and_its_reason_for_good(): void
+    {
+        // A folder dropped twice, and a file that is not an audiobook.
+        $this->drop('Skyward 01 - Skyward/01.txt', 'not audio');
+        $this->drop('Skyward 01 - Skyward/sub/02.txt', 'not audio');
+        $this->drop('Later.mp3', 'garbage');
+        $this->scan();
+        $failed = AudiobookLibrary::failedDir();
+        $this->assertDirectoryExists("{$failed}/Skyward 01 - Skyward");
+
+        // Offered beside Retry, asked first.
+        $this->get(route('audiobooks.manage'))->assertOk()
+            ->assertSee(route('audiobooks.manage.discard'), false)
+            ->assertSee('Delete “Skyward 01 - Skyward” from the failed folder?', false);
+
+        $this->post(route('audiobooks.manage.discard'), ['name' => 'Skyward 01 - Skyward'])
+            ->assertRedirect(route('audiobooks.manage'))->assertSessionHas('success');
+        $this->assertDirectoryDoesNotExist("{$failed}/Skyward 01 - Skyward");
+        $this->assertFileDoesNotExist("{$failed}/Skyward 01 - Skyward.reason.txt");
+        // The other entry is untouched.
+        $this->assertFileExists("{$failed}/Later.mp3");
+        $this->assertFileExists("{$failed}/Later.mp3.reason.txt");
+        $this->assertSame(['Later.mp3'], array_column(app(AudiobookInbox::class)->status()['failed'], 'name'));
+
+        $this->post(route('audiobooks.manage.discard'), ['name' => 'Later.mp3'])->assertSessionHas('success');
+        $this->assertFileDoesNotExist("{$failed}/Later.mp3");
+        $this->assertFileDoesNotExist("{$failed}/Later.mp3.reason.txt");
+
+        // Only an entry of the failed folder: never a path, a reason file or something already gone.
+        file_put_contents(AudiobookLibrary::inbox() . '/Waiting.mp3', FakeAudioProbe::audioFile(1000));
+        $inbox = app(AudiobookInbox::class);
+        foreach (['../Waiting.mp3', '..', '.', '', 'a/b', 'x.reason.txt'] as $name) {
+            $this->assertSame('That is not an entry of the failed folder.', $inbox->discard($name), $name);
+        }
+        $this->assertSame('It is no longer in the failed folder.', $inbox->discard('Later.mp3'));
+        $this->post(route('audiobooks.manage.discard'), ['name' => '../Waiting.mp3'])->assertSessionHas('error');
+        $this->assertFileExists(AudiobookLibrary::inbox() . '/Waiting.mp3');
+        $this->assertDirectoryExists($failed, 'the failed folder itself stays');
+    }
+
+    public function test_delete_of_a_linked_failed_entry_leaves_what_it_points_to(): void
+    {
+        $failed = AudiobookLibrary::failedDir();
+        File::ensureDirectoryExists($failed);
+        $elsewhere = dirname(AudiobookLibrary::inbox()) . '/elsewhere';
+        File::ensureDirectoryExists($elsewhere);
+        file_put_contents("{$elsewhere}/keep.mp3", 'kept');
+        symlink($elsewhere, "{$failed}/Linked");
+
+        $this->assertNull(app(AudiobookInbox::class)->discard('Linked'));
+        $this->assertFalse(is_link("{$failed}/Linked"));
+        $this->assertFileExists("{$elsewhere}/keep.mp3");
+    }
+
     // --- Matching ------------------------------------------------------------
 
     public function test_titles_are_cleaned_of_what_audiobook_releases_add(): void
