@@ -906,11 +906,36 @@ body.reader-playbar-open .reader-latest { bottom: calc(76px + env(safe-area-inse
     img { max-width: 100%; height: auto; }
 }
 
-// Continuously-loaded chapters get the same head; a rule separates them.
-.reader-section + .reader-section {
+// Continuously-loaded chapters get the same head; a rule separates them
+// (`~`: the previous chapter's end bar sits between the two sections).
+.reader-section ~ .reader-section {
     margin-top: $s-9;
     padding-top: $s-9;
     border-top: $hairline solid var(--rd-line);
+}
+
+// Continuous reading: where the chapter above ended, with its read control
+// (the last loaded chapter has the full footer instead).
+.reader-endbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $s-4;
+    margin-top: $s-8;
+    font-family: $font-ui;
+
+    &[hidden] { display: none; }
+
+    .reader-endbar-label {
+        min-width: 0;
+        font-family: $font-mono;
+        font-size: 10px;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--rd-muted);
+    }
+
+    .reader-ghost { flex-shrink: 0; }
 }
 
 // Paragraph currently being read aloud (TTS) — themed.
@@ -1281,6 +1306,10 @@ body.reader-focus:not(.chrome-peek) {
     }
 
     .reader-navblock.is-empty { display: none; }
+}
+
+@include media-breakpoint-down(md) {
+    .reader-endbar .reader-ghost { min-height: 44px; }
 }
 
 @include media-breakpoint-down(sm) {
