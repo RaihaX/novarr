@@ -116,7 +116,7 @@
                                         <span class="home-cover-title">{{ $n->name }}</span>
                                     @endif
                                     @if($n->hasPages())
-                                        <span class=\"cover-chip\">{{ $n->isComic() ? 'COMIC' : 'MANGA' }}</span>
+                                        <span class="cover-chip">{{ $n->isComic() ? 'COMIC' : 'MANGA' }}</span>
                                     @endif
                                 </div>
                                 <span class="home-tile-title" title="{{ $n->name }}">{{ $n->name }}</span>
@@ -376,7 +376,7 @@
                                 <span class="home-cover-title">{{ $n->name }}</span>
                             @endif
                             @if($n->hasPages())
-                                <span class=\"cover-chip\">{{ $n->isComic() ? 'COMIC' : 'MANGA' }}</span>
+                                <span class="cover-chip">{{ $n->isComic() ? 'COMIC' : 'MANGA' }}</span>
                             @endif
                         </div>
                         <span class="home-tile-title" title="{{ $n->name }}">{{ $n->name }}</span>
@@ -412,7 +412,7 @@
                                 <span class="home-cover-title">{{ $n->name }}</span>
                             @endif
                             @if($n->hasPages())
-                                <span class=\"cover-chip\">{{ $n->isComic() ? 'COMIC' : 'MANGA' }}</span>
+                                <span class="cover-chip">{{ $n->isComic() ? 'COMIC' : 'MANGA' }}</span>
                             @endif
                         </div>
                         <span class="home-tile-title" title="{{ $n->name }}">{{ $n->name }}</span>

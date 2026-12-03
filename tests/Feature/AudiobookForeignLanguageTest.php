@@ -138,8 +138,8 @@ class AudiobookForeignLanguageTest extends TestCase
         Mail::assertNotSent(RequestAvailable::class);
         // The grab says so, its release is blocklisted.
         $grab->refresh();
-        $this->assertSame([DownloadGrab::STATUS_IMPORTED, 'in German: still looking for the English one'], [$grab->status, $grab->error]);
-        $this->assertSame('Imported: in German: still looking for the English one', Downloads::statusLine($grab));
+        $this->assertSame([DownloadGrab::STATUS_IMPORTED, 'in German, still looking for the English one'], [$grab->status, $grab->error]);
+        $this->assertSame('Imported: in German, still looking for the English one', Downloads::statusLine($grab));
         $this->assertSame(1, DownloadBlock::where('title', self::RELEASE)->where('indexer', 'NZBgeek')->count());
         // Still wanted: the request's row, searched again.
         $row = DownloadWanted::where('novel_request_id', $request->id)->sole();
@@ -202,7 +202,7 @@ class AudiobookForeignLanguageTest extends TestCase
 
         $this->post(route('audiobooks.manage.language', $audiobook->id), ['language' => 'de'])
             ->assertRedirect(route('audiobooks.show', $audiobook->id))
-            ->assertSessionHas('success', '“Starsight” is in German: still looking for the English one.');
+            ->assertSessionHas('success', '“Starsight” is in German, still looking for the English one.');
         $this->assertSame(['de', 'manual'], [$audiobook->fresh()->language, $audiobook->fresh()->language_source]);
         $this->assertNotNull($this->bookWant($book), 'the book\'s audiobook is wanted again');
         $this->assertSame($book->id, $audiobook->fresh()->novel_id, 'still on its book');
@@ -287,7 +287,7 @@ class AudiobookForeignLanguageTest extends TestCase
         $this->assertNotNull($want, 'the book\'s audiobook is wanted again');
         $this->assertTrue((bool) $want->monitored);
         $this->assertSame(1, DownloadBlock::where('title', self::RELEASE)->count(), 'the bad release is blocklisted');
-        $this->assertSame('in German: still looking for the English one', $grab->fresh()->error);
+        $this->assertSame('in German, still looking for the English one', $grab->fresh()->error);
         $this->assertTrue($reader->fresh()->isPending(), 'a reader\'s request stays pending');
 
         // Again: nothing more.
