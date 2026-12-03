@@ -3,11 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\DownloadBlock;
-use App\DownloadEvent;
 use App\DownloadGrab;
 use App\DownloadWanted;
 use App\Downloads\BookDownloads;
 use App\Downloads\DownloadFailed;
+use App\Downloads\DownloadHistory;
 use App\Downloads\DownloadPoller;
 use App\Downloads\DownloadProfile;
 use App\Downloads\Downloads;
@@ -78,6 +78,9 @@ class DownloadController extends Controller
         // The page knows the count fresh: the nav badge on it says the same.
         \Illuminate\Support\Facades\Cache::put(self::NAV_ATTENTION_CACHE, self::attentionCount($attention), 60);
         $seeding = $tab === 'seeding' ? self::seeding() : null;
+        // One row per release, filtered and paged (only on its tab: a grouped query).
+        $historyFilters = DownloadHistory::filters($request->query());
+        $history = $tab === 'history' ? app(DownloadHistory::class)->page($historyFilters) : null;
 
         return view('downloads.index', [
             'tab' => $tab,
@@ -91,7 +94,8 @@ class DownloadController extends Controller
             'recent' => DownloadGrab::with(['request', 'novel'])
                 ->whereIn('status', [DownloadGrab::STATUS_IMPORTED, DownloadGrab::STATUS_FAILED])
                 ->orderByDesc('updated_at')->orderByDesc('id')->limit(50)->get(),
-            'events' => DownloadEvent::orderByDesc('id')->limit(150)->get(),
+            'history' => $history,
+            'historyFilters' => $historyFilters,
             'wanted' => DownloadWanted::with(['request', 'novel', 'requester'])
                 ->orderByDesc('monitored')->orderByDesc('needs_choice')->orderBy('next_search_at')->orderBy('id')->get(),
             'blocklist' => DownloadBlock::orderByDesc('id')->limit(200)->get(),

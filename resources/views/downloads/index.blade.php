@@ -287,26 +287,85 @@
 @endif
 
 @if($tab === 'history')
-<section aria-labelledby="historyTitle">
+<section aria-labelledby="historyTitle" class="dl-history">
     <h2 class="panel-title visually-hidden" id="historyTitle">History</h2>
-    @if($events->isEmpty())
-        <p class="ab-empty">Nothing yet.</p>
+    @php
+        // One release per row (App\Downloads\DownloadHistory); the filters are plain links and a GET form.
+        $hf = $historyFilters;
+        $hUrl = fn (array $change) => route('downloads.index', array_filter(
+            array_merge(['tab' => 'history', 'state' => $hf['state'], 'kind' => $hf['kind'], 'q' => $hf['q']], $change),
+            fn ($v) => $v !== null && $v !== ''
+        ));
+        $hKinds = ['ebook' => 'Book', 'audiobook' => 'Audiobook', 'comic' => 'Comic'];
+        $hChip = fn ($row) => match ($row->state) {
+            \App\Downloads\DownloadHistory::IMPORTED => 'downloaded',
+            \App\Downloads\DownloadHistory::FAILED, \App\Downloads\DownloadHistory::BLOCKLISTED => 'failed',
+            \App\Downloads\DownloadHistory::IN_PROGRESS => 'queued',
+            default => $row->latest?->event === \App\DownloadEvent::NEEDS_CHOICE ? 'attention' : 'paused',
+        };
+    @endphp
+    <div class="dl-hist-filters">
+        <nav class="dl-hist-filter" aria-label="Show by state">
+            <span class="dl-hist-filter-label" aria-hidden="true">State</span>
+            <div class="btn-group segmented">
+                <a href="{{ $hUrl(['state' => null]) }}" class="btn btn-secondary {{ $hf['state'] === null ? 'active' : '' }}" @if($hf['state'] === null) aria-current="true" @endif>All</a>
+                @foreach(\App\Downloads\DownloadHistory::STATE_FILTERS as $value => $label)
+                    <a href="{{ $hUrl(['state' => $value]) }}" class="btn btn-secondary {{ $hf['state'] === $value ? 'active' : '' }}" @if($hf['state'] === $value) aria-current="true" @endif>{{ $label }}</a>
+                @endforeach
+            </div>
+        </nav>
+        <nav class="dl-hist-filter" aria-label="Show by kind">
+            <span class="dl-hist-filter-label" aria-hidden="true">Kind</span>
+            <div class="btn-group segmented">
+                <a href="{{ $hUrl(['kind' => null]) }}" class="btn btn-secondary {{ $hf['kind'] === null ? 'active' : '' }}" @if($hf['kind'] === null) aria-current="true" @endif>All</a>
+                @foreach(\App\Downloads\DownloadHistory::KIND_FILTER_LABELS as $value => $label)
+                    <a href="{{ $hUrl(['kind' => $value]) }}" class="btn btn-secondary {{ $hf['kind'] === $value ? 'active' : '' }}" @if($hf['kind'] === $value) aria-current="true" @endif>{{ $label }}</a>
+                @endforeach
+            </div>
+        </nav>
+        <form method="GET" action="{{ route('downloads.index') }}" class="dl-hist-search" role="search" aria-label="History">
+            <input type="hidden" name="tab" value="history">
+            @if($hf['state'])<input type="hidden" name="state" value="{{ $hf['state'] }}">@endif
+            @if($hf['kind'])<input type="hidden" name="kind" value="{{ $hf['kind'] }}">@endif
+            <label class="visually-hidden" for="historySearch">Search the history by title</label>
+            <input type="search" class="form-control" id="historySearch" name="q" value="{{ $hf['q'] }}" placeholder="Search titles" maxlength="200">
+            <button type="submit" class="btn btn-secondary">Search</button>
+        </form>
+    </div>
+
+    @if($history->isEmpty())
+        <p class="ab-empty">{{ $hf['state'] || $hf['kind'] || $hf['q'] ? 'Nothing matches.' : 'Nothing yet.' }}</p>
     @else
-        <div class="table-responsive">
-            <table class="table dl-history" id="downloadHistory">
-                <thead><tr><th scope="col">When</th><th scope="col">What</th><th scope="col">Release</th><th scope="col">Details</th></tr></thead>
-                <tbody>
-                    @foreach($events as $event)
-                        <tr data-event="{{ $event->event }}">
-                            <td class="text-nowrap" title="{{ $event->created_at }}">{{ $event->created_at?->diffForHumans() }}</td>
-                            <td class="text-nowrap"><span class="chip-mono {{ in_array($event->event, ['failed', 'blocklisted'], true) ? 'chip-mono-danger' : (in_array($event->event, ['imported', 'auto_approved'], true) ? 'chip-mono-success' : 'chip-mono-pending') }}">{{ $event->label() }}</span></td>
-                            <td>{{ $event->title }}</td>
-                            <td>{{ $event->message }}</td>
-                        </tr>
-                    @endforeach
-                </tbody>
-            </table>
-        </div>
+        <div class="dl-hist-head" aria-hidden="true"><span>Release</span><span>Kind</span><span>For</span><span>State</span><span>When</span></div>
+        <ul class="dl-hist-list" id="downloadHistory">
+            @foreach($history as $row)
+                @php [$targetLabel, $targetUrl] = $row->grab ? $targetOf($row->grab) : [null, null]; $at = $row->latest?->created_at; @endphp
+                <li data-state="{{ $row->state }}" data-release="{{ $row->key }}">
+                    <details class="dl-hist-item">
+                        <summary class="dl-hist-sum">
+                            <span class="dl-hist-title">{{ $row->title }}</span>
+                            <span class="dl-hist-kind">{{ $hKinds[$row->kind] ?? '' }}</span>
+                            <span class="dl-hist-for">{{ $targetLabel }}</span>
+                            <span class="dl-hist-state"><x-status :state="$hChip($row)">{{ $row->label }}</x-status></span>
+                            <span class="dl-hist-when">@if($at)<time datetime="{{ $at->toIso8601String() }}" title="{{ $at->format('j M Y, H:i') }}">{{ $at->diffForHumans() }}</time>@endif</span>
+                        </summary>
+                        <div class="dl-hist-body">
+                            @if($targetUrl)<p class="dl-hist-target">For <a href="{{ $targetUrl }}">{{ $targetLabel }}</a></p>@endif
+                            <ol class="dl-hist-timeline" aria-label="What happened">
+                                @foreach($row->events as $event)
+                                    <li class="dl-hist-event" data-event="{{ $event->event }}">
+                                        <time class="dl-hist-event-at" datetime="{{ $event->created_at?->toIso8601String() }}">{{ $event->created_at?->format('j M Y, H:i') }}</time>
+                                        <span class="dl-hist-event-label">{{ $event->label() }}</span>
+                                        @if($event->message)<span class="dl-hist-event-msg">{{ $event->message }}</span>@endif
+                                    </li>
+                                @endforeach
+                            </ol>
+                        </div>
+                    </details>
+                </li>
+            @endforeach
+        </ul>
+        <div class="dl-hist-pages">{{ $history->links() }}</div>
     @endif
 </section>
 @endif
