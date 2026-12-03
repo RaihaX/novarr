@@ -97,6 +97,11 @@ import { initScrollStrips, teardownScrollStrips } from './scroll-strip';
 document.addEventListener('turbo:load', initScrollStrips);
 document.addEventListener('turbo:before-render', teardownScrollStrips);
 
+// Health → Sources: one line per source on a phone, the healthy ones folded; per visit.
+import { initSourceHealth, teardownSourceHealth } from './source-health';
+document.addEventListener('turbo:load', initSourceHealth);
+document.addEventListener('turbo:before-render', teardownSourceHealth);
+
 // Reader requests page (search, my requests, review); re-initialised per visit.
 import { initRequestsPage } from './requests';
 document.addEventListener('turbo:load', initRequestsPage);

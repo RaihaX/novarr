@@ -93,7 +93,7 @@ class InboxTidy
                 if ($name === '.' || $name === '..' || $name === AudiobookInbox::FAILED_DIR || str_starts_with($name, '.')) {
                     continue;
                 }
-                $verdict = $this->verdict($kind, $name, $seeding);
+                $verdict = $this->verdict($kind, $name, $seeding, $grab);
                 if ($verdict === null) {
                     $kept[] = "{$name}";
                     continue;
@@ -104,7 +104,8 @@ class InboxTidy
                 }
                 $deleted[] = "{$name} — {$verdict}";
                 if (!$dryRun) {
-                    DownloadEvent::log(DownloadEvent::TIDIED, $name, $verdict);
+                    // Under its grab, so History shows it in that release's timeline.
+                    DownloadEvent::log(DownloadEvent::TIDIED, $name, $verdict, $grab);
                 }
             }
         }
@@ -140,9 +141,11 @@ class InboxTidy
      * Why this inbox entry may go, or null to keep it.
      *
      * @param  array<string, true>  $seeding  every torrent's name (lower case)
+     * @param  ?DownloadGrab  $grab  set to the grab it is the download of, when known
      */
-    private function verdict(string $kind, string $name, array $seeding): ?string
+    private function verdict(string $kind, string $name, array $seeding, ?DownloadGrab &$grab = null): ?string
     {
+        $grab = null;
         if (isset($seeding[mb_strtolower($name)])) {
             return null; // a torrent uses it
         }

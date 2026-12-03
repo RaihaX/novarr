@@ -646,6 +646,9 @@ class DownloadsTest extends TestCase
         $this->assertFileDoesNotExist("{$inbox}/_failed/Old.mp3");
         $this->assertFileDoesNotExist("{$inbox}/_failed/Old.mp3.reason.txt");
         $this->assertFileExists("{$inbox}/_failed/New.mp3");
+        // A tidied download is logged under its grab (History shows it in that release's timeline).
+        $retired = DownloadGrab::where('completed_path', 'Retired Book')->sole();
+        $this->assertSame($retired->id, DownloadEvent::where('event', DownloadEvent::TIDIED)->where('title', 'Retired Book')->sole()->grab_id);
     }
 
     public function test_the_tidy_up_deletes_nothing_when_transmission_cannot_be_asked(): void

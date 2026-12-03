@@ -425,6 +425,196 @@
     }
 }
 
+// Health → Sources (health/sources, health/_source_row): one grid row per
+// source, the last error on a full-width line under it. The head and body
+// wrappers vanish (display: contents) so their cells sit in the row's grid;
+// on a phone a source is its name and state, opening to the rest.
+.src-list { padding: 0 $s-5 $s-3; }
+
+.src-items {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.src-row {
+    display: grid;
+    grid-template-columns: minmax(0, 2.2fr) 9rem repeat(3, minmax(0, 1fr)) 5.5rem minmax(0, 1fr);
+    gap: $s-2 $s-4;
+    align-items: center;
+    padding: $s-4 0;
+    border-bottom: $hairline solid $border;
+
+    .src-head,
+    .src-body { display: contents; }
+}
+
+.src-headrow {
+    padding: $s-4 0 $s-2;
+    font-size: $fs-caption;
+    color: $text-muted;
+}
+
+.src-name strong { overflow-wrap: anywhere; }
+
+.src-meta {
+    display: block;
+    font-size: $fs-caption;
+    color: $text-muted;
+    overflow-wrap: anywhere;
+}
+
+// The wide grid has the column heads; a phone labels each value.
+.src-label {
+    font-size: $fs-caption;
+    color: $text-muted;
+}
+
+@media (min-width: 768px) {
+    .src-label { @include visually-hidden(); }
+}
+
+.src-rate { white-space: nowrap; }
+.src-rate small { display: block; }
+
+// 7-day bars (ok over failed per day), no chart library.
+.src-spark { display: inline-flex; align-items: flex-end; gap: 3px; height: 28px; vertical-align: middle; }
+.src-spark-day { display: flex; flex-direction: column-reverse; width: 8px; height: 100%; background: $surface-alt; border-radius: 1px; overflow: hidden; }
+.src-spark-day > span { display: block; width: 100%; }
+
+.src-extra {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: $s-1;
+
+    p { margin: 0; }
+}
+
+.src-error {
+    overflow-wrap: anywhere;
+    padding: $s-2 $s-4;
+    border-left: $rule-strong solid $danger;
+    background: $surface-alt;
+}
+
+// A source that needs nothing keeps its last error readable but quiet.
+.src-row[data-state="healthy"] .src-error,
+.src-row[data-state="idle"] .src-error { border-left-color: $border; }
+
+.src-error-head,
+.src-reason {
+    font-size: $fs-caption;
+    color: $text-muted;
+}
+
+.src-toggle { display: none; }
+
+.src-group > .src-group-sum {
+    display: flex;
+    align-items: center;
+    gap: $s-2;
+    min-height: 44px;
+    padding: $s-3 0;
+    font-weight: 600;
+    cursor: pointer;
+    list-style: none;
+    border-bottom: $hairline solid $border;
+    @include focus-ring;
+
+    &::-webkit-details-marker { display: none; }
+
+    // The disclosure's own arrow, turned when open.
+    &::before {
+        content: "";
+        flex: 0 0 auto;
+        width: 7px;
+        height: 7px;
+        margin: 0 $s-1;
+        border-right: $rule-strong solid $text-muted;
+        border-bottom: $rule-strong solid $text-muted;
+        transform: rotate(-45deg);
+        transition: transform $transition;
+    }
+}
+
+.src-group[open] > .src-group-sum::before { transform: rotate(45deg); }
+
+@media (max-width: 767.98px) {
+    .src-list { padding: 0 $s-4 $s-2; }
+    .src-row.src-headrow { display: none; }
+
+    .src-row {
+        display: block;
+        padding: 0;
+
+        .src-head {
+            position: relative;
+            display: flex;
+            align-items: center;
+            gap: $s-3;
+            min-height: 44px;
+            padding: $s-3 0;
+        }
+
+        .src-name { flex: 1 1 auto; min-width: 0; }
+        .src-state { flex: 0 0 auto; text-align: right; }
+
+        .src-body {
+            display: flex;
+            flex-direction: column;
+            gap: $s-2;
+            padding: 0 0 $s-4;
+        }
+    }
+
+    .src-cell {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: $s-4;
+    }
+
+    .src-rate { white-space: normal; text-align: right; }
+
+    // With source-health.js: each source closed until its line is tapped.
+    .src-list.is-collapsible {
+        .src-meta { display: none; }
+        .src-state .src-meta { display: block; }
+        .src-row:not(.is-open) .src-body { display: none; }
+        .src-row.is-open .src-name .src-meta { display: block; }
+
+        .src-toggle {
+            display: block;
+            flex: 0 0 auto;
+            width: 20px;
+            height: 20px;
+            padding: 0;
+            border: 0;
+            background: none;
+            color: $text-muted;
+            @include focus-ring;
+
+            // The whole line is the target.
+            &::after { content: ""; position: absolute; inset: 0; }
+
+            &::before {
+                content: "";
+                display: block;
+                width: 8px;
+                height: 8px;
+                margin: 4px auto 0;
+                border-right: $rule-strong solid currentColor;
+                border-bottom: $rule-strong solid currentColor;
+                transform: rotate(45deg);
+                transition: transform $transition;
+            }
+
+            &[aria-expanded="true"]::before { transform: translateY(4px) rotate(-135deg); }
+        }
+    }
+}
+
 .trace-pane {
     margin: 0;
     padding: $s-4 $s-5;
