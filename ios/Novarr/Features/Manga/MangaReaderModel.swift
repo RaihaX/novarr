@@ -27,6 +27,8 @@ final class MangaReaderModel {
     private(set) var scrollRequest: ReaderModel.ScrollRequest?
     /// The book's chapters (the Chapters sheet), as the text reader keeps them.
     let chapters: ReaderChapterList
+    /// Chapters, or issues for a comic (from the saved series).
+    private(set) var unit: ChapterUnit = .chapter
 
     /// The progress-write rules (throttling, the read mark once).
     @ObservationIgnored private var tracker = ProgressTracker()
@@ -76,6 +78,14 @@ final class MangaReaderModel {
 
     // MARK: Loading
 
+    /// The pages say nothing of the medium: the saved series (or library) does.
+    private func loadUnit(app: AppModel) async {
+        let id = novelId
+        var medium = await app.cached(NovelDetail.self, .novel(id))?.summary.medium
+        if medium == nil { medium = await app.cached([NovelSummary].self, .novels)?.first { $0.id == id }?.medium }
+        unit = ChapterUnit.of(medium)
+    }
+
     func load(app: AppModel) async {
         phase = .loading
         isTracking = false
@@ -83,6 +93,7 @@ final class MangaReaderModel {
         scrollRequest = nil
         server = app.serverURL
         override = MangaModeOverride.stored(server: server, novelId: novelId)
+        await loadUnit(app: app)
 
         let id = chapterId
         let novelId = self.novelId

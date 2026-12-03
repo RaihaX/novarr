@@ -39,7 +39,7 @@ struct MangaReaderView: View {
             AppAppearance.applyToWindows((UserDefaults.standard.string(forKey: AppAppearance.defaultsKey)
                 .flatMap(AppAppearance.init(rawValue:)) ?? .dark).interfaceStyle)
         }
-        .navigationTitle(model.pages?.chapter.label ?? "")
+        .navigationTitle(model.pages.map { model.unit.label($0.chapter.label, number: $0.chapter.number) } ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .toolbar(chromeHidden ? .hidden : .visible, for: .navigationBar, .bottomBar)
@@ -63,7 +63,7 @@ struct MangaReaderView: View {
             ChapterListSheet(
                 source: model.chapters, title: model.chapters.bookTitle ?? "", current: model.chapterId,
                 refresh: { await model.loadChapterList(app: app) },
-                onChoose: { id in Task { await model.jump(toChapter: id, app: app) } })
+                onChoose: { id in Task { await model.jump(toChapter: id, app: app) } }, unit: model.unit)
         }
         .task { await model.load(app: app) }
         .task { await model.checkLatestPosition(app: app) }
@@ -93,7 +93,7 @@ struct MangaReaderView: View {
     private func reader(_ pages: MangaPages) -> some View {
         Group {
             if pages.pages.isEmpty {
-                Text("This chapter's pages haven't been downloaded on the server yet.")
+                Text("This \(model.unit.noun)'s pages haven't been downloaded on the server yet.")
                     .font(.ui(.callout))
                     .foregroundStyle(Color(white: 0.7))
                     .multilineTextAlignment(.center)
@@ -122,7 +122,7 @@ struct MangaReaderView: View {
 
     private func endOfChapter(_ pages: MangaPages) -> some View {
         VStack(spacing: 16) {
-            Text("End of \(pages.chapter.label)")
+            Text("End of \(model.unit.label(pages.chapter.label, number: pages.chapter.number))")
                 .font(.ui(.title3, .semibold))
                 .foregroundStyle(Color(white: 0.9))
                 .multilineTextAlignment(.center)
@@ -162,7 +162,7 @@ struct MangaReaderView: View {
             }
         case .next:
             if let next = pages.next {
-                chapterButton(next, title: "Next chapter", systemImage: symbol, prominent: true)
+                chapterButton(next, title: "Next \(model.unit.noun)", systemImage: symbol, prominent: true)
             }
         }
     }
@@ -185,7 +185,7 @@ struct MangaReaderView: View {
 
     private func failure(_ message: String) -> some View {
         ContentUnavailableView {
-            Label("Couldn't open this chapter", systemImage: "book.closed")
+            Label("Couldn't open this \(model.unit.noun)", systemImage: "book.closed")
         } description: {
             Text(message)
         } actions: {
@@ -200,7 +200,8 @@ struct MangaReaderView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         // The chapter's title opens the chapter list too (when the book has one).
-        if model.chapters.offered, let label = model.pages?.chapter.label {
+        if model.chapters.offered, let chapter = model.pages?.chapter {
+            let label = model.unit.label(chapter.label, number: chapter.number)
             ToolbarItem(placement: .principal) {
                 Button {
                     showChapters = true
@@ -219,7 +220,7 @@ struct MangaReaderView: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(Color(white: 0.9))
                 .accessibilityLabel(label)
-                .accessibilityHint("Shows the chapter list")
+                .accessibilityHint("Shows the \(model.unit.noun) list")
             }
         }
         // The page reader keeps its view controls up here (the bottom bar is
@@ -229,7 +230,7 @@ struct MangaReaderView: View {
                 Button {
                     showChapters = true
                 } label: {
-                    Label("Chapters", systemImage: "list.bullet")
+                    Label(model.unit.titlePlural, systemImage: "list.bullet")
                 }
             }
         }
@@ -282,7 +283,7 @@ struct MangaReaderView: View {
         return Button {
             if let ref { Task { await model.go(to: ref, app: app) } }
         } label: {
-            Label(step == .next ? "Next chapter" : "Previous chapter",
+            Label(step == .next ? "Next \(model.unit.noun)" : "Previous \(model.unit.noun)",
                   systemImage: onLeft ? "chevron.left" : "chevron.right")
         }
         .disabled(ref == nil)

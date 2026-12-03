@@ -140,3 +140,81 @@ struct ResumeRuleStartedTests {
                                        pending: [write(.progress(chapterId: 101, progress: 0, read: false), at: 1)]))
     }
 }
+
+/// Comics go by issues; a comic's skipped issues sit in their place in the list.
+@Suite("Comics: issues")
+struct ComicIssuesTests {
+    private func chapter(_ id: Int, _ number: Double?) -> ChapterListItem {
+        ChapterListItem(id: id, chapter: number, book: nil, label: "#\(id)", downloaded: true, read: false,
+                        readProgress: nil, note: false, state: nil, reason: nil, downloadedAt: nil, wordCount: nil)
+    }
+
+    private func layout(_ rows: [IssueList.Row]) -> [String] {
+        rows.map { row in
+            switch row {
+            case .chapter(let c): "\(c.id)"
+            case .missing(let run): "\(run.from)-\(run.to)"
+            }
+        }
+    }
+
+    @Test func unitNounFollowsTheMedium() {
+        #expect(ChapterUnit.of("comic") == .issue)
+        #expect(ChapterUnit.of(" Comic ") == .issue)
+        for medium in ["novel", "manga", "book", "", nil] as [String?] { #expect(ChapterUnit.of(medium) == .chapter) }
+        #expect(ChapterUnit.issue.titlePlural == "Issues")
+        #expect(ChapterUnit.chapter.titlePlural == "Chapters")
+        #expect(ChapterUnit.issue.count(1) == "1 issue")
+        #expect(ChapterUnit.issue.count(3) == "3 issues")
+        #expect(ChapterUnit.chapter.count(2) == "2 chapters")
+    }
+
+    @Test func defaultLabelsReadAsIssues() {
+        #expect(ChapterUnit.issue.label("Chapter 3", number: 3) == "Issue 3")
+        #expect(ChapterUnit.issue.label("Chapter 2.5", number: 2.5) == "Issue 2.5")
+        #expect(ChapterUnit.issue.label("Chapter", number: nil) == "Issue")
+        // A label the server sent stays as it is.
+        #expect(ChapterUnit.issue.label("#1 – The Crossing", number: 1) == "#1 – The Crossing")
+        #expect(ChapterUnit.issue.label("Chapter 3", number: 4) == "Chapter 3")
+        #expect(ChapterUnit.chapter.label("Chapter 3", number: 3) == "Chapter 3")
+    }
+
+    @Test func missingRunsSitInTheirPlace() {
+        // Issues 1, 2, 4, 7 (the demo's Night Ferry): 3 and 5–6 are missing.
+        let chapters = [chapter(1, 1), chapter(2, 2), chapter(4, 4), chapter(7, 7)]
+        let missing = [MissingIssues(from: 5, to: 6, count: 2), MissingIssues(from: 3, to: 3, count: 1)]
+        #expect(layout(IssueList.rows(chapters, missing: missing)) == ["1", "2", "3-3", "4", "5-6", "7"])
+    }
+
+    @Test func missingRunsBeforeTheFirstAndAfterTheLast() {
+        let chapters = [chapter(10, 3), chapter(11, nil), chapter(12, 4)]
+        let missing = [MissingIssues(from: 1, to: 2, count: 2), MissingIssues(from: 5, to: 9, count: 5)]
+        #expect(layout(IssueList.rows(chapters, missing: missing)) == ["1-2", "10", "11", "12", "5-9"])
+    }
+
+    @Test func noRunsLeavesTheListAsItIs() {
+        let chapters = [chapter(1, 1), chapter(2, 2)]
+        #expect(layout(IssueList.rows(chapters, missing: [])) == ["1", "2"])
+        #expect(layout(IssueList.rows([], missing: [MissingIssues(from: 1, to: 1, count: 1)])) == ["1-1"])
+        // A nonsense run (empty or backwards) is not shown.
+        #expect(layout(IssueList.rows(chapters, missing: [MissingIssues(from: 4, to: 3, count: 0)])) == ["1", "2"])
+    }
+
+    @Test func missingRunWording() {
+        #expect(IssueList.text(MissingIssues(from: 7, to: 7, count: 1)) == "Issue 7 is not in the library")
+        #expect(IssueList.text(MissingIssues(from: 7, to: 9, count: 3)) == "Issues 7–9 · 3 not in the library")
+    }
+
+    @Test func detailDecodesMissingIssuesWhenSent() throws {
+        let detail = try Fixture.decode(NovelEnvelope.self, json: """
+        {"novel": {"id": 46, "name": "Night Ferry", "medium": "comic",
+          "missing_issues": [{"from": 3, "to": 3, "count": 1}, {"from": 5, "to": 6, "count": 2}]}}
+        """).novel
+        #expect(detail.missingIssues == [MissingIssues(from: 3, to: 3, count: 1), MissingIssues(from: 5, to: 6, count: 2)])
+        let older = try Fixture.decode(NovelEnvelope.self, json: #"{"novel": {"id": 46, "name": "Night Ferry"}}"#).novel
+        #expect(older.missingIssues.isEmpty)
+        // Kept in the saved copy.
+        let saved = try JSONCoding.decoder().decode(NovelDetail.self, from: JSONCoding.encoder().encode(detail))
+        #expect(saved.missingIssues == detail.missingIssues)
+    }
+}

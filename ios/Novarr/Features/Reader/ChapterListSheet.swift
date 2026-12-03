@@ -108,6 +108,8 @@ struct ChapterListSheet: View {
     /// own refresh: the text reader also updates "Chapter 12 of 323").
     let refresh: () async -> Void
     let onChoose: (Int) -> Void
+    /// Issues for a comic.
+    var unit: ChapterUnit = .chapter
 
     @State private var query = ""
     /// The list was scrolled to the current chapter (once: a quiet refresh mustn't move it).
@@ -116,7 +118,7 @@ struct ChapterListSheet: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle(title.isEmpty ? "Chapters" : title)
+                .navigationTitle(title.isEmpty ? unit.titlePlural : title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
@@ -130,7 +132,7 @@ struct ChapterListSheet: View {
     private var content: some View {
         if let chapters = source.chapters {
             if chapters.isEmpty {
-                ContentUnavailableView("No chapters yet", systemImage: "list.bullet")
+                ContentUnavailableView("No \(unit.plural) yet", systemImage: "list.bullet")
             } else {
                 rows(chapters)
             }
@@ -161,7 +163,7 @@ struct ChapterListSheet: View {
         return ScrollViewReader { proxy in
             List {
                 if visible.isEmpty {
-                    Text("No chapters match “\(query.trimmingCharacters(in: .whitespacesAndNewlines))”.")
+                    Text("No \(unit.plural) match “\(query.trimmingCharacters(in: .whitespacesAndNewlines))”.")
                         .foregroundStyle(.secondary)
                         .listRowBackground(Color.clear)
                 }
@@ -170,7 +172,8 @@ struct ChapterListSheet: View {
                     Button {
                         choose(chapter.id)
                     } label: {
-                        ChapterRow(chapter: chapter, isOffline: source.offlineIDs.contains(chapter.id), isCurrent: isCurrent)
+                        ChapterRow(chapter: chapter, isOffline: source.offlineIDs.contains(chapter.id), isCurrent: isCurrent,
+                                   unit: unit)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                     }
@@ -180,7 +183,7 @@ struct ChapterListSheet: View {
             .listStyle(.plain)
             .scrollDismissesKeyboard(.immediately)
             // Not focused on opening: the field waits for a tap (no keyboard over the list).
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search chapters")
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search \(unit.plural)")
             // Centres on the chapter being read once it is in the list; never again after that.
             .task(id: centreIndex) {
                 guard !centred, centreIndex != nil, query.isEmpty else { return }

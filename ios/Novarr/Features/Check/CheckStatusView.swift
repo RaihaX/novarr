@@ -42,6 +42,8 @@ struct CheckStatusLabel: View {
 struct CheckForChaptersControl: View {
     let novelId: Int
     var compact = false
+    /// "Check for new issues" on a comic.
+    var unit: ChapterUnit = .chapter
 
     @Environment(AppModel.self) private var app
 
@@ -72,7 +74,7 @@ struct CheckForChaptersControl: View {
         Button {
             app.startCheck(novelId: novelId)
         } label: {
-            Label(display == nil ? "Check for new chapters" : "Check again", systemImage: "arrow.clockwise")
+            Label(display == nil ? "Check for new \(unit.plural)" : "Check again", systemImage: "arrow.clockwise")
                 .font(.ui(.footnote, .semibold))
         }
         .buttonStyle(.borderless)
