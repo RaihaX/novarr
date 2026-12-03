@@ -377,6 +377,7 @@
             : \App\DownloadGrab::where('kind', 'audiobook')->orderByDesc('id')->limit(15)->get(),
         'heading' => $requestFor ? "Search for the audiobook of \u{201C}{$requestFor->title}\u{201D}" : 'Search for an audiobook',
         'finderId' => 'audiobookManageFinder',
+        'autoSearch' => $requestFor !== null && request()->boolean('search'),
     ])
     @endif
     <p class="form-text"><a href="{{ route('downloads.index') }}">All downloads</a> · <a href="{{ route('downloads.index', ['tab' => 'wanted']) }}">Wanted audiobooks</a></p>

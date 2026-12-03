@@ -84,6 +84,7 @@
             : \App\DownloadGrab::where('kind', 'comic')->orderByDesc('id')->limit(15)->get(),
         'heading' => $requestFor ? "Search for \u{201C}{$requestFor->title}\u{201D}" : 'Search for a comic',
         'finderId' => 'comicManageFinder',
+        'autoSearch' => $requestFor !== null && request()->boolean('search'),
     ])
     @if($requestFor)
         <p class="form-text" id="comicSearchFor">A download taken here answers this request: it is approved when the comic arrives. <a href="{{ route('comics.manage') }}#comicSearch">Search for another comic</a></p>

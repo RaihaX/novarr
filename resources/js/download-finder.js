@@ -183,6 +183,35 @@ function initFinder(root) {
         button.disabled = false;
     });
     root.querySelectorAll('[data-grab-id]').forEach((item) => watch(item));
+    autoSearch(root, form);
+}
+
+/**
+ * Arrived from "Choose" (Downloads → Needs you; ?search=1): run the search
+ * at once, so the results to choose from are on the page. Once: search=1
+ * leaves the address, so a reload does not search again (every search
+ * counts against the day's searches). A finder folded away in a <details>
+ * is opened and brought into view.
+ */
+function autoSearch(root, form) {
+    if (root.dataset.autoSearch !== '1' || !form) return;
+    delete root.dataset.autoSearch;
+    try {
+        const url = new URL(window.location.href);
+        if (url.searchParams.has('search')) {
+            url.searchParams.delete('search');
+            window.history.replaceState(window.history.state, '', url);
+        }
+    } catch (err) { /* the address stays as it is */ }
+    // The address's own #anchor already brings an open finder into view;
+    // one folded away has only just got its height, so it is scrolled to.
+    const folded = root.closest('details');
+    if (folded && !folded.open) {
+        folded.open = true;
+        folded.scrollIntoView({ block: 'nearest' });
+    }
+    if (typeof form.requestSubmit === 'function') form.requestSubmit();
+    else form.dispatchEvent(new Event('submit', { cancelable: true }));
 }
 
 export function initDownloadFinders() {

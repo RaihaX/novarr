@@ -11,6 +11,8 @@
         'novelId' => the book an audiobook is for (or null),
         'grabs' => its grabs so far (App\DownloadGrab, newest first),
         'heading' => the panel's title, 'finderId' => a unique id,
+        'autoSearch' => run the search as the page opens (arrived from
+                        "Choose": ?search=1), when there is something to search for,
     ])
 --}}
 @php
@@ -19,6 +21,7 @@
 @endphp
 <section class="dl-finder" data-download-finder data-kind="{{ $kind }}"
          data-request-id="{{ $requestId ?? '' }}" data-novel-id="{{ $novelId ?? '' }}"
+         @if(($autoSearch ?? false) && trim((string) ($query ?? '')) !== '') data-auto-search="1" @endif
          id="{{ $finderId }}" aria-labelledby="{{ $finderId }}Title">
     <h2 class="req-section-title" id="{{ $finderId }}Title">{{ $heading ?? 'Search Usenet & torrents' }}</h2>
     <p class="form-text">
