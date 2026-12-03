@@ -654,13 +654,14 @@ class AudiobookRequestsTest extends TestCase
     {
         $id = $this->freeText($this->readerToken, 'Saga', 'comic')->assertCreated()->json('request.id');
 
-        Mail::assertSent(RequestCreated::class, function (RequestCreated $m) {
+        Mail::assertSent(RequestCreated::class, function (RequestCreated $m) use ($id) {
             $html = $m->render();
 
             return $m->hasTo('owner@example.test')
                 && !$m->wantedBook
                 && $m->buttonText === 'Open Manage comics'
-                && str_ends_with($m->buttonUrl, '/comics/manage')
+                // Manage comics with its search pointed at this request.
+                && str_ends_with($m->buttonUrl, "/comics/manage?request={$id}#comicSearch")
                 && $m->subjectLine() === 'Sam requested Saga'
                 && str_contains($m->intro(), 'comics inbox')
                 && !str_contains($html, 'ePub') && !str_contains($m->intro(), 'ePub');
