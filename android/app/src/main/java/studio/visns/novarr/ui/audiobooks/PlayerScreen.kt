@@ -1,11 +1,15 @@
 package studio.visns.novarr.ui.audiobooks
 
-import studio.visns.novarr.ui.components.LanguageBadge
-import studio.visns.novarr.ui.components.NovarrBottomSheet
-import studio.visns.novarr.domain.AudiobookMarks
 import android.os.SystemClock
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.List
@@ -34,11 +39,11 @@ import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.DownloadForOffline
+import androidx.compose.material.icons.outlined.Forward10
 import androidx.compose.material.icons.outlined.Forward30
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Replay
-import androidx.compose.material.icons.outlined.Forward10
 import androidx.compose.material.icons.outlined.Replay10
 import androidx.compose.material.icons.outlined.Replay30
 import androidx.compose.material.icons.outlined.Speed
@@ -66,6 +71,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -76,8 +82,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -90,6 +103,8 @@ import androidx.navigation.NavController
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import studio.visns.novarr.app.Notifications
+import studio.visns.novarr.domain.AudiobookMarks
+import studio.visns.novarr.domain.BigButton
 import studio.visns.novarr.domain.ListeningSync
 import studio.visns.novarr.domain.SleepTimer
 import studio.visns.novarr.playback.AudiobookDownloadState
@@ -98,11 +113,13 @@ import studio.visns.novarr.store.ListeningPrefs
 import studio.visns.novarr.ui.NovelRoute
 import studio.visns.novarr.ui.components.CenteredProgress
 import studio.visns.novarr.ui.components.Cover
+import studio.visns.novarr.ui.components.LanguageBadge
 import studio.visns.novarr.ui.components.LoadFailed
 import studio.visns.novarr.ui.components.LocalApp
+import studio.visns.novarr.ui.components.NovarrBottomSheet
 import studio.visns.novarr.ui.components.formatBytes
-import studio.visns.novarr.ui.components.rememberNotificationPermissionRequest
 import studio.visns.novarr.ui.components.readableWidth
+import studio.visns.novarr.ui.components.rememberNotificationPermissionRequest
 
 private enum class PlayerSheet { SPEED, SLEEP, CHAPTERS, BOOKMARKS }
 
@@ -128,6 +145,12 @@ fun PlayerScreen(nav: NavController, audiobookId: Int) {
     LaunchedEffect(audiobookId) { if (listening.nowPlaying.value?.id != audiobookId) listening.open(audiobookId, play = false) }
     val now = nowPlaying?.takeIf { it.id == audiobookId }
     val download by remember(audiobookId) { app.audiobookDownloads.state(audiobookId) }.collectAsStateWithLifecycle(AudiobookDownloadState.None)
+    // Big button mode: the whole screen plays / pauses and nothing on it seeks (a reader who cannot look at the phone).
+    val bigButton = prefs.bigButton && now != null
+    // Its sheets cannot be reached from the mode; one left open when it starts is closed.
+    LaunchedEffect(bigButton) { if (bigButton) sheet = null }
+    // Back leaves the mode and stays on the player.
+    BackHandler(enabled = bigButton) { listening.setBigButton(false) }
 
     /** Play, asking once (Android 13+) for notifications first: the download and playback notifications need them. */
     fun play() {
@@ -144,7 +167,8 @@ fun PlayerScreen(nav: NavController, audiobookId: Int) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            // The mode has no bar: no close arrow or menu to brush against.
+            if (!bigButton) TopAppBar(
                 title = { Text("Now playing", style = MaterialTheme.typography.titleMedium) },
                 navigationIcon = {
                     IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = "Close player") }
@@ -174,6 +198,11 @@ fun PlayerScreen(nav: NavController, audiobookId: Int) {
                                     trailingIcon = { Switch(checked = prefs.boost, onCheckedChange = null) },
                                     onClick = { listening.setBoost(!prefs.boost) },
                                 )
+                                DropdownMenuItem(
+                                    text = { Text("Big button") },
+                                    trailingIcon = { Switch(checked = prefs.bigButton, onCheckedChange = null) },
+                                    onClick = { menu = false; listening.setBigButton(!prefs.bigButton) },
+                                )
                                 // The listening progress by hand (pauses this book first; unread goes back to the start).
                                 HorizontalDivider()
                                 AudiobookMarkItems(AudiobookMarks.offer(now.positionMs, now.finished)) { mark ->
@@ -193,6 +222,12 @@ fun PlayerScreen(nav: NavController, audiobookId: Int) {
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         when {
+            now != null && bigButton -> BigButtonBody(
+                now = now,
+                modifier = Modifier.fillMaxSize().padding(padding),
+                onPlay = ::play,
+                onLeave = { listening.setBigButton(false) },
+            )
             now != null -> PlayerBody(
                 now = now,
                 prefs = prefs,
@@ -211,7 +246,7 @@ fun PlayerScreen(nav: NavController, audiobookId: Int) {
         }
     }
 
-    if (now != null) {
+    if (now != null && !bigButton) {
         when (sheet) {
             PlayerSheet.SPEED -> SpeedSheet(now.speed, onSpeed = listening::setSpeed) { sheet = null }
             PlayerSheet.SLEEP -> SleepSheet(now, onDismiss = { sheet = null })
@@ -370,6 +405,118 @@ private fun PlayerBody(
             else -> if (now.local) Text("Playing from this device", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(16.dp))
+    }
+}
+
+/** How far a finger may drift during a press in big button mode and still count as one. */
+private val PRESS_DRIFT = 56.dp
+
+/**
+ * Before a `clickable`: a press whose finger travels further than [PRESS_DRIFT]
+ * is a swipe, and its movement is consumed so the click is cancelled. A press
+ * made without looking drifts a little and still counts; a hand sliding
+ * across the screen does not play or pause. (A click alone would count any
+ * drag that ends inside the target, and here the target is the whole screen.)
+ */
+private fun Modifier.pressesOnly(): Modifier = pointerInput(Unit) {
+    val limit = PRESS_DRIFT.toPx()
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        var swipe = false
+        while (true) {
+            val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+            if (!change.pressed) break
+            if (swipe || (change.position - down.position).getDistance() > limit) {
+                swipe = true
+                change.consume()
+            }
+        }
+    }
+}
+
+/**
+ * Big button mode's body: one tap target over the whole screen that plays /
+ * pauses (presses only: a swipe does nothing, [pressesOnly]), with the state in
+ * big words, and nothing that seeks or skips. Leaving takes a long press on
+ * the control at the bottom (or Back), so a stray tap cannot leave it.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BigButtonBody(now: NowPlaying, modifier: Modifier, onPlay: () -> Unit, onLeave: () -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    val view = LocalView.current
+    // The screen stays on while the mode shows (as the readers do), so the button is there without unlocking.
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
+    val timeline = now.timeline
+    val (chapterElapsed, chapterLength) = timeline.chapterProgress(now.positionMs)
+    val action = BigButton.action(now.playing)
+    val state = BigButton.state(now.playing, now.buffering)
+
+    Box(modifier) {
+        // The tap target; the leave control is drawn over its bottom and takes its own touches.
+        Column(
+            Modifier
+                .fillMaxSize()
+                .semantics(mergeDescendants = true) {
+                    contentDescription = action
+                    stateDescription = state
+                }
+                .pressesOnly()
+                .clickable(role = Role.Button) {
+                    // Felt without looking: every toggle buzzes.
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onPlay()
+                }
+                .padding(horizontal = 24.dp)
+                .padding(top = 16.dp, bottom = 104.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        ) {
+            if (now.buffering) {
+                CircularProgressIndicator(Modifier.size(120.dp), strokeWidth = 8.dp)
+            } else {
+                Icon(
+                    if (now.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(120.dp),
+                )
+            }
+            Text(state, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+            Text(BigButton.hint(now.playing), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(12.dp))
+            Text(now.detail.summary.title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            timeline.chapterAt(now.positionMs)?.let { chapter ->
+                Text(chapter.label, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Text(BigButton.clock(chapterElapsed, chapterLength), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            now.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center) }
+        }
+
+        // Looks like an OutlinedButton, but only a long press acts: a tap does nothing (and does not reach the tap target).
+        val shape = CircleShape
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 24.dp)
+                .clip(shape)
+                .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+                .combinedClickable(
+                    role = Role.Button,
+                    onLongClickLabel = "Leave big button mode",
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onLeave()
+                    },
+                    onClick = {},
+                )
+                .padding(horizontal = 24.dp, vertical = 14.dp),
+        ) {
+            Text("Hold to leave big button", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        }
     }
 }
 

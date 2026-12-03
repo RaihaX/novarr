@@ -7,6 +7,10 @@ with the APK (the update prompt in the app, the download page and the
 "new version" email show it) and refuses to release while the section is
 missing or still says "Notes to come".
 
+## 1.33 (34)
+
+- Listening: a Big button mode (the player's ⋮ menu) turns the whole screen into one play / pause button, so you can pause without looking. Nothing on it skips or seeks, and a swipe does nothing; hold "Hold to leave big button" or press Back to return to the normal player.
+
 ## 1.32 (33)
 
 - Requests: browse books by Fiction or Non-fiction, and by genre such as Fantasy or History.

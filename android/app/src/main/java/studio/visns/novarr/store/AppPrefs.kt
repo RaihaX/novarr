@@ -56,6 +56,8 @@ data class ListeningPrefs(
     val skipSilence: Boolean = false,
     /** Volume boost (LoudnessEnhancer) for quiet recordings. */
     val boost: Boolean = false,
+    /** Big button mode: the player is one play / pause button over the whole screen, kept until turned off. */
+    val bigButton: Boolean = false,
     /** Audiobook downloads wait for Wi-Fi (an unmetered network). */
     val wifiOnlyDownloads: Boolean = true,
     /** Audiobook uploads wait for Wi-Fi (an unmetered network). */
@@ -267,6 +269,7 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
             speed = ListeningPrefs.validSpeed(p[A_SPEED] ?: 1f),
             skipSilence = p[A_SKIP_SILENCE] ?: false,
             boost = p[A_BOOST] ?: false,
+            bigButton = p[A_BIG_BUTTON] ?: false,
             wifiOnlyDownloads = p[A_WIFI_ONLY] ?: true,
             wifiOnlyUploads = p[A_WIFI_ONLY_UPLOADS] ?: true,
         )
@@ -282,6 +285,7 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
             it[A_SPEED] = ListeningPrefs.validSpeed(next.speed)
             it[A_SKIP_SILENCE] = next.skipSilence
             it[A_BOOST] = next.boost
+            it[A_BIG_BUTTON] = next.bigButton
             it[A_WIFI_ONLY] = next.wifiOnlyDownloads
             it[A_WIFI_ONLY_UPLOADS] = next.wifiOnlyUploads
         }
@@ -418,6 +422,7 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
         val A_SPEED = floatPreferencesKey("listening.speed")
         val A_SKIP_SILENCE = booleanPreferencesKey("listening.skipSilence")
         val A_BOOST = booleanPreferencesKey("listening.boost")
+        val A_BIG_BUTTON = booleanPreferencesKey("listening.bigButton")
         val A_WIFI_ONLY = booleanPreferencesKey("listening.wifiOnlyDownloads")
         val A_WIFI_ONLY_UPLOADS = booleanPreferencesKey("listening.wifiOnlyUploads")
         val A_NOTIFY_ASKED = booleanPreferencesKey("listening.notifyAsked")
