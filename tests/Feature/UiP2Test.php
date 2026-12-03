@@ -272,7 +272,8 @@ class UiP2Test extends TestCase
         preg_match('#<script type="application/json" id="paletteNav">(.*?)</script>#s', $html, $m);
         $nav = collect(json_decode($m[1], true)['nav']);
         $this->assertSame(route('library'), $nav->firstWhere('title', 'Offline')['url']);
-        $this->assertNull($nav->firstWhere('title', 'Downloads'));
+        // "Downloads" is the Usenet / torrent page (Manage), never the offline copies.
+        $this->assertSame(route('downloads.index'), $nav->firstWhere('title', 'Downloads')['url']);
         $this->assertStringContainsString('data-icon="wifi-off"', $html);
     }
 
@@ -280,7 +281,8 @@ class UiP2Test extends TestCase
     {
         $html = $this->get(route('stats.index'))->assertOk()->getContent();
         $this->assertStringNotContainsString('value-amber', $html);
-        $this->assertSame(6, substr_count($html, 'class="dash-stat-value text-muted"'));
+        // Six range tiles and the two streaks.
+        $this->assertSame(8, preg_match_all('#class="dash-stat-value (is-duration )?text-muted"#', $html));
 
         $novel = $this->novel();
         $c = $this->chapter($novel, 1);

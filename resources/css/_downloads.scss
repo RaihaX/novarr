@@ -133,58 +133,6 @@
 .dl-status-failed { color: $danger; }
 .dl-status-done { color: $success; }
 
-.dl-tabs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: $s-1;
-    margin: 0 0 $s-5;
-    border-bottom: 1px solid $border;
-
-    .dl-tab {
-        padding: $s-2 $s-3;
-        color: $text-muted;
-        text-decoration: none;
-        border-bottom: 2px solid transparent;
-        margin-bottom: -1px;
-
-        &:hover { color: $text; }
-        &.is-active { color: $text; border-bottom-color: $accent; font-weight: 600; }
-    }
-}
-
-// Phone and tablet: one row that scrolls sideways (./scroll-strip.js scrolls
-// the current tab into view and sets .has-more-*; the edge with more fades)
-// instead of wrapping "Settings" onto a line of its own. The rule line is an
-// inset shadow, as a scroller clips the tabs' -1px overlap of a border.
-@media (max-width: 991.98px) {
-    .dl-tabs {
-        position: relative;
-        flex-wrap: nowrap;
-        overflow-x: auto;
-        overscroll-behavior-x: contain;
-        -webkit-overflow-scrolling: touch;
-        scrollbar-width: none;
-        border-bottom: 0;
-        box-shadow: inset 0 -1px 0 $border;
-
-        &::-webkit-scrollbar { display: none; }
-
-        &.has-more-end { mask-image: linear-gradient(to right, #000 calc(100% - #{$s-7}), transparent); }
-        &.has-more-start { mask-image: linear-gradient(to left, #000 calc(100% - #{$s-7}), transparent); }
-        &.has-more-start.has-more-end { mask-image: linear-gradient(to right, transparent, #000 #{$s-7}, #000 calc(100% - #{$s-7}), transparent); }
-
-        .dl-tab {
-            flex: 0 0 auto;
-            display: inline-flex;
-            align-items: center;
-            gap: $s-1;
-            min-height: 44px;
-            white-space: nowrap;
-            margin-bottom: 0;
-        }
-    }
-}
-
 // A phone shows the page's place once: the breadcrumb, not the eyebrow too.
 @media (max-width: 575.98px) {
     .dl-page .page-head-kicker { display: none; }
@@ -257,4 +205,172 @@
 
     .dl-attention-head { margin: 0; }
     form { margin: 0; }
+}
+
+// History (App\Downloads\DownloadHistory): one row per release that opens
+// to its timeline. A grid of fixed tracks on a wide screen (the head row
+// lines up with every summary), a stacked card on a phone; never a table
+// wider than the screen.
+.dl-hist-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $s-3 $s-6;
+    margin-bottom: $s-5;
+}
+
+.dl-hist-filter {
+    display: flex;
+    align-items: center;
+    gap: $s-2;
+    max-width: 100%;
+    // A narrow phone scrolls a row of choices inside itself, never the page.
+    overflow-x: auto;
+    scrollbar-width: thin;
+
+    .segmented { flex-wrap: nowrap; }
+    .btn { white-space: nowrap; }
+}
+
+.dl-hist-filter-label {
+    font-size: $fs-caption;
+    color: $text-muted;
+}
+
+.dl-hist-search {
+    display: flex;
+    gap: $s-2;
+    flex: 1 1 260px;
+    max-width: 420px;
+    min-width: 0;
+
+    .form-control { flex: 1 1 auto; min-width: 0; }
+}
+
+.dl-hist-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border-top: $hairline solid $border;
+}
+
+.dl-hist-list > li { border-bottom: $hairline solid $border; }
+
+%dl-hist-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) 6.5rem minmax(0, 2fr) 8.5rem 7.5rem;
+    gap: $s-4;
+    align-items: center;
+    padding: $s-3 $s-2 $s-3 $s-7;
+}
+
+.dl-hist-head {
+    @extend %dl-hist-grid;
+    padding-top: 0;
+    padding-bottom: $s-2;
+    font-size: $fs-caption;
+    color: $text-muted;
+}
+
+.dl-hist-sum {
+    @extend %dl-hist-grid;
+    position: relative;
+    min-height: 44px;
+    cursor: pointer;
+    list-style: none;
+    @include focus-ring;
+
+    &::-webkit-details-marker { display: none; }
+
+    // The disclosure's own arrow, turned when open.
+    &::before {
+        content: "";
+        position: absolute;
+        left: $s-2;
+        top: 50%;
+        width: 7px;
+        height: 7px;
+        border-right: $rule-strong solid $text-muted;
+        border-bottom: $rule-strong solid $text-muted;
+        transform: translateY(-50%) rotate(-45deg);
+        transition: transform $transition;
+    }
+
+    &:hover { background-color: $surface-alt; }
+}
+
+.dl-hist-item[open] > .dl-hist-sum::before { transform: translateY(-75%) rotate(45deg); }
+
+.dl-hist-title {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.dl-hist-kind,
+.dl-hist-for,
+.dl-hist-when {
+    font-size: $fs-caption;
+    color: $text-muted;
+    overflow-wrap: anywhere;
+}
+
+.dl-hist-body {
+    padding: 0 $s-2 $s-4 $s-7;
+}
+
+.dl-hist-target {
+    margin: 0 0 $s-2;
+    font-size: $fs-caption;
+    color: $text-muted;
+}
+
+.dl-hist-timeline {
+    list-style: none;
+    margin: 0;
+    padding: 0 0 0 $s-4;
+    border-left: $rule-strong solid $border;
+}
+
+// Time, what happened, then the full details (the reason a download
+// failed, where it went), wrapping as long as it needs.
+.dl-hist-event {
+    display: grid;
+    grid-template-columns: 9.5rem 10rem minmax(0, 1fr);
+    gap: $s-1 $s-4;
+    padding: $s-1 0;
+
+    .dl-hist-event-at { font-size: $fs-caption; color: $text-muted; white-space: nowrap; }
+    .dl-hist-event-label { font-weight: 600; }
+    .dl-hist-event-msg { overflow-wrap: anywhere; }
+}
+
+.dl-hist-pages { margin-top: $s-5; }
+
+// Tablet and phone: each release a stacked card (title; chip · kind · when;
+// what it was for), its timeline one event under another.
+@media (max-width: 767.98px) {
+    .dl-hist-head { display: none; }
+
+    .dl-hist-sum {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: $s-1 $s-3;
+        padding: $s-4 $s-2 $s-4 $s-7;
+
+        .dl-hist-title { flex: 1 0 100%; }
+        .dl-hist-for { flex: 1 0 100%; }
+        .dl-hist-state { order: 1; }
+        .dl-hist-kind { order: 2; }
+        .dl-hist-when { order: 3; }
+        .dl-hist-for { order: 4; }
+        .dl-hist-for:empty { display: none; }
+    }
+
+    .dl-hist-search { max-width: none; flex-basis: 100%; }
+
+    .dl-hist-event {
+        grid-template-columns: minmax(0, 1fr);
+        padding: $s-2 0;
+    }
 }

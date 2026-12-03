@@ -1,6 +1,6 @@
 /**
  * Server-painted page tabs (Manage audiobooks): the Requests page's tablist
- * (same markup and classes: .req-tabs-bar, .req-tabs, .req-panel; same
+ * (same markup and classes: .nv-tabs, .nv-tab, .req-panel; same
  * rules from ./page-tabs-logic.js) for a page whose lists are all in the
  * HTML, so nothing is chosen again after load.
  *

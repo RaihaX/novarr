@@ -8,9 +8,12 @@
         $n = (float) $n;
         return fmod($n, 1.0) == 0.0 ? number_format((int) $n) : rtrim(rtrim(number_format($n, 2), '0'), '.');
     };
+    // "chapter", or "issue" on a comic (LibraryMedium::unit()); "ch" is its short form on the tiles.
+    $unit = fn(?string $medium, int $count = 1) => \App\Http\Helpers\LibraryMedium::unit($medium, $count);
+    $short = fn(?string $medium) => $medium === \App\Novel::MEDIUM_COMIC ? 'issue' : 'ch';
     $range = fn(array $g) => $g['first'] == $g['last']
-        ? 'Chapter ' . $ch($g['first'])
-        : 'Chapters ' . $ch($g['first']) . ' to ' . $ch($g['last']);
+        ? ucfirst($unit($g['medium'] ?? null)) . ' ' . $ch($g['first'])
+        : ucfirst($unit($g['medium'] ?? null, 2)) . ' ' . $ch($g['first']) . ' to ' . $ch($g['last']);
 
     $attentionCount = count($attention);
     $firstAttention = $attention[0] ?? null;
@@ -113,10 +116,10 @@
                                         <span class="home-cover-title">{{ $n->name }}</span>
                                     @endif
                                     @if($n->hasPages())
-                                        <span class=\"cover-chip\">{{ $n->isComic() ? 'COMIC' : 'MANGA' }}</span>
+                                        <span class="cover-chip">{{ $n->isComic() ? 'COMIC' : 'MANGA' }}</span>
                                     @endif
                                 </div>
-                                <span class="home-tile-title">{{ $n->name }}</span>
+                                <span class="home-tile-title" title="{{ $n->name }}">{{ $n->name }}</span>
                                 <span class="home-tile-meta">{{ $n->isBook() ? 'Book' : ($n->isManga() ? 'Manga' : ($n->isComic() ? 'Comic' : 'Web Novel')) }}</span>
                             </a>
                         @endforeach
@@ -134,7 +137,7 @@
                 $chapter = $hero['chapter'];
                 $resumeUrl = route('chapters.show', $chapter->id);
                 $chapterNo = $ch($chapter->chapter);
-                $position = 'Chapter ' . number_format($hero['index']) . ' of ' . number_format($hero['total']);
+                $position = ucfirst($unit($novel->medium)) . ' ' . number_format($hero['index']) . ' of ' . number_format($hero['total']);
             @endphp
             <section class="home-hero" aria-labelledby="nowReadingTitle" id="nowReading" data-home-optional="continue">
                 <a href="{{ $resumeUrl }}" class="home-hero-cover" tabindex="-1" aria-hidden="true">
@@ -293,7 +296,7 @@
             <div class="home-shelf">
                 @foreach($shelf as $item)
                     @php $n = $item['novel']; @endphp
-                    <a href="{{ route('chapters.show', $item['next']->id) }}" class="home-tile" aria-label="Continue {{ $n->name }} at chapter {{ $ch($item['next']->chapter) }}, {{ !empty($item['page_text']) && $item['resume'] ? Str::lower($item['page_text']) : number_format($item['unread']) . ' to read' }}">
+                    <a href="{{ route('chapters.show', $item['next']->id) }}" class="home-tile" aria-label="Continue {{ $n->name }} at {{ $unit($n->medium) }} {{ $ch($item['next']->chapter) }}, {{ !empty($item['page_text']) && $item['resume'] ? Str::lower($item['page_text']) : number_format($item['unread']) . ' to read' }}">
                         <div class="home-cover{{ ($item['manga'] ?? false) ? ' has-chip' : '' }}">
                             {{-- The shelf is a single row, all of it in the first screenful. --}}
                             @if($cover = $n->coverUrl('sm'))
@@ -310,12 +313,12 @@
                             @endif
                             <span class="home-cover-edge"><i style="width: {{ $item['percent'] }}%"></i></span>
                         </div>
-                        <span class="home-tile-title">{{ $n->name }}</span>
+                        <span class="home-tile-title" title="{{ $n->name }}">{{ $n->name }}</span>
                         @if(!empty($item['page_text']) && $item['resume'])
                             {{-- Manga in progress: where in the chapter, in pages. --}}
-                            <span class="home-tile-meta">ch {{ $ch($item['next']->chapter) }} · {{ $item['page_text'] }}</span>
+                            <span class="home-tile-meta">{{ $short($n->medium) }} {{ $ch($item['next']->chapter) }} · {{ $item['page_text'] }}</span>
                         @else
-                            <span class="home-tile-meta"><span class="home-tile-wide">Next: </span>ch {{ $ch($item['next']->chapter) }} · {{ number_format($item['unread']) }} <span class="home-tile-wide">to read</span><span class="home-tile-narrow">left</span></span>
+                            <span class="home-tile-meta"><span class="home-tile-wide">Next: </span>{{ $short($n->medium) }} {{ $ch($item['next']->chapter) }} · {{ number_format($item['unread']) }} <span class="home-tile-wide">to read</span><span class="home-tile-narrow">left</span></span>
                         @endif
                     </a>
                 @endforeach
@@ -343,7 +346,7 @@
                             <span class="ab-chip"><x-icon name="headphones" :size="11" />Audio</span>
                             <span class="home-cover-edge"><i style="width: {{ $cp }}%"></i></span>
                         </div>
-                        <span class="home-tile-title">{{ $c['title'] }}</span>
+                        <span class="home-tile-title" title="{{ $c['title'] }}">{{ $c['title'] }}</span>
                         <span class="home-tile-meta">{{ \App\Audiobooks\AudiobookLibrary::humanDuration(max(0, $c['duration_ms'] - $c['progress']['position_ms'])) }} left</span>
                     </a>
                 @endforeach
@@ -373,10 +376,10 @@
                                 <span class="home-cover-title">{{ $n->name }}</span>
                             @endif
                             @if($n->hasPages())
-                                <span class=\"cover-chip\">{{ $n->isComic() ? 'COMIC' : 'MANGA' }}</span>
+                                <span class="cover-chip">{{ $n->isComic() ? 'COMIC' : 'MANGA' }}</span>
                             @endif
                         </div>
-                        <span class="home-tile-title">{{ $n->name }}</span>
+                        <span class="home-tile-title" title="{{ $n->name }}">{{ $n->name }}</span>
                         <span class="home-tile-meta">{{ $n->isBook() ? 'Book' : ($n->isManga() ? 'Manga' : ($n->isComic() ? 'Comic' : 'Web Novel')) }}</span>
                     </a>
                 @endforeach
@@ -409,10 +412,10 @@
                                 <span class="home-cover-title">{{ $n->name }}</span>
                             @endif
                             @if($n->hasPages())
-                                <span class=\"cover-chip\">{{ $n->isComic() ? 'COMIC' : 'MANGA' }}</span>
+                                <span class="cover-chip">{{ $n->isComic() ? 'COMIC' : 'MANGA' }}</span>
                             @endif
                         </div>
-                        <span class="home-tile-title">{{ $n->name }}</span>
+                        <span class="home-tile-title" title="{{ $n->name }}">{{ $n->name }}</span>
                         @if($item['started'])
                             <span class="home-tile-meta"><span class="wtr-started">Started</span></span>
                         @else
@@ -451,7 +454,7 @@
                             @if($g['queued'] > 0)<span class="home-new-queued">{{ number_format($g['queued']) }} queued</span>@endif
                             @if($g['downloaded'] > 0)<span class="home-new-count">{{ number_format($g['downloaded']) }} new</span>@endif
                             @if($g['read_from_id'])
-                                <a href="{{ route('chapters.show', $g['read_from_id']) }}" class="home-new-go">Continue at ch {{ $ch($g['read_from']) }}<span class="visually-hidden"> of {{ $g['name'] }}</span></a>
+                                <a href="{{ route('chapters.show', $g['read_from_id']) }}" class="home-new-go">Continue at {{ $short($g['medium'] ?? null) }} {{ $ch($g['read_from']) }}<span class="visually-hidden"> of {{ $g['name'] }}</span></a>
                             @endif
                         </li>
                     @endforeach
@@ -490,7 +493,7 @@
                             @if($g['queued'] > 0)<span class="home-new-queued">{{ number_format($g['queued']) }} queued</span>@endif
                             @if($g['downloaded'] > 0)<span class="home-new-count">{{ number_format($g['downloaded']) }} new</span>@endif
                             @if($g['read_from_id'])
-                                <a href="{{ route('chapters.show', $g['read_from_id']) }}" class="home-new-go" title="Start at chapter {{ $ch($g['read_from']) }}">Start<span class="visually-hidden"> {{ $g['name'] }} at chapter {{ $ch($g['read_from']) }}</span></a>
+                                <a href="{{ route('chapters.show', $g['read_from_id']) }}" class="home-new-go" title="Start at {{ $unit($g['medium'] ?? null) }} {{ $ch($g['read_from']) }}">Start<span class="visually-hidden"> {{ $g['name'] }} at {{ $unit($g['medium'] ?? null) }} {{ $ch($g['read_from']) }}</span></a>
                             @endif
                         </li>
                     @endforeach

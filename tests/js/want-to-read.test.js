@@ -1,7 +1,7 @@
 // "Want to read" decisions (resources/js/want-to-read-logic.js) — `yarn test:js`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WANT_TO_READ, wantRequest, wantAnnouncement, wantTitle } from '../../resources/js/want-to-read-logic.js';
+import { WANT_TO_READ, wantRequest, wantToast, wantLabel, wantTitle } from '../../resources/js/want-to-read-logic.js';
 import { nameError } from '../../resources/js/lists-logic.js';
 
 test('the toggle puts a series on with PUT and takes it off with DELETE', () => {
@@ -15,11 +15,12 @@ test('no call for a missing or bad series id', () => {
     }
 });
 
-test('announcements and tooltips name the list', () => {
+test('a saved change says so in a toast and the label says the state', () => {
     assert.equal(WANT_TO_READ, 'Want to read');
-    assert.equal(wantAnnouncement(true, 'Mother of Learning'), '“Mother of Learning” added to Want to read.');
-    assert.equal(wantAnnouncement(false, 'Mother of Learning'), '“Mother of Learning” removed from Want to read.');
-    assert.equal(wantAnnouncement(true, ''), 'Added to Want to read.');
+    assert.equal(wantToast(true), 'Added to Want to read');
+    assert.equal(wantToast(false), 'Removed from Want to read');
+    assert.equal(wantLabel(true), 'On Want to read');
+    assert.equal(wantLabel(false), 'Want to read');
     assert.match(wantTitle(true), /remove/);
     assert.match(wantTitle(false), /^Add/);
 });

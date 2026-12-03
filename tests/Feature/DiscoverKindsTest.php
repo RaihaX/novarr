@@ -178,7 +178,7 @@ class DiscoverKindsTest extends TestCase
         $comics = $this->get(route('novels.discover', ['kind' => 'comic']))->getContent();
         $this->assertStringContainsString('data-fixed-medium="comic"', $comics);
         $this->assertStringNotContainsString('id="reqMedium"', $comics);
-        $this->assertStringContainsString('id="discoverManageComics">Manage comics</a>', $comics);
+        $this->assertStringContainsString('id="discoverManageComics">Comics inbox</a>', $comics);
         $this->assertStringNotContainsString('id="discoverSource"', $comics);
         $this->assertStringNotContainsString('>Manual add</a>', $comics);
 

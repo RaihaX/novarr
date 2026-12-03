@@ -206,7 +206,7 @@ class AudiobookController extends Controller
 
     /**
      * The tab painted: ?tab= when it is one of MANAGE_TABS (find only with
-     * downloads on); a ?request= (a row's "Find it") opens find; else inbox.
+     * downloads on); a ?request= (a row's "Choose") opens find; else inbox.
      */
     public static function manageTab(mixed $asked, bool $forRequest, bool $downloads): string
     {
@@ -351,7 +351,8 @@ class AudiobookController extends Controller
         $foreign->setByOwner($audiobook, $data['language'] ?? null);
         $name = \App\Audiobooks\AudiobookLanguage::name($audiobook->language);
 
-        return redirect()->route('audiobooks.show', $id)->with('success', match (true) {
+        // audiobookManaged: the page opens its Manage section, where the language is.
+        return redirect()->route('audiobooks.show', $id)->with('audiobookManaged', true)->with('success', match (true) {
             $name === null => "“{$audiobook->title}” is in an unknown language: it counts as the library's.",
             \App\Audiobooks\AudiobookLanguage::isForeign($audiobook) => "“{$audiobook->title}” is " . \App\Audiobooks\ForeignAudiobooks::note($audiobook) . '.',
             default => "“{$audiobook->title}” is in {$name}.",

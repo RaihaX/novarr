@@ -186,6 +186,107 @@ class SeriesPageTest extends TestCase
         $this->assertStringContainsString('aria-label="Select chapter 2"', $this->row($html, 'c2'));
     }
 
+    // ---- Long lists: open where the reader is --------------------------
+
+    public function test_a_long_series_opens_its_list_on_the_page_holding_the_resume_row(): void
+    {
+        // web-reader #7: 572 read rows above the reader. Here 120 chapters, 1..72 read.
+        $this->series(range(1, 120));
+        foreach (range(1, 72) as $n) {
+            $this->state("c{$n}", ['read_at' => now()->subHour(), 'progress' => 100]);
+        }
+
+        $this->assertContinue(ResumePoint::NEXT, 'c73');
+        $res = $this->get(route('novels.show', $this->novel->id))->assertOk();
+        $this->assertSame(2, $res->viewData('chapters')->currentPage());
+        $html = $res->getContent();
+        $this->assertStringContainsString('<span class="ch-current">Up next</span>', $this->row($html, 'c73'));
+        $this->assertStringContainsString('data-page="2"', $html);
+        // The pager still reaches page 1, by its number.
+        $this->assertStringContainsString('page=1', $html);
+
+        // A page asked for is the page shown (the pager, refresh()).
+        $res = $this->get(route('novels.show', ['id' => $this->novel->id, 'page' => 1]))->assertOk();
+        $this->assertSame(1, $res->viewData('chapters')->currentPage());
+        $this->assertStringContainsString('data-page="1"', $res->getContent());
+        $this->assertStringNotContainsString('id="ch-' . $this->ch['c73']->id . '"', $res->getContent());
+    }
+
+    public function test_a_caught_up_or_untouched_long_series_opens_at_the_top(): void
+    {
+        $this->series(range(1, 60));
+        $this->assertSame(1, $this->get(route('novels.show', $this->novel->id))->viewData('chapters')->currentPage());
+
+        foreach (range(1, 60) as $n) {
+            $this->state("c{$n}", ['read_at' => now()->subHour(), 'progress' => 100]);
+        }
+        \Illuminate\Support\Facades\Cache::flush();
+        $this->assertSame(1, $this->get(route('novels.show', $this->novel->id))->viewData('chapters')->currentPage());
+    }
+
+    // ---- Comics: issues ----------------------------------------------------
+
+    public function test_a_comic_says_issue_and_shows_its_missing_issues_in_the_list(): void
+    {
+        $this->series([1, 2, 4, 7, 7.5], Novel::MEDIUM_COMIC);
+        foreach ($this->ch as $chapter) {
+            $chapter->forceFill(['unique_id' => 'comic:i:' . (float) $chapter->chapter])->saveQuietly();
+        }
+        // A one-off (annual) numbered after the last issue extends nothing.
+        $annual = NovelChapter::create(['novel_id' => $this->novel->id, 'chapter' => 9, 'book' => 0, 'label' => 'Annual', 'url' => 'https://example.test/annual']);
+        $annual->forceFill(['status' => 1, 'unique_id' => 'comic:t:annual'])->saveQuietly();
+        $this->state('c1', ['read_at' => now()->subHour(), 'progress' => 100]);
+
+        $html = $this->get(route('novels.show', $this->novel->id))->assertOk()->getContent();
+        $this->assertStringContainsString('Continue at issue 2', $html);
+        $this->assertStringContainsString('Jump to issue 2', $html);
+        $this->assertMatchesRegularExpression('#id="chaptersTitle">Issues <span#', $html);
+        $this->assertStringContainsString('5 issues unread', $html);
+        $this->assertStringContainsString('Read up to selected issue', $html);
+        $this->assertStringContainsString('Mark all issues read', $html);
+        $this->assertStringContainsString('data-unit="issue"', $html);
+        $this->assertStringContainsString('data-units="issues"', $html);
+        $this->assertStringContainsString('aria-label="Select issue 2"', $this->row($html, 'c2'));
+        $this->assertStringContainsString('Check this series hourly', $html);
+        $this->assertStringNotContainsString('this novel', $html);
+        $this->assertStringNotContainsString('Continue at chapter', $html);
+
+        // Each run once, just before the issue after it; 7.5 and the annual make no gap.
+        $this->assertSame(2, substr_count($html, 'class="ch-gap-row"'));
+        // The progress card counts them by the same rule: 3, 5 and 6 (not the annual's 8).
+        $this->assertMatchesRegularExpression('#<span class="nv-issue-num tone-warning">3</span> missing from the numbering#', $html);
+        $this->assertMatchesRegularExpression('#<tr class="ch-gap-row" data-gap="3-3">\s*<td colspan="\d">Issue 3 is not in the library</td>#', $html);
+        $three = strpos($html, 'Issue 3 is not in the library');
+        $this->assertTrue(strpos($html, 'id="ch-' . $this->ch['c2']->id . '"') < $three && $three < strpos($html, 'id="ch-' . $this->ch['c4']->id . '"'));
+        $five = strpos($html, 'Issues 5–6 · 2 not in the library');
+        $this->assertTrue(strpos($html, 'id="ch-' . $this->ch['c4']->id . '"') < $five && $five < strpos($html, 'id="ch-' . $this->ch['c7']->id . '"'));
+    }
+
+    public function test_the_comic_reader_says_issue_and_names_the_missing_issue_after_it(): void
+    {
+        $this->series([1, 2, 4], Novel::MEDIUM_COMIC);
+
+        $html = $this->get(route('chapters.show', $this->ch['c2']->id))->assertOk()->getContent();
+        $this->assertStringContainsString('data-unit="issue"', $html);
+        $this->assertStringContainsString('data-missing-next="Issue 3 is not in the library"', $html);
+        $this->assertStringContainsString('aria-label="Next issue"', $html);
+
+        // Nothing missing after issue 1.
+        $html = $this->get(route('chapters.show', $this->ch['c1']->id))->assertOk()->getContent();
+        $this->assertStringNotContainsString('data-missing-next', $html);
+    }
+
+    public function test_a_web_novel_has_no_issue_rows_and_keeps_its_chapter_words(): void
+    {
+        $this->series([1, 2, 5]);
+
+        $html = $this->get(route('novels.show', $this->novel->id))->assertOk()->getContent();
+        $this->assertStringNotContainsString('ch-gap-row', $html);
+        $this->assertMatchesRegularExpression('#id="chaptersTitle">Chapters <span#', $html);
+        $this->assertStringContainsString('data-unit="chapter"', $html);
+        $this->assertStringContainsString('Check this series hourly', $html);
+    }
+
     // ---------------------------------------------------------------------
 
     private function series(array $numbers, string $medium = Novel::MEDIUM_NOVEL): void

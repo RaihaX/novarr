@@ -5,9 +5,6 @@
      (App\Http\Controllers\DownloadController::index()). --}}
 
 @section('title', 'Downloads')
-@section('breadcrumb')
-    @include('partials.breadcrumb', ['trail' => [['System'], ['Health', route('health.index')], ['Downloads']]])
-@endsection
 
 @section('content')
 @php
@@ -31,7 +28,6 @@
 <div class="dl-page">
 <div class="page-head">
     <div class="page-head-titles">
-        <span class="page-head-kicker">System · Downloads</span>
         <h1 class="page-title mb-0">Downloads</h1>
         <p class="page-head-sub mb-0">
             Books, audiobooks and comics from every Prowlarr indexer: usenet through NZBGet, torrents through Transmission (they keep seeding).
@@ -60,9 +56,9 @@
     <div class="alert alert-warning" role="status">No download client is set up: results can be searched but not grabbed.</div>
 @endif
 
-<nav class="dl-tabs" aria-label="Downloads" data-scroll-strip>
+<nav class="nv-tabs" aria-label="Downloads" data-scroll-strip>
     @foreach($tabs as $key => $label)
-        <a href="{{ route('downloads.index', ['tab' => $key]) }}" class="dl-tab {{ $tab === $key ? 'is-active' : '' }}" @if($tab === $key) aria-current="page" @endif>
+        <a href="{{ route('downloads.index', ['tab' => $key]) }}" class="nv-tab" @if($tab === $key) aria-current="page" @endif>
             {{ $label }}@if(isset($counts[$key]) && $counts[$key] > 0) <span class="count-chip">{{ $counts[$key] }}</span>@endif
         </a>
     @endforeach
@@ -73,7 +69,7 @@
 <section aria-labelledby="attentionTitle" class="dl-attention">
     <h2 class="panel-title visually-hidden" id="attentionTitle">Needs you</h2>
     @if(\App\Http\Controllers\DownloadController::attentionCount($attention) === 0)
-        <p class="ab-empty">Nothing needs you. Downloads are matched and added by themselves; anything Novarr is unsure about shows up here.</p>
+        <x-empty id="attentionEmpty" icon="check" title="Nothing needs you">Downloads are matched and added by themselves; anything Novarr is unsure about shows up here.</x-empty>
     @endif
 
     @if($attention['uploads']->isNotEmpty())
@@ -110,7 +106,7 @@
     @endif
 
     @if($attention['review']->isNotEmpty())
-        <h3 class="dl-attention-head">Books to check and add <span class="count-chip">{{ $attention['review']->count() }}</span></h3>
+        <h3 class="dl-attention-head" id="booksToCheck">Books to check and add <span class="count-chip">{{ $attention['review']->count() }}</span></h3>
         <ul class="dl-grabs">
             @foreach($attention['review'] as $r)
                 <li class="dl-grab">
@@ -200,7 +196,7 @@
     <p class="form-text">Torrents Novarr grabbed, as Transmission reports them now. They seed with no ratio or idle limit (your other torrents keep Transmission's own limits). Imported files are copies, so the torrent's files stay in place.</p>
     @if($seeding['error'])<div class="alert alert-warning" role="status">Transmission did not answer: {{ $seeding['error'] }}</div>@endif
     @if($seeding['rows'] === [])
-        <p class="ab-empty">No torrents yet.</p>
+        <x-empty id="seedingEmpty" icon="download" title="No torrents yet" />
     @else
         <div class="table-responsive">
             <table class="table align-middle table-responsive-cards mb-0" id="seedingTable">
@@ -234,7 +230,7 @@
 <section aria-labelledby="queueTitle" data-grab-watch>
     <h2 class="panel-title visually-hidden" id="queueTitle">Queue</h2>
     @if($queue->isEmpty())
-        <p class="ab-empty">Nothing is downloading.</p>
+        <x-empty id="queueEmpty" icon="download" title="Nothing is downloading" />
     @else
         <ul class="dl-grabs" id="downloadQueue">
             @foreach($queue as $grab)
@@ -287,26 +283,89 @@
 @endif
 
 @if($tab === 'history')
-<section aria-labelledby="historyTitle">
+<section aria-labelledby="historyTitle" class="dl-history">
     <h2 class="panel-title visually-hidden" id="historyTitle">History</h2>
-    @if($events->isEmpty())
-        <p class="ab-empty">Nothing yet.</p>
+    @php
+        // One release per row (App\Downloads\DownloadHistory); the filters are plain links and a GET form.
+        $hf = $historyFilters;
+        $hUrl = fn (array $change) => route('downloads.index', array_filter(
+            array_merge(['tab' => 'history', 'state' => $hf['state'], 'kind' => $hf['kind'], 'q' => $hf['q']], $change),
+            fn ($v) => $v !== null && $v !== ''
+        ));
+        $hKinds = ['ebook' => 'Book', 'audiobook' => 'Audiobook', 'comic' => 'Comic'];
+        $hChip = fn ($row) => match ($row->state) {
+            \App\Downloads\DownloadHistory::IMPORTED => 'downloaded',
+            \App\Downloads\DownloadHistory::FAILED, \App\Downloads\DownloadHistory::BLOCKLISTED => 'failed',
+            \App\Downloads\DownloadHistory::IN_PROGRESS => 'queued',
+            default => $row->latest?->event === \App\DownloadEvent::NEEDS_CHOICE ? 'attention' : 'paused',
+        };
+    @endphp
+    <div class="dl-hist-filters">
+        <nav class="dl-hist-filter" aria-label="Show by state">
+            <span class="dl-hist-filter-label" aria-hidden="true">State</span>
+            <div class="btn-group segmented">
+                <a href="{{ $hUrl(['state' => null]) }}" class="btn btn-secondary {{ $hf['state'] === null ? 'active' : '' }}" @if($hf['state'] === null) aria-current="true" @endif>All</a>
+                @foreach(\App\Downloads\DownloadHistory::STATE_FILTERS as $value => $label)
+                    <a href="{{ $hUrl(['state' => $value]) }}" class="btn btn-secondary {{ $hf['state'] === $value ? 'active' : '' }}" @if($hf['state'] === $value) aria-current="true" @endif>{{ $label }}</a>
+                @endforeach
+            </div>
+        </nav>
+        <nav class="dl-hist-filter" aria-label="Show by kind">
+            <span class="dl-hist-filter-label" aria-hidden="true">Kind</span>
+            <div class="btn-group segmented">
+                <a href="{{ $hUrl(['kind' => null]) }}" class="btn btn-secondary {{ $hf['kind'] === null ? 'active' : '' }}" @if($hf['kind'] === null) aria-current="true" @endif>All</a>
+                @foreach(\App\Downloads\DownloadHistory::KIND_FILTER_LABELS as $value => $label)
+                    <a href="{{ $hUrl(['kind' => $value]) }}" class="btn btn-secondary {{ $hf['kind'] === $value ? 'active' : '' }}" @if($hf['kind'] === $value) aria-current="true" @endif>{{ $label }}</a>
+                @endforeach
+            </div>
+        </nav>
+        <form method="GET" action="{{ route('downloads.index') }}" class="dl-hist-search" role="search" aria-label="History">
+            <input type="hidden" name="tab" value="history">
+            @if($hf['state'])<input type="hidden" name="state" value="{{ $hf['state'] }}">@endif
+            @if($hf['kind'])<input type="hidden" name="kind" value="{{ $hf['kind'] }}">@endif
+            <label class="visually-hidden" for="historySearch">Search the history by title</label>
+            <input type="search" class="form-control" id="historySearch" name="q" value="{{ $hf['q'] }}" placeholder="Search titles" maxlength="200">
+            <button type="submit" class="btn btn-secondary">Search</button>
+        </form>
+    </div>
+
+    @if($history->isEmpty())
+        @if($hf['state'] || $hf['kind'] || $hf['q'])
+            <x-empty id="historyEmpty" icon="filter" title="Nothing matches" :action="['href' => route('downloads.index', ['tab' => 'history']), 'label' => 'Clear filters']">Try a different search, or clear the filters to see the whole history.</x-empty>
+        @else
+            <x-empty id="historyEmpty" icon="scroll-text" title="Nothing yet">Every release Novarr grabs is listed here, with what became of it.</x-empty>
+        @endif
     @else
-        <div class="table-responsive">
-            <table class="table dl-history" id="downloadHistory">
-                <thead><tr><th scope="col">When</th><th scope="col">What</th><th scope="col">Release</th><th scope="col">Details</th></tr></thead>
-                <tbody>
-                    @foreach($events as $event)
-                        <tr data-event="{{ $event->event }}">
-                            <td class="text-nowrap" title="{{ $event->created_at }}">{{ $event->created_at?->diffForHumans() }}</td>
-                            <td class="text-nowrap"><span class="chip-mono {{ in_array($event->event, ['failed', 'blocklisted'], true) ? 'chip-mono-danger' : (in_array($event->event, ['imported', 'auto_approved'], true) ? 'chip-mono-success' : 'chip-mono-pending') }}">{{ $event->label() }}</span></td>
-                            <td>{{ $event->title }}</td>
-                            <td>{{ $event->message }}</td>
-                        </tr>
-                    @endforeach
-                </tbody>
-            </table>
-        </div>
+        <div class="dl-hist-head" aria-hidden="true"><span>Release</span><span>Kind</span><span>For</span><span>State</span><span>When</span></div>
+        <ul class="dl-hist-list" id="downloadHistory">
+            @foreach($history as $row)
+                @php [$targetLabel, $targetUrl] = $row->grab ? $targetOf($row->grab) : [null, null]; $at = $row->latest?->created_at; @endphp
+                <li data-state="{{ $row->state }}" data-release="{{ $row->key }}">
+                    <details class="dl-hist-item">
+                        <summary class="dl-hist-sum">
+                            <span class="dl-hist-title">{{ $row->title }}</span>
+                            <span class="dl-hist-kind">{{ $hKinds[$row->kind] ?? '' }}</span>
+                            <span class="dl-hist-for">{{ $targetLabel }}</span>
+                            <span class="dl-hist-state"><x-status :state="$hChip($row)">{{ $row->label }}</x-status></span>
+                            <span class="dl-hist-when">@if($at)<time datetime="{{ $at->toIso8601String() }}" title="{{ $at->format('j M Y, H:i') }}">{{ $at->diffForHumans() }}</time>@endif</span>
+                        </summary>
+                        <div class="dl-hist-body">
+                            @if($targetUrl)<p class="dl-hist-target">For <a href="{{ $targetUrl }}">{{ $targetLabel }}</a></p>@endif
+                            <ol class="dl-hist-timeline" aria-label="What happened">
+                                @foreach($row->events as $event)
+                                    <li class="dl-hist-event" data-event="{{ $event->event }}">
+                                        <time class="dl-hist-event-at" datetime="{{ $event->created_at?->toIso8601String() }}">{{ $event->created_at?->format('j M Y, H:i') }}</time>
+                                        <span class="dl-hist-event-label">{{ $event->label() }}</span>
+                                        @if($event->message)<span class="dl-hist-event-msg">{{ $event->message }}</span>@endif
+                                    </li>
+                                @endforeach
+                            </ol>
+                        </div>
+                    </details>
+                </li>
+            @endforeach
+        </ul>
+        <div class="dl-hist-pages">{{ $history->links() }}</div>
     @endif
 </section>
 @endif
@@ -316,7 +375,7 @@
     <h2 class="panel-title visually-hidden" id="wantedTitle">Wanted</h2>
     <p class="form-text">Every book, comic and audiobook a reader asked for by title, and every book whose audiobook is wanted. Novarr searches for each by itself (after 1 h, 6 h, 24 h, then every 3 days) and grabs a clear match; the rest wait for your choice. A title that is not out yet waits under Coming soon: nothing is searched for it before its release day. If that day is wrong, change it with Release date on the Requests page.</p>
     @if($wanted->isEmpty())
-        <p class="ab-empty">Nothing is wanted.</p>
+        <x-empty id="wantedEmpty" icon="search" title="Nothing is wanted" />
     @else
         @php
             // Held for a release day ("Coming soon": the request is not out
@@ -350,7 +409,7 @@
     <h2 class="panel-title visually-hidden" id="blocklistTitle">Blocklist</h2>
     <p class="form-text">Releases that failed: never grabbed automatically again (a manual Grab still can). Remove one to let it be grabbed again.</p>
     @if($blocklist->isEmpty())
-        <p class="ab-empty">Nothing is blocklisted.</p>
+        <x-empty id="blocklistEmpty" icon="check" title="Nothing is blocklisted" />
     @else
         <ul class="ab-list" id="blocklist">
             @foreach($blocklist as $block)

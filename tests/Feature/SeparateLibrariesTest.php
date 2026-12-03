@@ -199,7 +199,10 @@ class SeparateLibrariesTest extends TestCase
         $manga = $this->get(route('novels.index', ['medium' => 'manga']))->assertOk()->getContent();
         $this->assertStringContainsString('href="' . e(route('novels.discover', ['medium' => 'manga'])) . '" class="btn btn-primary">+ Add manga</a>', $manga);
         $this->assertStringContainsString('Add your first manga', $manga);
-        $this->assertStringContainsString('href="' . e(route('novels.create', ['medium' => 'manga'])) . '" class="btn btn-secondary">Add manually</a>', $manga);
+        // The one empty state (<x-empty>): one primary action, the other a quiet link.
+        $this->assertStringContainsString('class="nv-empty"', $manga);
+        $this->assertStringContainsString('href="' . e(route('novels.discover', ['medium' => 'manga'])) . '" class="btn btn-primary">Add your first manga</a>', $manga);
+        $this->assertStringContainsString('href="' . e(route('novels.create', ['medium' => 'manga'])) . '" class="nv-empty-link">Add manually</a>', $manga);
         $this->assertStringContainsString('0 manga', $this->summary($manga));
 
         $novels = $this->get(route('novels.index', ['medium' => 'novel']))->assertOk()->getContent();
@@ -207,7 +210,7 @@ class SeparateLibrariesTest extends TestCase
 
         // A chip that matches nothing offers the medium's whole library back.
         $chip = $this->get(route('novels.index', ['medium' => 'manga', 'filter' => 'finished']))->assertOk()->getContent();
-        $this->assertStringContainsString('href="' . e(route('novels.index', ['medium' => 'manga'])) . '" class="btn btn-secondary">Show all manga</a>', $chip);
+        $this->assertStringContainsString('href="' . e(route('novels.index', ['medium' => 'manga'])) . '" class="btn btn-primary">Show all manga</a>', $chip);
     }
 
     public function testSwitchingMediumKeepsViewAndSortOnly(): void

@@ -144,7 +144,7 @@ class SearchController extends Controller
                     ->orderBy('name')
                     ->orderBy('id')
                     ->limit($allSeries ? self::SERIES_ALL : self::SERIES_FIRST)
-                    ->get(['id', 'name', 'author', 'status', 'paused_at']);
+                    ->get(['id', 'name', 'author', 'status', 'paused_at', 'medium']);
             }
 
             $page = max(1, (int) $request->query('page', 1));

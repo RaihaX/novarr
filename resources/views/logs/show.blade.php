@@ -2,7 +2,7 @@
 
 @section('title', $filename . ' · Logs')
 @section('breadcrumb')
-    @include('partials.breadcrumb', ['trail' => [['System'], ['Logs', route('logs.index')], [$filename, null, true]]])
+    @include('partials.breadcrumb', ['trail' => [[$filename, null, true]]])
 @endsection
 
 @section('content')

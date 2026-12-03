@@ -12,7 +12,7 @@
  *     not_out_yet): the note / a toast says the day and how to change it;
  *   - each grab in that list ([data-grab-id], also the ones the page was
  *     rendered with) is polled through GET /downloads/grabs/{id} until it
- *     is imported or failed: "Downloading 43%", "Finished — ready to
+ *     is imported or failed: "Downloading 43%", "Finished: waiting for your
  *     review", "Failed: …".
  *
  * Bound per Turbo visit (turbo:load); timers stop when the page goes.

@@ -15,25 +15,30 @@
         ['title' => 'Discover', 'url' => route('novels.discover'), 'icon' => 'compass', 'keywords' => 'browse find new add'],
         ['title' => 'Add a novel', 'url' => route('novels.create', ['medium' => 'novel']), 'icon' => 'plus', 'keywords' => 'new create add novel'],
         ['title' => 'Add a manga', 'url' => route('novels.create', ['medium' => 'manga']), 'icon' => 'plus', 'keywords' => 'new create add manga comic'],
-        ['title' => 'Offline', 'url' => route('library'), 'icon' => 'wifi-off', 'meta' => 'Saved for offline reading', 'keywords' => 'offline saved device downloads'],
+        ['title' => 'Offline', 'url' => route('library'), 'icon' => 'wifi-off', 'meta' => 'Saved on this device', 'keywords' => 'offline saved device'],
         ['title' => 'Highlights', 'url' => route('bookmarks.index'), 'icon' => 'highlighter', 'keywords' => 'bookmarks notes quotes'],
         ['title' => 'Stats', 'url' => route('stats.index'), 'icon' => 'chart-column', 'keywords' => 'statistics reading streak charts'],
-        ['title' => 'Activity', 'url' => route('activity.index'), 'icon' => 'activity', 'meta' => 'System', 'keywords' => 'recent downloads queued queue chapters'],
-        ['title' => 'Readers', 'url' => route('readers.index'), 'icon' => 'users', 'meta' => 'System', 'keywords' => 'readers users activity who is reading history tautulli'],
-        ['title' => 'Commands', 'url' => route('commands.index'), 'icon' => 'terminal', 'meta' => 'System', 'keywords' => 'artisan run scrape jobs'],
-        ['title' => 'Logs', 'url' => route('logs.index'), 'icon' => 'scroll-text', 'meta' => 'System', 'keywords' => 'errors log viewer'],
-        ['title' => 'Health', 'url' => route('health.index'), 'icon' => 'heart-pulse', 'meta' => 'System', 'keywords' => 'status sources failing attention'],
-        ['title' => 'Settings', 'url' => route('settings.index'), 'icon' => 'settings', 'keywords' => 'preferences config kindle tailscale'],
         ['title' => 'Search page', 'url' => route('search.index'), 'icon' => 'search', 'keywords' => 'full text search chapters'],
     ];
     // Readers (sign-in on): no admin pages and no commands — filtered here,
     // on the server, so the page never carries them.
     $paletteAdmin = Gate::allows('admin');
     if (!$paletteAdmin) {
-        $paletteAdminUrls = [route('novels.discover'), route('novels.create', ['medium' => 'novel']), route('novels.create', ['medium' => 'manga']),
-            route('activity.index'), route('readers.index'), route('commands.index'), route('logs.index'), route('health.index'), route('settings.index')];
+        $paletteAdminUrls = [route('novels.discover'), route('novels.create', ['medium' => 'novel']), route('novels.create', ['medium' => 'manga'])];
         $paletteNav = array_values(array_filter($paletteNav, fn($n) => !in_array($n['url'], $paletteAdminUrls, true)));
     }
+    // The owner's Manage and System entries, as the menus list them
+    // (App\Support\Navigation; none for a reader), before "Search page".
+    // Upload a book and the two Add entries are above already.
+    $paletteOwner = [];
+    foreach (\App\Support\Navigation::groups() as $paletteGroup) {
+        foreach ($paletteGroup['links'] as $l) {
+            if (!in_array($l['key'], ['upload-book', 'add-series'], true)) {
+                $paletteOwner[] = ['title' => $l['label'], 'url' => $l['href'], 'icon' => $l['icon'], 'meta' => $paletteGroup['label'], 'keywords' => $l['keywords']];
+            }
+        }
+    }
+    array_splice($paletteNav, count($paletteNav) - 1, 0, $paletteOwner);
     // Reader requests: everyone, while the feature is on.
     if ($requestsOn ?? false) {
         $paletteNav[] = ['title' => 'Requests', 'url' => route('requests.index'), 'icon' => 'inbox',
@@ -43,7 +48,7 @@
         $paletteNav[] = ['title' => 'Account', 'url' => route('account'), 'icon' => 'user', 'keywords' => 'account password devices link kindle sign out profile'];
     }
     $paletteIcons = ['book-open', 'file-text', 'arrow-right', 'search', 'refresh-cw', 'download', 'sun', 'moon', 'sun-moon',
-        'house', 'library', 'compass', 'plus', 'highlighter', 'chart-column', 'activity', 'terminal', 'scroll-text', 'heart-pulse', 'settings', 'wifi-off', 'user', 'inbox', 'users'];
+        'house', 'library', 'compass', 'plus', 'highlighter', 'chart-column', 'activity', 'terminal', 'scroll-text', 'heart-pulse', 'settings', 'wifi-off', 'user', 'inbox', 'users', 'headphones', 'layout-grid'];
 @endphp
 <div class="nv-sheet palette" id="palette" role="dialog" aria-modal="true" aria-label="Command palette" hidden>
     <div class="nv-sheet-backdrop" data-sheet-close></div>

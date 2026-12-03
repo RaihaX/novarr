@@ -1,4 +1,4 @@
-{{-- Downloads by source (App\Services\DownloadLanes::overview()): one row
+{{-- Chapters by source (App\Services\DownloadLanes::overview()): one row
      per download lane — each source downloads one chapter at a time, the
      sources in parallel. Rendered on the page and by GET /activity/downloads
      for the 10-second refresh, so both always look the same. --}}
@@ -7,7 +7,7 @@
     $summary = $downloads['summary'];
 @endphp
 <div class="dash-panel-head">
-    <h2 class="dash-panel-title" id="downloadsTitle">Downloads by source</h2>
+    <h2 class="dash-panel-title" id="downloadsTitle">By source</h2>
     <div class="dash-panel-tools">
         <span class="chip-mono {{ $summary['downloading'] > 0 ? 'chip-mono-success' : '' }}" title="Sources downloading right now">{{ number_format($summary['downloading']) }} ACTIVE</span>
     </div>

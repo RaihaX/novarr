@@ -6,8 +6,41 @@
 @section('content')
 <h1 class="page-title mb-4">Settings</h1>
 
-<div class="row justify-content-center">
-    <div class="col-lg-8">
+@php
+    // The page's sections, in order: the form's groups, its source lists, then
+    // the cards below it that act on their own. One form, one Save: the
+    // navigation only jumps (resources/js/settings.js marks the one in view).
+    $formGroups = collect($fields)->groupBy('group');
+    $sections = [];
+    foreach ($formGroups->keys() as $groupName) {
+        $sections['settings-' . \Illuminate\Support\Str::slug($groupName)] = $groupName;
+    }
+    $sections['discover-sources'] = 'Sources when adding';
+    if (\App\Support\AndroidApp::available()) {
+        $sections['appsCard'] = 'Apps';
+    }
+    $sections['tailscaleCard'] = 'Tailscale';
+@endphp
+
+{{-- Phones and tablets: the sections as a sideways strip under the title. --}}
+<nav class="nv-tabs settings-strip" aria-label="Settings sections" data-settings-nav data-scroll-strip>
+    @foreach($sections as $sectionId => $sectionName)
+        <a class="nv-tab" href="#{{ $sectionId }}">{{ $sectionName }}</a>
+    @endforeach
+</nav>
+
+<div class="row justify-content-center settings-layout">
+    {{-- Desktop: the same list, sticky at the side of the form. --}}
+    <div class="col-lg-3 settings-side">
+        <nav class="settings-side-nav" aria-label="Settings sections" data-settings-nav>
+            <ul>
+                @foreach($sections as $sectionId => $sectionName)
+                    <li><a href="#{{ $sectionId }}">{{ $sectionName }}</a></li>
+                @endforeach
+            </ul>
+        </nav>
+    </div>
+    <div class="col-lg-9 col-xl-8">
         {{-- Accounts live on their own page (Settings → Users). --}}
         <a href="{{ route('settings.users') }}" class="card settings-link-card mb-4" id="usersLink">
             <div class="card-body d-flex align-items-center gap-3">
@@ -21,29 +54,27 @@
         </a>
         <div class="card form-panel">
             <div class="card-body">
-                @if($errors->any())
-                    <div class="alert alert-danger mb-4">Please correct the highlighted fields below.</div>
-                @endif
-
-                <form method="POST" action="{{ route('settings.update') }}">
+                {{-- novalidate: the server's checks show one way on every form (under each field, a summary for several). --}}
+                <form method="POST" action="{{ route('settings.update') }}" id="settingsForm" novalidate>
                     @csrf
+                    <x-form-errors class="mb-4" :fields="collect($fields)->pluck('key')->mapWithKeys(fn ($k) => [$k => $k])->all()" />
 
-                    @foreach(collect($fields)->groupBy('group') as $groupName => $groupFields)
-                        <fieldset class="form-fieldset">
-                            <legend>{{ $groupName }}</legend>
+                    @foreach($formGroups as $groupName => $groupFields)
+                        <fieldset class="form-fieldset settings-section" id="settings-{{ \Illuminate\Support\Str::slug($groupName) }}" data-settings-section>
+                            <legend><h2 class="settings-section-title">{{ $groupName }}</h2></legend>
 
                             @foreach($groupFields as $field)
                                 @php $key = $field['key']; @endphp
                                 @if($field['type'] === 'checkbox')
                                     <div class="form-row form-check form-switch">
-                                        <input type="checkbox" name="{{ $key }}" id="{{ $key }}" class="form-check-input @error($key) is-invalid @enderror" value="1" @checked(old($key, $field['value']) === '1' || old($key, $field['value']) === 1)>
+                                        <input type="checkbox" name="{{ $key }}" id="{{ $key }}" class="form-check-input @error($key) is-invalid @enderror" value="1" @checked(old($key, $field['value']) === '1' || old($key, $field['value']) === 1) @invalid($key, $key)>
                                         <label for="{{ $key }}" class="form-check-label">{{ $field['label'] }}</label>
+                                        <x-field-error :field="$key" />
                                         <div class="form-text">{{ $field['help'] }}</div>
                                         <div class="form-text setting-effective" data-setting="{{ $key }}">
                                             In effect: <strong>{{ (string) $field['value'] === '1' ? 'On' : 'Off' }}</strong>
                                             ({{ $field['overridden'] ? 'saved' : 'default' }}) · Default: {{ (string) $field['default'] === '1' ? 'On' : 'Off' }}
                                         </div>
-                                        @error($key)<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
                                     </div>
                                 @else
                                     <div class="form-row">
@@ -54,10 +85,10 @@
                                                        class="form-control @error($key) is-invalid @enderror"
                                                        value="{{ old($key, $field['value']) }}"
                                                        autocomplete="off"
-                                                       @if(!empty($field['default'])) placeholder="{{ $field['default'] }}" @endif>
+                                                       @if(!empty($field['default'])) placeholder="{{ $field['default'] }}" @endif @invalid($key, $key)>
                                                 <button type="button" class="btn btn-secondary toggle-secret" data-target="{{ $key }}" aria-label="Show or hide value">Show</button>
-                                                @error($key)<div class="invalid-feedback">{{ $message }}</div>@enderror
                                             </div>
+                                            <x-field-error :field="$key" />
                                         @else
                                             <input type="{{ $field['type'] }}" name="{{ $key }}" id="{{ $key }}"
                                                    class="form-control @error($key) is-invalid @enderror"
@@ -65,8 +96,8 @@
                                                    @isset($field['min']) min="{{ $field['min'] }}" @endisset
                                                    @isset($field['max']) max="{{ $field['max'] }}" @endisset
                                                    @isset($field['step']) step="{{ $field['step'] }}" @endisset
-                                                   @if(!empty($field['default'])) placeholder="{{ $field['default'] }}" @endif>
-                                            @error($key)<div class="invalid-feedback">{{ $message }}</div>@enderror
+                                                   @if(!empty($field['default'])) placeholder="{{ $field['default'] }}" @endif @invalid($key, $key)>
+                                            <x-field-error :field="$key" />
                                         @endif
                                         <div class="form-text">{{ $field['help'] }}</div>
                                         @if(empty($field['secret']))
@@ -87,19 +118,23 @@
                         $postedOffered = old('discover_offered');
                         $postedShown = (array) old('discover_shown', []);
                     @endphp
-                    <fieldset class="form-fieldset" id="discover-sources">
-                        <legend>Sources when adding</legend>
+                    <fieldset class="form-fieldset settings-section" id="discover-sources" data-settings-section>
+                        <legend><h2 class="settings-section-title">Sources when adding</h2></legend>
                         <div class="form-text mb-3">Untick a source to leave it out of Add novel / Add manga. Series you already have from it keep downloading.</div>
 
                         @foreach($discoverGroups as $medium => $group)
-                            @php $filterable = count($group['rows']) > 8; @endphp
+                            @php
+                                $filterable = count($group['rows']) > 8;
+                                $groupNoun = \Illuminate\Support\Str::singular(strtolower($group['title']));
+                            @endphp
                             <div class="form-row discover-source-group" data-ds-group="{{ $medium }}">
                                 <span class="form-label d-block">{{ $group['title'] }}</span>
                                 @if($filterable)
                                     <div class="d-flex flex-wrap gap-2 mb-2">
-                                        <button type="button" class="btn btn-secondary btn-sm" data-ds-all="1">Show all</button>
-                                        <button type="button" class="btn btn-secondary btn-sm" data-ds-all="0">Hide all</button>
-                                        <input type="search" class="form-control form-control-sm" style="max-width: 16rem;" data-ds-filter placeholder="Filter {{ strtolower($group['title']) }} sources…" aria-label="Filter {{ strtolower($group['title']) }} sources">
+                                        {{-- They tick and untick every box: a change the save bar counts. --}}
+                                        <button type="button" class="btn btn-secondary btn-sm" data-ds-all="1" aria-label="Select all {{ $groupNoun }} sources">Select all</button>
+                                        <button type="button" class="btn btn-secondary btn-sm" data-ds-all="0" aria-label="Clear all {{ $groupNoun }} sources">Clear all</button>
+                                        <input type="search" class="form-control form-control-sm settings-source-filter" data-ds-filter placeholder="Filter {{ strtolower($group['title']) }} sources…" aria-label="Filter {{ strtolower($group['title']) }} sources">
                                     </div>
                                 @endif
                                 @forelse($group['rows'] as $row)
@@ -122,9 +157,10 @@
 
                     <div class="form-actions">
                         <button type="submit" class="btn btn-primary">Save settings</button>
-                        <button type="button" id="testEmail" class="btn btn-secondary">Send test email</button>
-                        <button type="button" id="testFlare" class="btn btn-secondary">Test FlareSolverr</button>
-                        <button type="button" id="testNotify" class="btn btn-secondary">Test notification</button>
+                        {{-- Tests send what the form holds now (resources/js/settings.js): secondary, Save is the one primary. --}}
+                        <button type="button" id="testEmail" class="btn btn-secondary" data-settings-test="{{ route('settings.test_email') }}">Send test email</button>
+                        <button type="button" id="testFlare" class="btn btn-secondary" data-settings-test="{{ route('settings.test_flaresolverr') }}" data-sends="flaresolverr_url">Test FlareSolverr</button>
+                        <button type="button" id="testNotify" class="btn btn-secondary" data-settings-test="{{ route('settings.test_notification') }}" data-sends="notification_webhook_url">Test notification</button>
                         <a href="{{ route('mail_preview.index') }}" class="btn btn-secondary" id="mailPreviews">Preview emails</a>
                     </div>
                 </form>
@@ -138,7 +174,7 @@
 
         {{-- Apps: the Android APK, once one is published (App\Support\AndroidApp). --}}
         @if(\App\Support\AndroidApp::available())
-        <div class="card mt-4 form-panel" id="appsCard">
+        <div class="card mt-4 form-panel settings-section" id="appsCard" data-settings-section>
             <div class="panel-head">
                 <h2 class="panel-title">Apps</h2>
             </div>
@@ -149,8 +185,22 @@
         </div>
         @endif
 
-        {{-- Tailscale --}}
-        <div class="card mt-4 form-panel" id="tailscaleCard">
+        {{-- Tailscale: acts on its own (resources/js/settings.js), outside the form. --}}
+        {{-- The risk depends on whether Novarr asks people to sign in. --}}
+        @php
+            $funnelSignIn = \App\Support\AuthMode::required();
+            $funnelHelp = $funnelSignIn
+                ? "Puts Novarr's sign-in page on the public internet for anyone who has the address. Only people with an account can get in. You'll be asked to confirm."
+                : "Exposes Novarr to anyone on the internet who has the address. Novarr has no login, so they can read, add and delete everything. You'll be asked to confirm.";
+            $funnelConfirm = $funnelSignIn
+                ? "Funnel puts Novarr's sign-in page on the public internet for anyone who has the address. Only people with an account can get in. Turn it off when you no longer need it."
+                : 'Funnel publishes Novarr on the public internet. Novarr has no login, so anyone with the address can read, add and delete novels and run commands. Only turn this on briefly, and turn it off when you are done.';
+        @endphp
+        <div class="card mt-4 form-panel settings-section" id="tailscaleCard" data-settings-section
+             data-status-url="{{ route('settings.tailscale_status') }}"
+             data-serve-url="{{ route('settings.tailscale_serve') }}"
+             data-funnel-url="{{ route('settings.tailscale_funnel') }}"
+             data-funnel-confirm="{{ $funnelConfirm }}">
             <div class="panel-head">
                 <h2 class="panel-title">Tailscale</h2>
                 <span id="tsBadge" class="badge badge-paused">Checking…</span>
@@ -189,16 +239,6 @@
                     <div class="form-check form-switch funnel-switch">
                         <input type="checkbox" class="form-check-input" id="tsFunnel" aria-describedby="tsFunnelHelp">
                         <label class="form-check-label" for="tsFunnel">Funnel <span class="badge badge-failed ms-1">Public</span></label>
-                        {{-- The risk depends on whether Novarr asks people to sign in. --}}
-                        @php
-                            $funnelSignIn = \App\Support\AuthMode::required();
-                            $funnelHelp = $funnelSignIn
-                                ? "Puts Novarr's sign-in page on the public internet for anyone who has the address. Only people with an account can get in. You'll be asked to confirm."
-                                : "Exposes Novarr to anyone on the internet who has the address. Novarr has no login, so they can read, add and delete everything. You'll be asked to confirm.";
-                            $funnelConfirm = $funnelSignIn
-                                ? "Funnel puts Novarr's sign-in page on the public internet for anyone who has the address. Only people with an account can get in. Turn it off when you no longer need it."
-                                : 'Funnel publishes Novarr on the public internet. Novarr has no login, so anyone with the address can read, add and delete novels and run commands. Only turn this on briefly, and turn it off when you are done.';
-                        @endphp
                         <div class="form-text funnel-switch-help" id="tsFunnelHelp">{{ $funnelHelp }}</div>
                     </div>
                 </div>
@@ -206,163 +246,14 @@
         </div>
     </div>
 </div>
+
+{{-- Shown while the form differs from what the page loaded with (resources/js/settings.js);
+     the Save button at the end of the form works without it. --}}
+<div class="settings-savebar" id="settingsSaveBar" role="region" aria-label="Unsaved changes" hidden>
+    <span class="settings-savebar-text">You have unsaved changes</span>
+    <span class="settings-savebar-actions">
+        <button type="submit" form="settingsForm" class="btn btn-primary btn-sm">Save settings</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-settings-discard>Discard</button>
+    </span>
+</div>
 @endsection
-
-@push('scripts')
-<script>
-(function(){
-
-    const csrf = document.querySelector('meta[name="csrf-token"]').content;
-
-    // Reveal/hide masked secret fields.
-    document.querySelectorAll('.toggle-secret').forEach(btn => {
-        btn.addEventListener('click', () => {
-            const input = document.getElementById(btn.dataset.target);
-            if (!input) return;
-            const hidden = input.type === 'password';
-            input.type = hidden ? 'text' : 'password';
-            btn.textContent = hidden ? 'Hide' : 'Show';
-        });
-    });
-
-    // "Sources when adding": Show all / Hide all and the filter box, per group.
-    document.querySelectorAll('.discover-source-group').forEach(group => {
-        const rows = () => group.querySelectorAll('.discover-source-row');
-        group.querySelectorAll('[data-ds-all]').forEach(btn => {
-            btn.addEventListener('click', () => {
-                const on = btn.dataset.dsAll === '1';
-                rows().forEach(row => { row.querySelector('input[type="checkbox"]').checked = on; });
-            });
-        });
-        const filter = group.querySelector('[data-ds-filter]');
-        filter?.addEventListener('input', () => {
-            const needle = filter.value.trim().toLowerCase();
-            rows().forEach(row => row.classList.toggle('d-none', needle !== '' && !row.dataset.dsText.includes(needle)));
-        });
-    });
-
-    async function runTest(btn, url, body) {
-        const original = btn.textContent;
-        btn.disabled = true;
-        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Testing…';
-        try {
-            const response = await fetch(url, {
-                method: 'POST',
-                headers: { 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json', 'Content-Type': 'application/json' },
-                body: JSON.stringify(body || {}),
-            });
-            const data = await response.json();
-            Novarr.showToast(data.message, data.success ? 'success' : 'danger');
-        } catch (err) {
-            Novarr.showToast('Error: ' + err.message, 'danger');
-        } finally {
-            btn.disabled = false;
-            btn.textContent = original;
-        }
-    }
-
-    document.getElementById('testEmail').addEventListener('click', (e) =>
-        runTest(e.currentTarget, '{{ route('settings.test_email') }}'));
-
-    document.getElementById('testFlare').addEventListener('click', (e) =>
-        runTest(e.currentTarget, '{{ route('settings.test_flaresolverr') }}', {
-            flaresolverr_url: document.getElementById('flaresolverr_url').value,
-        }));
-
-    document.getElementById('testNotify').addEventListener('click', (e) =>
-        runTest(e.currentTarget, '{{ route('settings.test_notification') }}', {
-            notification_webhook_url: document.getElementById('notification_webhook_url').value,
-        }));
-
-    // ---- Tailscale panel ----
-    const tsBadge = document.getElementById('tsBadge');
-    const show = (id, on) => document.getElementById(id).classList.toggle('d-none', !on);
-
-    async function loadTailscale() {
-        try {
-            const res = await fetch('{{ route('settings.tailscale_status') }}', { headers: { Accept: 'application/json' } });
-            const d = await res.json();
-            show('tsLoading', false);
-
-            if (!d.available) {
-                show('tsUnavailable', true);
-                show('tsConnected', false);
-                document.getElementById('tsReason').textContent = d.reason || '';
-                tsBadge.className = 'badge badge-paused';
-                tsBadge.textContent = 'Not connected';
-                window.Novarr?.setFunnelState?.(false);
-                return;
-            }
-
-            show('tsUnavailable', false);
-            show('tsConnected', true);
-
-            const running = d.backend === 'Running';
-            tsBadge.className = 'badge ' + (running ? 'badge-active' : 'badge-attention');
-            tsBadge.textContent = running ? 'Connected' : (d.backend || 'Unknown');
-
-            document.getElementById('tsHostname').textContent = d.hostname || '—';
-            document.getElementById('tsIp').textContent = (d.ips || []).join(', ') || '—';
-
-            const urlEl = document.getElementById('tsUrl');
-            if (d.url) {
-                urlEl.innerHTML = '';
-                const a = document.createElement('a');
-                a.href = d.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = d.url;
-                urlEl.appendChild(a);
-            } else {
-                urlEl.textContent = '—';
-            }
-
-            document.getElementById('tsServe').checked = !!d.serve;
-            document.getElementById('tsFunnel').checked = !!d.funnel;
-            window.Novarr?.setFunnelState?.(!!d.funnel);
-        } catch (err) {
-            show('tsLoading', false);
-            show('tsUnavailable', true);
-            document.getElementById('tsReason').textContent = 'Error: ' + err.message;
-        }
-    }
-
-    async function toggleTs(kind, checkbox, url) {
-        checkbox.disabled = true;
-        try {
-            const res = await fetch(url, {
-                method: 'POST',
-                headers: { 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json', 'Content-Type': 'application/json' },
-                body: JSON.stringify({ enable: checkbox.checked }),
-            });
-            const d = await res.json();
-            Novarr.showToast(d.message, d.success ? 'success' : 'danger');
-            if (!d.success) checkbox.checked = !checkbox.checked;   // revert
-        } catch (err) {
-            checkbox.checked = !checkbox.checked;
-            Novarr.showToast('Error: ' + err.message, 'danger');
-        } finally {
-            checkbox.disabled = false;
-            loadTailscale();
-        }
-    }
-
-    document.getElementById('tsServe')?.addEventListener('change', (e) =>
-        toggleTs('serve', e.target, '{{ route('settings.tailscale_serve') }}'));
-    // Enabling Funnel needs an explicit confirmation; disabling never does.
-    document.getElementById('tsFunnel')?.addEventListener('change', async (e) => {
-        const checkbox = e.target;
-        if (checkbox.checked) {
-            checkbox.checked = false;   // stays off unless confirmed
-            const ok = await Novarr.confirmDialog(
-                @json($funnelConfirm),
-                { title: 'Expose Novarr publicly?', confirmText: 'Turn on Funnel', cancelText: 'Keep private', danger: true },
-            );
-            if (!ok) return;
-            checkbox.checked = true;
-        }
-        toggleTs('funnel', checkbox, '{{ route('settings.tailscale_funnel') }}');
-    });
-
-    loadTailscale();
-
-})();
-</script>
-@endpush

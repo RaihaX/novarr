@@ -258,7 +258,7 @@ class BookSeriesTest extends TestCase
         $this->assertSame(1, substr_count($html, 'class="lib-tile lib-tile-series"'));
         $this->assertSame(2, substr_count($html, 'class="lib-tile"'));
         $this->assertStringContainsString('3 BOOKS', $html);
-        $this->assertStringContainsString('<span class="lib-tile-title">The Iron Sky Trilogy</span>', $html);
+        $this->assertStringContainsString('<span class="lib-tile-title" title="The Iron Sky Trilogy">The Iron Sky Trilogy</span>', $html);
         // The card opens the series page (SeriesController).
         $this->assertStringContainsString('href="' . e(route('series.show', ['name' => 'The Iron Sky Trilogy'])) . '" class="lib-tile-link"', $html);
         // The card's books are not tiles of their own.

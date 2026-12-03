@@ -423,7 +423,7 @@ class HomeController extends Controller
         // per novel (at most $limit) that stops at its first row, folded into
         // the novels query.
         $novels = Novel::whereIn('id', $groups->pluck('novel_id')->all())
-            ->select(['id', 'name', 'translator_url', 'source_ref'])
+            ->select(['id', 'name', 'translator_url', 'source_ref', 'medium'])
             ->selectSub($this->readState->startedNovelSubquery($userId), 'is_reading')
             ->get()
             ->keyBy('id');
@@ -466,6 +466,8 @@ class HomeController extends Controller
             $out[] = [
                 'novel_id' => $novel->id,
                 'name' => $novel->name,
+                // A comic's rows say "Issues 3 to 5" (LibraryMedium::unit()).
+                'medium' => $novel->medium,
                 'source' => SourceLabel::forNovel($novel),
                 'reading' => isset($readingSet[$novel->id]),
                 'total' => (int) $g->total,

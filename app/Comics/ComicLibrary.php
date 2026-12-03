@@ -88,6 +88,20 @@ final class ComicLibrary
     /** "Saga (2012)", "Batman" — a series' name with its year, for messages. */
     public static function label(Novel $novel): string
     {
-        return $novel->name . ($novel->start_year ? ' (' . $novel->start_year . ')' : '');
+        return self::nameWithYear((string) $novel->name, $novel->start_year ? (int) $novel->start_year : null);
+    }
+
+    /**
+     * The name with " (year)" after it, unless the name already ends with a
+     * year in brackets ("Angel (1999)" stays as it is, never "Angel (1999)
+     * (1999)"). Pure.
+     */
+    public static function nameWithYear(string $name, ?int $year): string
+    {
+        if (!$year || preg_match('/\(\s*\d{4}\s*\)\s*$/', $name)) {
+            return $name;
+        }
+
+        return $name . ' (' . $year . ')';
     }
 }

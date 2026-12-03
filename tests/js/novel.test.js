@@ -1,7 +1,7 @@
 // The series page's pure decisions (resources/js/novel-logic.js) — `yarn test:js`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chapterName } from '../../resources/js/novel-logic.js';
+import { chapterName, unitCount } from '../../resources/js/novel-logic.js';
 
 test('a book\'s section is named by its title, else "section N"', () => {
     assert.equal(chapterName(true, 'Prologue', 2), 'Prologue');
@@ -15,4 +15,16 @@ test('everything else is "chapter N", as App\\Support\\ChapterName', () => {
     assert.equal(chapterName(false, 'The Gate', 12), 'chapter 12');
     assert.equal(chapterName(false, 'Part', 2.1), 'chapter 2.1');
     assert.equal(chapterName(false, 'Prologue', ''), '');
+});
+
+test('a comic\'s row is "issue N" (the page\'s data-unit)', () => {
+    assert.equal(chapterName(false, '#7 – Last Bell', 7, 'issue'), 'issue 7');
+    assert.equal(chapterName(true, 'Prologue', 2, 'issue'), 'Prologue');
+});
+
+test('counts take the page\'s unit words', () => {
+    assert.equal(unitCount(1), '1 chapter');
+    assert.equal(unitCount(3), '3 chapters');
+    assert.equal(unitCount(1, 'issue', 'issues'), '1 issue');
+    assert.equal(unitCount(1200, 'issue', 'issues'), `${(1200).toLocaleString()} issues`);
 });

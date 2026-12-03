@@ -61,13 +61,14 @@ import {
     rankingInProgress, relativeTime, oldestFirst, decidedOnly,
     isFollower, mineAction, alsoWantedLine,
     openLink, reviewLabel,
-    MINE_PAGE, MINE_FILTERS, mineCounts, defaultMineFilter, mineFilterLabel, mineView, mineEmptyLine,
+    MINE_PAGE, MINE_FILTERS, mineCounts, defaultMineFilter, mineFilterLabel, mineView, mineEmptyLine, cancelQuestion,
     unreleasedLine, audiobookChoices, preselectedAudiobook, audiobookApproveError,
     visibleMineFilters, reviewGroups, releaseDateSummary, canUseCatalogueDate,
     releaseDateBody, releaseDateSaved,
     PAGE_TABS, chooseTab, tabBadge, tabUrl,
 } from './requests-logic';
 import { tabKeyTarget } from './page-tabs-logic';
+import { emptyStateElement } from './empty-state';
 import { initFind } from './requests-find';
 
 /** Ranking re-checks: every RANK_POLL_MS, for at most RANK_POLL_MAX tries. */
@@ -134,6 +135,8 @@ export function initRequestsPage() {
     const urlTab = pageQuery.get('tab');
     const urlMedium = pageQuery.get('medium');
     const ownerAway = root.dataset.ownerAway === '1';
+    // The owner (anywhere): told what happens for them, never "the owner will…".
+    const viewerOwner = root.dataset.viewerOwner === '1';
     let currentTab = PAGE_TABS.includes(root.dataset.initialTab) ? root.dataset.initialTab : 'find';
     let tabInteracted = false; // the reader chose a tab or typed in the search
     let tabSettled = false;    // the after-load choice was made
@@ -221,6 +224,7 @@ export function initRequestsPage() {
         onChange: () => refreshAfterChange(),
         // The reader is busy here: a late tab choice must not move them away.
         onInteract: () => { tabInteracted = true; },
+        owner: viewerOwner,
     });
 
     // ============================================================================
@@ -366,11 +370,9 @@ export function initRequestsPage() {
         list.append(li);
     }
 
+    // The list pages' one empty state (components/empty.blade.php's markup).
     function emptyState(list, title, body) {
-        const li = el('li', 'novels-empty req-empty');
-        li.append(el('span', 'novels-empty-title', title));
-        if (body) li.append(el('p', 'novels-empty-body', body));
-        list.append(li);
+        list.append(emptyStateElement({ title, body, tag: 'li' }));
     }
 
     function renderMineFilters(counts) {
@@ -406,7 +408,7 @@ export function initRequestsPage() {
 
         const view = mineView(mine, mineFilter, { limit: mineLimit, showOld: mineShowOld });
         if (!view.items.length) {
-            const empty = mineEmptyLine(mineFilter, counts);
+            const empty = mineEmptyLine(mineFilter, counts, viewerOwner);
             emptyState(mineEl, empty.title, empty.body);
         }
         view.items.forEach((req) => mineEl.append(mineRow(req)));
@@ -473,7 +475,7 @@ export function initRequestsPage() {
         } else if (others > 0) {
             question = `Cancel your request for “${req.title}”? ${others === 1 ? 'Another reader wants' : `${others} other readers want`} it too, so the request stays for them.`;
         } else {
-            question = `Cancel your request for “${req.title}”? The owner will no longer see it.`;
+            question = cancelQuestion(req.title, viewerOwner);
         }
         const ok = await window.Novarr.confirmDialog(question, leaving
             ? { title: 'Leave request', confirmText: 'Leave', cancelText: 'Stay', danger: true }

@@ -4,6 +4,10 @@
     Audiobook for a book) and request by title. Included once by each page
     that has the Find panel (requests/_find).
 --}}
+@php
+    // The owner's note is their own: not "for the owner" (CurrentReader::isOwner()).
+    $noteLabel = app(\App\Support\CurrentReader::class)->isOwner() ? 'Note' : 'Note for the owner';
+@endphp
 {{-- A search result: the Discover card, with its one action below. --}}
 <template id="reqResultTpl">
     <li class="disc-card req-card">
@@ -52,7 +56,7 @@
                     <legend class="form-label">Ask for</legend>
                     <div class="req-radio-row" id="reqNoteFormatList"></div>
                 </fieldset>
-                <label class="form-label" for="reqNoteText">Note for the owner <span class="text-muted">(optional)</span></label>
+                <label class="form-label" for="reqNoteText">{{ $noteLabel }} <span class="text-muted">(optional)</span></label>
                 <textarea class="form-control" id="reqNoteText" name="note" rows="3" maxlength="500" aria-describedby="reqNoteCount"></textarea>
                 <div class="form-text" id="reqNoteCount">0 / 500</div>
                 <div class="alert alert-danger req-dialog-error mt-3 mb-0" role="alert" hidden></div>
@@ -91,9 +95,9 @@
                 <div class="mb-3">
                     <label class="form-label" for="reqFreeLink">Link <span class="text-muted">(optional)</span></label>
                     <input type="url" class="form-control" id="reqFreeLink" name="link" maxlength="2048" inputmode="url" placeholder="https://" aria-describedby="reqFreeLinkHelp">
-                    <div class="form-text" id="reqFreeLinkHelp">Where you read about it. The owner sees it as text; it is never opened for you.</div>
+                    <div class="form-text" id="reqFreeLinkHelp">Where you read about it. @owner It is kept as text, never opened. @else The owner sees it as text; it is never opened for you. @endowner</div>
                 </div>
-                <label class="form-label" for="reqFreeNote">Note for the owner <span class="text-muted">(optional)</span></label>
+                <label class="form-label" for="reqFreeNote">{{ $noteLabel }} <span class="text-muted">(optional)</span></label>
                 <textarea class="form-control" id="reqFreeNote" name="note" rows="3" maxlength="500" aria-describedby="reqFreeCount"></textarea>
                 <div class="form-text" id="reqFreeCount">0 / 500</div>
                 <div class="alert alert-danger req-dialog-error mt-3 mb-0" role="alert" hidden></div>

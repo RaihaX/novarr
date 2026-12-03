@@ -1104,7 +1104,7 @@ class Requests
             && \App\Sources\SuwayomiSource::mangaId(isset($data['url'])
                 ? (string) $data['url']
                 : (string) ($request->candidateList()[(int) ($data['candidate'] ?? 0)]['url'] ?? '')) === null) {
-            throw new RequestRefused(422, 'A requested comic is added when it is downloaded or dropped into the comics inbox (Manage comics), or approve it with a comic series already in the library.', 'comic_import', [
+            throw new RequestRefused(422, 'A requested comic is added when it is downloaded or dropped into the comics inbox, or approve it with a comic series already in the library.', 'comic_import', [
                 'manage_url' => route('comics.manage', [], false),
             ]);
         }

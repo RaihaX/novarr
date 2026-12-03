@@ -24,7 +24,7 @@ class RequestCreated extends RequestMail
     ) {
         parent::__construct($seriesTitle, $mediumLabel, $coverUrl, $note, $note !== null ? "{$requesterName}'s note" : null, $requestsUrl, match (true) {
             $mediumLabel === 'audiobook' => 'Find the audiobook',
-            $mediumLabel === 'comic' => 'Open Manage comics',
+            $mediumLabel === 'comic' => 'Open the Comics inbox',
             $wantedBook => 'Upload the ePub',
             default => 'Review the request',
         });
@@ -52,7 +52,7 @@ class RequestCreated extends RequestMail
             return "{$this->requesterName} asked for the audiobook of \u{201C}{$this->seriesTitle}\u{201D}. It is on the downloads' wanted list, and it is added (and the request approved) when it is downloaded or dropped into the audiobooks inbox; or decline it on the Requests page, from your home network.";
         }
         if ($this->mediumLabel === 'comic') {
-            return "{$this->requesterName} would like the comic \u{201C}{$this->seriesTitle}\u{201D} in the library. It is added (and the request approved) when it is downloaded or dropped into the comics inbox (Manage comics), or approve it with a comic series already in the library; or decline it on the Requests page, from your home network.";
+            return "{$this->requesterName} would like the comic \u{201C}{$this->seriesTitle}\u{201D} in the library. It is added (and the request approved) when it is downloaded or dropped into the comics inbox, or approve it with a comic series already in the library; or decline it on the Requests page, from your home network.";
         }
         if ($this->wantedBook) {
             return "{$this->requesterName} would like the book “{$this->seriesTitle}” in the library. Find its ePub, then upload it on the book's page to add it (from your home network), or decline the request.";

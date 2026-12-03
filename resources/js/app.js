@@ -97,6 +97,26 @@ import { initScrollStrips, teardownScrollStrips } from './scroll-strip';
 document.addEventListener('turbo:load', initScrollStrips);
 document.addEventListener('turbo:before-render', teardownScrollStrips);
 
+// Health → Sources: one line per source on a phone, the healthy ones folded; per visit.
+import { initSourceHealth, teardownSourceHealth } from './source-health';
+document.addEventListener('turbo:load', initSourceHealth);
+document.addEventListener('turbo:before-render', teardownSourceHealth);
+
+// The Stats page's heatmap starts at the latest weeks on a phone.
+import { initStatsHeatmap, teardownStatsHeatmap } from './stats-heatmap';
+document.addEventListener('turbo:load', initStatsHeatmap);
+document.addEventListener('turbo:before-render', teardownStatsHeatmap);
+
+// The Library's Filters sheet (button label, Done closes); per visit.
+import { initLibraryFilters, teardownLibraryFilters } from './library-filters';
+document.addEventListener('turbo:load', initLibraryFilters);
+document.addEventListener('turbo:before-render', teardownLibraryFilters);
+
+// Settings: section navigation, the unsaved-changes bar, Test buttons, Tailscale; per visit.
+import { initSettings, teardownSettings } from './settings';
+document.addEventListener('turbo:load', initSettings);
+document.addEventListener('turbo:before-render', teardownSettings);
+
 // Reader requests page (search, my requests, review); re-initialised per visit.
 import { initRequestsPage } from './requests';
 document.addEventListener('turbo:load', initRequestsPage);

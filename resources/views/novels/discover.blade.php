@@ -54,7 +54,7 @@
         @elseif($medium === \App\Novel::MEDIUM_BOOK)
         <a href="{{ route('books.upload') }}" class="btn btn-secondary" id="discoverUploadBook">Upload a book</a>
         @elseif($medium === \App\Novel::MEDIUM_COMIC)
-        <a href="{{ route('comics.manage') }}" class="btn btn-secondary" id="discoverManageComics">Manage comics</a>
+        <a href="{{ route('comics.manage') }}" class="btn btn-secondary" id="discoverManageComics">Comics inbox</a>
         <a href="{{ route('comics.upload') }}" class="btn btn-secondary" id="discoverUploadComic">Upload a comic</a>
         @endif
     </div>

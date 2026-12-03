@@ -5,14 +5,13 @@
 
 @section('title', 'Upload a comic')
 @section('breadcrumb')
-    @include('partials.breadcrumb', ['trail' => [['Comics', route('novels.index', ['medium' => 'comic'])], ['Manage', route('comics.manage')], ['Upload']]])
+    @include('partials.breadcrumb', ['trail' => [['Upload']]])
 @endsection
 
 @section('content')
 <div class="novel-form-column abu-page">
     <div class="page-head">
         <div class="page-head-titles">
-            <span class="page-head-kicker">Comics</span>
             <h1 class="page-title mb-0">Upload a comic</h1>
             <p class="page-head-sub mb-0">
                 Send comic files you have. They land in the comics inbox and are imported within a minute or two:
@@ -21,7 +20,7 @@
             </p>
         </div>
         <div class="page-head-actions">
-            <a href="{{ route('comics.manage') }}" class="btn btn-secondary">Manage comics</a>
+            <a href="{{ route('comics.manage') }}" class="btn btn-secondary">Comics inbox</a>
         </div>
     </div>
     @include('comics._upload', ['novel' => null, 'config' => $config, 'uploads' => $recent])

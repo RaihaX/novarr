@@ -2,6 +2,8 @@
 
 namespace Tests\Unit;
 
+use App\Http\Helpers\LibraryMedium;
+use App\Novel;
 use App\Support\ChapterName;
 use PHPUnit\Framework\TestCase;
 
@@ -24,6 +26,24 @@ class ChapterNameTest extends TestCase
         $this->assertSame('chapter 2.1', ChapterName::of(false, 'Chapter 2.1', '2.1'));
         $this->assertNull(ChapterName::of(false, 'Prologue', ''));
         $this->assertNull(ChapterName::of(false, 'Prologue', null));
+    }
+
+    public function test_a_comic_is_named_by_issue(): void
+    {
+        $this->assertSame('issue 7', ChapterName::of(false, '#7 – Last Bell', '7', 'issue'));
+        $this->assertSame('Continue at issue 7', ChapterName::action(false, true, 'issue 7'));
+        // A book keeps its section titles whatever unit is passed.
+        $this->assertSame('Prologue', ChapterName::of(true, 'Prologue', '2', 'issue'));
+    }
+
+    public function test_the_unit_follows_the_medium(): void
+    {
+        $this->assertSame('issue', LibraryMedium::unit(Novel::MEDIUM_COMIC));
+        $this->assertSame('issues', LibraryMedium::unit(Novel::MEDIUM_COMIC, 0));
+        $this->assertSame('issues', LibraryMedium::unit(Novel::MEDIUM_COMIC, 3));
+        $this->assertSame('chapter', LibraryMedium::unit(Novel::MEDIUM_NOVEL));
+        $this->assertSame('chapters', LibraryMedium::unit(Novel::MEDIUM_MANGA, 2));
+        $this->assertSame('chapter', LibraryMedium::unit(null));
     }
 
     public function test_the_primary_button(): void

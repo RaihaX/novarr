@@ -56,6 +56,17 @@ class CurrentReader
         return $this->guest;
     }
 
+    /**
+     * Whether this reader is the owner: an admin account, so with sign-in off
+     * everyone (wherever they are; Gate 'admin' adds "at home"). Text that
+     * says what the owner will do is for the others: the owner is told what
+     * happens for them instead (Blade: @owner … @else … @endowner).
+     */
+    public function isOwner(): bool
+    {
+        return !$this->guest && $this->user()->isAdmin();
+    }
+
     /** The reader's user id. No query when the settings cache is warm. */
     public function id(): int
     {

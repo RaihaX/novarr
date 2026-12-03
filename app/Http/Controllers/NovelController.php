@@ -386,6 +386,16 @@ class NovelController extends Controller
         $grouped = $isBooks && $activeSeries === null && !$request->filled('search');
         $perPage = $view === 'grid' ? 42 : 25;
 
+        // Tag filter: this library's tags, junk left out (LibraryTags). A tag
+        // chosen through the URL that the list leaves out is still shown
+        // (first), so applying other filters from the sheet keeps it.
+        $tags = \App\Support\LibraryTags::forMedium($medium);
+        $tagParam = $request->query('tag');
+        $activeTagModel = is_scalar($tagParam) && $tagParam !== '' ? \App\Tag::find((int) $tagParam, ['id', 'name']) : null;
+        if ($activeTagModel && !$tags->contains('id', $activeTagModel->id)) {
+            $tags->prepend($activeTagModel);
+        }
+
         return view('novels.index', [
             'shelved' => $shelved,
             'novels' => $grouped
@@ -405,8 +415,9 @@ class NovelController extends Controller
             'totals' => $totals,
             'reading' => $reading,
             'attentionIds' => $attentionIds,
-            'tags' => \App\Tag::orderBy('name')->get(['id', 'name']),
+            'tags' => $tags,
             'activeTag' => $request->query('tag'),
+            'activeTagName' => $activeTagModel?->name,
             'originCounts' => $originCounts,
             'activeOrigin' => $activeOrigin,
             // The reader's lists ({id, name, count in this library, other}) and the chosen one.
@@ -1130,10 +1141,15 @@ class NovelController extends Controller
 
         $progress = $this->calculateProgress($data, $stats);
 
+        // The list page holding the continue chapter. With no ?page the list
+        // opens there (572 read rows above it otherwise); a caught-up or
+        // untouched series has its continue chapter, if any, on page 1.
+        $resumeListPage = intdiv((int) ($stats['continue_index'] ?? 0), self::CHAPTERS_PER_PAGE) + 1;
         $chapters = NovelChapter::where('novel_id', $id)
             ->where('blacklist', 0)
             ->ordered()
-            ->paginate(self::CHAPTERS_PER_PAGE, ['id', 'novel_id', 'chapter', 'book', 'label', 'status', 'download_date', 'kind', 'attempts', 'last_failure_reason', 'page_count', 'unavailable_until']);
+            ->paginate(self::CHAPTERS_PER_PAGE, ['id', 'novel_id', 'chapter', 'book', 'label', 'status', 'download_date', 'kind', 'attempts', 'last_failure_reason', 'page_count', 'unavailable_until'],
+                'page', request()->has('page') ? null : $resumeListPage);
         $this->readState->load($chapters->getCollection());
 
         // Manga: a chapter is only marked read at its last page, so the one
@@ -1182,7 +1198,9 @@ class NovelController extends Controller
             // Resuming a chapter part-read: its row says "In progress", not "Up next".
             'continue_resumed' => ($stats['continue_kind'] ?? null) === ResumePoint::RESUME,
             // The list page holding the continue chapter, for "Jump to chapter N".
-            'continue_page' => intdiv((int) ($stats['continue_index'] ?? 0), self::CHAPTERS_PER_PAGE) + 1,
+            'continue_page' => $resumeListPage,
+            // A comic's missing issues, a quiet row each run in the list ([] otherwise).
+            'missing_issues' => \App\Comics\MissingIssues::forNovel($data),
             'failed_count' => $stats['failed_count'] ?? 0,
             'review_count' => $stats['review_count'] ?? 0,
             'progress' => round($progress),

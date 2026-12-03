@@ -5,7 +5,7 @@ import {
     extensionOf, relativeName, naturalCompare, selectFiles, planChunks, contentRange, missingChunks,
     pendingWork, receivedBytes, shouldRetry, backoffDelay, MAX_ATTEMPTS,
     resumeKey, resumeState, saveResume, loadResume, clearResume, matchResume,
-    speedTracker, eta, percent, formatBytes, formatDuration, statusLabel,
+    speedTracker, eta, percent, formatBytes, formatDuration, statusLabel, doneText,
 } from '../../resources/js/audiobook-upload-logic.js';
 
 const MB = 1048576;
@@ -167,4 +167,14 @@ test('progress: speed over a window, time left, percent and words', () => {
     assert.equal(formatDuration(null), '—');
     assert.equal(statusLabel('pending'), 'Waiting for the owner');
     assert.equal(statusLabel('approved'), 'In the library');
+});
+
+test('the owner\'s own upload waits for their review, with no email promised', () => {
+    assert.equal(statusLabel('pending', true), 'Waiting for your review');
+    assert.equal(statusLabel('approved', true), 'In the library');
+    const up = { title: 'Dune', status: 'pending' };
+    assert.equal(doneText(up), '“Dune” is uploaded: waiting for the owner. You’ll get an email when it is in the library.');
+    assert.equal(doneText(up, true), '“Dune” is uploaded: waiting for your review.');
+    assert.equal(doneText({ title: 'Dune', status: 'approved' }), '“Dune” is uploaded: in the library. You’ll get an email when it is in the library.');
+    assert.equal(doneText({ title: 'Dune', status: 'failed' }, true), 'Failed');
 });

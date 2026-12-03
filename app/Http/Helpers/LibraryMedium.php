@@ -80,6 +80,18 @@ class LibraryMedium
         };
     }
 
+    /**
+     * What one part of a series of the medium is called: "issue" / "issues"
+     * for a comic, "chapter" / "chapters" for everything else (a book's
+     * parts go by their section titles: App\Support\ChapterName).
+     */
+    public static function unit(?string $medium, int $count = 1): string
+    {
+        $one = $medium === Novel::MEDIUM_COMIC ? 'issue' : 'chapter';
+
+        return $count === 1 ? $one : $one . 's';
+    }
+
     /** "12 novels", "1 novel", "9 manga" (manga is not pluralised). */
     public static function countNoun(string $medium, int $count): string
     {

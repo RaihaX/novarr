@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\ChapterText;
+use App\Comics\MissingIssues;
 use App\Console\Commands\ChapterScraper;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\HomeController;
@@ -201,6 +202,8 @@ class LibraryController extends Controller
             'description' => $synopsis === null ? null : static::plainText($synopsis),
             'source_url' => $novel->translator_url ?: null,
             'source_unavailable' => $unavailable,
+            // Whole issue numbers a comic has no row for, as runs ({from, to, count}); [] otherwise.
+            'missing_issues' => MissingIssues::forNovel($novel),
         ];
         if ($novel->isComic()) {
             // A comic's run (App\Comics\ComicIdentity): only for comics, so other media keep their shape.

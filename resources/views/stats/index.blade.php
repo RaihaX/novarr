@@ -29,48 +29,78 @@
     </nav>
 </div>
 
-{{-- Headline tiles --}}
-<div class="stats-tiles mb-4">
-    <div class="card dash-stat stats-tile is-hero">
-        <div class="card-body">
-            <div class="dash-stat-value {{ $h['current_streak'] > 0 ? 'value-amber' : 'text-muted' }}">{{ number_format($h['current_streak']) }}<span class="dash-stat-unit">day{{ $h['current_streak'] === 1 ? '' : 's' }}</span></div>
-            <div class="dash-stat-label">Current streak</div>
-            <div class="health-detail">Best {{ number_format($h['best_streak']) }} · {{ $h['active_today'] ? 'today done' : 'nothing yet today' }}</div>
-        </div>
-    </div>
+{{-- Headline tiles. The ranged ones show the selected range's figure big
+     and the all-time figure under it; the streaks, which no range changes,
+     sit apart after them. --}}
+@php
+    // "4 h 37 min" with the units in the small unit style.
+    $durationValue = fn(int $seconds) => preg_replace('/ (h|min)\b/', '<span class="dash-stat-unit"> $1</span>', e(StatsMath::duration($seconds)));
+    $perDay = fn(float $n) => rtrim(rtrim(number_format($n, 1), '0'), '.');
+    $finishedParts = fn(array $byMedium) => implode(' · ', array_map(
+        fn($m, $n) => number_format($n) . ' ' . \App\Http\Helpers\LibraryMedium::countNoun($m, $n),
+        array_keys(array_filter($byMedium)), array_filter($byMedium)
+    ));
+@endphp
+<p class="stats-tiles-head">{{ ucfirst($rangeLabel) }} <span class="text-muted">· all time underneath</span></p>
+<div class="stats-tiles mb-3">
     <div class="card dash-stat stats-tile">
         <div class="card-body">
-            <div class="dash-stat-value {{ $h['chapters_read'] > 0 ? '' : 'text-muted' }}">{{ StatsMath::compact($h['chapters_read']) }}</div>
+            <div class="dash-stat-value {{ $rt['chapters'] > 0 ? '' : 'text-muted' }}">{{ StatsMath::compact($rt['chapters']) }}</div>
             <div class="dash-stat-label">Chapters read</div>
-            <div class="health-detail">{{ number_format($h['chapters_today']) }} today · {{ number_format($h['chapters_week']) }} this week</div>
+            <div class="health-detail">{{ StatsMath::compact($h['chapters_read']) }} all time</div>
         </div>
     </div>
     <div class="card dash-stat stats-tile">
         <div class="card-body">
-            <div class="dash-stat-value {{ $h['words_read'] > 0 ? '' : 'text-muted' }}">{{ StatsMath::compact($h['words_read']) }}</div>
+            <div class="dash-stat-value {{ $rt['words'] > 0 ? '' : 'text-muted' }}">{{ StatsMath::compact($rt['words']) }}</div>
             <div class="dash-stat-label">Words read</div>
-            <div class="health-detail">&asymp;{{ StatsMath::compact($h['words_per_day']) }} a day lately</div>
+            <div class="health-detail">{{ StatsMath::compact($h['words_read']) }} all time</div>
         </div>
     </div>
     <div class="card dash-stat stats-tile" title="Time you spent listening. At a faster speed you cover more of the book than this: an hour at 1.5x is an hour and a half of the book.">
         <div class="card-body">
-            <div class="dash-stat-value {{ $h['listening_seconds'] > 0 ? '' : 'text-muted' }}">{{ number_format(StatsMath::hours($h['listening_seconds']), 1) }}<span class="dash-stat-unit">h</span></div>
-            <div class="dash-stat-label">Hours listened</div>
-            <div class="health-detail">{{ StatsMath::duration($h['listening_seconds_today']) }} today</div>
+            <div class="dash-stat-value is-duration {{ $rt['listening_seconds'] > 0 ? '' : 'text-muted' }}">{!! $durationValue($rt['listening_seconds']) !!}</div>
+            <div class="dash-stat-label">Time listened</div>
+            <div class="health-detail">{{ StatsMath::duration($h['listening_seconds']) }} all time</div>
         </div>
     </div>
     <div class="card dash-stat stats-tile">
         <div class="card-body">
-            <div class="dash-stat-value {{ $h['series_finished'] > 0 ? '' : 'text-muted' }}">{{ number_format($h['series_finished']) }}</div>
+            <div class="dash-stat-value {{ $rt['series_finished'] > 0 ? '' : 'text-muted' }}">{{ number_format($rt['series_finished']) }}</div>
             <div class="dash-stat-label">Series &amp; books finished</div>
-            <div class="health-detail">{{ number_format($h['books_finished']) }} book{{ $h['books_finished'] === 1 ? '' : 's' }} · {{ number_format($h['audiobooks_finished']) }} audiobook{{ $h['audiobooks_finished'] === 1 ? '' : 's' }}</div>
+            @if($rt['series_finished'] > 0)<div class="health-detail">{{ $finishedParts($rt['series_finished_by_medium']) }}</div>@endif
+            <div class="health-detail">{{ number_format($h['series_finished']) }} all time</div>
         </div>
     </div>
     <div class="card dash-stat stats-tile">
         <div class="card-body">
-            <div class="dash-stat-value {{ $h['chapters_per_day'] > 0 ? '' : 'text-muted' }}">{{ rtrim(rtrim(number_format($h['chapters_per_day'], 1), '0'), '.') }}<span class="dash-stat-unit">/day</span></div>
+            <div class="dash-stat-value {{ $rt['audiobooks_finished'] > 0 ? '' : 'text-muted' }}">{{ number_format($rt['audiobooks_finished']) }}</div>
+            <div class="dash-stat-label">Audiobooks finished</div>
+            <div class="health-detail">{{ number_format($h['audiobooks_finished']) }} all time</div>
+        </div>
+    </div>
+    <div class="card dash-stat stats-tile">
+        <div class="card-body">
+            <div class="dash-stat-value {{ $h['chapters_per_day'] > 0 ? '' : 'text-muted' }}">{{ $perDay($h['chapters_per_day']) }}<span class="dash-stat-unit">/day</span></div>
             <div class="dash-stat-label">Chapters a day</div>
-            <div class="health-detail">{{ rtrim(rtrim(number_format($h['listening_minutes_per_day'], 1), '0'), '.') }} min listening a day · {{ $rt['active_days'] }}/{{ $rt['days'] }} active days</div>
+            <div class="health-detail">{{ $h['listening_minutes_per_day'] > 0 && $h['listening_minutes_per_day'] < 1 ? 'Under 1 min' : StatsMath::duration((int) round($h['listening_minutes_per_day'] * 60)) }} listening a day · active {{ $rt['active_days'] }} of {{ $rt['days'] }} days</div>
+        </div>
+    </div>
+</div>
+<p class="stats-tiles-head">Streaks <span class="text-muted">· every day counts, whatever the range</span></p>
+<div class="stats-tiles is-streaks mb-4">
+    <div class="card dash-stat stats-tile">
+        <div class="card-body">
+            <div class="dash-stat-value {{ $h['current_streak'] > 0 ? 'value-amber' : 'text-muted' }}">{{ number_format($h['current_streak']) }}<span class="dash-stat-unit">day{{ $h['current_streak'] === 1 ? '' : 's' }}</span></div>
+            <div class="dash-stat-label">Current streak</div>
+            <div class="health-detail">{{ $h['active_today'] ? 'Today done' : 'Nothing yet today' }}</div>
+        </div>
+    </div>
+    <div class="card dash-stat stats-tile">
+        <div class="card-body">
+            <div class="dash-stat-value {{ $h['best_streak'] > 0 ? '' : 'text-muted' }}">{{ number_format($h['best_streak']) }}<span class="dash-stat-unit">day{{ $h['best_streak'] === 1 ? '' : 's' }}</span></div>
+            <div class="dash-stat-label">Best streak</div>
+            <div class="health-detail">Your longest run</div>
         </div>
     </div>
 </div>
@@ -106,15 +136,14 @@
 @endif
 
 @if($nothing)
-    <div class="card mb-4"><div class="card-body">
-        <div class="chart-empty">
-            <div class="chart-empty-rule" aria-hidden="true"></div>
-            <p class="mb-0">Read or listen to something and your stats will show up here.</p>
-        </div>
-    </div></div>
+    <x-empty id="statsEmpty" icon="chart-column" title="No reading yet" class="mb-4">
+        Read or listen to something and your stats will show up here.
+    </x-empty>
 @endif
 
-{{-- Activity heatmap: last 12 months, one square a day, Monday at the top. --}}
+{{-- Activity heatmap: always the last 12 months (whatever the range), one
+     square a day, Monday at the top. On a phone it starts at the latest
+     weeks (resources/js/stats-heatmap.js). --}}
 @php
     $cells = $s['heatmap']['days'];
     $weeks = array_chunk($cells, 7);
@@ -126,13 +155,13 @@
 @endphp
 <div class="card mb-4">
     <div class="panel-head">
-        <h2 class="panel-title">Activity</h2>
-        <span class="chart-note">{{ $activeCells }} active days in the last year · darker = more time</span>
+        <h2 class="panel-title">Activity in the last 12 months</h2>
+        <span class="chart-note">{{ $activeCells }} active days · darker = more time</span>
     </div>
     <div class="card-body">
-        <div class="stats-heatmap-scroll" data-scroll-end>
+        <div class="stats-heatmap-scroll" data-heatmap-scroll>
             <svg class="stats-heatmap" width="{{ $width }}" height="{{ $heightSvg }}" viewBox="0 0 {{ $width }} {{ $heightSvg }}" role="img"
-                 aria-label="Activity heatmap for the last 12 months: {{ $activeCells }} active days{{ $busiest && $busiest['minutes'] > 0 ? ', busiest ' . $day($busiest['date'], 'j M') . ' with about ' . $busiest['minutes'] . ' minutes' : '' }}">
+                 aria-label="Activity heatmap for the last 12 months: {{ $activeCells }} active days{{ $busiest && $busiest['minutes'] > 0 ? ', busiest ' . $day($busiest['date'], 'j M') . ' with about ' . StatsMath::duration($busiest['minutes'] * 60) : '' }}">
                 @foreach(['Mon' => 0, 'Wed' => 2, 'Fri' => 4] as $name => $row)
                     <text x="0" y="{{ $topPad + $row * $step + $cell - 2 }}" class="hm-label">{{ $name }}</text>
                 @endforeach
@@ -141,12 +170,12 @@
                     @php $month = substr($week[0]['date'], 0, 7); @endphp
                     @if($month !== $lastMonth)
                         @if($w > 0 || (int) substr($week[0]['date'], 8, 2) <= 7)
-                            <text x="{{ $left + $w * $step }}" y="11" class="hm-label">{{ $day($week[0]['date'], 'M') }}</text>
+                            <text x="{{ $left + $w * $step }}" y="11" class="hm-label hm-month">{{ $day($week[0]['date'], 'M') }}</text>
                         @endif
                         @php $lastMonth = $month; @endphp
                     @endif
                     @foreach($week as $d => $c)
-                        <rect x="{{ $left + $w * $step }}" y="{{ $topPad + $d * $step }}" width="{{ $cell }}" height="{{ $cell }}" rx="2" class="hm-{{ $c['level'] }}"><title>{{ $day($c['date'], 'D j M Y') }}: {{ $c['chapters'] }} chapter{{ $c['chapters'] === 1 ? '' : 's' }}, ≈{{ $c['minutes'] }} min</title></rect>
+                        <rect x="{{ $left + $w * $step }}" y="{{ $topPad + $d * $step }}" width="{{ $cell }}" height="{{ $cell }}" rx="2" class="hm-{{ $c['level'] }}"><title>{{ $day($c['date'], 'D j M Y') }}: {{ $c['chapters'] }} chapter{{ $c['chapters'] === 1 ? '' : 's' }}, ≈{{ StatsMath::duration($c['minutes'] * 60) }}</title></rect>
                     @endforeach
                 @endforeach
             </svg>
@@ -214,7 +243,7 @@
                     @foreach($arcs as $arc)
                         <path d="{{ $arc['path'] }}" class="donut-arc {{ $mediumTone[$arc['key']] }}"></path>
                     @endforeach
-                    <text x="80" y="78" text-anchor="middle" class="donut-total">{{ array_sum($mediumMinutes) >= 60 ? number_format(StatsMath::hours((int) array_sum($mediumMinutes) * 60), 1) . ' h' : array_sum($mediumMinutes) . ' min' }}</text>
+                    <text x="80" y="78" text-anchor="middle" class="donut-total">{{ StatsMath::duration((int) array_sum($mediumMinutes) * 60) }}</text>
                     <text x="80" y="96" text-anchor="middle" class="donut-caption">total</text>
                 </svg>
             @endif
@@ -312,8 +341,8 @@
 
 {{-- When: time of day and weekday. --}}
 @php
-    $hourBars = array_map(fn($x) => ['label' => sprintf('%02d', $x['hour']), 'value' => $x['minutes'], 'title' => sprintf('%02d:00–%02d:59', $x['hour'], $x['hour']) . ": {$x['chapters']} chapters, ≈{$x['minutes']} min"], $s['hours']);
-    $weekdayBars = array_map(fn($x) => ['label' => $x['label'], 'value' => $x['minutes'], 'title' => "{$x['label']}: {$x['chapters']} chapters, ≈{$x['minutes']} min"], $s['weekdays']);
+    $hourBars = array_map(fn($x) => ['label' => sprintf('%02d', $x['hour']), 'value' => $x['minutes'], 'title' => sprintf('%02d:00–%02d:59', $x['hour'], $x['hour']) . ": {$x['chapters']} chapters, ≈" . StatsMath::duration($x['minutes'] * 60)], $s['hours']);
+    $weekdayBars = array_map(fn($x) => ['label' => $x['label'], 'value' => $x['minutes'], 'title' => "{$x['label']}: {$x['chapters']} chapters, ≈" . StatsMath::duration($x['minutes'] * 60)], $s['weekdays']);
     $peakHour = collect($s['hours'])->sortByDesc('minutes')->first();
     $peakDay = collect($s['weekdays'])->sortByDesc('minutes')->first();
 @endphp
@@ -349,7 +378,7 @@
         <div class="stats-year-grid">
             <div><span class="year-figure">{{ number_format($y['chapters']) }}</span><span class="year-label">chapters</span></div>
             <div><span class="year-figure">{{ StatsMath::compact($y['words']) }}</span><span class="year-label">words</span></div>
-            <div><span class="year-figure">{{ number_format(StatsMath::hours($y['listening_seconds']), 1) }}</span><span class="year-label">hours listened</span></div>
+            <div><span class="year-figure">{!! $durationValue($y['listening_seconds']) !!}</span><span class="year-label">listened</span></div>
             <div><span class="year-figure">{{ number_format($y['series_finished'] + $y['audiobooks_finished']) }}</span><span class="year-label">finished</span></div>
             <div><span class="year-figure">{{ number_format($y['active_days']) }}</span><span class="year-label">active days</span></div>
         </div>
@@ -387,7 +416,4 @@
 
 <p class="page-note">Reading time is estimated (250 words a minute, 5 minutes a manga chapter); listening time is measured. Chapters marked read in bulk count in the totals but not as activity. Stats refresh every 5 minutes.</p>
 
-<script>
-    document.querySelectorAll('[data-scroll-end]').forEach(function (el) { el.scrollLeft = el.scrollWidth; });
-</script>
 @endsection

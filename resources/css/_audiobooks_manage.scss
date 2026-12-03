@@ -1,9 +1,6 @@
-// Manage audiobooks (/audiobooks/manage): its tabs are the Requests page's
-// (.req-tabs-bar, .req-tabs, .req-tab-badge, .req-panel in _requests.scss);
+// Audiobook inbox (/audiobooks/manage): its tabs are the site's (.nv-tabs in
+// _views.scss), its panels the Requests page's (.req-panel in _requests.scss);
 // these are only what the page adds.
-
-// The tab bar under the totals, a little room before the panel.
-.ab-manage-tabs-bar { margin-bottom: $s-5; }
 
 // The panels hold lists, not the Requests page's big areas: closer together.
 .ab-manage-panel { gap: $s-5; }

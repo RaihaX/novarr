@@ -33,7 +33,7 @@
                     <span class="mono-num">{{ number_format($total) }}</span> {{ Str::plural('audiobook', $total) }}.
                 @endif
             @else
-                Audiobooks the owner adds show here, with the book they belong to.
+                @owner Audiobooks you add show here, with the book they belong to. @else Audiobooks the owner adds show here, with the book they belong to. @endowner
             @endif
         </p>
     </div>
@@ -43,7 +43,7 @@
             <a href="{{ route('audiobooks.upload') }}" class="btn btn-secondary" id="uploadAudiobookLink">Upload an audiobook</a>
         @endif
         @can('admin')
-            <a href="{{ route('audiobooks.manage') }}" class="btn btn-secondary" id="manageAudiobooksLink">Manage audiobooks</a>
+            <a href="{{ route('audiobooks.manage') }}" class="btn btn-secondary" id="manageAudiobooksLink">Audiobook inbox</a>
         @endcan
     </div>
 </div>
@@ -67,7 +67,7 @@
                             @php $cp = $c['duration_ms'] > 0 ? (int) min(100, round($c['progress']['position_ms'] / $c['duration_ms'] * 100)) : 0; @endphp
                             <span class="home-cover-edge"><i style="width: {{ $cp }}%"></i></span>
                         </div>
-                        <span class="home-tile-title">{{ $c['title'] }}</span>
+                        <span class="home-tile-title" title="{{ $c['title'] }}">{{ $c['title'] }}</span>
                         <span class="home-tile-meta">{{ \App\Audiobooks\AudiobookLibrary::humanDuration(max(0, $c['duration_ms'] - $c['progress']['position_ms'])) }} left</span>
                     </a>
                 </li>
@@ -140,18 +140,21 @@
 </div>
 
 @if($audiobooks->isEmpty())
-    <div class="ab-empty" id="audiobooksEmpty">
-        @if($total > 0)
-            {{-- A search or a chip with no hits. --}}
-            <p>No audiobook matches. <a href="{{ $shelfUrl(['q' => null, 'filter' => null]) }}">Clear filters</a></p>
-        @else
-            <p>No audiobooks yet.
-                @can('admin')
-                    Drop an <code>.m4b</code> or <code>.mp3</code> file (or a folder of them) into <code>{{ \App\Audiobooks\AudiobookLibrary::inbox() }}</code>: it is imported within about ten minutes, and matched to its book.
-                @endcan
-            </p>
-        @endif
-    </div>
+    @if($total > 0)
+        {{-- A search or a chip with no hits. --}}
+        <x-empty id="audiobooksEmpty" icon="filter" title="No audiobook matches" :action="['href' => $shelfUrl(['q' => null, 'filter' => null]), 'label' => 'Clear filters']">
+            Try a different search, or clear the filters to see every audiobook.
+        </x-empty>
+    @else
+        {{-- The owner's way to the Audiobook inbox is in the page head already. --}}
+        <x-empty id="audiobooksEmpty" icon="headphones" title="No audiobooks yet">
+            @can('admin')
+                Drop an <code>.m4b</code> or <code>.mp3</code> file (or a folder of them) into <code>{{ \App\Audiobooks\AudiobookLibrary::inbox() }}</code>: it is imported within about ten minutes, and matched to its book.
+            @else
+                The owner has not added any yet. Check back later.
+            @endcan
+        </x-empty>
+    @endif
 @else
     @if($view === 'table')
         @include('audiobooks._table')

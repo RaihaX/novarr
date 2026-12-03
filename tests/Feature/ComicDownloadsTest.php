@@ -286,11 +286,12 @@ class ComicDownloadsTest extends TestCase
         $this->get(route('books.review', $request->id))->assertNotFound();
         $manage = $this->get($url)->assertOk();
         $manage->assertSee('data-request-id="' . $request->id . '"', false);
-        $manage->assertDontSee('data-auto-search', false); // "Find it" and a reload do not search by themselves
+        $manage->assertDontSee('data-auto-search', false); // without search=1 the page does not search by itself
         $manage->assertSee('value="Alex Rider"', false);
         $manage->assertSee('Search for “Alex Rider”');
-        // Its row under "Asked for by readers" leads to the same search.
-        $manage->assertSee('href="' . e($url) . '"', false);
+        // Its row under "Asked for by readers" is a "Choose" too: the same results to pick from.
+        $manage->assertSee('href="' . e($choose) . '">Choose<span class="visually-hidden">: Alex Rider</span>', false);
+        $manage->assertDontSee('Find it');
 
         // Without ?request= (or with a request that is not a waiting comic) it is the plain search.
         $this->get(route('comics.manage'))->assertOk()->assertSee('data-request-id=""', false)->assertSee('Search for a comic');

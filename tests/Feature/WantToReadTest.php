@@ -291,13 +291,15 @@ class WantToReadTest extends TestCase
         $novel = $this->novel('Toggle Me');
         $html = $this->get("/novels/{$novel->id}")->assertOk()->getContent();
         $this->assertMatchesRegularExpression('/id="wantToReadBtn"[^>]*data-want-to-read data-novel="' . $novel->id . '"[^>]*\s+aria-pressed="false"/', $html);
-        $this->assertStringContainsString('<span>Want to read</span>', $html);
+        // The label says the state; a saved change also says so in a toast (want-to-read.js).
+        $this->assertStringContainsString('<span data-toggle-text>Want to read</span>', $html);
         // The page view makes no list.
         $this->assertSame(0, ReadingList::count());
 
         $this->putJson("/api/v1/novels/{$novel->id}/want-to-read")->assertOk();
         $html = $this->get("/novels/{$novel->id}")->assertOk()->getContent();
         $this->assertMatchesRegularExpression('/id="wantToReadBtn" class="[^"]*is-wanted[^"]*"[^>]*aria-pressed="true"/', $html);
+        $this->assertStringContainsString('<span data-toggle-text>On Want to read</span>', $html);
 
         // The Lists menu holds the reader's own lists only: still the starters.
         $this->assertStringContainsString('data-starter="To read"', $html);
@@ -328,8 +330,8 @@ class WantToReadTest extends TestCase
     public function test_the_want_to_read_page_lists_every_medium_or_explains(): void
     {
         $this->get('/want-to-read')->assertOk()
-            ->assertSee('id="wantToReadEmpty"', false)
-            ->assertSee('Nothing here yet.', false);
+            ->assertSee('<div class="nv-empty" id="wantToReadEmpty">', false)
+            ->assertSee('Nothing on Want to read yet');
 
         [$started, $chapters] = $this->novelWithChapters('Begun Book', 1, Novel::MEDIUM_BOOK);
         $manga = $this->novel('Paged Manga', Novel::MEDIUM_MANGA);

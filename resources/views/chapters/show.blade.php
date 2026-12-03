@@ -30,6 +30,9 @@
     // Honest minutes-left: real word count of this chapter's body, scaled by
     // how much of it is still below the viewport (see updateMinutesLeft()).
     $wordCount = str_word_count(strip_tags((string) $chapter->description));
+    // The end bar's name for this chapter: "chapter 12", or a book's section
+    // title (App\Support\ChapterName).
+    $endName = \App\Support\ChapterName::of((bool) $chapter->novel?->isBook(), $chapter->label, $chapter->displayNumber()) ?? $chapterTitle;
 
     // "Ch. 12 · Chapter 12 - Title" says the number twice; only prefix the
     // number when the label doesn't already start with it (mirrors chLabel()
@@ -295,6 +298,16 @@
                     </div>
                 @endif
             </section>
+            {{-- Continuous reading: once the next chapter is appended below,
+                 this slim bar shows where this one ended, with its own read
+                 control (reader/continuous.js lifts it with the section; the
+                 last loaded chapter keeps the full footer instead). --}}
+            @if($hasContent)
+            <div class="reader-endbar" data-endbar-for="{{ $chapter->id }}" hidden>
+                <span class="reader-endbar-label" id="endbarLabel{{ $chapter->id }}">End of {{ $endName }}</span>
+                <button type="button" class="reader-ghost {{ $chapter->isRead() ? 'is-read' : '' }}" data-endbar-read data-id="{{ $chapter->id }}" data-read="{{ $chapter->isRead() ? '1' : '0' }}" aria-pressed="{{ $chapter->isRead() ? 'true' : 'false' }}" aria-describedby="endbarLabel{{ $chapter->id }}">{{ $chapter->isRead() ? 'Read' : 'Mark read' }}</button>
+            </div>
+            @endif
         </div>
 
         <div id="readerSentinel" aria-hidden="true"></div>

@@ -3,7 +3,6 @@
 @section('title', 'Sign-in history')
 
 @section('breadcrumb')
-    <li><a href="{{ route('settings.index') }}">Settings</a></li>
     <li><a href="{{ route('settings.users') }}">Users</a></li>
     <li aria-current="page">Sign-in history</li>
 @endsection

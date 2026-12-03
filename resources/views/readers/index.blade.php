@@ -55,12 +55,11 @@
 </div>
 
 {{-- Which medium the page shows: every one, or one of the five. --}}
-<nav class="reader-medium-switch mb-4" aria-label="Medium">
-    <div class="btn-group segmented">
-        @foreach($switch as $m)
-            <a href="{{ route('readers.index', $m === null ? [] : ['medium' => $m]) }}" class="btn btn-secondary {{ $medium === $m ? 'active' : '' }}" @if($medium === $m) aria-current="page" @endif data-medium-link="{{ $m ?? 'all' }}">{{ $m === null ? 'All' : ReaderActivity::mediumLabel($m) }}</a>
-        @endforeach
-    </div>
+{{-- The site's one tabs look (.nv-tabs): one row that scrolls sideways on a phone. --}}
+<nav class="nv-tabs" aria-label="Medium" data-scroll-strip>
+    @foreach($switch as $m)
+        <a href="{{ route('readers.index', $m === null ? [] : ['medium' => $m]) }}" class="nv-tab" @if($medium === $m) aria-current="page" @endif data-medium-link="{{ $m ?? 'all' }}">{{ $m === null ? 'All' : ReaderActivity::mediumLabel($m) }}</a>
+    @endforeach
 </nav>
 
 {{-- Who is reading (and listening) right now; refreshed every 30 s while the tab is visible. --}}

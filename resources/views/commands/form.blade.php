@@ -2,7 +2,7 @@
 
 @section('title', $config['name'] . ' · Commands')
 @section('breadcrumb')
-    @include('partials.breadcrumb', ['trail' => [['System'], ['Commands', route('commands.index')], [$config['name']]]])
+    @include('partials.breadcrumb', ['trail' => [[$config['name']]]])
 @endsection
 
 @section('content')

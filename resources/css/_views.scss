@@ -88,37 +88,137 @@
     font-variant-numeric: tabular-nums;
 }
 
-// Empty / zero states: the mono mark, a line of copy, an optional action.
-.empty-state {
+// The one empty state of the list pages (components/empty.blade.php and
+// resources/js/empty-state.js): an icon, a title line, a muted explanation,
+// one primary action and a quiet link. Spans a grid's full width.
+.nv-empty {
+    grid-column: 1 / -1;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: $s-4;
-    padding: $s-10 $s-6;
+    gap: $s-3;
+    padding: $s-9 $s-6;
+    margin: 0;
     text-align: center;
-    background: $surface;
-    border: $hairline solid $border;
-    border-radius: $radius;
+    list-style: none;
 
-    // .brand-mark (component sheet) pins 28px; empty states want it larger.
-    .empty-state-mark {
-        width: 40px;
-        height: 40px;
+    .nv-empty-icon {
+        width: 28px;
+        height: 28px;
         color: $text-muted;
-        opacity: 0.4;
+        opacity: 0.6;
     }
 
-    .empty-state-title {
+    .nv-empty-title {
+        margin: 0;
         font-size: $fs-card-title;
         font-weight: $fw-card-title;
         color: $text;
     }
 
-    .empty-state-body {
-        font-size: 13px;
-        color: $text-muted;
-        max-width: 46ch;
+    .nv-empty-body {
         margin: 0;
+        max-width: 52ch;
+        font-size: $fs-body;
+        color: $text-muted;
+
+        .icon { vertical-align: -2px; }
+    }
+
+    .nv-empty-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: $s-2 $s-5;
+        margin-top: $s-2;
+    }
+
+    // Quiet: a plain link, with a phone-sized target.
+    .nv-empty-link {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        color: $link;
+        text-decoration: none;
+
+        &:hover { color: $link-hover; text-decoration: underline; }
+    }
+}
+
+// Inside a table cell the empty state keeps its own padding.
+td > .nv-empty { padding: $s-9 $s-6; }
+
+// The one tabs look (the Downloads tabs'): a row of plain labels on a rule,
+// the current one underlined. Links (Downloads, Readers, Discover: the
+// current one aria-current="page") or an ARIA tablist (Requests, Audiobook
+// inbox: aria-selected). Filters are segmented controls, not these.
+.nv-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $s-1;
+    margin: 0 0 $s-5;
+    border-bottom: $hairline solid $border;
+
+    .nv-tab {
+        display: inline-flex;
+        align-items: center;
+        gap: $s-1;
+        padding: $s-2 $s-3;
+        margin-bottom: -1px;
+        background: none;
+        border: 0;
+        border-bottom: $rule-strong solid transparent;
+        border-radius: 0;
+        color: $text-muted;
+        font: inherit;
+        text-decoration: none;
+        white-space: nowrap;
+        cursor: pointer;
+        @include focus-ring;
+
+        // Inside the phone's scroller (which clips): the ring drawn inside.
+        &:focus-visible { outline-offset: -2px; }
+        &:hover { color: $text; }
+        &[hidden] { display: none; }
+
+        &.is-active,
+        &[aria-current="page"],
+        &[aria-current="true"],
+        &[aria-selected="true"] {
+            color: $text;
+            border-bottom-color: $accent;
+            font-weight: 600;
+        }
+    }
+}
+
+// Phone and tablet: one row that scrolls sideways (./scroll-strip.js scrolls
+// the current tab into view and sets .has-more-*; the edge with more fades)
+// instead of wrapping a tab onto a line of its own. The rule line is an inset
+// shadow, as a scroller clips the tabs' -1px overlap of a border.
+@media (max-width: 991.98px) {
+    .nv-tabs {
+        position: relative;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        border-bottom: 0;
+        box-shadow: inset 0 -1px 0 $border;
+
+        &::-webkit-scrollbar { display: none; }
+
+        &.has-more-end { mask-image: linear-gradient(to right, #000 calc(100% - #{$s-7}), transparent); }
+        &.has-more-start { mask-image: linear-gradient(to left, #000 calc(100% - #{$s-7}), transparent); }
+        &.has-more-start.has-more-end { mask-image: linear-gradient(to right, transparent, #000 #{$s-7}, #000 calc(100% - #{$s-7}), transparent); }
+
+        .nv-tab {
+            flex: 0 0 auto;
+            min-height: 44px;
+            margin-bottom: 0;
+        }
     }
 }
 
@@ -422,6 +522,196 @@
         font-size: $fs-mono;
         color: $text;
         word-break: break-word;
+    }
+}
+
+// Health → Sources (health/sources, health/_source_row): one grid row per
+// source, the last error on a full-width line under it. The head and body
+// wrappers vanish (display: contents) so their cells sit in the row's grid;
+// on a phone a source is its name and state, opening to the rest.
+.src-list { padding: 0 $s-5 $s-3; }
+
+.src-items {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.src-row {
+    display: grid;
+    grid-template-columns: minmax(0, 2.2fr) 9rem repeat(3, minmax(0, 1fr)) 5.5rem minmax(0, 1fr);
+    gap: $s-2 $s-4;
+    align-items: center;
+    padding: $s-4 0;
+    border-bottom: $hairline solid $border;
+
+    .src-head,
+    .src-body { display: contents; }
+}
+
+.src-headrow {
+    padding: $s-4 0 $s-2;
+    font-size: $fs-caption;
+    color: $text-muted;
+}
+
+.src-name strong { overflow-wrap: anywhere; }
+
+.src-meta {
+    display: block;
+    font-size: $fs-caption;
+    color: $text-muted;
+    overflow-wrap: anywhere;
+}
+
+// The wide grid has the column heads; a phone labels each value.
+.src-label {
+    font-size: $fs-caption;
+    color: $text-muted;
+}
+
+@media (min-width: 768px) {
+    .src-label { @include visually-hidden(); }
+}
+
+.src-rate { white-space: nowrap; }
+.src-rate small { display: block; }
+
+// 7-day bars (ok over failed per day), no chart library.
+.src-spark { display: inline-flex; align-items: flex-end; gap: 3px; height: 28px; vertical-align: middle; }
+.src-spark-day { display: flex; flex-direction: column-reverse; width: 8px; height: 100%; background: $surface-alt; border-radius: 1px; overflow: hidden; }
+.src-spark-day > span { display: block; width: 100%; }
+
+.src-extra {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: $s-1;
+
+    p { margin: 0; }
+}
+
+.src-error {
+    overflow-wrap: anywhere;
+    padding: $s-2 $s-4;
+    border-left: $rule-strong solid $danger;
+    background: $surface-alt;
+}
+
+// A source that needs nothing keeps its last error readable but quiet.
+.src-row[data-state="healthy"] .src-error,
+.src-row[data-state="idle"] .src-error { border-left-color: $border; }
+
+.src-error-head,
+.src-reason {
+    font-size: $fs-caption;
+    color: $text-muted;
+}
+
+.src-toggle { display: none; }
+
+.src-group > .src-group-sum {
+    display: flex;
+    align-items: center;
+    gap: $s-2;
+    min-height: 44px;
+    padding: $s-3 0;
+    font-weight: 600;
+    cursor: pointer;
+    list-style: none;
+    border-bottom: $hairline solid $border;
+    @include focus-ring;
+
+    &::-webkit-details-marker { display: none; }
+
+    // The disclosure's own arrow, turned when open.
+    &::before {
+        content: "";
+        flex: 0 0 auto;
+        width: 7px;
+        height: 7px;
+        margin: 0 $s-1;
+        border-right: $rule-strong solid $text-muted;
+        border-bottom: $rule-strong solid $text-muted;
+        transform: rotate(-45deg);
+        transition: transform $transition;
+    }
+}
+
+.src-group[open] > .src-group-sum::before { transform: rotate(45deg); }
+
+@media (max-width: 767.98px) {
+    .src-list { padding: 0 $s-4 $s-2; }
+    .src-row.src-headrow { display: none; }
+
+    .src-row {
+        display: block;
+        padding: 0;
+
+        .src-head {
+            position: relative;
+            display: flex;
+            align-items: center;
+            gap: $s-3;
+            min-height: 44px;
+            padding: $s-3 0;
+        }
+
+        .src-name { flex: 1 1 auto; min-width: 0; }
+        .src-state { flex: 0 0 auto; text-align: right; }
+
+        .src-body {
+            display: flex;
+            flex-direction: column;
+            gap: $s-2;
+            padding: 0 0 $s-4;
+        }
+    }
+
+    .src-cell {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: $s-4;
+    }
+
+    .src-rate { white-space: normal; text-align: right; }
+
+    // With source-health.js: each source closed until its line is tapped.
+    .src-list.is-collapsible {
+        .src-meta { display: none; }
+        .src-state .src-meta { display: block; }
+        .src-row:not(.is-open) .src-body { display: none; }
+        .src-row.is-open .src-name .src-meta { display: block; }
+
+        .src-toggle {
+            display: block;
+            flex: 0 0 auto;
+            width: 20px;
+            height: 20px;
+            padding: 0;
+            border: 0;
+            background: none;
+            color: $text-muted;
+            @include focus-ring;
+
+            // The whole line is the target.
+            &::after { content: ""; position: absolute; inset: 0; }
+
+            &::before {
+                content: "";
+                display: block;
+                width: 8px;
+                height: 8px;
+                margin: 4px auto 0;
+                border-right: $rule-strong solid currentColor;
+                border-bottom: $rule-strong solid currentColor;
+                transform: rotate(45deg);
+                transition: transform $transition;
+            }
+
+            &[aria-expanded="true"]::before { transform: translateY(4px) rotate(-135deg); }
+        }
     }
 }
 

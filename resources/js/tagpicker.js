@@ -3,8 +3,30 @@
  * an inline "add new tag" affordance. Checkboxes are named tags[] so they
  * submit naturally inside a form; the novel page reads them via AJAX.
  *
- * Initialised over every [data-tag-picker] on the page.
+ * Initialised over every [data-tag-picker] on the page. The type-to-filter
+ * box is shared with the Library's tag filter ([data-tag-filter], radios).
  */
+
+/** Whether an option's text matches what was typed (case ignored, blank matches all). Pure. */
+export function tagMatches(text, query) {
+    const q = String(query ?? '').trim().toLowerCase();
+    return q === '' || String(text ?? '').toLowerCase().includes(q);
+}
+
+/**
+ * Type-to-filter: hide the .tag-picker-option rows of `options` that do not
+ * match `search`. An option marked [data-tag-keep] (the Library's "All
+ * tags") always stays.
+ */
+export function bindTagSearch(search, options) {
+    if (!search || !options) return;
+    search.addEventListener('input', () => {
+        options.querySelectorAll('.tag-picker-option').forEach(opt => {
+            opt.classList.toggle('d-none', !opt.hasAttribute?.('data-tag-keep') && !tagMatches(opt.textContent, search.value));
+        });
+    });
+}
+
 function initTagPicker(root) {
     const toggle = root.querySelector('.tag-picker-toggle');
     const menu = root.querySelector('.tag-picker-menu');
@@ -24,14 +46,7 @@ function initTagPicker(root) {
 
     toggle.addEventListener('click', () => menu.classList.toggle('d-none'));
 
-    if (search) {
-        search.addEventListener('input', () => {
-            const q = search.value.toLowerCase();
-            options.querySelectorAll('.tag-picker-option').forEach(opt => {
-                opt.classList.toggle('d-none', !opt.textContent.toLowerCase().includes(q));
-            });
-        });
-    }
+    bindTagSearch(search, options);
 
     options.addEventListener('change', updateLabel);
 
@@ -106,4 +121,6 @@ function bindOutsideClick() {
 export function initTagPickers(scope = document) {
     bindOutsideClick();
     scope.querySelectorAll('[data-tag-picker]').forEach(initTagPicker);
+    scope.querySelectorAll('[data-tag-filter]').forEach((root) =>
+        bindTagSearch(root.querySelector('.tag-picker-search'), root.querySelector('.tag-picker-options')));
 }

@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+    requestedLine, noMatchHint, cancelQuestion,
     resultAction, sourceLine, skippedLine, searchingLine, statusLabel, pendingUsedLine,
     orderCandidates, defaultCandidate, selectable, candidateDetail, rankingInProgress,
     retryAfterSeconds, relativeTime, oldestFirst, decidedOnly,
@@ -402,4 +403,16 @@ test('initialQuery: the asked search, tidied and cut to the box', async () => {
     assert.equal(initialQuery('   '), '');
     assert.equal(initialQuery('abcdef', 3), 'abc');
     assert.equal(initialQuery('ab   cd', 3), 'ab', 'no trailing space after the cut');
+});
+
+test('the owner is told what happens for them, never what the owner will do', () => {
+    assert.equal(requestedLine('Dune'), 'Requested “Dune”. You’ll see here when the owner decides.');
+    assert.equal(requestedLine('Dune', true), 'Requested “Dune”. Decide on it under Requests › To review.');
+    assert.match(noMatchHint(), /ask the owner by title/);
+    assert.doesNotMatch(noMatchHint(true), /owner/);
+    assert.match(cancelQuestion('Dune'), /The owner will no longer see it/);
+    assert.equal(cancelQuestion('Dune', true), 'Cancel your request for “Dune”?');
+    const counts = { all: 1, active: 1, ready: 0, soon: 0, declined: 0 };
+    assert.equal(mineEmptyLine('ready', counts).body, 'Requests the owner adds appear here.');
+    assert.doesNotMatch(mineEmptyLine('ready', counts, true).body, /owner/);
 });

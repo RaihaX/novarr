@@ -1,8 +1,14 @@
 /**
- * A row of links that scrolls sideways on a narrow screen (the Downloads
- * tabs): the pure decisions for ./scroll-strip.js. No DOM: `yarn test:js`
+ * A row of tabs that scrolls sideways on a narrow screen (the site's
+ * .nv-tabs): the pure decisions for ./scroll-strip.js. No DOM: `yarn test:js`
  * (tests/js/scroll-strip.test.js).
  */
+
+/**
+ * The current tab, scrolled into view: a link marked as the page (Downloads,
+ * Readers) or a tablist's selected tab (Requests, Audiobook inbox).
+ */
+export const CURRENT_TAB = '[aria-current], [role="tab"][aria-selected="true"]';
 
 // Sub-pixel scroll positions (zoom, high-density screens) must not leave a
 // fade showing at an edge that is in fact reached.

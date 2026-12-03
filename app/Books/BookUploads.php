@@ -148,7 +148,7 @@ class BookUploads
             ->where('upload_meta', 'like', '%"sha1":"' . $sha1 . '"%')
             ->first();
         if ($waiting !== null) {
-            throw new RequestRefused(409, "This file is already waiting for the owner ({$waiting->title}).", 'already_requested', ['request_id' => (int) $waiting->id]);
+            throw new RequestRefused(409, "This file is already waiting to be checked ({$waiting->title}).", 'already_requested', ['request_id' => (int) $waiting->id]);
         }
         // Another file of a book the library has (same title and author): say so now.
         $existing = BookLibrary::existing($metadata['title'] ?: BookLibrary::titleFromFilename($originalName), implode(', ', (array) $metadata['authors']));

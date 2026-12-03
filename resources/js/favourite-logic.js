@@ -15,15 +15,14 @@ export function favouriteRequest(novelId, on) {
     return { method: on ? 'PUT' : 'DELETE', url: `/api/v1/novels/${id}/favourite` };
 }
 
-/** What a screen reader hears once the change is saved. */
-export function favouriteAnnouncement(on, name) {
-    const verb = on ? `added to ${FAVOURITES}.` : `removed from ${FAVOURITES}.`;
-    return name ? `“${name}” ${verb}` : verb.charAt(0).toUpperCase() + verb.slice(1);
+/** The toast once the change is saved (the same toast the bulk actions use). */
+export function favouriteToast(on) {
+    return on ? `Added to ${FAVOURITES}` : `Removed from ${FAVOURITES}`;
 }
 
-/** The heart's accessible name for its state (aria-pressed says it too). */
+/** The heart's accessible name: it says the state (aria-pressed says it too). */
 export function favouriteLabel(on) {
-    return on ? 'Remove from favourites' : 'Favourite';
+    return on ? `In ${FAVOURITES}` : 'Favourite';
 }
 
 /** The heart's tooltip for its state. */

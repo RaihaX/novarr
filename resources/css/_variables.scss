@@ -242,6 +242,15 @@ $border-radius-xl:        $radius;
 $border-radius-xxl:       $radius;
 $border-radius-pill:      $radius;
 
+// --- Layout width: the page uses the full width (with the normal side
+// padding) below 992px instead of a centred 540 / 720px column, which left a
+// tablet (an iPad's 764px) with blank margins. From lg up as Bootstrap.
+$container-max-widths: (
+    lg: 960px,
+    xl: 1140px,
+    xxl: 1320px,
+);
+
 // --- No elevation anywhere ----------------------------------------------
 $enable-shadows:          false;
 $box-shadow:              $shadow-none;

@@ -123,6 +123,60 @@ class ReaderNextAndHighlightsTest extends TestCase
         $this->assertStringNotContainsString('<link rel="prefetch" href="' . route('chapters.show', $two->id) . '">', $html);
     }
 
+    private function endBar(string $html): string
+    {
+        $this->assertSame(1, preg_match('#<div class="reader-endbar"[^>]*>.*?</div>#s', $html, $m), 'one end bar');
+
+        return $m[0];
+    }
+
+    public function test_each_chapter_carries_a_hidden_end_bar_for_continuous_reading(): void
+    {
+        $one = $this->chapter(1);
+        $this->chapter(2);
+
+        $html = $this->get(route('chapters.show', $one->id))->assertOk()->getContent();
+        $bar = $this->endBar($html);
+
+        // Hidden until continuous reading appends a chapter after it; inside
+        // #readerSections, right after the chapter's section, so it is lifted
+        // with a fetched chapter and sits before the next one's heading.
+        $this->assertStringContainsString('data-endbar-for="' . $one->id . '" hidden', $bar);
+        $this->assertMatchesRegularExpression('#</section>\s*(?:\{\{--.*?--\}\}\s*)?<div class="reader-endbar"#s', $html);
+        $this->assertStringContainsString('End of chapter 1</span>', $bar);
+        // Its own read control, showing the real state; no chapter navigation.
+        $this->assertMatchesRegularExpression('#<button type="button" class="reader-ghost " data-endbar-read data-id="' . $one->id . '" data-read="0" aria-pressed="false"[^>]*>Mark read</button>#', $bar);
+        $this->assertStringNotContainsString('<a ', $bar);
+    }
+
+    public function test_the_end_bar_shows_a_read_chapter_as_read(): void
+    {
+        $one = $this->chapter(1);
+        $this->markRead($one);
+
+        $bar = $this->endBar($this->get(route('chapters.show', $one->id))->assertOk()->getContent());
+        $this->assertMatchesRegularExpression('#class="reader-ghost is-read" data-endbar-read data-id="' . $one->id . '" data-read="1" aria-pressed="true"[^>]*>Read</button>#', $bar);
+    }
+
+    public function test_a_book_end_bar_names_the_section_by_its_title(): void
+    {
+        $this->novel->forceFill(['medium' => Novel::MEDIUM_BOOK])->save();
+        $prologue = $this->chapter(2);
+        $prologue->forceFill(['label' => 'Prologue'])->save();
+
+        $bar = $this->endBar($this->get(route('chapters.show', $prologue->id))->assertOk()->getContent());
+        $this->assertStringContainsString('End of Prologue</span>', $bar);
+    }
+
+    public function test_a_chapter_not_downloaded_has_no_end_bar(): void
+    {
+        $this->chapter(1);
+        $pending = $this->chapter(2, downloaded: false);
+
+        $html = $this->get(route('chapters.show', $pending->id))->assertOk()->getContent();
+        $this->assertStringNotContainsString('class="reader-endbar"', $html);
+    }
+
     public function test_the_last_chapter_has_no_next(): void
     {
         $this->chapter(1);

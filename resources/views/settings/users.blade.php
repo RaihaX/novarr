@@ -3,7 +3,6 @@
 @section('title', 'Users')
 
 @section('breadcrumb')
-    <li><a href="{{ route('settings.index') }}">Settings</a></li>
     <li aria-current="page">Users</li>
 @endsection
 

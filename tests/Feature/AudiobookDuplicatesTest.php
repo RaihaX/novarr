@@ -367,7 +367,7 @@ class AudiobookDuplicatesTest extends TestCase
 
         $html = $this->get(route('audiobooks.manage'))->assertOk()->getContent();
         $this->assertStringContainsString('id="duplicates"', $html);
-        $this->assertStringContainsString('<span class="req-tab-badge" data-tab-count="inbox" aria-hidden="true">1</span>', $html, 'counted in the Inbox tab');
+        $this->assertStringContainsString('<span class="count-chip" data-tab-count="inbox" aria-hidden="true">1</span>', $html, 'counted in the Inbox tab');
         $this->assertStringContainsString('data-duplicate-group="' . $keep->id . ',' . $copy->id . '"', $html);
         $this->assertStringContainsString('Added ' . AudiobookRemoval::day($keep->added_at) . ', downloaded', $html);
         $this->assertStringContainsString('Added 3 Dec, from the inbox', $html);

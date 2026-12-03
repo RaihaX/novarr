@@ -94,13 +94,13 @@ class AudiobookUpload extends Model
         return in_array($this->status, self::OPEN_STATUSES, true);
     }
 
-    /** The reader's words for the status (My requests' chip). */
-    public function statusLabel(): string
+    /** The reader's words for the status (My requests' chip); the owner's own upload waits for their review. */
+    public function statusLabel(bool $forOwner = false): string
     {
         return match ($this->status) {
             self::STATUS_UPLOADING => 'Uploading',
             self::STATUS_PROCESSING => 'Checking the files',
-            self::STATUS_PENDING => 'Waiting for the owner',
+            self::STATUS_PENDING => $forOwner ? 'Waiting for your review' : 'Waiting for the owner',
             self::STATUS_APPROVED => 'In the library',
             self::STATUS_DECLINED => 'Declined',
             default => 'Failed',

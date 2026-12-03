@@ -44,10 +44,11 @@ import {
     BOOK_SHELVES, genreParam, readShelfState, validShelfState, shelfStateQuery, fallbackChart, shelfHeading,
     formatChoices, chosenFormats, audiobookAction, formatOutcome,
     MEDIUM_STORAGE_KEY, initialMedium, initialQuery, mediumNoun, searchBox, seriesLine,
-    withComingSoon,
+    withComingSoon, requestedLine, noMatchHint,
 } from './requests-logic';
 import { rowsForResult, membershipDiff, chosenIds, isTaken, badgeText } from './categories-logic';
 import { openCategorySheet, loadCategories } from './categories';
+import { emptyStateElement } from './empty-state';
 
 /**
  * Bind the Find panel inside `root`.
@@ -57,9 +58,10 @@ import { openCategorySheet, loadCategories } from './categories';
  *   sourceCounts sources per medium, for "Searching N sources…"
  *   onChange     a request was made or joined (the page reloads its lists)
  *   onInteract   the reader typed a search or picked a medium
+ *   owner        the viewer is the owner: no "ask the owner" wording
  * Returns what the rest of the Requests page needs of it.
  */
-export function initFind({ root, signal, fixedMedium = null, sourceCounts = {}, onChange = () => {}, onInteract = () => {} }) {
+export function initFind({ root, signal, fixedMedium = null, sourceCounts = {}, onChange = () => {}, onInteract = () => {}, owner = false }) {
     const $ = (id) => document.getElementById(id);
     const resultTpl = $('reqResultTpl');
     const shelfTpl = $('reqShelfTpl');
@@ -366,11 +368,10 @@ export function initFind({ root, signal, fixedMedium = null, sourceCounts = {}, 
 
         if (!results.length) {
             setStatus(false, '');
-            const li = el('li', 'novels-empty');
-            li.append(el('span', 'novels-empty-title', 'Nothing matched on any source.'));
-            li.append(el('p', 'novels-empty-body', 'Check the spelling, try the author’s name, or ask the owner by title.'));
-            const actions = el('div', 'novels-empty-actions');
-            const anyway = el('button', 'btn btn-secondary', 'Request it anyway');
+            // The one empty state, its action a button (it opens the by-title form).
+            const li = emptyStateElement({ title: 'Nothing matched on any source.', body: noMatchHint(owner), tag: 'li' });
+            const actions = el('div', 'nv-empty-actions');
+            const anyway = el('button', 'btn btn-primary', 'Request it anyway');
             anyway.type = 'button';
             anyway.addEventListener('click', () => openFree({ title: search.query || '', medium: search.medium || medium }), { signal });
             actions.append(anyway);
@@ -497,7 +498,7 @@ export function initFind({ root, signal, fixedMedium = null, sourceCounts = {}, 
                 entry.card.querySelector('.req-action')?.focus({ preventScroll: true });
                 toast(withComingSoon(r.data.joined
                     ? `You joined the request for “${entry.result.title}”. You’ll hear when it’s ready.`
-                    : `Requested “${entry.result.title}”. You’ll see here when the owner decides.`, r.data.request), 'success');
+                    : requestedLine(entry.result.title, owner), r.data.request), 'success');
                 refreshAfterChange();
                 return;
             }
@@ -588,7 +589,7 @@ export function initFind({ root, signal, fixedMedium = null, sourceCounts = {}, 
                 noteDlg.close();
                 toast(r.data.joined
                     ? `Someone had just asked for “${entry.result.title}”: you joined their request.`
-                    : `Requested “${entry.result.title}”. You’ll see here when the owner decides.`, 'success');
+                    : requestedLine(entry.result.title, owner), 'success');
                 refreshAfterChange();
                 return;
             }
@@ -705,7 +706,7 @@ export function initFind({ root, signal, fixedMedium = null, sourceCounts = {}, 
                 freeDlg.close();
                 toast(withComingSoon(r.data.joined
                     ? `Someone already asked for “${title}”: you joined their request.`
-                    : `Requested “${title}”. You’ll see here when the owner decides.`, r.data.request), 'success');
+                    : requestedLine(title, owner), r.data.request), 'success');
                 refreshAfterChange();
                 return;
             }
@@ -1334,5 +1335,6 @@ export function initDiscoverFind() {
     teardownOnLeave(root, ac);
     let sourceCounts = {};
     try { sourceCounts = JSON.parse(root.dataset.sourceCounts || '{}') || {}; } catch (_) { sourceCounts = {}; }
-    initFind({ root, signal: ac.signal, fixedMedium: root.dataset.fixedMedium || null, sourceCounts });
+    // Discover is the owner's page.
+    initFind({ root, signal: ac.signal, fixedMedium: root.dataset.fixedMedium || null, sourceCounts, owner: true });
 }

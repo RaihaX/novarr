@@ -395,7 +395,7 @@ class ComicsTest extends TestCase
         $this->artisan('comics:scan')->expectsOutputToContain('Imported 1, failed 1')->assertSuccessful();
 
         $this->get(route('comics.manage'))->assertOk()
-            ->assertSee('Manage comics')->assertSee('Broken.cbr')->assertSee('damaged')
+            ->assertSee('Comics inbox')->assertSee('Broken.cbr')->assertSee('damaged')
             ->assertSee('NOVARR_COMICVINE_API_KEY')->assertSee('Saga');
         $this->post(route('comics.manage.retry'), ['name' => 'Broken.cbr'])->assertRedirect(route('comics.manage'));
         $this->assertFileExists(ComicLibrary::inbox() . '/Broken.cbr');
@@ -543,7 +543,7 @@ class ComicsTest extends TestCase
         $chapter = $novel->chapters()->orderBy('chapter')->first();
 
         $this->get(route('novels.index', ['medium' => 'comic']))->assertOk()
-            ->assertSee('Comics')->assertSee('Saga')->assertSee('Manage comics')->assertSee('data-medium="comic"', false);
+            ->assertSee('Comics')->assertSee('Saga')->assertSee('Comics inbox')->assertSee('data-medium="comic"', false);
         $this->get(route('novels.show', $novel->id))->assertOk()->assertSee('Comic')->assertDontSee('comic://library')->assertDontSee('id="offlineBtn"', false);
         $this->get(route('chapters.show', $chapter->id))->assertOk()->assertSee('id="manga-reader"', false);
         $this->getJson(route('chapters.pages', $chapter->id))->assertOk()

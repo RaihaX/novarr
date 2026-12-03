@@ -5,8 +5,8 @@
 @section('content')
 <div class="page-head">
     <div class="page-head-titles">
-        <span class="page-head-kicker">Downloads &amp; queue</span>
         <h1 class="page-title mb-0">Activity</h1>
+        <p class="page-head-sub mb-0">Chapters being fetched from the sources, and what is waiting.</p>
     </div>
     <div class="page-head-actions">
         <a href="{{ route('health.index') }}" class="btn btn-secondary">Health</a>

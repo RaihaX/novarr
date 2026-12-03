@@ -11,8 +11,9 @@
     );
 @endphp
 
+{{-- The way back to Readers keeps the medium. --}}
+@section('breadcrumbEntry', route('readers.index', array_filter(['medium' => $medium])))
 @section('breadcrumb')
-    <li><a href="{{ route('readers.index', array_filter(['medium' => $medium])) }}">Readers</a></li>
     <li aria-current="page">History</li>
 @endsection
 

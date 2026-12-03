@@ -17,18 +17,31 @@
             <span class="page-head-kicker">Audiobooks</span>
             <h1 class="page-title mb-0">Upload an audiobook</h1>
             <p class="page-head-sub mb-0">
-                @if($book)
-                    Send the audiobook of <strong>{{ $book->name }}</strong>{{ $book->author ? ' by ' . $book->author : '' }}.
+                @owner
+                    @if($book)
+                        Add the audiobook of <strong>{{ $book->name }}</strong>{{ $book->author ? ' by ' . $book->author : '' }}.
+                    @else
+                        Add an audiobook you have.
+                    @endif
+                    Once its files are checked, you listen to a sample, match it to its book and add it to the library (Downloads › Needs you).
                 @else
-                    Send an audiobook you have. The owner matches it to its book.
-                @endif
-                The owner listens to a sample and adds it to the library; you’ll get an email when it is there.
+                    @if($book)
+                        Send the audiobook of <strong>{{ $book->name }}</strong>{{ $book->author ? ' by ' . $book->author : '' }}.
+                    @else
+                        Send an audiobook you have. The owner matches it to its book.
+                    @endif
+                    The owner listens to a sample and adds it to the library; you’ll get an email when it is there.
+                @endowner
             </p>
         </div>
     </div>
 
     @if($hasAudiobook)
-        <div class="alert alert-secondary" role="status">This book already has an audiobook. Upload another one only if it is a better recording, or another part of the book (the owner decides).</div>
+        @owner
+            <div class="alert alert-secondary" role="status">This book already has an audiobook. Upload another one only if it is a better recording, or another part of the book: you choose which when you review it.</div>
+        @else
+            <div class="alert alert-secondary" role="status">This book already has an audiobook. Upload another one only if it is a better recording, or another part of the book (the owner decides).</div>
+        @endowner
     @endif
 
     <div id="audiobookUpload" class="abu" data-config='@json($config)'>
@@ -60,11 +73,13 @@
 
         <div class="alert alert-danger" role="alert" data-abu-errors hidden></div>
 
+        @unlessowner
         <div class="field field-full abu-note">
             <label for="abuNote" class="form-label">Note for the owner</label>
             <textarea id="abuNote" class="form-control" rows="2" maxlength="1000" data-abu-note
                       placeholder="Optional: the narrator, the edition, which book it is if the files don’t say…"></textarea>
         </div>
+        @endowner
 
         <div class="abu-actions">
             <button type="button" class="btn btn-primary" data-abu-start hidden>Upload</button>
@@ -84,7 +99,12 @@
 
         <div class="alert alert-success abu-done" role="status" data-abu-done hidden>
             <p class="mb-1" data-abu-done-text></p>
-            <a href="{{ $config['requests_url'] }}">See it under My requests</a>
+            {{-- The owner at home: the upload's review (its URL set by the script). --}}
+            @if($config['review_url'])
+                <a href="{{ route('downloads.index', ['tab' => 'attention']) }}" data-abu-done-link>Review it now</a>
+            @else
+                <a href="{{ $config['requests_url'] }}">See it under My requests</a>
+            @endif
         </div>
     </div>
 </div>

@@ -12,7 +12,6 @@
 
     <div class="page-head">
         <div class="page-head-titles">
-            <span class="page-head-kicker">Books · Calibre-Web</span>
             <h1 class="page-title mb-0">Import from Calibre</h1>
             <p class="page-head-sub mb-0">
                 Your Calibre library{{ config('novarr.calibre_web.languages') ? ' (' . implode(', ', config('novarr.calibre_web.languages')) . ' and books with no language)' : '' }}.

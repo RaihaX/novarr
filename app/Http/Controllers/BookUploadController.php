@@ -73,7 +73,12 @@ class BookUploadController extends Controller
         }
 
         $redirect = redirect()->route('books.upload');
-        if ($sent !== []) {
+        if ($sent !== [] && $reader->isOwner()) {
+            // The owner away from home: their books wait in their own review queue.
+            $titles = collect($sent)->map(fn($r) => "“{$r->title}”");
+            $redirect = $redirect->with('success', (count($sent) === 1 ? "Uploaded {$titles[0]}" : 'Uploaded ' . count($sent) . ' books')
+                . ': check and add ' . (count($sent) === 1 ? 'it' : 'them') . ' under Requests › To review, on your home network.');
+        } elseif ($sent !== []) {
             $titles = collect($sent)->map(fn($r) => "“{$r->title}”");
             $redirect = $redirect->with('success', count($sent) === 1
                 ? "Thanks: {$titles[0]} was sent to the owner. You'll hear when it is in the library."

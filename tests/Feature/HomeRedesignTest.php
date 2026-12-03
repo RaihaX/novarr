@@ -128,6 +128,24 @@ class HomeRedesignTest extends TestCase
             ->assertSee('Next: </span>ch 2 · 2 <span class="home-tile-wide">to read</span>', false);
     }
 
+    public function test_a_comics_new_issues_are_called_issues(): void
+    {
+        $comic = $this->novel(['name' => 'Night Ferry', 'translator_url' => 'comic://night-ferry']);
+        $comic->forceFill(['medium' => Novel::MEDIUM_COMIC])->save();
+        $old = $this->chapter($comic, 1);
+        $this->age($old, 30);
+        $this->markRead($old, null, now()->subDays(20), 100);
+        $this->chapter($comic, 2);
+        $this->chapter($comic, 3);
+
+        $html = $this->get(route('home'))->assertOk()->getContent();
+        preg_match('/<li class="home-new-row" data-novel="' . $comic->id . '">(.*?)<\/li>/s', $html, $row);
+        $this->assertNotEmpty($row, 'the comic renders');
+        $this->assertStringContainsString('Issues 2 to 3', $row[1]);
+        $this->assertStringContainsString('Continue at issue 2', $row[1]);
+        $this->assertStringNotContainsString('Chapter', $row[1]);
+    }
+
     public function test_new_chapters_are_grouped_by_novel_with_counts(): void
     {
         $a = $this->novel(['name' => 'Grouped Alpha']);

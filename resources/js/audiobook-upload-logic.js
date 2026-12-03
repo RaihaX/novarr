@@ -264,8 +264,12 @@ export function formatDuration(seconds) {
     return `${s} s`;
 }
 
-/** The status chip's words for an upload status (as the server's status_label). */
-export function statusLabel(status) {
+/**
+ * The status chip's words for an upload status (as the server's status_label).
+ * The owner's own upload waits for their review, not "for the owner".
+ */
+export function statusLabel(status, owner = false) {
+    if (owner && status === 'pending') return 'Waiting for your review';
     return {
         uploading: 'Uploading',
         processing: 'Checking the files',
@@ -274,4 +278,14 @@ export function statusLabel(status) {
         declined: 'Declined',
         failed: 'Failed',
     }[status] || status;
+}
+
+/**
+ * The line once the upload is settled. A reader hears by email when it is in
+ * the library; the owner is the one who adds it, so gets no such promise.
+ */
+export function doneText(upload, owner = false) {
+    if (upload.status !== 'pending' && upload.status !== 'approved') return statusLabel(upload.status, owner);
+    const line = `“${upload.title}” is uploaded: ${statusLabel(upload.status, owner).toLowerCase()}.`;
+    return owner ? line : `${line} You’ll get an email when it is in the library.`;
 }

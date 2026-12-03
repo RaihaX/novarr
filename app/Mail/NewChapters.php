@@ -2,6 +2,7 @@
 
 namespace App\Mail;
 
+use App\Http\Helpers\LibraryMedium;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
 use Illuminate\Queue\SerializesModels;
@@ -140,16 +141,17 @@ class NewChapters extends Mailable
         return $base !== null ? $base . route($name, $parameters, false) : route($name, $parameters);
     }
 
-    /** "Chapters 2,990 to 3,207" / "Chapter 12" — whole numbers without decimals. */
+    /** "Chapters 2,990 to 3,207" / "Chapter 12" ("Issues 3 to 5" on a comic) — whole numbers without decimals. */
     public static function chapterRange(array $novel): string
     {
         $fmt = fn(float $n) => fmod($n, 1.0) === 0.0
             ? number_format($n)
             : rtrim(rtrim(number_format($n, 2), '0'), '.');
+        $medium = $novel['series_medium'] ?? null;
 
         return $novel['first'] == $novel['last']
-            ? 'Chapter ' . $fmt($novel['first'])
-            : 'Chapters ' . $fmt($novel['first']) . ' to ' . $fmt($novel['last']);
+            ? ucfirst(LibraryMedium::unit($medium)) . ' ' . $fmt($novel['first'])
+            : ucfirst(LibraryMedium::unit($medium, 2)) . ' ' . $fmt($novel['first']) . ' to ' . $fmt($novel['last']);
     }
 
     /** "Chapter 3,208" style label for a single chapter number. */
