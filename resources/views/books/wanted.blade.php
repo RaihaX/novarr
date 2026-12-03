@@ -14,6 +14,9 @@
 @endphp
 
 @section('title', 'Find ' . $book->title)
+@section('breadcrumb')
+    <li aria-current="page"><span>{{ $book->title }}</span></li>
+@endsection
 
 @section('content')
 <div class="book-review">

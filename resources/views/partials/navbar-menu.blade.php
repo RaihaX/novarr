@@ -12,8 +12,6 @@
 @php
     $r = request();
     $navAdmin = Gate::allows('admin');
-    // Pages that belong to Manage (the owner's intake), not the shelves.
-    $manageMatch = ['downloads.*', 'books.review*', 'audiobooks.manage*', 'comics.manage*', 'books.calibre*', 'books.upload*', 'novels.create'];
     // Three libraries on one route: the item of the medium this page belongs
     // to (LibraryMedium::current()) is active; book pages belong to Books.
     $navMedium = $r->routeIs('novels.*') && !$r->routeIs('novels.discover*', 'novels.create')
@@ -36,28 +34,21 @@
         $libraryLinks[] = ['href' => route('books.upload'), 'label' => 'Upload a book', 'on' => $r->routeIs('books.upload*')];
     }
 
-    $manageLinks = $systemLinks = [];
-    if ($navAdmin) {
-        $manageLinks = [
-            ['href' => route('downloads.index'), 'label' => 'Downloads', 'on' => $r->routeIs('downloads.*', 'books.review*'), 'count' => $downloadsAttention ?? null, 'countLabel' => 'need you', 'id' => 'navDownloads'],
-            ['href' => route('audiobooks.manage'), 'label' => 'Audiobook inbox', 'on' => $r->routeIs('audiobooks.manage*')],
-            ['href' => route('comics.manage'), 'label' => 'Comics inbox', 'on' => $r->routeIs('comics.manage*')],
-            ['href' => route('books.calibre'), 'label' => 'Calibre import', 'on' => $r->routeIs('books.calibre*')],
-            ['href' => route('books.upload'), 'label' => 'Upload a book', 'on' => $r->routeIs('books.upload*')],
-            ['href' => route('novels.create'), 'label' => 'Add a series', 'on' => $r->routeIs('novels.create')],
-        ];
-        $systemLinks = [
-            ['href' => route('health.index'), 'label' => 'Health', 'on' => $r->routeIs('health.index')],
-            ['href' => route('health.storage'), 'label' => 'Storage', 'on' => $r->routeIs('health.storage')],
-            ['href' => route('health.sources'), 'label' => 'Sources', 'on' => $r->routeIs('health.sources')],
-            ['href' => route('readers.index'), 'label' => 'Readers', 'on' => $r->routeIs('readers.*')],
-            ['href' => route('activity.index'), 'label' => 'Activity', 'on' => $r->routeIs('activity.*')],
-            ['href' => route('logs.index'), 'label' => 'Logs', 'on' => $r->routeIs('logs.*')],
-            ['href' => route('commands.index'), 'label' => 'Commands', 'on' => $r->routeIs('commands.*')],
-            ['divider' => true],
-            ['href' => route('settings.index'), 'label' => 'Settings', 'on' => $r->routeIs('settings.*')],
-        ];
+    // Manage and System: one definition with the More sheet and the
+    // breadcrumb (App\Support\Navigation); empty for a reader.
+    $navCounts = ['downloads' => $downloadsAttention ?? null, 'books-to-check' => $booksToCheck ?? null];
+    $ownerLinks = [];
+    foreach (\App\Support\Navigation::groups() as $navKey => $navGroup) {
+        $ownerLinks[$navKey] = [];
+        foreach ($navGroup['links'] as $l) {
+            if (!empty($l['ruleAbove'])) {
+                $ownerLinks[$navKey][] = ['divider' => true];
+            }
+            $ownerLinks[$navKey][] = $l + ['on' => $r->routeIs(...$l['match']), 'count' => $navCounts[$l['key']] ?? null];
+        }
     }
+    $manageLinks = $ownerLinks['manage'] ?? [];
+    $systemLinks = $ownerLinks['system'] ?? [];
 
     $navGroups = array_filter([
         ['id' => 'libraryDropdown', 'label' => 'Library', 'links' => $libraryLinks],
@@ -66,7 +57,7 @@
     ]);
     foreach ($navGroups as &$g) {
         $g['on'] = collect($g['links'])->contains(fn($l) => !empty($l['on']));
-        $g['count'] = (int) collect($g['links'])->sum(fn($l) => (int) ($l['count'] ?? 0));
+        $g['count'] = \App\Support\Navigation::groupCount($g['links']);
     }
     unset($g);
     $navGroups = collect($navGroups)->keyBy('id');

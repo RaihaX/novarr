@@ -12,7 +12,7 @@
 import {
     selectFiles, pendingWork, receivedBytes, contentRange, shouldRetry, backoffDelay, MAX_ATTEMPTS,
     resumeKey, resumeState, saveResume, loadResume, clearResume, matchResume,
-    speedTracker, eta, percent, formatBytes, formatDuration, statusLabel,
+    speedTracker, eta, percent, formatBytes, formatDuration, statusLabel, doneText,
 } from './audiobook-upload-logic';
 
 let active = null;
@@ -471,9 +471,12 @@ function createUploader(root, config) {
         els.done.hidden = phase !== 'done';
         if (phase === 'done' && upload) {
             const t = els.done.querySelector('[data-abu-done-text]');
-            if (t) t.textContent = upload.status === 'pending' || upload.status === 'approved'
-                ? `“${upload.title}” is uploaded: ${statusLabel(upload.status).toLowerCase()}. You’ll get an email when it is in the library.`
-                : statusLabel(upload.status);
+            if (t) t.textContent = doneText(upload, !!config.owner);
+            // The owner at home reviews it next (config.review_url: "{id}" stands for the upload's).
+            const next = els.done.querySelector('[data-abu-done-link]');
+            if (next && config.review_url && upload.status === 'pending' && upload.id) {
+                next.href = config.review_url.replace('{id}', String(upload.id));
+            }
         }
 
         // Progress: what the server has + what is in flight.

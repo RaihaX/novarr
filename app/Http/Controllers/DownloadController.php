@@ -65,6 +65,9 @@ class DownloadController extends Controller
     /** The nav's "Needs you" count (layouts.app, 60 s): attentionTotal(). */
     public const NAV_ATTENTION_CACHE = 'downloads_nav_attention_count';
 
+    /** The nav's "Books to check" count (layouts.app, 60 s): attentionCounts()['review']. */
+    public const NAV_BOOKS_TO_CHECK_CACHE = 'downloads_nav_books_to_check_count';
+
     public function index(Request $request, WantedList $list, SettledFailures $failures)
     {
         $tab = in_array($request->query('tab'), self::TABS, true) ? $request->query('tab') : 'attention';
@@ -77,6 +80,7 @@ class DownloadController extends Controller
         $attention = self::attention();
         // The page knows the count fresh: the nav badge on it says the same.
         \Illuminate\Support\Facades\Cache::put(self::NAV_ATTENTION_CACHE, self::attentionCount($attention), 60);
+        \Illuminate\Support\Facades\Cache::put(self::NAV_BOOKS_TO_CHECK_CACHE, $attention['review']->count(), 60);
         $seeding = $tab === 'seeding' ? self::seeding() : null;
 
         return view('downloads.index', [
@@ -586,9 +590,7 @@ class DownloadController extends Controller
             // Audiobooks readers uploaded, checked and waiting (App\Audiobooks\AudiobookUploads).
             'uploads' => \App\AudiobookUpload::with('user')->where('status', \App\AudiobookUpload::STATUS_PENDING)->orderBy('id')->limit(50)->get(),
             'unmatched' => \App\Audiobook::where('status', \App\Audiobook::STATUS_UNMATCHED)->orderByDesc('id')->limit(50)->get(),
-            'review' => \App\NovelRequest::where('medium', \App\Novel::MEDIUM_BOOK)
-                ->where('status', \App\NovelRequest::STATUS_PENDING)
-                ->whereNotNull('upload_path')
+            'review' => self::booksToCheck()
                 ->orderBy('id')->limit(50)->get()
                 ->each(fn($r) => $r->setAttribute('from_download', in_array((int) $r->id, array_map('intval', $grabbedRequests), true))),
             'choice' => DownloadWanted::with(['request', 'novel'])->where('monitored', true)->where('needs_choice', true)->orderBy('id')->get(),
@@ -605,11 +607,16 @@ class DownloadController extends Controller
      */
     public static function attentionTotal(): int
     {
+        return array_sum(self::attentionCounts());
+    }
+
+    /** attentionTotal() per list, keyed as attention() (review: Manage › Books to check), one query. */
+    public static function attentionCounts(): array
+    {
         $parts = [
             'uploads' => [\App\AudiobookUpload::where('status', \App\AudiobookUpload::STATUS_PENDING), 50],
             'unmatched' => [\App\Audiobook::where('status', \App\Audiobook::STATUS_UNMATCHED), 50],
-            'review' => [\App\NovelRequest::where('medium', \App\Novel::MEDIUM_BOOK)
-                ->where('status', \App\NovelRequest::STATUS_PENDING)->whereNotNull('upload_path'), 50],
+            'review' => [self::booksToCheck(), 50],
             'choice' => [DownloadWanted::where('monitored', true)->where('needs_choice', true), null],
             'failed' => [SettledFailures::open(), 30],
             'stuck' => [DownloadGrab::where('status', DownloadGrab::STATUS_COMPLETED)->where('updated_at', '<', now()->subMinutes(30)), null],
@@ -620,7 +627,14 @@ class DownloadController extends Controller
         }
         $row = (array) $row->first();
 
-        return array_sum(array_map(fn($key) => $parts[$key][1] === null ? (int) $row[$key] : min((int) $row[$key], $parts[$key][1]), array_keys($parts)));
+        return array_map(fn($key) => $parts[$key][1] === null ? (int) $row[$key] : min((int) $row[$key], $parts[$key][1]), array_combine(array_keys($parts), array_keys($parts)));
+    }
+
+    /** Uploaded and downloaded books waiting for the owner's check (Needs you, Manage › Books to check). */
+    public static function booksToCheck(): \Illuminate\Database\Eloquent\Builder
+    {
+        return \App\NovelRequest::where('medium', \App\Novel::MEDIUM_BOOK)
+            ->where('status', \App\NovelRequest::STATUS_PENDING)->whereNotNull('upload_path');
     }
 
     public static function attentionCount(array $attention): int

@@ -38,6 +38,9 @@ class AppServiceProvider extends ServiceProvider
 
         $this->bootGuard();
         $this->bootAccess();
+
+        // Wording for the owner vs the readers (CurrentReader::isOwner()).
+        \Illuminate\Support\Facades\Blade::if('owner', fn() => app(CurrentReader::class)->isOwner());
     }
 
     /**
@@ -102,22 +105,29 @@ class AppServiceProvider extends ServiceProvider
             }
             // The admin's "Needs you" count on Manage › Downloads: the same
             // lists as the Downloads page's first tab, cached for a minute.
-            $downloadsAttention = null;
+            // Manage › Books to check: the part of it that is books to check.
+            $downloadsAttention = $booksToCheck = null;
             if (Gate::allows('admin')) {
                 try {
-                    $downloadsAttention = (int) \Illuminate\Support\Facades\Cache::remember(
-                        \App\Http\Controllers\DownloadController::NAV_ATTENTION_CACHE,
-                        60,
-                        fn() => \App\Http\Controllers\DownloadController::attentionTotal(),
-                    );
+                    $downloadsAttention = \Illuminate\Support\Facades\Cache::get(\App\Http\Controllers\DownloadController::NAV_ATTENTION_CACHE);
+                    $booksToCheck = \Illuminate\Support\Facades\Cache::get(\App\Http\Controllers\DownloadController::NAV_BOOKS_TO_CHECK_CACHE);
+                    if ($downloadsAttention === null || $booksToCheck === null) {
+                        // Both from the one query; a count still cached stays.
+                        $counts = \App\Http\Controllers\DownloadController::attentionCounts();
+                        $downloadsAttention ??= \Illuminate\Support\Facades\Cache::remember(\App\Http\Controllers\DownloadController::NAV_ATTENTION_CACHE, 60, fn() => array_sum($counts));
+                        $booksToCheck ??= \Illuminate\Support\Facades\Cache::remember(\App\Http\Controllers\DownloadController::NAV_BOOKS_TO_CHECK_CACHE, 60, fn() => $counts['review']);
+                    }
+                    $downloadsAttention = (int) $downloadsAttention;
+                    $booksToCheck = (int) $booksToCheck;
                 } catch (\Illuminate\Database\QueryException $e) {
-                    $downloadsAttention = null; // not migrated yet: no badge
+                    $downloadsAttention = $booksToCheck = null; // not migrated yet: no badge
                 }
             }
             $view->with([
                 'requestsOn' => $requestsOn,
                 'requestsPending' => $requestsPending,
                 'downloadsAttention' => $downloadsAttention,
+                'booksToCheck' => $booksToCheck,
                 'authOn' => $authOn,
                 // The signed-in account (sign-in on), else null.
                 'navUser' => $authOn && !$reader->isGuest() ? $reader->user() : null,

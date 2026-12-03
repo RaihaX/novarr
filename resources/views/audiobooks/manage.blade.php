@@ -13,10 +13,6 @@
        downloads on, Find a download (?request= for one request). --}}
 
 @section('title', 'Manage audiobooks')
-@section('breadcrumb')
-    @include('partials.breadcrumb', ['trail' => [['Books', route('novels.index', ['medium' => 'book'])], ['Audiobooks', route('audiobooks.index')], ['Manage']]])
-@endsection
-
 @section('content')
 @php
     $h = fn ($bytes) => \App\Support\Bytes::human($bytes);
@@ -33,7 +29,6 @@
 <div class="ab-page ab-manage">
 <div class="page-head">
     <div class="page-head-titles">
-        <span class="page-head-kicker">Books · Audiobooks</span>
         <h1 class="page-title mb-0">Manage audiobooks</h1>
         <p class="page-head-sub mb-0">
             Drop an audiobook (an <code>.m4b</code>, <code>.mp3</code>… file, or a folder of them) into

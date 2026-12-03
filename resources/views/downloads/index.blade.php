@@ -5,9 +5,6 @@
      (App\Http\Controllers\DownloadController::index()). --}}
 
 @section('title', 'Downloads')
-@section('breadcrumb')
-    @include('partials.breadcrumb', ['trail' => [['System'], ['Health', route('health.index')], ['Downloads']]])
-@endsection
 
 @section('content')
 @php
@@ -31,7 +28,6 @@
 <div class="dl-page">
 <div class="page-head">
     <div class="page-head-titles">
-        <span class="page-head-kicker">System · Downloads</span>
         <h1 class="page-title mb-0">Downloads</h1>
         <p class="page-head-sub mb-0">
             Books, audiobooks and comics from every Prowlarr indexer: usenet through NZBGet, torrents through Transmission (they keep seeding).
@@ -110,7 +106,7 @@
     @endif
 
     @if($attention['review']->isNotEmpty())
-        <h3 class="dl-attention-head">Books to check and add <span class="count-chip">{{ $attention['review']->count() }}</span></h3>
+        <h3 class="dl-attention-head" id="booksToCheck">Books to check and add <span class="count-chip">{{ $attention['review']->count() }}</span></h3>
         <ul class="dl-grabs">
             @foreach($attention['review'] as $r)
                 <li class="dl-grab">

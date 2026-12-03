@@ -1,10 +1,6 @@
 @extends('layouts.app')
 
 @section('title', 'Health')
-@section('breadcrumb')
-    @include('partials.breadcrumb', ['trail' => [['System'], ['Health']]])
-@endsection
-
 @section('content')
 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
     <h1 class="page-title mb-0">System health</h1>

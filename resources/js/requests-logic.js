@@ -793,8 +793,29 @@ export function mineView(requests, filter, { limit = MINE_PAGE, showOld = false,
     return { items: matching.slice(0, Math.max(0, limit)), older, more: matching.length > limit, total: matching.length };
 }
 
+// ---- Words for the owner ------------------------------------------------------------
+// What the owner will do is told to readers only; the owner (data-viewer-owner,
+// App\Support\CurrentReader::isOwner()) is told what happens for them.
+
+/** The toast after a new request. */
+export function requestedLine(title, owner = false) {
+    return owner
+        ? `Requested “${title}”. Decide on it under Requests › To review.`
+        : `Requested “${title}”. You’ll see here when the owner decides.`;
+}
+
+/** Under "Nothing matched on any source": a reader may still ask the owner by title. */
+export function noMatchHint(owner = false) {
+    return owner ? 'Check the spelling or try the author’s name.' : 'Check the spelling, try the author’s name, or ask the owner by title.';
+}
+
+/** Asking before a request is cancelled. */
+export function cancelQuestion(title, owner = false) {
+    return owner ? `Cancel your request for “${title}”?` : `Cancel your request for “${title}”? The owner will no longer see it.`;
+}
+
 /** The empty line of a filter with nothing in it (given what the other filters hold). */
-export function mineEmptyLine(filter, counts) {
+export function mineEmptyLine(filter, counts, owner = false) {
     if (!counts || counts.all === 0) return { title: 'No requests yet.', body: 'Search above for something to read, or request it by title.' };
     switch (filter) {
         case 'active': {
@@ -804,7 +825,7 @@ export function mineEmptyLine(filter, counts) {
             return { title: 'Nothing in progress.', body };
         }
         case 'soon': return { title: 'Nothing coming soon.', body: 'A request for something that isn’t out yet waits here until its release day.' };
-        case 'ready': return { title: 'Nothing ready yet.', body: 'Requests the owner adds appear here.' };
+        case 'ready': return { title: 'Nothing ready yet.', body: owner ? 'Requests you add to the library appear here.' : 'Requests the owner adds appear here.' };
         case 'declined': return { title: 'Nothing declined.', body: null };
         default: return { title: 'No recent requests.', body: null };
     }
