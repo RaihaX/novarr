@@ -296,7 +296,7 @@ class BookSeriesPageTest extends TestCase
 
         $html = $this->get(route('series.show', ['name' => 'SKYWARD']))->assertOk()->getContent();
         $this->assertStringContainsString('<h1 class="page-title mb-0" id="seriesTitle">Skyward</h1>', $html);
-        $this->assertMatchesRegularExpression('#<span class="mono-num">3</span> in your library#', $html);
+        $this->assertStringContainsString('<span id="seriesHeld"><span class="mono-num">3</span> of <span class="mono-num">3</span> in your library</span>', $html);
         $this->assertStringNotContainsString('Complete', $html);
         $this->assertStringNotContainsString('id="seriesSource"', $html);
         // 1 Skyward (book + its audiobook), 2 Starsight (the audiobook alone), 3 Cytonic.
@@ -323,9 +323,11 @@ class BookSeriesPageTest extends TestCase
 
         $html = $this->get(route('series.show', ['name' => 'Skyward']))->assertOk()->getContent();
         $this->assertStringContainsString('<p class="series-author mb-0">Brandon Sanderson</p>', $html);
-        $this->assertMatchesRegularExpression('#<span class="mono-num">4</span> books</span>#', $html);
+        // One basis: the rows shown. The catalogue's "4 books" (its main books) is not beside it.
+        $this->assertStringNotContainsString('<span class="mono-num">4</span> books', $html);
         $this->assertStringContainsString('<span title="Publication status: complete">Complete</span>', $html);
-        $this->assertMatchesRegularExpression('#<span class="mono-num">3</span> in your library#', $html);
+        $this->assertStringContainsString('<span id="seriesHeld"><span class="mono-num">3</span> of <span class="mono-num">9</span> in your library</span>', $html);
+        $this->assertStringContainsString('<span id="seriesMissing"><span class="mono-num">6</span> not in your library</span>', $html);
         $this->assertStringContainsString('Spensa wants to fly.', $html);
         $this->assertStringContainsString('From <a href="https://hardcover.app/series/skyward-brandon-sanderson"', $html);
 
@@ -1016,7 +1018,7 @@ class BookSeriesPageTest extends TestCase
         $this->assertStringContainsString('<p class="series-source" id="seriesListSource">Book list by the owner</p>', $html);
         $this->assertStringContainsString('<details class="series-edit" id="seriesEditEntries">', $html);
         $this->assertStringContainsString('>' . e($list) . '</textarea>', $html);
-        $this->assertStringContainsString('<span class="mono-num">6</span> books</span>', $html);
+        $this->assertStringContainsString('<span id="seriesHeld"><span class="mono-num">3</span> of <span class="mono-num">6</span> in your library</span>', $html);
 
         // A reader: no form, and the route is the owner's.
         $this->enableSignIn();
@@ -1091,6 +1093,54 @@ class BookSeriesPageTest extends TestCase
         $this->assertSame(1, SeriesCatalogue::sync()['deleted']);
         $this->assertSame(['described saga', 'listed saga'], BookSeriesInfo::orderBy('key')->pluck('key')->all());
     }
+    // --- The series page's rows and its line ---------------------------------------
+
+    public function test_an_entry_listed_twice_is_one_row_and_the_line_counts_it_once(): void
+    {
+        Bus::fake();
+        $first = $this->book('Sunreach', null, null, 'Brandon Sanderson, Janci Patterson');
+        $second = $this->book('Sunreach', null, null, 'Brandon Sanderson, Janci Patterson');
+        $this->book('Skyward', 'Skyward', 1);
+        $this->storedOrder('Skyward', [[1, 'Skyward'], [2, 'Starsight'], [2.1, 'Sunreach']]);
+        BookSeriesInfo::where('key', 'skyward')->update(['entries' => json_encode([
+            ['position' => 1, 'title' => 'Skyward', 'authors' => ['Brandon Sanderson'], 'year' => null, 'cover_url' => null],
+            ['position' => 2, 'title' => 'Starsight', 'authors' => ['Brandon Sanderson'], 'year' => null, 'cover_url' => null],
+            ['position' => 2.1, 'title' => 'Sunreach', 'authors' => ['Brandon Sanderson', 'Janci Patterson'], 'year' => null, 'cover_url' => null],
+        ]), 'completed' => true, 'books_count' => 2]);
+
+        // The API: both copies, as before (an entry takes one book; the other is listed on its own).
+        $json = $this->getJson('/api/v1/series?name=Skyward')->assertOk()->json('series');
+        $this->assertSame([1.0, 2.0, 2.1, 2.1], array_map('floatval', array_column($json['entries'], 'position')));
+        $this->assertSame([3, 2], [$json['in_library'], $json['books_count']]);
+
+        // The page: one 2.1 row with both books, counted once.
+        $html = $this->get(route('series.show', ['name' => 'Skyward']))->assertOk()->getContent();
+        $this->assertSame(3, substr_count($html, 'data-entry'));
+        $this->assertSame(1, substr_count($html, '<span class="series-entry-number mono-num" >2.1</span>'));
+        $this->assertStringContainsString('href="' . route('novels.show', $first->id) . '" class="series-work" data-work="book"', $html);
+        $this->assertStringContainsString('href="' . route('novels.show', $second->id) . '" class="series-work" data-work="book"', $html);
+        $this->assertStringContainsString('<span id="seriesHeld"><span class="mono-num">2</span> of <span class="mono-num">3</span> in your library</span>', $html);
+        $this->assertStringContainsString('<span id="seriesMissing"><span class="mono-num">1</span> not in your library</span>', $html);
+        $this->assertStringNotContainsString('<span class="mono-num">2</span> books', $html);
+    }
+
+    public function test_no_description_leaves_no_gap_above_the_source_line(): void
+    {
+        Bus::fake();
+        $this->book('Skyward', 'Skyward', 1);
+        $this->storedOrder('Skyward', [[1, 'Skyward']]);
+        BookSeriesInfo::where('key', 'skyward')->update(['hardcover_slug' => 'skyward-brandon-sanderson']);
+
+        $html = $this->get(route('series.show', ['name' => 'Skyward']))->assertOk()->getContent();
+        $this->assertStringNotContainsString('id="seriesDescription"', $html);
+        $this->assertMatchesRegularExpression('#<header class="page-head series-head\s+is-tight\s*">#', $html);
+        $this->assertStringContainsString('id="seriesSource"', $html);
+
+        BookSeriesInfo::where('key', 'skyward')->update(['description' => 'Spensa wants to fly.']);
+        $html = $this->get(route('series.show', ['name' => 'Skyward']))->assertOk()->getContent();
+        $this->assertStringNotContainsString('is-tight', $html);
+    }
+
     // --- The book page's series line ---------------------------------------------
 
     /** A stored catalogue reading order for $name: [position, title] pairs, by Brandon Sanderson. */

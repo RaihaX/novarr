@@ -251,6 +251,76 @@ final class SeriesPage
         return array_map(fn(int $i) => $entries[$i], $order);
     }
 
+    /**
+     * The series page's rows: an entry listed twice (the same position and
+     * the same title by titleWords(), e.g. the catalogue's entry and a
+     * second copy of its book that entries() lists on its own) as one row.
+     * The first keeps its place and takes the other's audiobooks; a second
+     * book goes to more_novels (still shown, never hidden). The page only:
+     * the API lists entries() as they are. Pure.
+     *
+     * @param  list<array>  $entries  entries() in series order
+     * @return list<array>  the same rows, each with more_novels: list<Novel>
+     */
+    public static function collapsed(array $entries): array
+    {
+        $rows = [];
+        $at = [];
+        foreach ($entries as $entry) {
+            $entry['more_novels'] ??= [];
+            $key = $entry['position'] === null ? null : BookSeries::formatIndex($entry['position']) . '|' . static::titleWords((string) $entry['title']);
+            if ($key === null || !isset($at[$key])) {
+                if ($key !== null) {
+                    $at[$key] = count($rows);
+                }
+                $rows[] = $entry;
+                continue;
+            }
+            $row = &$rows[$at[$key]];
+            if ($entry['novel'] !== null) {
+                if ($row['novel'] === null) {
+                    $row['novel'] = $entry['novel'];
+                    $row['cover_url'] = $entry['cover_url'];
+                } elseif ((int) $row['novel']->id !== (int) $entry['novel']->id) {
+                    $row['more_novels'][] = $entry['novel'];
+                }
+            }
+            $ids = array_map(fn($a) => (int) $a->id, $row['audiobooks']);
+            foreach ($entry['audiobooks'] as $a) {
+                if (!in_array((int) $a->id, $ids, true)) {
+                    $row['audiobooks'][] = $a;
+                }
+            }
+            $row['year'] ??= $entry['year'];
+            $row['catalogue'] = $row['catalogue'] || $entry['catalogue'];
+            $row['in_library'] = $row['in_library'] || $entry['in_library'];
+            if ($row['in_library']) {
+                $row['request_query'] = null;
+            }
+            unset($row);
+        }
+
+        return $rows;
+    }
+
+    /**
+     * The page's "<held> of <listed> in your library": listed is every book
+     * the reading order shows (a row each, and each number of a gap), held
+     * the rows the library has (one each, however many copies or
+     * audiobooks). Pure.
+     *
+     * @param  list<array{in_library: bool}>  $rows  collapsed()'s
+     * @param  list<array{count: int}>  $gaps  gaps()'s
+     * @return array{held: int, listed: int}
+     */
+    public static function libraryLine(array $rows, array $gaps): array
+    {
+        return [
+            'held' => count(array_filter($rows, fn(array $r) => $r['in_library'])),
+            'listed' => count($rows) + array_sum(array_map(fn(array $g) => (int) $g['count'], $gaps)),
+        ];
+    }
+
     /** A number above this is a year or a code, not a count: no gaps are worked out. */
     public const MAX_GAP_NUMBER = 500;
 

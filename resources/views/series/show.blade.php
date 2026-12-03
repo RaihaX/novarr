@@ -19,7 +19,8 @@
      $listening the reader's audiobook rows. --}}
 @section('content')
 @php
-    $entries = $series['entries'];
+    // An entry listed twice (the same number and title) is one row (SeriesPage::collapsed()); the API keeps both.
+    $entries = \App\Books\SeriesPage::collapsed($series['entries']);
     $isOwner = \Illuminate\Support\Facades\Gate::allows('admin');
     $description = (string) ($series['description'] ?? '');
     // A long description shows its first lines, with More (the page script; without it, all of it).
@@ -30,13 +31,15 @@
     $ownersList = $series['info']?->entries_edited_at !== null;
     $fromHardcover = $series['source'] === \App\BookSeriesInfo::SOURCE_HARDCOVER && $series['url'];
     $gaps = $series['gaps'];
-    // Not in the library: the catalogue's missing entries and every number of a gap.
-    $missing = count(array_filter($entries, fn(array $e) => !$e['in_library'])) + array_sum(array_column($gaps, 'count'));
+    // "3 of 9 in your library": the rows shown and every number of a gap, on one basis (SeriesPage::libraryLine()).
+    $line = \App\Books\SeriesPage::libraryLine($entries, $gaps);
+    $missing = $line['listed'] - $line['held'];
     // The search for a gap: the series' name (and the number, for one book), then its author.
     $gapQuery = fn(array $gap) => trim(preg_replace('/\s+/u', ' ', $series['name'] . ($gap['count'] === 1 ? ' ' . $gap['from'] : '') . ' ' . $seriesAuthor));
 @endphp
 <div class="series-page" data-series="{{ $series['name'] }}">
-    <header class="page-head series-head">
+    {{-- No description: the source line and Edit sit just under the header, with no empty space above them. --}}
+    <header class="page-head series-head @if($description === '' && ($isOwner || $ownersList)) is-tight @endif">
         <div class="page-head-titles">
             <span class="page-head-kicker">Book series</span>
             <h1 class="page-title mb-0" id="seriesTitle">{{ $series['name'] }}</h1>
@@ -44,13 +47,11 @@
                 <p class="series-author mb-0">{{ $seriesAuthor }}</p>
             @endif
             <p class="page-head-sub mb-0 series-facts" id="seriesFacts">
-                @if($series['books_count'])
-                    <span><span class="mono-num">{{ number_format($series['books_count']) }}</span> {{ Str::plural('book', $series['books_count']) }}</span>
-                @endif
+                {{-- The catalogue's own "N books" counts its main books only: beside this line it read as a contradiction. --}}
                 @if($series['completed'] !== null)
                     <span title="Publication status: {{ $series['completed'] ? 'complete' : 'ongoing' }}">{{ $series['completed'] ? 'Complete' : 'Ongoing' }}</span>
                 @endif
-                <span><span class="mono-num">{{ number_format($series['in_library']) }}</span> in your library</span>
+                <span id="seriesHeld"><span class="mono-num">{{ number_format($line['held']) }}</span> of <span class="mono-num">{{ number_format($line['listed']) }}</span> in your library</span>
                 @if($missing > 0)
                     <span id="seriesMissing"><span class="mono-num">{{ number_format($missing) }}</span> not in your library</span>
                 @endif
@@ -158,7 +159,8 @@
                         </p>
                         @if($entry['in_library'])
                             <div class="series-entry-works">
-                                @if($novel)
+                                {{-- The book, and any other copy of it (a row listed twice, collapsed). --}}
+                                @foreach(array_filter([$novel, ...$entry['more_novels']]) as $novel)
                                     @php
                                         $r = $reading[$novel->id] ?? $blank;
                                         [$sub, $tone] = match (true) {
@@ -171,7 +173,8 @@
                                         <x-icon name="book-open" :size="14" /> <span>Book</span>
                                         <span class="series-work-state {{ $tone }}" data-reading="{{ $r['read'] }}/{{ $r['total'] }}">{{ $sub }}</span>
                                     </a>
-                                @endif
+                                @endforeach
+                                @php $novel = $entry['novel']; @endphp
                                 @foreach($entry['audiobooks'] as $a)
                                     @php
                                         $p = $listening[(int) $a->id] ?? null;
