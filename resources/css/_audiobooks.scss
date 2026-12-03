@@ -393,6 +393,44 @@
     .nv-listen-part-title { font-weight: 600; }
 }
 
+// The hero grid (_novel.scss) names no area for the Listen panel and the
+// owner's audiobook / comic finders: left to auto-placement they fell into
+// the cover's column (88 px on a phone, 200 px beside the cover). They sit
+// in the text column, one under the other, each only as tall as itself.
+.nv-hero {
+    > .nv-listen,
+    > .nv-find-audiobook,
+    > .nv-comic-tools {
+        grid-column: 2;
+        align-self: start;
+        margin-block: 0; // the grid's row gap spaces them
+    }
+}
+
+// Phone: full width, and Listen a full-width button a thumb can hit.
+@include media-breakpoint-down(md) {
+    .nv-hero {
+        > .nv-listen,
+        > .nv-find-audiobook,
+        > .nv-comic-tools { grid-column: 1 / -1; }
+    }
+
+    .nv-listen:not(.nv-listen-ask) .btn {
+        flex: 1 1 100%;
+        justify-content: center;
+        min-height: 44px;
+        margin-left: 0 !important; // over .ms-auto: the button has its own row
+    }
+
+    // Closed, a one-line disclosure: the summary is the 44 px target, not the box's padding.
+    .nv-hero > .nv-find-audiobook {
+        padding-block: 0;
+
+        > summary { min-height: 44px; }
+        &[open] { padding-bottom: $s-3; }
+    }
+}
+
 // ---- Owner's page ---------------------------------------------------------
 
 .ab-manage-totals {
