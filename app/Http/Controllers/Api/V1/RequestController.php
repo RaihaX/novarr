@@ -130,9 +130,10 @@ class RequestController extends Controller
      * POST /api/v1/requests — one of three bodies:
      *   - a search result {search_id, key, note?} (any other field is
      *     ignored: the candidates come from the server's search record);
-     *   - a Discover shelf result {list, page?, key, note?, medium?} (when
-     *     search_id is absent and list is given; page defaults to 1, medium
-     *     to manga): the candidate comes from the server's own page of that
+     *   - a Discover shelf result {list, page?, key, note?, medium?, genre?}
+     *     (when search_id is absent and list is given; page defaults to 1,
+     *     medium to manga; genre: the book shelf or genre the page was of):
+     *     the candidate comes from the server's own page of that
      *     list (GET /api/v1/requests/browse), the shortlist is then filled
      *     from the other sources in the background; 410 browse_expired when
      *     the result is no longer on the list;
@@ -213,6 +214,8 @@ class RequestController extends Controller
                 'key' => 'required|string|max:64',
                 'note' => 'nullable|string|max:500',
                 'medium' => ['nullable', Rule::in(RequestBrowse::MEDIA)],
+                // The shelf or genre the page was of (books); an unknown one is ignored.
+                'genre' => 'nullable|string|max:' . \App\Books\BookGenres::MAX_LENGTH,
             ],
             default => [
                 'title' => 'required|string|max:255',
@@ -234,7 +237,7 @@ class RequestController extends Controller
         try {
             $made = match (true) {
                 $fromSearch => $requests->createFromSearch($user, $data['search_id'], $data['key'], $data['note'] ?? null, $format),
-                $fromBrowse => $requests->createFromBrowse($user, (string) ($data['medium'] ?? Novel::MEDIUM_MANGA), $data['list'], (int) ($data['page'] ?? 1), $data['key'], $data['note'] ?? null, $format),
+                $fromBrowse => $requests->createFromBrowse($user, (string) ($data['medium'] ?? Novel::MEDIUM_MANGA), $data['list'], (int) ($data['page'] ?? 1), $data['key'], $data['note'] ?? null, $format, $data['genre'] ?? null),
                 default => $requests->createFreeText($user, $data['title'], $data['medium'], $data['link'] ?? null, $data['note'] ?? null, $format),
             };
         } catch (RequestRefused $refused) {

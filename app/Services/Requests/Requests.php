@@ -225,17 +225,19 @@ class Requests
      * createFromSearch() is for a search result: the group is looked up on
      * the server's own page of the list (or another cached page of it),
      * never taken from the client. A new request's shortlist is then filled
-     * from the other sources (FindRequestCandidates).
+     * from the other sources (FindRequestCandidates). A book shelf page of
+     * a genre names it ($genre, App\Books\BookGenres), so the right page is
+     * looked in.
      *
      * @return array{request: NovelRequest, joined: bool}
      *
      * @throws RequestRefused 410 browse_expired, 503 busy, 422 format_not_available, or as create()
      */
-    public function createFromBrowse(User $user, string $medium, string $list, int $page, string $key, ?string $note, string $format = self::FORMAT_EBOOK): array
+    public function createFromBrowse(User $user, string $medium, string $list, int $page, string $key, ?string $note, string $format = self::FORMAT_EBOOK, ?string $genre = null): array
     {
         $requested = static::mediumFor($medium, $format);
         try {
-            $group = app(RequestBrowse::class)->find($medium, $list, $page, $key);
+            $group = app(RequestBrowse::class)->find($medium, $list, $page, $key, $genre);
         } catch (LockTimeoutException) {
             throw new RequestRefused(503, self::BUSY, 'busy');
         }

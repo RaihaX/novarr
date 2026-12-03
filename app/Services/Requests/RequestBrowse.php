@@ -2,9 +2,11 @@
 
 namespace App\Services\Requests;
 
+use App\Books\BookGenres;
 use App\Novel;
 use App\Services\Discover;
 use App\Services\SourceHealth;
+use App\Sources\BookCatalogueSource;
 use App\Sources\PagedDiscover;
 use App\Sources\Source;
 use Illuminate\Contracts\Cache\LockTimeoutException;
@@ -34,6 +36,14 @@ use Illuminate\Support\Facades\Log;
  * page is ~40 paced calls, ~9 s). requests:browse-warm refreshes page 1 of
  * every list. What depends on the reader (in_library, requested, signed
  * covers) is worked out when the page is presented (RequestPresenter).
+ *
+ * Books can also be browsed by shelf and genre (App\Books\BookGenres; the
+ * optional `genre`, e.g. "fiction" or "fiction:fantasy"): the lists are then
+ * the shelf charts (BookGenres::CHARTS), fetched through
+ * BookCatalogueSource::genrePage() and cached under their own key. A genre
+ * that is unknown, or given for another medium, is ignored: the answer is
+ * exactly the one without it. The warm command leaves genre pages to be
+ * fetched when first asked for (there are ninety-two of them).
  */
 class RequestBrowse
 {
@@ -84,9 +94,40 @@ class RequestBrowse
         return max(1, (int) config('novarr.requests.browse_cache_minutes', 360));
     }
 
-    public static function cacheKey(string $medium, string $sourceKey, string $list, int $page): string
+    /** A page's cache key; a genre page has its own (and a page without one keeps the key it always had). */
+    public static function cacheKey(string $medium, string $sourceKey, string $list, int $page, ?string $genre = null): string
     {
-        return 'request_browse_v1_' . sha1("{$medium}|{$sourceKey}|{$list}|{$page}");
+        return 'request_browse_v1_' . sha1("{$medium}|{$sourceKey}|{$list}|{$page}" . ($genre !== null ? "|{$genre}" : ''));
+    }
+
+    /**
+     * The genre a browse of $medium is for: the normalized flat form
+     * (BookGenres::normalize()) when the medium's shelf is the book
+     * catalogue, else null (no genre: an unknown value, another medium, or
+     * a book source that cannot browse by genre).
+     */
+    public function genreFor(string $medium, mixed $genre): ?string
+    {
+        $genre = BookGenres::normalize($genre);
+        if ($genre === null) {
+            return null;
+        }
+        $chosen = $this->source($medium);
+
+        return $chosen !== null ? $this->genreOf($medium, $chosen['source'], $genre) : null;
+    }
+
+    /** The shelves and genres a medium can be browsed by (BookGenres::taxonomy()), or null when it cannot. */
+    public function genres(string $medium): ?array
+    {
+        $chosen = $this->source($medium);
+
+        return $chosen !== null && static::browsesGenres($chosen['source']) ? BookGenres::taxonomy() : null;
+    }
+
+    private static function browsesGenres(Source $source): bool
+    {
+        return $source instanceof BookCatalogueSource;
     }
 
     /**
@@ -116,14 +157,27 @@ class RequestBrowse
 
     /**
      * The lists the shelf offers for a medium, in LISTS order; [] when none.
+     * With a book genre, the shelf charts (BookGenres::CHARTS order) instead:
+     * Classics and the Hardcover charts are only offered for all books.
      *
      * @return array<int, array{id: string, name: string}>
      */
-    public function lists(string $medium): array
+    public function lists(string $medium, ?string $genre = null): array
     {
         $chosen = $this->source($medium);
+        if ($chosen === null) {
+            return [];
+        }
 
-        return $chosen === null ? [] : static::listsOf($chosen['source'], $medium);
+        return $this->genreOf($medium, $chosen['source'], $genre) !== null
+            ? BookGenres::charts()
+            : static::listsOf($chosen['source'], $medium);
+    }
+
+    /** genreFor() for a source already chosen (no second source lookup). */
+    private function genreOf(string $medium, Source $source, ?string $genre): ?string
+    {
+        return $medium === Novel::MEDIUM_BOOK && static::browsesGenres($source) ? BookGenres::normalize($genre) : null;
     }
 
     /** @return array<int, array{id: string, name: string}> */
@@ -154,19 +208,20 @@ class RequestBrowse
      *
      * @throws LockTimeoutException another reader's fetch of the page took too long
      */
-    public function page(string $medium, string $list, int $page): ?array
+    public function page(string $medium, string $list, int $page, ?string $genre = null): ?array
     {
         $chosen = $this->source($medium);
         if ($chosen === null) {
             return ['groups' => [], 'has_more' => false, 'source' => '', 'source_name' => ''];
         }
         ['key' => $key, 'source' => $source] = $chosen;
-        if (!$this->offers($source, $list) || $page < 1 || $page > self::MAX_PAGE) {
+        $genre = $this->genreOf($medium, $source, $genre);
+        if (!$this->offers($source, $list, $genre) || $page < 1 || $page > self::MAX_PAGE) {
             return static::empty($source, $key);
         }
 
-        $cacheKey = static::cacheKey($medium, $key, $list, $page);
-        $fetch = fn() => $this->fetch($medium, $source, $key, $list, $page);
+        $cacheKey = static::cacheKey($medium, $key, $list, $page, $genre);
+        $fetch = fn() => $this->fetch($medium, $source, $key, $list, $page, $genre);
 
         try {
             $cached = static::valid(Cache::get($cacheKey));
@@ -201,18 +256,22 @@ class RequestBrowse
      * Fetch a page afresh and replace its cache entry (requests:browse-warm).
      * False when it could not be fetched: the old entry stays.
      */
-    public function refresh(string $medium, string $list, int $page = 1): bool
+    public function refresh(string $medium, string $list, int $page = 1, ?string $genre = null): bool
     {
         $chosen = $this->source($medium);
-        if ($chosen === null || !$this->offers($chosen['source'], $list) || $page < 1 || $page > self::MAX_PAGE) {
+        if ($chosen === null) {
             return false;
         }
-        $result = $this->fetch($medium, $chosen['source'], $chosen['key'], $list, $page);
+        $genre = $this->genreOf($medium, $chosen['source'], $genre);
+        if (!$this->offers($chosen['source'], $list, $genre) || $page < 1 || $page > self::MAX_PAGE) {
+            return false;
+        }
+        $result = $this->fetch($medium, $chosen['source'], $chosen['key'], $list, $page, $genre);
         if ($result === null) {
             return false;
         }
 
-        return $this->store(static::cacheKey($medium, $chosen['key'], $list, $page), $result);
+        return $this->store(static::cacheKey($medium, $chosen['key'], $list, $page, $genre), $result);
     }
 
     /**
@@ -223,12 +282,12 @@ class RequestBrowse
      *
      * @throws LockTimeoutException
      */
-    public function find(string $medium, string $list, int $page, string $key): ?array
+    public function find(string $medium, string $list, int $page, string $key, ?string $genre = null): ?array
     {
         if (!isset(self::LISTS[$list])) {
             return null;
         }
-        $result = $this->page($medium, $list, $page);
+        $result = $this->page($medium, $list, $page, $genre);
         $found = static::groupIn($result['groups'] ?? [], $key);
         if ($found !== null) {
             return $found;
@@ -238,12 +297,13 @@ class RequestBrowse
         if ($chosen === null) {
             return null;
         }
+        $genre = $this->genreOf($medium, $chosen['source'], $genre);
         for ($other = 1; $other <= self::MAX_PAGE; $other++) {
             if ($other === $page) {
                 continue;
             }
             try {
-                $cached = static::valid(Cache::get(static::cacheKey($medium, $chosen['key'], $list, $other)));
+                $cached = static::valid(Cache::get(static::cacheKey($medium, $chosen['key'], $list, $other, $genre)));
             } catch (\Throwable) {
                 return null;
             }
@@ -267,10 +327,14 @@ class RequestBrowse
         return null;
     }
 
-    private function offers(Source $source, string $list): bool
+    /** Whether the source offers the list: with a genre, one of the shelf charts. */
+    private function offers(Source $source, string $list, ?string $genre = null): bool
     {
         if (!isset(self::LISTS[$list])) {
             return false;
+        }
+        if ($genre !== null) {
+            return isset(BookGenres::CHARTS[$list]);
         }
         try {
             return in_array($list, $source->discoverLists(), true);
@@ -307,10 +371,14 @@ class RequestBrowse
      * Ask the source for one page and group it. Null when the source could
      * not be reached (answered null or threw).
      */
-    private function fetch(string $medium, Source $source, string $key, string $list, int $page): ?array
+    private function fetch(string $medium, Source $source, string $key, string $list, int $page, ?string $genre = null): ?array
     {
         try {
-            if ($source instanceof PagedDiscover) {
+            if ($genre !== null && $source instanceof BookCatalogueSource) {
+                $answer = $source->genrePage($genre, $list, $page);
+                $items = is_array($answer['items'] ?? null) ? $answer['items'] : null;
+                $hasMore = (bool) ($answer['has_more'] ?? false);
+            } elseif ($source instanceof PagedDiscover) {
                 $answer = $source->discoverPage($list, null, $page);
                 $items = is_array($answer['items'] ?? null) ? $answer['items'] : null;
                 $hasMore = (bool) ($answer['has_more'] ?? false);
@@ -321,7 +389,7 @@ class RequestBrowse
                 return static::empty($source, $key);
             }
         } catch (\Throwable $e) {
-            Log::warning("Request browse: {$key} {$list} page {$page} threw: " . $e->getMessage());
+            Log::warning("Request browse: {$key} {$list}" . ($genre !== null ? " ({$genre})" : '') . " page {$page} threw: " . $e->getMessage());
             $items = null;
             $hasMore = false;
         }

@@ -233,6 +233,39 @@
 // --- A2. Discover manga (the shelf) ----------------------------------------------
 .req-discover-tabs .btn { height: 34px; display: inline-flex; align-items: center; }
 
+// Books: the shelf switch, and the chosen shelf's genres as a row of chips
+// that wraps on a narrow screen (every genre stays in view, none behind a scroll).
+.req-book-shelves {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: $s-3;
+    min-width: 0;
+    margin-top: -$s-2; // part of the heading above it
+}
+
+.req-genre-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $s-2;
+    min-width: 0;
+
+    .btn {
+        height: 30px;
+        display: inline-flex;
+        align-items: center;
+        padding: 0 $s-3;
+        font-size: 13px;
+        white-space: nowrap;
+
+        &.active {
+            background-color: $surface-alt;
+            color: $text;
+            border-color: $text-muted;
+        }
+    }
+}
+
 // The note on the left, the rail's arrows on the right.
 .req-discover-sub {
     display: flex;
@@ -729,6 +762,7 @@
     .req-card-action .req-action { min-height: 44px; }
     .req-card-action .req-action-alt { min-height: 44px; }
     .req-discover-tabs .btn { height: 44px; }
+    .req-genre-chips .btn { height: 44px; }
     .req-mine-filters .btn { height: 44px; }
     .req-tabs .btn { height: 44px; }
     .req-shelf-card.req-card .req-card-action .req-action { min-height: max(44px, calc(2.5em + 10px)); }

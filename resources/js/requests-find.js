@@ -20,6 +20,11 @@
  *               charts: books, novels, manga or comics)
  *               request / "Me too": POST /api/v1/requests {medium, list, page, key, note}
  *               (the page the card came from); 410 browse_expired → reload the list
+ *               books: All books · Fiction · Non-fiction and, with a shelf, its
+ *               genres (the answer's `genres`): &genre=fiction or fiction:fantasy
+ *               on every call (and in the request body); kept in the page's
+ *               URL (?shelf=&genre=&chart=, history.replaceState) for a reload
+ *               or the back button
  *   categories  right-click / long-press a search or shelf card → "Add to
  *               category" (./categories.js): in the library → PUT
  *               /api/v1/lists/memberships; otherwise the request is made (or
@@ -36,6 +41,7 @@ import {
     POLL_MS, resultAction, sourceLine, skippedLine, searchingLine,
     retryAfterSeconds, requestedAfterLeaving,
     browseUrl, browseState, browseLoadingLine, shelfMetaLine, newResults, requestBody,
+    BOOK_SHELVES, genreParam, readShelfState, validShelfState, shelfStateQuery, fallbackChart, shelfHeading,
     formatChoices, chosenFormats, audiobookAction, formatOutcome,
     MEDIUM_STORAGE_KEY, initialMedium, initialQuery, mediumNoun, searchBox, seriesLine,
     withComingSoon,
@@ -469,7 +475,7 @@ export function initFind({ root, signal, fixedMedium = null, sourceCounts = {}, 
             updateKey(key, { requested: { status: r.data.status || 'pending', by_me: Boolean(r.data.by_me) } });
         } else if (code === 'browse_expired' && entry.origin.type === 'shelf') {
             toast(messageOf(r, 'This list has changed. Reload it and try again'), 'warning');
-            reloadShelfList(shelfKey(entry.origin.medium, entry.origin.list));
+            reloadShelfList(shelfKey(scopeOf(entry.origin.medium, entry.origin.genre), entry.origin.list));
             return true;
         } else {
             return false;
@@ -729,22 +735,40 @@ export function initFind({ root, signal, fixedMedium = null, sourceCounts = {}, 
     const railPrev = $('reqRailPrev');
     const railNext = $('reqRailNext');
     const shelfNoun = $('reqDiscoverNoun');
+    const shelfLead = $('reqDiscoverLead');
+    const shelfWhat = $('reqDiscoverWhat');
+    const bookShelves = $('reqBookShelves');
+    const bookShelfBtns = $('reqBookShelf');
+    const genreChips = $('reqGenreChips');
 
     /** Cover silhouettes shown while a list loads (about a phone screen and a half). */
     const SKELETONS = 8;
 
-    // A list is known by `medium|list` (shelfKey): each medium has its own
-    // lists, and a list id like 'popular' is offered by several.
-    const shelfKey = (m, list) => `${m}|${list}`;
-    const keyMedium = (key) => String(key).split('|')[0];
+    // What the shelf shows is a scope: the medium, or for books with a shelf
+    // or genre chosen `book~fiction:fantasy` (scopeOf). A list is known by
+    // `scope|list` (shelfKey): each scope has its own lists, and a list id
+    // like 'popular' is offered by several.
+    const scopeOf = (m, genre) => (genre ? `${m}~${genre}` : m);
+    const shelfKey = (scope, list) => `${scope}|${list}`;
+    const keyScope = (key) => String(key).split('|')[0];
+    const keyMedium = (key) => keyScope(key).split('~')[0];
+    const keyGenre = (key) => keyScope(key).split('~').slice(1).join('~');
     const keyList = (key) => String(key).split('|').slice(1).join('|');
 
+    // Books: the shelf, genre and chart the reader chose (from the page's URL
+    // at first), and the taxonomy once an answer carries it.
+    let bookState = readShelfState(window.location.search);
+    let taxonomy = null;
+    const bookScope = () => scopeOf('book', genreParam(bookState));
+    const scopeFor = (m) => (m === 'book' ? bookScope() : m);
+
     let shelfMedium = medium; // the medium the shelf shows
-    let shelfLists = [];      // [{id, name}] of shelfMedium, from its first answer
+    let shelfScope = scopeFor(medium); // and the scope
+    let shelfLists = [];      // [{id, name}] of shelfScope, from its first answer
     let shelfList = null;     // the list on screen (a shelfKey)
     let shelfRetryFn = null;  // what Retry does: the load that failed
     let shelfRetryTimer = null;
-    // Per medium: {lists, list} once its first answer came ({lists: []}: nothing to show).
+    // Per scope: {lists, list} once its first answer came ({lists: []}: nothing to show).
     const shelfMedia = new Map();
     // Per list (shelfKey): {items: [li], entries: [entry], keys: Set, page, hasMore, loading: Promise|null}.
     // Kept for the visit, so switching back to a list (or a medium) is
@@ -815,11 +839,92 @@ export function initFind({ root, signal, fixedMedium = null, sourceCounts = {}, 
         shelfSec.hidden = true;
     }
 
-    /** One GET of the browse endpoint for a medium: {state, r}. Throws on network errors / abort. */
-    async function fetchBrowse(m, list, page) {
-        const r = await api('GET', browseUrl({ medium: m, list, page }), undefined, signal);
+    /** One GET of the browse endpoint for a scope: {state, r}. Throws on network errors / abort. */
+    async function fetchBrowse(scope, list, page) {
+        const r = await api('GET', browseUrl({ medium: keyMedium(scope), genre: keyGenre(scope) || null, list, page }), undefined, signal);
         noteAudiobooks(r.data);
+        if (r.data && r.data.genres && Array.isArray(r.data.genres.shelves) && !taxonomy) {
+            taxonomy = r.data.genres;
+            renderBookControls();
+        }
         return { state: browseState(r.status, r.data), r };
+    }
+
+    // ---- Books: the shelf switch and the genre chips ------------------------------
+    // Built once the taxonomy is known; shown for books only. Choosing keeps
+    // the chart when the new shelf offers it, else Most read / Popular.
+    let chipsFor = null; // the shelf the chips were built for
+
+    function pressable(label, on, onClick) {
+        const btn = el('button', 'btn btn-secondary', label);
+        btn.type = 'button';
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        btn.addEventListener('click', onClick, { signal });
+        return btn;
+    }
+
+    function renderBookControls() {
+        const shelves = taxonomy && Array.isArray(taxonomy.shelves) ? taxonomy.shelves : [];
+        const on = shelfMedium === 'book' && shelves.length > 0;
+        bookShelves.hidden = !on;
+        if (!on) return;
+        if (!bookShelfBtns.childElementCount) {
+            bookShelfBtns.append(
+                pressable('All books', false, () => chooseBook('', '')),
+                ...shelves.filter((s) => BOOK_SHELVES.includes(s.id)).map((s) => {
+                    const btn = pressable(s.name, false, () => chooseBook(s.id, ''));
+                    btn.dataset.shelf = s.id;
+                    return btn;
+                }),
+            );
+            bookShelfBtns.firstElementChild.dataset.shelf = '';
+        }
+        bookShelfBtns.querySelectorAll('[data-shelf]').forEach((b) => {
+            const pressed = b.dataset.shelf === bookState.shelf;
+            b.classList.toggle('active', pressed);
+            b.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+        });
+        const shelf = shelves.find((s) => s.id === bookState.shelf);
+        genreChips.hidden = !shelf;
+        if (!shelf) { genreChips.replaceChildren(); chipsFor = null; return; }
+        // Rebuilt only when the shelf changes, so a chip keeps the focus.
+        if (chipsFor !== shelf.id) {
+            chipsFor = shelf.id;
+            const chip = (id, name) => {
+                const btn = pressable(name, false, () => chooseBook(shelf.id, id));
+                btn.dataset.genre = id;
+                return btn;
+            };
+            genreChips.replaceChildren(
+                chip('', shelf.all_name),
+                ...(shelf.genres || []).map((g) => chip(String(g.id).split(':').slice(1).join(':'), g.name)),
+            );
+        }
+        genreChips.querySelectorAll('[data-genre]').forEach((b) => {
+            const pressed = b.dataset.genre === bookState.genre;
+            b.classList.toggle('active', pressed);
+            b.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+        });
+    }
+
+    /** The reader picked a shelf or a genre: show it, on the chart they had when it is offered there. */
+    function chooseBook(shelf, genre) {
+        if (shelf === bookState.shelf && genre === bookState.genre) return;
+        const chart = keyList(shelfList) || bookState.chart;
+        bookState = { shelf, genre, chart };
+        renderBookControls();
+        openScope(bookScope(), chart);
+    }
+
+    /** Keep the book shelf state in the page's URL (a reload or the back button returns to it). */
+    function rememberShelf() {
+        if (shelfMedium !== 'book' || !shelfList) return;
+        bookState = { ...bookState, chart: keyList(shelfList) };
+        const url = `${window.location.pathname}${shelfStateQuery(window.location.search, bookState)}${window.location.hash}`;
+        if (url !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+            window.history.replaceState(window.history.state, '', url);
+        }
     }
 
     function buildTabs() {
@@ -830,7 +935,7 @@ export function initFind({ root, signal, fixedMedium = null, sourceCounts = {}, 
             const btn = el('button', 'btn btn-secondary', l.name || l.id);
             btn.type = 'button';
             btn.dataset.list = l.id;
-            const key = shelfKey(shelfMedium, l.id);
+            const key = shelfKey(shelfScope, l.id);
             btn.addEventListener('click', () => showList(key), { signal });
             shelfTabs.append(btn);
         }
@@ -846,7 +951,12 @@ export function initFind({ root, signal, fixedMedium = null, sourceCounts = {}, 
         });
         const noun = mediumNoun(shelfMedium);
         const name = (shelfLists.find((l) => l.id === current) || {}).name;
-        rail.setAttribute('aria-label', name ? `${name} ${noun}` : `${noun.charAt(0).toUpperCase()}${noun.slice(1)} to request`);
+        // A book shelf or genre: the heading says which, and which chart.
+        const what = keyMedium(shelfScope) === 'book' && keyGenre(shelfScope) ? shelfHeading(bookState, taxonomy, name || '') : '';
+        shelfWhat.textContent = what;
+        shelfWhat.hidden = what === '';
+        shelfLead.hidden = what !== '';
+        rail.setAttribute('aria-label', what ? `${what} ${noun}` : (name ? `${name} ${noun}` : `${noun.charAt(0).toUpperCase()}${noun.slice(1)} to request`));
     }
 
     /**
@@ -856,21 +966,42 @@ export function initFind({ root, signal, fixedMedium = null, sourceCounts = {}, 
     function switchShelf(m) {
         if (m === shelfMedium) return;
         shelfMedium = m;
-        shelfNoun.textContent = mediumNoun(m);
+        renderBookControls();
+        openScope(scopeFor(m), m === 'book' ? bookState.chart || null : null);
+    }
+
+    /**
+     * Show a scope's shelf: from memory when it was loaded this visit (on
+     * `preferred` when it offers it, else its last list), a book genre
+     * straight from the taxonomy's charts, else its first answer.
+     */
+    function openScope(scope, preferred) {
+        shelfScope = scope;
+        shelfNoun.textContent = mediumNoun(keyMedium(scope));
         clearShelfError();
-        const known = shelfMedia.get(m);
-        if (!known) { startShelf(); return; }
+        let known = shelfMedia.get(scope);
+        if (!known && keyGenre(scope) && taxonomy && Array.isArray(taxonomy.lists) && taxonomy.lists.length) {
+            known = { lists: taxonomy.lists, list: null };
+            shelfMedia.set(scope, known);
+        }
+        if (!known) { startShelf(preferred); return; }
         if (!known.lists.length) { hideShelf(); return; }
+        known.list = fallbackChart(preferred || known.list, known.lists);
         shelfLists = known.lists;
         shelfList = null;
         buildTabs();
         shelfSec.hidden = false;
-        showList(shelfKey(m, known.list));
+        showList(shelfKey(scope, known.list));
     }
 
-    /** Start the shelf of the current medium: the server picks its first list. */
-    async function startShelf() {
-        const m = shelfMedium;
+    /**
+     * Start the shelf of the current scope: the server picks its first list,
+     * or `wanted` when the scope offers it (a list it doesn't is a 422: asked
+     * again without one).
+     */
+    async function startShelf(wanted = null) {
+        const scope = shelfScope;
+        const m = keyMedium(scope);
         clearShelfError();
         shelfNoun.textContent = mediumNoun(m);
         shelfList = null;
@@ -886,33 +1017,54 @@ export function initFind({ root, signal, fixedMedium = null, sourceCounts = {}, 
         } else {
             shelfSec.hidden = true;
         }
+        const retry = () => startShelf(wanted);
         try {
-            const { state, r } = await fetchBrowse(m, null, null);
+            let { state, r } = await fetchBrowse(scope, wanted, null);
+            if (wanted && r.status === 422 && !signal.aborted) ({ state, r } = await fetchBrowse(scope, null, null));
             if (signal.aborted) return;
+            // The server ignores a genre it doesn't know (an old link): the
+            // answer is filed under what it showed.
+            let shown = scope;
             if (state === 'ready') {
+                shown = m === 'book' ? scopeOf(m, r.data.genre || '') : scope;
                 const lists = r.data.lists.filter((l) => l && l.id);
                 const first = r.data.list || lists[0].id;
-                shelfMedia.set(m, { lists, list: first });
-                addPage(cacheFor(shelfKey(m, first)), r.data, shelfKey(m, first));
+                shelfMedia.set(shown, { lists, list: first });
+                addPage(cacheFor(shelfKey(shown, first)), r.data, shelfKey(shown, first));
             } else if (state === 'hide') {
-                shelfMedia.set(m, { lists: [], list: null });
+                shelfMedia.set(scope, { lists: [], list: null });
             }
-            // The reader picked another medium meanwhile: kept, not drawn.
-            if (m !== shelfMedium) return;
+            // The reader picked another medium or shelf meanwhile: kept, not drawn.
+            if (scope !== shelfScope) return;
             if (state === 'hide') { hideShelf(); return; }
-            if (state === 'error') { rail.replaceChildren(); syncArrows(); shelfFail(r, null, startShelf); return; }
-            const known = shelfMedia.get(m);
+            if (state === 'error') { rail.replaceChildren(); syncArrows(); shelfFail(r, null, retry); return; }
+            if (shown !== scope) {
+                // A genre the taxonomy doesn't know: its shelf when that is
+                // one (All fiction…), else All books, which this answer is.
+                const valid = validShelfState(bookState, taxonomy);
+                if (valid.shelf && scopeOf('book', genreParam(valid)) !== shown) {
+                    bookState = valid;
+                    renderBookControls();
+                    openScope(bookScope(), valid.chart || null);
+                    return;
+                }
+                shelfScope = shown;
+                bookState = { shelf: '', genre: '', chart: bookState.chart };
+                renderBookControls();
+            }
+            const known = shelfMedia.get(shown);
             shelfLists = known.lists;
-            shelfList = shelfKey(m, known.list);
+            shelfList = shelfKey(shown, known.list);
             buildTabs();
             shelfSec.hidden = false;
             shelfLoading(false);
             renderList(shelfList);
+            rememberShelf();
         } catch (err) {
-            if (signal.aborted || m !== shelfMedium) return;
+            if (signal.aborted || scope !== shelfScope) return;
             rail.replaceChildren();
             syncArrows();
-            shelfFail(null, err, startShelf);
+            shelfFail(null, err, retry);
         }
     }
 
@@ -928,7 +1080,7 @@ export function initFind({ root, signal, fixedMedium = null, sourceCounts = {}, 
         const added = [];
         for (const result of fresh) {
             cache.keys.add(result.key);
-            const entry = shelfCard(result, { type: 'shelf', list: keyList(list), medium: keyMedium(list), page });
+            const entry = shelfCard(result, { type: 'shelf', list: keyList(list), medium: keyMedium(list), genre: keyGenre(list), page });
             cache.entries.push(entry);
             cache.items.push(entry.card);
             added.push(entry);
@@ -984,9 +1136,10 @@ export function initFind({ root, signal, fixedMedium = null, sourceCounts = {}, 
         // Already on screen, or on its way.
         if (list === shelfList && cache && (cache.loading || (cache.page > 0 && shelfError.hidden))) return;
         shelfList = list;
-        const known = shelfMedia.get(keyMedium(list));
+        const known = shelfMedia.get(keyScope(list));
         if (known) known.list = keyList(list);
         syncTabs();
+        rememberShelf();
         clearShelfError();
         if (cache && cache.page > 0 && !cache.loading) {
             shelfLoading(false);
@@ -1008,7 +1161,7 @@ export function initFind({ root, signal, fixedMedium = null, sourceCounts = {}, 
         if (!cache.loading) {
             cache.loading = (async () => {
                 try {
-                    const { state, r } = await fetchBrowse(keyMedium(list), keyList(list), 1);
+                    const { state, r } = await fetchBrowse(keyScope(list), keyList(list), 1);
                     if (state === 'ready') addPage(cache, r.data, list);
                     return { state, r };
                 } catch (err) {
@@ -1042,7 +1195,7 @@ export function initFind({ root, signal, fixedMedium = null, sourceCounts = {}, 
             btn.textContent = 'More';
         };
         try {
-            const { state, r } = await fetchBrowse(keyMedium(list), keyList(list), cache.page + 1);
+            const { state, r } = await fetchBrowse(keyScope(list), keyList(list), cache.page + 1);
             if (signal.aborted) return;
             if (state === 'hide') { hideShelf(); return; }
             if (state === 'error') { restore(); shelfFail(r, null, () => btn.isConnected && loadMore(list, btn)); return; }
@@ -1163,7 +1316,8 @@ export function initFind({ root, signal, fixedMedium = null, sourceCounts = {}, 
         queryEl.value = askedQuery;
         runSearch();
     }
-    startShelf();
+    // Books open on the chart the page's URL names, when the shelf offers it.
+    startShelf(shelfMedium === 'book' ? bookState.chart || null : null);
 
     return { noteAudiobooks, requestLeft };
 }

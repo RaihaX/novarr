@@ -261,10 +261,14 @@ export function relativeTime(iso, now = Date.now()) {
 /** How long before the shelf's loading line says a first load is slow (a cold list takes ~10 s). */
 export const BROWSE_SLOW_AFTER_MS = 6000;
 
-/** The browse endpoint's URL; medium, list and page are left out when not given (the server's defaults). */
-export function browseUrl({ medium = null, list = null, page = null } = {}) {
+/**
+ * The browse endpoint's URL; medium, genre, list and page are left out when
+ * not given (the server's defaults; no genre: all books).
+ */
+export function browseUrl({ medium = null, list = null, page = null, genre = null } = {}) {
     const params = new URLSearchParams();
     if (medium !== null && medium !== undefined && String(medium) !== '') params.set('medium', String(medium));
+    if (genre !== null && genre !== undefined && String(genre) !== '') params.set('genre', String(genre));
     if (list !== null && list !== undefined && String(list) !== '') params.set('list', String(list));
     const n = Number(page);
     if (page !== null && page !== undefined && Number.isInteger(n) && n > 0) params.set('page', String(n));
@@ -289,6 +293,95 @@ export function browseState(status, data) {
 /** The shelf's loading line: "Loading…", then the slow note after BROWSE_SLOW_AFTER_MS. */
 export function browseLoadingLine(elapsedMs) {
     return elapsedMs >= BROWSE_SLOW_AFTER_MS ? 'Still loading — the first load can take a few seconds' : 'Loading…';
+}
+
+// ---- Books by shelf and genre (the browse answer's `genres`) -------------------
+
+/** The book shelves besides All books, in switch order. */
+export const BOOK_SHELVES = ['fiction', 'nonfiction'];
+
+/** The chart a reader lands on when the one they had is not offered (Most read / Popular). */
+export const DEFAULT_CHART = 'popular';
+
+/** A genre id from the page's query string: lowercase letters, digits and dashes. */
+const GENRE_ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
+
+/**
+ * The flat `genre` the browse API takes for a shelf state: '' (all books),
+ * 'fiction', or 'fiction:fantasy'. A genre without a shelf means nothing.
+ */
+export function genreParam({ shelf = '', genre = '' } = {}) {
+    if (!BOOK_SHELVES.includes(shelf)) return '';
+    return genre ? `${shelf}:${genre}` : shelf;
+}
+
+/**
+ * The book shelf state the page was opened with (?shelf=&genre=&chart=),
+ * read loosely: the genre is checked against the taxonomy once it is known
+ * (validShelfState). Anything malformed is left out.
+ */
+export function readShelfState(search) {
+    const q = new URLSearchParams(search || '');
+    const shelf = BOOK_SHELVES.includes(q.get('shelf')) ? q.get('shelf') : '';
+    const genre = shelf && GENRE_ID.test(q.get('genre') || '') ? q.get('genre') : '';
+    const chart = /^[a-z_]{1,32}$/.test(q.get('chart') || '') ? q.get('chart') : '';
+    return { shelf, genre, chart };
+}
+
+/** A shelf state with a genre the taxonomy doesn't know dropped (the shelf stays). */
+export function validShelfState(state, taxonomy) {
+    const shelf = shelfOf(taxonomy, state && state.shelf);
+    if (!shelf) return { shelf: '', genre: '', chart: (state && state.chart) || '' };
+    const known = state.genre && shelf.genres.some((g) => g.id === `${shelf.id}:${state.genre}`);
+    return { shelf: shelf.id, genre: known ? state.genre : '', chart: state.chart || '' };
+}
+
+/**
+ * The page's query string with the book shelf state written in (and
+ * anything else kept): shelf and genre when chosen, the chart when it is
+ * not the default; each removed when not.
+ */
+export function shelfStateQuery(search, { shelf = '', genre = '', chart = '' } = {}) {
+    const q = new URLSearchParams(search || '');
+    const set = (name, value) => (value ? q.set(name, value) : q.delete(name));
+    const onShelf = BOOK_SHELVES.includes(shelf);
+    set('shelf', onShelf ? shelf : '');
+    set('genre', onShelf ? genre : '');
+    set('chart', chart && chart !== DEFAULT_CHART ? chart : '');
+    const qs = q.toString();
+    return qs ? `?${qs}` : '';
+}
+
+/** The charts a shelf offers: the taxonomy's with a shelf chosen, else All books' own lists. */
+export function chartsFor(shelf, allLists, taxonomy) {
+    if (BOOK_SHELVES.includes(shelf)) return (taxonomy && Array.isArray(taxonomy.lists)) ? taxonomy.lists : [];
+    return Array.isArray(allLists) ? allLists : [];
+}
+
+/** The chart to show from `lists`: the current one when offered, else the default, else the first. */
+export function fallbackChart(current, lists) {
+    const ids = (lists || []).map((l) => l && l.id).filter(Boolean);
+    if (current && ids.includes(current)) return current;
+    if (ids.includes(DEFAULT_CHART)) return DEFAULT_CHART;
+    return ids[0] || null;
+}
+
+function shelfOf(taxonomy, id) {
+    const shelves = taxonomy && Array.isArray(taxonomy.shelves) ? taxonomy.shelves : [];
+    return shelves.find((s) => s && s.id === id) || null;
+}
+
+/**
+ * The shelf heading for a book shelf state: "Fantasy · Most read",
+ * "All fiction · Recent"; '' for All books (the heading stays "Discover
+ * books") or when the taxonomy doesn't know it.
+ */
+export function shelfHeading({ shelf = '', genre = '' } = {}, taxonomy, chartName = '') {
+    const s = shelfOf(taxonomy, shelf);
+    if (!s) return '';
+    const g = genre ? (s.genres || []).find((x) => x.id === `${s.id}:${genre}`) : null;
+    const name = g ? g.name : s.all_name;
+    return chartName ? `${name} · ${chartName}` : name;
 }
 
 /**
@@ -326,13 +419,13 @@ export function newResults(results, shownKeys) {
 /**
  * POST /api/v1/requests body for a card, by where it came from:
  *   {type: 'search', searchId}  → {search_id, key}
- *   {type: 'shelf', list, page, medium?} → {medium?, list, page, key}
+ *   {type: 'shelf', list, page, medium?, genre?} → {medium?, list, page, key, genre?}
  * plus the note when there is one, and format: 'audiobook' for the
  * audiobook of a book (the book itself, the default, sends no format).
  */
 export function requestBody(origin, key, note = '', format = 'ebook') {
     const base = origin && origin.type === 'shelf'
-        ? { ...(origin.medium ? { medium: origin.medium } : {}), list: origin.list, page: Number(origin.page) || 1, key }
+        ? { ...(origin.medium ? { medium: origin.medium } : {}), list: origin.list, page: Number(origin.page) || 1, key, ...(origin.genre ? { genre: origin.genre } : {}) }
         : { search_id: origin ? origin.searchId : null, key };
     const text = String(note || '').trim();
     const withNote = text ? { ...base, note: text } : base;
