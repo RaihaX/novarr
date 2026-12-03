@@ -18,9 +18,9 @@ use Illuminate\Support\Facades\DB;
  *  1. The anchor is the chapter with the reader's most recent activity: the
  *     later of read_at and progress_at on their chapter_reads row (ties go to
  *     the furthest in reading order). Only real reading is activity: a row
- *     counts when the chapter is read (opened in the web reader, finished in
- *     an app), or unread with a position of at least 1 % (an app or the manga
- *     reader part-way through). A read mark set by hand — a single mark read,
+ *     counts when the chapter is read (finished in the web reader or an app),
+ *     or unread with a position of at least 1 % (any reader part-way
+ *     through: none marks read before the end). A read mark set by hand — a single mark read,
  *     "Mark to here", "Mark all read", a bulk read — or by a look-up (a
  *     chapter opened from Highlights or search) is not activity
  *     (chapter_reads.manual) until the reader reads in that chapter; nor is a
@@ -29,15 +29,16 @@ use Illuminate\Support\Facades\DB;
  *     LOOKED_AGAIN_AFTER_SECONDS after its read_at — counts at its read_at,
  *     not at that look (see rule 2).
  *  2. An unfinished anchor is resumed (RESUME): unread with progress 1–99
- *     (the apps, the Kindle and the manga reader mark read only at the end),
- *     or read with progress below 90 (the web reader marks read on open, then
- *     the position follows the scroll). Read with no position is finished,
- *     and so is a read chapter looked at again: a position below 1 % stored
- *     well after it was read is a reopen-and-leave, not a re-read (rows
- *     written before ReadState stopped storing such looks; a position of 1 %
- *     or more is a re-read and is resumed). Within LOOKED_AGAIN_AFTER_SECONDS
- *     of the read mark it is the same visit — the web reader marks read on
- *     open and then saves 0 % — so that chapter is still resumed.
+ *     (every reader marks read only at the end), or read with progress
+ *     below 90 (a read chapter re-read part-way; and older rows from when
+ *     the web reader marked read on open, then the position followed the
+ *     scroll). Read with no position is finished, and so is a read chapter
+ *     looked at again: a position below 1 % stored well after it was read
+ *     is a reopen-and-leave, not a re-read (rows written before ReadState
+ *     stopped storing such looks; a position of 1 % or more is a re-read and
+ *     is resumed). Within LOOKED_AGAIN_AFTER_SECONDS of the read mark it is
+ *     the same visit (an older web row: marked on open, then 0 % saved), so
+ *     that chapter is still resumed.
  *  3. Otherwise the first unread chapter after the anchor (NEXT).
  *  4. No activity at all: the first unread chapter (START), so chapters
  *     marked read by hand are skipped.
@@ -52,15 +53,15 @@ class ResumePoint
     public const START = 'start';
     public const CAUGHT_UP = 'caught_up';
 
-    /** Read chapters below this position are still being read (the web marks read on open). */
+    /** Read chapters below this position are still being read (a re-read; older web rows, marked on open). */
     public const READ_UNFINISHED_BELOW = 90;
 
     /**
      * A position below 1 % on a read chapter, stored more than this long
      * after its read mark, is a look at a finished chapter (rules 1 and 2;
      * ReadState::recordProgress() no longer stores one). Shorter, it is the
-     * visit that marked it read: the web reader marks read on open, then
-     * saves the position, a few seconds apart.
+     * visit that marked it read: the web reader used to mark read on open,
+     * then save the position, a few seconds apart.
      */
     public const LOOKED_AGAIN_AFTER_SECONDS = 600;
 

@@ -265,9 +265,9 @@ class UiP2Test extends TestCase
         $html = $this->get(route('chapters.show', $pending->id))->assertOk()->getContent();
         preg_match('#<p class="reader-kicker">(.*?)</p>#s', $html, $kicker);
         $this->assertNotEmpty($kicker);
-        $this->assertStringContainsString('Pending', $kicker[1]);
+        $this->assertStringContainsString('Not downloaded yet', $kicker[1]);
         $this->assertStringNotContainsString('data-mins', $kicker[1]);
-        $this->assertMatchesRegularExpression('#Pending</span>\s*$#', $kicker[1]);
+        $this->assertMatchesRegularExpression('#Not downloaded yet</span>\s*$#', $kicker[1]);
 
         // A downloaded chapter still gets its minutes-left slot.
         $done = NovelChapter::where('novel_id', $novel->id)->where('chapter', 1)->first();

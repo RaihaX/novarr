@@ -181,13 +181,14 @@ class MangaReaderApiTest extends TestCase
         $this->assertStringContainsString(e(route('chapters.page', ['id' => $c->id, 'page' => 2])), $html);
         $this->assertNull($this->readAtOf($c));
 
-        // The text reader is unchanged: opening a downloaded text chapter marks it read.
+        // The text reader does not mark on open either: its JS marks a
+        // chapter once it has been read (resources/js/reader/read-mark-logic.js).
         $textChapter = NovelChapter::create(['novel_id' => $this->text->id, 'chapter' => 1, 'label' => 'Chapter 1', 'url' => 'https://novelping.com/chapter/a/1']);
         $textChapter->description = '<p>Hello there.</p>';
         $textChapter->status = 1;
         $textChapter->save();
         $this->assertStringNotContainsString('manga-reader', $this->get(route('chapters.show', $textChapter->id))->assertOk()->getContent());
-        $this->assertNotNull($this->readAtOf($textChapter));
+        $this->assertNull($this->readAtOf($textChapter));
     }
 
     // ---- API v1 --------------------------------------------------------------------

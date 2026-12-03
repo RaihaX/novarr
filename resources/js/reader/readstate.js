@@ -27,7 +27,7 @@ export function initReadState(ctx) {
     // on reconnect. app.js always runs first (it is the earlier module), so
     // the plain-fetch fallback only matters if app.js failed to load.
     function readFetch(url, body) {
-        // A progress-endpoint write (mark read on view) is "reading here" for
+        // A progress-endpoint write (the automatic read mark) is "reading here" for
         // the latest-position prompt; bulk marking is not (see the contract).
         // A look-up chapter's mark (`lookup`, see continuous.js) is not.
         if (/\/progress$/.test(url) && !body?.lookup) {
@@ -125,6 +125,7 @@ export function initReadState(ctx) {
             const data = await readFetch(BULK_READ_URL, { ids: [id], read: desired });
             if (data.success) {
                 setSectionRead(id, desired);
+                if (!desired) ctx.skipAutoMark?.(Number(id));
                 if (data.queued) window.Novarr.showToast('Saved offline — will sync when you reconnect.', 'info');
             }
         } catch (err) {
@@ -146,7 +147,7 @@ export function initReadState(ctx) {
                 await readFetch(BULK_READ_URL, { ids: [cur.id], read: true });
                 setSectionRead(cur.id, true);
             } catch (err) {
-                // Navigating still marks it read server-side when the page loads.
+                // Go on anyway: the mark is lost (queuedFetch keeps it only offline).
             }
             ctx.visitAdjacent(url);
         });
