@@ -215,18 +215,23 @@ extension APIClient {
 
     /// A page of the Discover shelf (`list` nil: the medium's first list). 502
     /// `browse_unavailable`, 503 `browse_busy` (+ Retry-After), 422 an unknown list.
-    func requestBrowse(medium: String, list: String?, page: Int = 1) async throws -> BrowsePage {
+    /// `genre` (books: `fiction`, `nonfiction`, `fiction:fantasy`…; nil: all books).
+    func requestBrowse(medium: String, list: String?, page: Int = 1, genre: String? = nil) async throws -> BrowsePage {
         var query = [URLQueryItem(name: "medium", value: medium)]
+        if let genre { query.append(URLQueryItem(name: "genre", value: genre)) }
         if let list { query.append(URLQueryItem(name: "list", value: list)) }
         query.append(URLQueryItem(name: "page", value: String(page)))
         return try await call("GET", "requests/browse", query: query, timeout: 45, fresh: true, as: BrowsePage.self)
     }
 
-    /// Requests a shelf result: the same answers as `createRequest`.
+    /// Requests a shelf result: the same answers as `createRequest`. `genre` is the
+    /// genre page it came from (required then: else the server looks on the wrong page).
     func createRequestFromBrowse(medium: String, list: String, page: Int, key: String, note: String?,
-                                 categories: [Int]? = nil, format: String? = nil) async throws -> CreatedRequest {
+                                 categories: [Int]? = nil, format: String? = nil,
+                                 genre: String? = nil) async throws -> CreatedRequest {
         var body: [String: JSONValue] = ["list": .string(list), "page": .int(page), "key": .string(key),
                                          "medium": .string(medium)]
+        if let genre { body["genre"] = .string(genre) }
         if let note { body["note"] = .string(note) }
         if let categories { body["categories"] = .ids(categories) }
         if let format { body["format"] = .string(format) }

@@ -66,7 +66,7 @@ struct IncomingFiles: Identifiable, Hashable {
     var kind: Kind
     var files: [URL]
 
-    static let audioExtensions: Set<String> = ["m4b", "m4a", "mp3", "aac", "ogg", "opus", "flac"]
+    static let audioExtensions: Set<String> = ["m4b", "m4a", "mp4", "mp3", "aac", "ogg", "opus", "flac"]
 
     /// Copies an opened file into Caches/Incoming (the Inbox copy may be
     /// removed by the system) and says what it is; nil for anything else.

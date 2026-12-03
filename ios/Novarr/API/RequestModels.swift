@@ -170,6 +170,81 @@ struct BrowseList: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
+/// `genres.shelves[].genres[]`: one genre of a shelf; `id` ("fiction:fantasy") is what browse sends as `genre`.
+struct BrowseGenre: Codable, Hashable, Sendable, Identifiable {
+    var id: String
+    var name: String
+
+    enum CodingKeys: String, CodingKey { case id, name }
+
+    init(id: String, name: String = "") {
+        self.id = id
+        self.name = name
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        guard let id = c.lenientString(.id), !id.isEmpty else {
+            throw DecodingError.keyNotFound(CodingKeys.id, .init(codingPath: c.codingPath, debugDescription: "genre.id"))
+        }
+        self.id = id
+        name = c.lenientString(.name) ?? ""
+    }
+
+    var label: String { name.isEmpty ? id : name }
+}
+
+/// `genres.shelves[]`: Fiction or Non-fiction; `id` ("fiction") is itself a `genre` (the whole shelf, `all_name`).
+struct BrowseGenreShelf: Codable, Hashable, Sendable, Identifiable {
+    var id: String
+    var name: String
+    var allName: String
+    var genres: [BrowseGenre]
+
+    enum CodingKeys: String, CodingKey { case id, name, allName, genres }
+
+    init(id: String, name: String = "", allName: String = "", genres: [BrowseGenre] = []) {
+        self.id = id
+        self.name = name
+        self.allName = allName
+        self.genres = genres
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        guard let id = c.lenientString(.id), !id.isEmpty else {
+            throw DecodingError.keyNotFound(CodingKeys.id, .init(codingPath: c.codingPath, debugDescription: "shelf.id"))
+        }
+        self.id = id
+        name = c.lenientString(.name) ?? ""
+        allName = c.lenientString(.allName) ?? ""
+        genres = c.lossyArray(BrowseGenre.self, .genres)
+    }
+
+    var label: String { name.isEmpty ? id : name }
+    var allLabel: String { allName.isEmpty ? "All \(label.lowercased())" : allName }
+}
+
+/// `genres` (medium book, newer servers): the shelves to browse by and the
+/// charts a genre page offers. Absent or malformed: no genre controls.
+struct BrowseGenres: Codable, Hashable, Sendable {
+    var shelves: [BrowseGenreShelf]
+    var lists: [BrowseList]
+
+    enum CodingKeys: String, CodingKey { case shelves, lists }
+
+    init(shelves: [BrowseGenreShelf] = [], lists: [BrowseList] = []) {
+        self.shelves = shelves
+        self.lists = lists
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        shelves = c.lossyArray(BrowseGenreShelf.self, .shelves)
+        lists = c.lossyArray(BrowseList.self, .lists)
+    }
+}
+
 /// GET /requests/browse: a page of one list of the medium's shelf.
 struct BrowsePage: Codable, Hashable, Sendable {
     var medium: String
@@ -181,11 +256,18 @@ struct BrowsePage: Codable, Hashable, Sendable {
     var results: [SearchResult]
     /// The reader may ask for a book's audiobook (false: absent, older server, or audiobooks off).
     var audiobookRequests: Bool
+    /// The genre this page is for (`fiction`, `fiction:fantasy`…); nil: all books.
+    var genre: String?
+    /// What to browse books by; nil (other media, an older server, or no usable shelf): no genre controls.
+    var genres: BrowseGenres?
 
-    enum CodingKeys: String, CodingKey { case medium, lists, list, sourceName, page, hasMore, results, audiobookRequests }
+    enum CodingKeys: String, CodingKey {
+        case medium, lists, list, sourceName, page, hasMore, results, audiobookRequests, genre, genres
+    }
 
     init(medium: String = Medium.manga, lists: [BrowseList] = [], list: String? = nil, sourceName: String? = nil,
-         page: Int = 1, hasMore: Bool = false, results: [SearchResult] = [], audiobookRequests: Bool = false) {
+         page: Int = 1, hasMore: Bool = false, results: [SearchResult] = [], audiobookRequests: Bool = false,
+         genre: String? = nil, genres: BrowseGenres? = nil) {
         self.medium = medium
         self.lists = lists
         self.list = list
@@ -194,6 +276,8 @@ struct BrowsePage: Codable, Hashable, Sendable {
         self.hasMore = hasMore
         self.results = results
         self.audiobookRequests = audiobookRequests
+        self.genre = genre
+        self.genres = genres
     }
 
     init(from decoder: Decoder) throws {
@@ -206,6 +290,9 @@ struct BrowsePage: Codable, Hashable, Sendable {
         hasMore = c.lenientBool(.hasMore) ?? false
         results = c.lossyArray(SearchResult.self, .results)
         audiobookRequests = c.lenientBool(.audiobookRequests) ?? false
+        genre = c.lenientString(.genre).flatMap { $0.isEmpty ? nil : $0 }
+        // A shelf-less (or unreadable) `genres` is no genres at all.
+        genres = (try? c.decodeIfPresent(BrowseGenres.self, forKey: .genres)).flatMap { $0.shelves.isEmpty ? nil : $0 }
     }
 }
 

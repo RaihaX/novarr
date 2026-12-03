@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UniformTypeIdentifiers
 @testable import Novarr
 
 /// Chunk planning, resume, retries, picked files, the upload API and the saved
@@ -321,6 +322,26 @@ struct AudiobookUploadsTests {
         #expect(odd.state == .failed)
         odd.bookTitle = nil
         #expect(odd.title == "01")
+    }
+
+    @MainActor @Test func mp4AudiobooksAreAcceptedEverywhere() {
+        // An .mp4 that holds sound only: the server stores and streams it as audio/mp4.
+        #expect(AudiobookUploads.problem(Picked(name: "Dune.mp4", mime: "video/mp4", size: 100)) == nil)
+        #expect(AudiobookUploads.problem(Picked(name: "DUNE.MP4", mime: nil, size: 100)) == nil)
+        #expect(AudiobookUploads.uploadName("Dune.mp4", index: 0, mime: "video/mp4") == "Dune.mp4")
+        #expect(AudiobookUploads.uploadName("Dune", index: 0, mime: "video/mp4") == "Dune.mp4")
+        #expect(AudiobookDownloads.extensionFor("video/mp4") == "mp4")
+        #expect(AudiobookDownloads.extensionFor("audio/mp4") == "m4a")
+        #expect(IncomingFiles.audioExtensions.contains("mp4"))
+        #expect(AudiobookUploads.message(.notAudio).contains(".mp4"))
+        #expect(AudiobookUploadView.types.contains(.mpeg4Movie))
+        #expect(AudiobookUploadView.types.contains(.mpeg4Audio))
+        // Still refused: other video and non-audio files.
+        #expect(AudiobookUploads.problem(Picked(name: "clip.mov", mime: "video/quicktime", size: 100)) == .notAudio)
+        #expect(AudiobookUploads.problem(Picked(name: "clip.mkv", mime: nil, size: 100)) == .notAudio)
+        #expect(AudiobookUploads.problem(Picked(name: "book.epub", mime: nil, size: 100)) == .notAudio)
+        #expect(AudiobookUploads.problem(Picked(name: "track", mime: "video/mp4", size: 100)) == .notAudio)
+        #expect(!IncomingFiles.audioExtensions.contains("mov"))
     }
 
     @Test func picksInTheAppsOwnStorageAreMovedIntoTheUpload() throws {

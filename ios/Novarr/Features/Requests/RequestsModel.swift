@@ -108,6 +108,12 @@ final class RequestsModel {
     private(set) var browseError: String?
     private(set) var browseFromCache = false
     private(set) var browseLoaded = false
+    /// Books: the genre shown (`fiction`, `fiction:fantasy`…; nil: all books), as the last answer said.
+    private(set) var browseGenre: String?
+    /// Books on a newer server: the shelves and genre charts; nil: no genre controls.
+    private(set) var browseGenres: BrowseGenres?
+    /// The charts of All books as last seen, so going back there keeps the chart when it can.
+    @ObservationIgnored private var browseAllLists: [BrowseList] = []
     @ObservationIgnored private var browsePage = 1
     @ObservationIgnored private var browsePageOf: [String: Int] = [:]
     @ObservationIgnored private var browseTask: Task<Void, Never>?
@@ -149,6 +155,8 @@ final class RequestsModel {
         let defaults = UserDefaults.standard
         if let raw = defaults.string(forKey: "debugRequestsSection") { self.section = .from(raw) }
         if let medium = defaults.string(forKey: "debugRequestsMedium") { selectMedium(RequestMedium.from(medium)) }
+        // `-debugRequestsGenre fiction|nonfiction|fiction:fantasy` opens the Books shelf on that genre.
+        if let genre = defaults.string(forKey: "debugRequestsGenre"), medium == .book { selectBrowseGenre(genre) }
         if let text = defaults.string(forKey: "debugRequestsQuery"), search == nil {
             query = text
             Task { [weak self] in self?.startSearch() }
@@ -195,9 +203,26 @@ final class RequestsModel {
         loadBrowse(list: id)
     }
 
-    /// Page 1 of `list` (nil: the medium's first) for the current medium,
-    /// cached per medium and list; offline, the saved copy shows.
+    /// Books: All books (nil), a shelf (`fiction`) or one of its genres
+    /// (`fiction:fantasy`). Keeps the chart when the new page offers it, else its first.
+    func selectBrowseGenre(_ genre: String?) {
+        let genre = genre.flatMap { $0.isEmpty ? nil : $0 }
+        guard browseMedium == medium else { return }
+        if genre == browseGenre, !browseResults.isEmpty { return }
+        let offered = genre == nil ? browseAllLists : (browseGenres?.lists ?? [])
+        let chart = Requests.chart(keeping: browseList, in: offered)
+        if !offered.isEmpty { browseLists = offered }
+        load(list: chart, genre: genre, newGenre: true)
+    }
+
+    /// Page 1 of `list` (nil: the medium's first) for the current medium and
+    /// genre, cached per medium, genre and list; offline, the saved copy shows.
     func loadBrowse(list: String? = nil) {
+        load(list: list, genre: browseMedium == medium ? browseGenre : nil, newGenre: false)
+    }
+
+    /// `newGenre`: the genre changed, so `list` is taken as it is (nil: the page's first).
+    private func load(list: String?, genre: String?, newGenre: Bool) {
         let target = medium
         let sameMedium = browseMedium == target
         browseTask?.cancel()
@@ -207,6 +232,9 @@ final class RequestsModel {
             // No Discover lists for this medium (Comics): no request, no shelf.
             browseMedium = target
             browseList = nil
+            browseGenre = nil
+            browseGenres = nil
+            browseAllLists = []
             browseLists = []
             browseResults = []
             browseHasMore = false
@@ -221,20 +249,26 @@ final class RequestsModel {
             browseLists = []
             browseSourceName = nil
             browseLoaded = false
+            browseGenres = nil
+            browseAllLists = []
         }
-        if !sameMedium || (list != nil && list != browseList) {
+        if !sameMedium || newGenre || (list != nil && list != browseList) {
             browseResults = []
             browseHasMore = false
         }
         browseMedium = target
-        browseList = list ?? (sameMedium ? browseList : nil)
+        browseList = newGenre ? list : list ?? (sameMedium ? browseList : nil)
+        // Genres are for books only; another medium starts on its whole shelf.
+        let genre = sameMedium && target == .book ? genre : nil
+        browseGenre = genre
         browseError = nil
         browseLoading = true
         let wanted = browseList
         guard let app else { return }
         browseTask = Task { [weak self] in
-            let loaded: Loaded<BrowsePage> = await app.load(.custom(Requests.browseCachePath(target.wire, wanted))) { client in
-                try await client.requestBrowse(medium: target.wire, list: wanted)
+            let path = Requests.browseCachePath(target.wire, wanted, genre: genre)
+            let loaded: Loaded<BrowsePage> = await app.load(.custom(path)) { client in
+                try await client.requestBrowse(medium: target.wire, list: wanted, genre: genre)
             }
             guard let self, generation == self.browseGeneration else { return }
             defer {
@@ -246,7 +280,7 @@ final class RequestsModel {
             if let page = loaded.value {
                 // Saved under its own list too, so choosing that chip later shows it offline.
                 if wanted == nil, !loaded.fromCache, let id = page.list, let store = app.store {
-                    await store.save(page, as: .custom(Requests.browseCachePath(target.wire, id)))
+                    await store.save(page, as: .custom(Requests.browseCachePath(target.wire, id, genre: genre)))
                 }
                 self.showBrowse(page, append: false)
                 self.audiobookRequests = page.audiobookRequests
@@ -256,6 +290,7 @@ final class RequestsModel {
                 // A server from before the shelf (or with it off): no shelf, no error.
                 self.browseLists = []
                 self.browseResults = []
+                self.browseGenres = nil
                 self.browseError = nil
             } else {
                 self.browseError = loaded.error.map(Requests.message) ?? "Couldn't load this list right now."
@@ -269,12 +304,13 @@ final class RequestsModel {
         if browseLoadingMore || browseLoading || !browseHasMore || browsePage >= Requests.browseMaxPage { return }
         browseLoadingMore = true
         let nextPage = browsePage + 1
+        let genre = browseGenre
         Task {
             defer { browseLoadingMore = false }
             do {
-                let next = try await client.requestBrowse(medium: target.wire, list: list, page: nextPage)
+                let next = try await client.requestBrowse(medium: target.wire, list: list, page: nextPage, genre: genre)
                 app?.noteSuccess()
-                if browseMedium == target, browseList == list { showBrowse(next, append: true) }
+                if browseMedium == target, browseList == list, browseGenre == genre { showBrowse(next, append: true) }
             } catch {
                 let api = APIError.from(error)
                 app?.noteFailure(api)
@@ -286,6 +322,10 @@ final class RequestsModel {
     private func showBrowse(_ page: BrowsePage, append: Bool) {
         browseLists = page.lists
         browseList = page.list ?? browseList ?? page.lists.first?.id
+        // The answer says which genre it is for (an unknown one is all books); no `genres`: no genres.
+        browseGenres = page.genres
+        browseGenre = page.genres == nil ? nil : page.genre
+        if browseGenre == nil { browseAllLists = page.lists }
         browseSourceName = page.sourceName.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
         browseHasMore = page.hasMore
         browsePage = max(page.page, 1)
@@ -451,7 +491,8 @@ final class RequestsModel {
         guard let list = browseList else { throw APIError.decoding("no list") }
         return try await client.createRequestFromBrowse(medium: (browseMedium ?? medium).wire, list: list,
                                                         page: browsePageOf[result.key] ?? 1, key: result.key,
-                                                        note: note, categories: categories, format: format)
+                                                        note: note, categories: categories, format: format,
+                                                        genre: browseGenre)
     }
 
     /// One POST for `format` of a search or shelf result.
@@ -975,12 +1016,46 @@ final class RequestsModel {
 
 extension Requests {
     /// Where a Discover page is cached: per medium and list, the list id kept to safe characters.
-    static func browseCachePath(_ medium: String, _ list: String?) -> String {
+    /// Where a shelf page is saved: per medium, genre (books; nil: all books, the
+    /// path as before genres) and list, so a genre page never shows under another.
+    static func browseCachePath(_ medium: String, _ list: String?, genre: String? = nil) -> String {
         func safe(_ raw: String) -> String {
             String(raw.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) && $0.isASCII || $0 == "_" || $0 == "-" })
         }
         let name = list.map(safe).flatMap { $0.isEmpty ? nil : $0 } ?? "_first"
-        let folder = safe(medium).isEmpty ? "other" : safe(medium)
+        var folder = safe(medium).isEmpty ? "other" : safe(medium)
+        // "fiction:fantasy" → genre/fiction__fantasy (the colon can't be in a path part).
+        if let genre = genre.map({ safe($0.replacingOccurrences(of: ":", with: "__")) }), !genre.isEmpty {
+            folder += "/genre/\(genre)"
+        }
         return "requests/browse/\(folder)/\(name).json"
+    }
+
+    /// The chart after changing shelf: the current one when `offered` has it,
+    /// else the first; nil (nothing offered yet) lets the server choose.
+    static func chart(keeping current: String?, in offered: [BrowseList]) -> String? {
+        if let current, offered.contains(where: { $0.id == current }) { return current }
+        return offered.first?.id
+    }
+
+    /// The shelf (`fiction`, `nonfiction`) a genre belongs to; nil for all books.
+    static func genreShelf(_ genre: String?) -> String? {
+        guard let genre, let shelf = genre.split(separator: ":", maxSplits: 1).first, !shelf.isEmpty else { return nil }
+        return String(shelf)
+    }
+
+    /// What a genre is called: "All books", a shelf's "All fiction", or the genre's own name.
+    static func genreName(_ genre: String?, in genres: BrowseGenres) -> String {
+        guard let genre, let shelf = genres.shelves.first(where: { $0.id == genreShelf(genre) }) else { return "All books" }
+        if genre == shelf.id { return shelf.allLabel }
+        return shelf.genres.first(where: { $0.id == genre })?.label ?? shelf.allLabel
+    }
+
+    /// The shelf's heading when it has genres, e.g. "Fantasy · Most read".
+    static func shelfHeading(genre: String?, genres: BrowseGenres?, list: String?, lists: [BrowseList]) -> String? {
+        guard let genres else { return nil }
+        let name = genreName(genre, in: genres)
+        guard let chart = lists.first(where: { $0.id == list }) else { return name }
+        return "\(name) · \(chart.name.isEmpty ? chart.id : chart.name)"
     }
 }
