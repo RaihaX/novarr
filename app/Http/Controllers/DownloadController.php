@@ -593,7 +593,8 @@ class DownloadController extends Controller
         return [
             // Audiobooks readers uploaded, checked and waiting (App\Audiobooks\AudiobookUploads).
             'uploads' => \App\AudiobookUpload::with('user')->where('status', \App\AudiobookUpload::STATUS_PENDING)->orderBy('id')->limit(50)->get(),
-            'unmatched' => \App\Audiobook::where('status', \App\Audiobook::STATUS_UNMATCHED)->orderByDesc('id')->limit(50)->get(),
+            // With the ebook request each waits on ("ebook asked for"), in one query.
+            'unmatched' => \App\Audiobook::with('bookRequest')->where('status', \App\Audiobook::STATUS_UNMATCHED)->orderByDesc('id')->limit(50)->get(),
             'review' => self::booksToCheck()
                 ->orderBy('id')->limit(50)->get()
                 ->each(fn($r) => $r->setAttribute('from_download', in_array((int) $r->id, array_map('intval', $grabbedRequests), true))),

@@ -103,6 +103,9 @@
                             @endif
                         @else
                             <span class="ab-table-muted">No book</span>
+                            @if($isOwner && $a->ebookAskedFor())
+                                <span class="ab-table-muted" data-ebook-asked>ebook asked for</span>
+                            @endif
                         @endif
                     </td>
                     <td class="mono-num">{{ $a->added_at?->format('j M Y') }}</td>

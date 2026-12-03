@@ -44,5 +44,8 @@
     </a>
     @if($abNoBook)
         <a href="{{ route('audiobooks.manage', ['for' => $a->id, 'return' => 'shelf']) }}#matchPanel" class="ab-tile-match" data-ab-match>Match to a book<span class="visually-hidden">: {{ $abTitle }}</span></a>
+        @if($a->ebookAskedFor())
+            <span class="home-tile-meta" data-ebook-asked>ebook asked for</span>
+        @endif
     @endif
 </li>

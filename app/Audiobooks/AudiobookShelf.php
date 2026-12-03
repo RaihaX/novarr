@@ -199,7 +199,8 @@ class AudiobookShelf
         $slice = array_slice($entries, (max(1, $page) - 1) * $perPage, $perPage);
         // A card loads its cover (its first audiobook) only.
         $ids = array_map(fn($entry) => is_array($entry) ? $entry['ids'][0] : $entry, $slice);
-        $models = $ids === [] ? new Collection() : AudiobookPresenter::load(Audiobook::whereIn('id', $ids)->get())->keyBy('id');
+        // With the ebook request each waits on (the owner's "ebook asked for" note), in one query.
+        $models = $ids === [] ? new Collection() : AudiobookPresenter::load(Audiobook::with('bookRequest')->whereIn('id', $ids)->get())->keyBy('id');
 
         $items = [];
         foreach ($slice as $entry) {

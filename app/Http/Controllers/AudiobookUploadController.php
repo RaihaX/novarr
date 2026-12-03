@@ -73,7 +73,9 @@ class AudiobookUploadController extends Controller
 
         // "Change the book": a search (?q=), prefilled with the files' title.
         $q = trim((string) $request->query('q', ''));
-        $results = $q !== '' ? AudiobookMatcher::searchBooks($q) : collect();
+        // Full matches, else the closest (exact false: the page says so).
+        $search = $q !== '' ? AudiobookMatcher::searchBooksDetailed($q) : ['books' => collect(), 'exact' => true];
+        $results = $search['books'];
         // Books that have audiobooks (the cached map: no query per result).
         $linked = $results->isEmpty() ? [] : array_intersect_key(AudiobookLibrary::novelMap(), array_flip($results->pluck('id')->all()));
         $chosenId = (int) $request->query('novel_id', $suggested?->id ?? 0);
@@ -93,6 +95,7 @@ class AudiobookUploadController extends Controller
             'q' => $q !== '' ? $q : AudiobookMatcher::cleanTitle((string) ($probe['title'] ?? $upload->displayTitle())),
             'searched' => $q !== '',
             'results' => $results,
+            'closest' => !$search['exact'] && $results->isNotEmpty(),
             'linked' => $linked,
             'duplicate' => $duplicate,
             'bookAudiobooks' => $bookAudiobooks,

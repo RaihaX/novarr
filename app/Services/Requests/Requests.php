@@ -389,6 +389,142 @@ class Requests
         return $made;
     }
 
+    /** The note on a request made by "Ask for the ebook" (createBookForAudiobook()). */
+    public const AUDIOBOOK_EBOOK_NOTE = 'For the audiobook already in the library';
+
+    /**
+     * The owner's "Ask for the ebook" on the match page of an audiobook whose
+     * book the library does not have: a wanted-book request (as one typed in
+     * on the Requests page, by title with a known author), so Novarr looks
+     * for the ePub and downloads it the usual way (the created hook puts it
+     * on the wanted list). Title: $title, else the audiobook's cleaned title
+     * (AudiobookMatcher::cleanTitle()); author: $author, else the
+     * audiobook's; its cover and description come along.
+     *
+     * The audiobook remembers the request (book_request_id): when the
+     * request is approved with a book (the download, the owner's upload or
+     * "use the library's"), the audiobook is matched to that book
+     * (approve()). Someone else's open request for the same book is joined
+     * as usual (joined: true) and the audiobook waits on it; so does the
+     * caller's own pending one (create() refuses that as already_requested:
+     * here it is what the audiobook should wait on).
+     *
+     * @return array{request: NovelRequest, joined: bool}
+     *
+     * @throws RequestRefused 409 not_unmatched (it has a book), 409 already_asked
+     *                        (it waits on a request already), 409 in_library
+     *                        {novel_id} (the library has the book: nothing is
+     *                        made), or as create()
+     */
+    public function createBookForAudiobook(User $user, Audiobook $audiobook, ?string $title = null, ?string $author = null): array
+    {
+        if ($audiobook->novel_id !== null) {
+            throw new RequestRefused(409, "\u{201C}{$audiobook->title}\u{201D} already has its book.", 'not_unmatched');
+        }
+        if ($audiobook->book_request_id !== null && NovelRequest::whereKey($audiobook->book_request_id)->where('status', NovelRequest::STATUS_PENDING)->exists()) {
+            throw new RequestRefused(409, "The ebook of \u{201C}{$audiobook->title}\u{201D} was asked for already.", 'already_asked', [
+                'request_id' => (int) $audiobook->book_request_id,
+            ]);
+        }
+
+        $title = trim((string) $title) !== '' ? trim((string) $title) : \App\Audiobooks\AudiobookMatcher::cleanTitle((string) $audiobook->title);
+        $author = trim((string) $author) !== '' ? trim((string) $author) : (trim((string) $audiobook->author) !== '' ? (string) $audiobook->author : null);
+        $fields = [
+            'medium' => Novel::MEDIUM_BOOK,
+            'title' => $title,
+            'author' => $author,
+            'cover_url' => $audiobook->coverUrl('md'),
+            'description' => trim((string) $audiobook->description) !== '' ? (string) $audiobook->description : null,
+            'note' => self::AUDIOBOOK_EBOOK_NOTE,
+            'link' => null,
+            'candidates' => [],
+        ];
+
+        try {
+            $made = $this->create($user, $fields);
+        } catch (RequestRefused $e) {
+            // The caller asked for this book already: the audiobook waits on that request.
+            $own = $e->errorCode === 'already_requested' && isset($e->extra['request_id'])
+                ? NovelRequest::whereKey((int) $e->extra['request_id'])->where('status', NovelRequest::STATUS_PENDING)->first()
+                : null;
+            if ($own === null) {
+                throw $e;
+            }
+            $made = ['request' => $own, 'joined' => true];
+        }
+
+        // Quietly: binding it is not a change to the audiobook (no request is fulfilled by it).
+        $audiobook->forceFill(['book_request_id' => (int) $made['request']->id])->saveQuietly();
+
+        return $made;
+    }
+
+    /**
+     * A BOOK request approved with $novelId: the audiobooks that waited on it
+     * ("Ask for the ebook", createBookForAudiobook()) are matched to that
+     * book (AudiobookMatcher::match()), unless the book has an audiobook
+     * already: then, as an automatic match never links a second one, the
+     * audiobook stays unmatched with that note for the owner to decide. A
+     * refused match leaves it unmatched with the reason as its note. Every
+     * one is released from the request (book_request_id cleared), also one
+     * matched meanwhile (BookLibrary::import()'s re-check). Never throws:
+     * the approval stands whatever happens here.
+     */
+    private function matchWaitingAudiobooks(NovelRequest $request, int $novelId): void
+    {
+        try {
+            $waiting = Audiobook::where('book_request_id', $request->id)->get();
+            foreach ($waiting as $audiobook) {
+                try {
+                    if ($audiobook->novel_id === null) {
+                        $this->matchWaitingAudiobook($audiobook, $novelId);
+                    }
+                } catch (\Throwable $e) {
+                    Log::warning("Request {$request->id}: audiobook {$audiobook->id} was not matched to book {$novelId}: " . $e->getMessage());
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning("Request {$request->id}: its audiobooks were not matched to book {$novelId}: " . $e->getMessage());
+        }
+        static::releaseAudiobooks($request);
+    }
+
+    /** One audiobook of matchWaitingAudiobooks(). */
+    private function matchWaitingAudiobook(Audiobook $audiobook, int $novelId): void
+    {
+        $matcher = app(\App\Audiobooks\AudiobookMatcher::class);
+        // Why it was not linked, as its note. Only on one still waiting for the owner: an audiobook
+        // the owner left standalone meanwhile keeps that choice (its status is not put back to unmatched).
+        $leave = function (string $why) use ($audiobook): void {
+            if ($audiobook->status === Audiobook::STATUS_UNMATCHED) {
+                $audiobook->forceFill(['match_note' => $why])->saveQuietly();
+            }
+        };
+        if (Audiobook::where('novel_id', $novelId)->whereKeyNot($audiobook->id)->exists()) {
+            $leave(\App\Audiobooks\AudiobookMatcher::NOTE_ALREADY_LINKED);
+
+            return;
+        }
+        if (($refused = $matcher->match($audiobook, $novelId)) !== null) {
+            $leave($refused);
+        }
+    }
+
+    /**
+     * The audiobooks that waited on $request are no longer bound to it (it
+     * was decided, cancelled or deleted): an unmatched one offers "Ask for
+     * the ebook" again. Never throws.
+     */
+    private static function releaseAudiobooks(NovelRequest $request): void
+    {
+        try {
+            // A plain update: releasing changes nothing else of the audiobook (no save hooks).
+            Audiobook::withTrashed()->where('book_request_id', $request->id)->update(['book_request_id' => null]);
+        } catch (\Throwable $e) {
+            Log::warning("Request {$request->id}: its audiobooks were not released: " . $e->getMessage());
+        }
+    }
+
     /**
      * Discover's "Get audiobook" (the owner, Audiobooks kind): an audiobook
      * request for one product of Audible's catalogue (App\Audiobooks\
@@ -1014,6 +1150,8 @@ class Requests
      * The requester cancels their pending request: deleted, unless others
      * joined it — then the oldest follower becomes the requester and the
      * request stays (one follower fewer). True when it was handed over.
+     * Deleted, it releases the audiobooks that waited on it (delete());
+     * handed over, they keep waiting on it.
      *
      * @throws RequestRefused 503 busy
      */
@@ -1121,6 +1259,10 @@ class Requests
                 $this->markAvailableNow($request);
                 $request = $request->refresh();
             }
+            if ($request->isUpload()) {
+                // "Ask for the ebook": the audiobooks waiting on this book are matched to it (never fails the approval).
+                $this->matchWaitingAudiobooks($request, (int) $novel->id);
+            }
 
             return ['request' => $request, 'novel' => $novel, 'created' => false];
         }
@@ -1199,6 +1341,8 @@ class Requests
             'decline_reason' => static::clean($reason),
         ])->save();
         static::forgetPendingCount();
+        // The audiobooks waiting on it offer "Ask for the ebook" again.
+        static::releaseAudiobooks($request);
         // A declined audiobook request is no longer looked for.
         if ($request->isAudiobook()) {
             \App\Downloads\WantedList::dropRequest($request);
@@ -1214,9 +1358,13 @@ class Requests
         return $request;
     }
 
-    /** Remove a request, its feed items and its followers. */
+    /**
+     * Remove a request, its feed items and its followers; the audiobooks
+     * that waited on it ("Ask for the ebook") are released.
+     */
     public function delete(NovelRequest $request): void
     {
+        static::releaseAudiobooks($request);
         RequestNotification::where('novel_request_id', $request->id)->delete();
         NovelRequestFollower::where('novel_request_id', $request->id)->delete();
         RequestCategories::forgetRequest((int) $request->id);

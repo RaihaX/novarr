@@ -206,6 +206,7 @@ Route::post('/audiobooks/manage/scan', [\App\Http\Controllers\AudiobookControlle
 Route::post('/audiobooks/manage/retry', [\App\Http\Controllers\AudiobookController::class, 'retry'])->name('audiobooks.manage.retry');
 Route::post('/audiobooks/manage/discard', [\App\Http\Controllers\AudiobookController::class, 'discard'])->name('audiobooks.manage.discard');
 Route::post('/audiobooks/manage/{id}/match', [\App\Http\Controllers\AudiobookController::class, 'match'])->whereNumber('id')->name('audiobooks.manage.match');
+Route::post('/audiobooks/manage/{id}/ask-ebook', [\App\Http\Controllers\AudiobookController::class, 'askEbook'])->whereNumber('id')->name('audiobooks.manage.ask_ebook');
 Route::post('/audiobooks/manage/{id}/lookup', [\App\Http\Controllers\AudiobookController::class, 'lookup'])->whereNumber('id')->name('audiobooks.manage.lookup');
 Route::post('/audiobooks/manage/requests/{id}/ready', [\App\Http\Controllers\AudiobookController::class, 'requestReady'])->whereNumber('id')->name('audiobooks.manage.request_ready');
 Route::post('/audiobooks/manage/{id}/language', [\App\Http\Controllers\AudiobookController::class, 'language'])->whereNumber('id')->name('audiobooks.manage.language');
