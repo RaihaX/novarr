@@ -3,6 +3,15 @@
 Newest first. Each section is `## <MARKETING_VERSION> (<CURRENT_PROJECT_VERSION>)`
 from `project.yml`, then a short list in plain English for readers.
 
+## 2.8 (10)
+
+- Library: status and origin are behind one Filters button that shows how many are on ("Filters · 2"), so the covers start higher. What you chose shows as chips you can tap away.
+- A series: a very long title stops at three lines; tap it to see all of it.
+- Comics: issues are called issues, and an issue the library does not have shows in its place in the list ("Issue 7 is not in the library").
+- Manga and comics reader: the reading direction is written out in full ("Right to left"), each mode has its own icon, and reading right to left puts Next on the left.
+- Your stats: the big numbers follow the 30 days / 90 days / 1 year switch, with the all-time figure underneath. Streaks have their own group and times read "4 h 37 min" everywhere.
+- Wording: books and chapters saved on the device are "Downloaded". If you run the server, Requests and uploads speak to you as the owner.
+
 ## 2.7 (9)
 
 - Reading while an audiobook is loaded: the mini-player no longer covers the reader's bottom bar or the last lines. It comes back when you leave the reader, and listening carries on as before.
