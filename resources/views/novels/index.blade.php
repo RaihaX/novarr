@@ -54,6 +54,26 @@
         }
     }
     $sorts = ['read' => 'Last read', 'name' => 'Name', 'updated' => 'Updated', 'progress' => 'Progress'];
+    $mediums = ['novel' => 'Web Novels', 'manga' => 'Manga', 'book' => 'Books', 'comic' => 'Comics'];
+    $activeTagName ??= null;
+    // The filters behind the "Filters" control (App\Support\LibraryFilters):
+    // its count, and one removable chip each under the toolbar.
+    $filterState = ['filter' => $filter, 'list' => $activeList['id'] ?? null, 'tag' => $activeTag, 'origin' => $activeOrigin];
+    $filterCount = \App\Support\LibraryFilters::count($filterState);
+    $removeUrl = fn(array $drop) => request()->fullUrlWithQuery(array_fill_keys($drop, null) + ['page' => null, 'medium' => $medium]);
+    $activeChips = [];
+    foreach (\App\Support\LibraryFilters::active($filterState) as $fKey) {
+        $activeChips[$fKey] = match ($fKey) {
+            'filter' => [$chips[$filter][0] ?? ucfirst($filter), $removeUrl(['filter', 'ids'])],
+            'list' => ['Category: ' . $activeList['name'], $removeUrl(['list'])],
+            'tag' => ['Tag: ' . ($activeTagName ?? 'unknown'), $removeUrl(['tag'])],
+            'origin' => ['Origin: ' . ($activeOrigin === 'unknown' ? 'Unknown' : \App\Novel::originCountryName(strtoupper($activeOrigin))), $removeUrl(['origin'])],
+        };
+    }
+    // From 768px the status chips have their own row: the chip under the
+    // toolbar would repeat it.
+    $activeWide = array_diff_key($activeChips, ['filter' => true]);
+    $clearAllUrl = $removeUrl(['filter', 'ids', 'list', 'tag', 'origin']);
 @endphp
 
 @section('title', $libraryTitle)
@@ -109,8 +129,10 @@
     </div>
 </div>
 
-<div class="lib-toolbar mb-4">
-    <nav class="lib-chips" aria-label="Filter library">
+<div class="lib-toolbar">
+    {{-- From 768px the status chips keep their own row; on a phone they are
+         in the Filters sheet with everything else (one toolbar row). --}}
+    <nav class="lib-chips lib-only-wide" aria-label="Filter library" data-scroll-strip>
         @foreach($chips as $key => [$label, $count, $tone])
             <a href="{{ $chipUrl($key) }}" class="lib-chip {{ $filter === $key ? 'is-on' : '' }}" data-chip="{{ $key }}"
                @if($filter === $key) aria-current="page" @endif>
@@ -124,54 +146,33 @@
         @endforeach
     </nav>
 
+    {{-- Phone: the library switch is navigation, not a filter: its own
+         compact row (scrolls sideways if it does not fit), never in the sheet. --}}
+    <nav class="lib-mediums lib-only-phone" aria-label="Library" data-scroll-strip>
+        @foreach($mediums as $mKey => $mLabel)
+            <a href="{{ $mediumUrl($mKey) }}" class="lib-chip {{ $medium === $mKey ? 'is-on' : '' }}" @if($medium === $mKey) aria-current="page" @endif>{{ $mLabel }}</a>
+        @endforeach
+    </nav>
+
+    {{-- One row: search, (from 768px) library switch and sort, the Filters
+         control and the view toggle. The filters themselves are in the
+         sheet below; the hidden fields carry them through a search. --}}
     <form method="GET" action="{{ route('novels.index') }}" class="lib-tools" role="search">
-        @foreach(['filter' => $filter === 'all' ? null : $filter, 'ids' => request('ids'), 'view' => $view, 'status' => request('status'), 'medium' => $medium, 'series' => $activeSeries] as $k => $v)
-            @if($v !== null && $v !== '')
+        @foreach(['filter' => $filter === 'all' ? null : $filter, 'ids' => request('ids'), 'view' => $view, 'status' => request('status'), 'medium' => $medium, 'series' => $activeSeries, 'list' => $activeList['id'] ?? null, 'tag' => $activeTag, 'origin' => $activeOrigin] as $k => $v)
+            @if($v !== null && $v !== '' && is_scalar($v))
                 <input type="hidden" name="{{ $k }}" value="{{ $v }}">
             @endif
         @endforeach
         <input type="search" name="search" aria-label="Search {{ LibraryMedium::plural($medium) }}" class="form-control lib-search" placeholder="Search {{ LibraryMedium::plural($medium) }}…" value="{{ request('search') }}">
         {{-- Library: Novels or Manga, remembered in the session; switching
              keeps the view and sort and starts the filters over. --}}
-        <div class="btn-group segmented lib-medium" role="group" aria-label="Library">
-            @foreach(['novel' => 'Web Novels', 'manga' => 'Manga', 'book' => 'Books', 'comic' => 'Comics'] as $mKey => $mLabel)
+        <div class="btn-group segmented lib-medium lib-only-wide" role="group" aria-label="Library">
+            @foreach($mediums as $mKey => $mLabel)
                 <a href="{{ $mediumUrl($mKey) }}" data-medium="{{ $mKey }}"
                    class="btn btn-secondary {{ $medium === $mKey ? 'active' : '' }}" @if($medium === $mKey) aria-current="true" @endif>{{ $mLabel }}</a>
             @endforeach
         </div>
-        {{-- The reader's reading lists (?list=, in the URL like the tag);
-             counts are this library's series in each. --}}
-        @if(!empty($readingLists))
-            <label class="lib-list">
-                <span class="visually-hidden">Category</span>
-                <select name="list" class="form-select" onchange="this.form.requestSubmit()">
-                    <option value="">All series</option>
-                    @foreach($readingLists as $rl)
-                        <option value="{{ $rl['id'] }}" data-name="{{ $rl['name'] }}" data-count="{{ $rl['count'] }}" @selected($activeList && $activeList['id'] === $rl['id'])>Category: {{ $rl['name'] }} ({{ number_format($rl['count']) }})</option>
-                    @endforeach
-                </select>
-            </label>
-        @endif
-        @if($tags->isNotEmpty())
-            <select name="tag" aria-label="Filter by tag" class="form-select" onchange="this.form.requestSubmit()">
-                <option value="">All tags</option>
-                @foreach($tags as $tag)
-                    <option value="{{ $tag->id }}" @selected((string) $activeTag === (string) $tag->id)>{{ $tag->name }}</option>
-                @endforeach
-            </select>
-        @endif
-        {{-- Origin country (?origin=, in the URL like the tag); counts are
-             this library's series (Novel::originCountry()). --}}
-        @if(!empty($originCounts) && !$isBooks)
-            <select name="origin" aria-label="Filter by origin" class="form-select lib-origin" onchange="this.form.requestSubmit()">
-                <option value="">All origins</option>
-                @foreach(['jp' => 'JP', 'kr' => 'KR', 'cn' => 'CN', 'en' => 'EN'] as $oKey => $oCode)
-                    <option value="{{ $oKey }}" @selected($activeOrigin === $oKey)>{{ \App\Novel::originCountryName($oCode) }} ({{ number_format($originCounts[$oKey] ?? 0) }})</option>
-                @endforeach
-                <option value="unknown" @selected($activeOrigin === 'unknown')>Unknown ({{ number_format($originCounts['unknown'] ?? 0) }})</option>
-            </select>
-        @endif
-        <label class="lib-sort">
+        <label class="lib-sort lib-only-wide">
             <span class="visually-hidden">Sort by</span>
             <select name="sort" class="form-select" onchange="this.form.requestSubmit()">
                 @foreach($sorts as $key => $label)
@@ -179,15 +180,128 @@
                 @endforeach
             </select>
         </label>
+        <button type="button" class="btn btn-secondary lib-filters-btn {{ $filterCount ? 'is-on' : '' }}" id="libFiltersOpen"
+                data-sheet-open="#libFilters" aria-haspopup="dialog" aria-controls="libFilters" aria-expanded="false"
+                data-filter-count="{{ $filterCount }}" @if($filterCount) aria-label="Filters, {{ $filterCount }} on" @endif>
+            <x-icon name="filter" :size="14" /><span>Filters</span>
+            @if($filterCount)<span class="lib-filters-count">· {{ $filterCount }}</span>@endif
+        </button>
         <div class="btn-group segmented lib-viewtoggle" role="group" aria-label="View">
-            <a href="{{ request()->fullUrlWithQuery(['view' => 'grid', 'page' => null, 'medium' => $medium]) }}" data-view-choice="grid"
+            <a href="{{ request()->fullUrlWithQuery(['view' => 'grid', 'page' => null, 'medium' => $medium]) }}" data-view-choice="grid" title="Grid"
                class="btn btn-secondary {{ $view === 'grid' ? 'active' : '' }}" @if($view === 'grid') aria-current="true" @endif>
-                <x-icon name="layout-grid" :size="14" /> Grid
+                <x-icon name="layout-grid" :size="14" /><span class="lib-viewtoggle-label">Grid</span>
             </a>
-            <a href="{{ request()->fullUrlWithQuery(['view' => 'table', 'page' => null, 'medium' => $medium]) }}" data-view-choice="table"
+            <a href="{{ request()->fullUrlWithQuery(['view' => 'table', 'page' => null, 'medium' => $medium]) }}" data-view-choice="table" title="Table"
                class="btn btn-secondary {{ $view === 'table' ? 'active' : '' }}" @if($view === 'table') aria-current="true" @endif>
-                <x-icon name="list" :size="14" /> Table
+                <x-icon name="list" :size="14" /><span class="lib-viewtoggle-label">Table</span>
             </a>
+        </div>
+    </form>
+
+    {{-- The filters that are on, each removable; one line that scrolls sideways. --}}
+    @if($activeChips)
+        <div class="lib-active {{ $activeWide ? '' : 'lib-only-phone' }}" role="group" aria-label="Filters that are on" data-scroll-strip>
+            @foreach($activeChips as $fKey => [$fLabel, $fUrl])
+                <a href="{{ $fUrl }}" class="lib-active-chip {{ $fKey === 'filter' ? 'lib-only-phone' : '' }}" data-active-filter="{{ $fKey }}" aria-label="Remove filter: {{ $fLabel }}">
+                    <span>{{ $fLabel }}</span><x-icon name="x" :size="14" />
+                </a>
+            @endforeach
+        </div>
+    @endif
+</div>
+
+{{-- The Filters sheet (resources/js/modal.js; resources/js/library-filters.js
+     labels its button and closes it when nothing changed). Every filter, and
+     on a phone the sort; applying keeps the search, library,
+     view and series. Same query parameters as the old inline controls. --}}
+<div class="nv-sheet lib-filter-sheet" id="libFilters" role="dialog" aria-modal="true" aria-labelledby="libFiltersTitle" hidden>
+    <button type="button" class="nv-sheet-backdrop" data-sheet-close tabindex="-1" aria-label="Close"></button>
+    <form method="GET" action="{{ route('novels.index') }}" class="nv-sheet-panel lib-filter-panel" data-lib-filters>
+        <div class="nv-sheet-handle" aria-hidden="true"></div>
+        <h2 class="nv-sheet-title" id="libFiltersTitle">Filters</h2>
+        @foreach(['search' => request('search'), 'view' => $view, 'status' => request('status'), 'medium' => $medium, 'series' => $activeSeries] as $k => $v)
+            @if($v !== null && $v !== '' && is_scalar($v))
+                <input type="hidden" name="{{ $k }}" value="{{ $v }}">
+            @endif
+        @endforeach
+
+        <div class="lib-filter-body">
+            <fieldset class="lib-filter-group">
+                <legend class="lib-filter-legend">Show</legend>
+                <div class="lib-filter-pills">
+                    @foreach($chips as $key => [$label, $count, $tone])
+                        <input type="radio" class="btn-check" name="filter" value="{{ $key === 'all' ? '' : $key }}" id="libFilter-{{ $key }}" @checked($filter === $key)>
+                        <label class="lib-chip" for="libFilter-{{ $key }}">
+                            {{ $label }}@if($count) <span class="lib-chip-count {{ $tone }}">{{ number_format($count) }}</span>@endif
+                        </label>
+                    @endforeach
+                </div>
+            </fieldset>
+
+            @if(!empty($readingLists))
+                <div class="lib-filter-group">
+                    <label class="lib-filter-legend" for="libFilterList">Category</label>
+                    <select name="list" id="libFilterList" class="form-select lib-list">
+                        <option value="">All series</option>
+                        @foreach($readingLists as $rl)
+                            <option value="{{ $rl['id'] }}" data-name="{{ $rl['name'] }}" data-count="{{ $rl['count'] }}" @selected($activeList && $activeList['id'] === $rl['id'])>{{ $rl['name'] }} ({{ number_format($rl['count']) }})</option>
+                        @endforeach
+                    </select>
+                </div>
+            @endif
+
+            @if($tags->isNotEmpty())
+                {{-- This library's tags only, junk left out (App\Support\LibraryTags);
+                     the type-to-filter box is resources/js/tagpicker.js'. --}}
+                <fieldset class="lib-filter-group lib-tag-filter" data-tag-filter>
+                    <legend class="lib-filter-legend">Tag</legend>
+                    @if($tags->count() > 8)
+                        <input type="search" class="form-control tag-picker-search" placeholder="Filter tags…" aria-label="Filter the tags">
+                    @endif
+                    <div class="tag-picker-options lib-tag-options">
+                        <label class="tag-picker-option lib-tag-all" data-tag-keep>
+                            <input type="radio" class="form-check-input" name="tag" value="" @checked((string) $activeTag === '')>
+                            <span>All tags</span>
+                        </label>
+                        @foreach($tags as $tag)
+                            <label class="tag-picker-option">
+                                <input type="radio" class="form-check-input" name="tag" value="{{ $tag->id }}" @checked((string) $activeTag === (string) $tag->id)>
+                                <span>{{ $tag->name }}</span>
+                            </label>
+                        @endforeach
+                    </div>
+                </fieldset>
+            @endif
+
+            {{-- Origin country (?origin=); counts are this library's series
+                 (Novel::originCountry()). --}}
+            @if(!empty($originCounts) && !$isBooks)
+                <div class="lib-filter-group">
+                    <label class="lib-filter-legend" for="libFilterOrigin">Origin</label>
+                    <select name="origin" id="libFilterOrigin" aria-label="Filter by origin" class="form-select lib-origin">
+                        <option value="">All origins</option>
+                        @foreach(['jp' => 'JP', 'kr' => 'KR', 'cn' => 'CN', 'en' => 'EN'] as $oKey => $oCode)
+                            <option value="{{ $oKey }}" @selected($activeOrigin === $oKey)>{{ \App\Novel::originCountryName($oCode) }} ({{ number_format($originCounts[$oKey] ?? 0) }})</option>
+                        @endforeach
+                        <option value="unknown" @selected($activeOrigin === 'unknown')>Unknown ({{ number_format($originCounts['unknown'] ?? 0) }})</option>
+                    </select>
+                </div>
+            @endif
+
+            {{-- Sort: inline in the toolbar from 768px; here on a phone. --}}
+            <div class="lib-filter-group lib-only-phone">
+                <label class="lib-filter-legend" for="libFilterSort">Sort</label>
+                <select name="sort" id="libFilterSort" class="form-select">
+                    @foreach($sorts as $key => $label)
+                        <option value="{{ $key }}" @selected($sort === $key)>{{ $label }}</option>
+                    @endforeach
+                </select>
+            </div>
+        </div>
+
+        <div class="lib-filter-foot">
+            <a href="{{ $clearAllUrl }}" class="btn btn-ghost" data-filter-clear @unless($filterCount) aria-disabled="true" @endunless>Clear all</a>
+            <button type="submit" class="btn btn-primary" data-filter-apply>Done</button>
         </div>
     </form>
 </div>
@@ -318,7 +432,7 @@
                                         <span class="lib-series-stack">
                                             <x-cover :novel="$card->cover" :progress="$cr['percent']" :eager="$eager" :chip="$card->count() . ' BOOKS'" decorative />
                                         </span>
-                                        <span class="lib-tile-title">{{ $card->name }}</span>
+                                        <span class="lib-tile-title" title="{{ $card->name }}">{{ $card->name }}</span>
                                         <span class="lib-tile-sub {{ $subTone }}">{{ $sub }}</span>
                                         <span class="lib-tile-origin"><span class="lib-tile-origin-text">{{ $card->cover->author ?: 'Unknown author' }}</span></span>
                                     </a>
@@ -363,7 +477,7 @@
                                 <a href="{{ route('novels.show', $novel->id) }}" class="lib-tile-link"
                                    title="{{ $novel->name }} — {{ number_format($prog['downloaded']) }} of {{ number_format($prog['total']) }} · {{ $prog['percent'] }}% downloaded">
                                     <x-cover :novel="$novel" :progress="$r['percent']" :flag="$flag" :chapters="$prog['total']" :eager="$eager" :chip="$novel->isManga() ? 'MANGA' : ($novel->isComic() ? 'COMIC' : null)" decorative />
-                                    <span class="lib-tile-title">{{ $novel->name }}</span>
+                                    <span class="lib-tile-title" title="{{ $novel->name }}">{{ $novel->name }}</span>
                                     <span class="lib-tile-sub {{ $subTone }}" data-reading="{{ $r['read'] }}/{{ $r['total'] }}">{{ $sub }}</span>
                                     @if($origin || $novel->originCountry())
                                         <span class="lib-tile-origin"><x-origin :novel="$novel" />@if($origin)<span class="lib-tile-origin-text">{{ $origin }}</span>@endif</span>

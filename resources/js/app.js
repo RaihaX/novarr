@@ -107,6 +107,11 @@ import { initStatsHeatmap, teardownStatsHeatmap } from './stats-heatmap';
 document.addEventListener('turbo:load', initStatsHeatmap);
 document.addEventListener('turbo:before-render', teardownStatsHeatmap);
 
+// The Library's Filters sheet (button label, Done closes); per visit.
+import { initLibraryFilters, teardownLibraryFilters } from './library-filters';
+document.addEventListener('turbo:load', initLibraryFilters);
+document.addEventListener('turbo:before-render', teardownLibraryFilters);
+
 // Reader requests page (search, my requests, review); re-initialised per visit.
 import { initRequestsPage } from './requests';
 document.addEventListener('turbo:load', initRequestsPage);
