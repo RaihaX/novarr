@@ -20,6 +20,10 @@ final class AudiobookLibrary
     public const FORMATS = [
         'm4b' => 'audio/mp4',
         'm4a' => 'audio/mp4',
+        // An audiobook often carries this name (the same container as .m4a);
+        // a film does too, so it is taken only when it holds sound alone
+        // (soundOnly()).
+        'mp4' => 'audio/mp4',
         'mp3' => 'audio/mpeg',
         'aac' => 'audio/aac',
         'ogg' => 'audio/ogg',
@@ -59,6 +63,27 @@ final class AudiobookLibrary
     public static function isAudio(string $name): bool
     {
         return isset(self::FORMATS[strtolower(pathinfo($name, PATHINFO_EXTENSION))]);
+    }
+
+    /** Extensions that are a film's as often as an audiobook's: taken only without moving pictures. */
+    public const VIDEO_CONTAINERS = ['mp4'];
+
+    /**
+     * A probed file's answer (AudioProbe::probe()), refused when the file is
+     * a video under a name videos use (.mp4): its sound alone would import
+     * and play, but a film dropped into the inbox is not an audiobook. An
+     * embedded cover is not a video (has_video is false for it), and the
+     * audio-only names (.m4b, .m4a …) are taken as before whatever they hold.
+     *
+     * @throws ProbeFailed
+     */
+    public static function soundOnly(string $path, array $probe): array
+    {
+        if (($probe['has_video'] ?? false) && in_array(strtolower(pathinfo($path, PATHINFO_EXTENSION)), self::VIDEO_CONTAINERS, true)) {
+            throw new ProbeFailed('it is a video, not an audiobook (an .mp4 is taken when it holds sound only)');
+        }
+
+        return $probe;
     }
 
     public static function mimeFor(string $name): string

@@ -39,6 +39,7 @@ class FakeAudioProbe implements AudioProbe
             'tags' => array_change_key_case((array) ($data['tags'] ?? []), CASE_LOWER),
             'chapters' => array_values((array) ($data['chapters'] ?? [])),
             'has_cover' => (bool) ($data['has_cover'] ?? false),
+            'has_video' => (bool) ($data['has_video'] ?? false),
         ];
     }
 
@@ -62,9 +63,10 @@ class FakeAudioProbe implements AudioProbe
      * Bytes of a fake audio file: its probe result. $salt makes otherwise
      * equal files differ (the fingerprint reads the bytes).
      */
-    public static function audioFile(int $durationMs, array $tags = [], array $chapters = [], bool $cover = false, string $salt = ''): string
+    public static function audioFile(int $durationMs, array $tags = [], array $chapters = [], bool $cover = false, string $salt = '', bool $video = false): string
     {
         return json_encode([
+            'has_video' => $video,
             'duration_ms' => $durationMs,
             'tags' => $tags,
             'chapters' => $chapters,

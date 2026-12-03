@@ -8,7 +8,7 @@
  * The server's API: App\Http\Controllers\Api\V1\AudiobookUploadController.
  */
 
-export const AUDIO_EXTENSIONS = ['m4b', 'm4a', 'mp3', 'aac', 'ogg', 'opus', 'flac'];
+export const AUDIO_EXTENSIONS = ['m4b', 'm4a', 'mp4', 'mp3', 'aac', 'ogg', 'opus', 'flac'];
 export const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
 
 /** Retries of one chunk before the upload stops and waits for the reader. */

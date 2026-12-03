@@ -72,13 +72,19 @@ class FfmpegProbe implements AudioProbe
         $streams = is_array($data['streams'] ?? null) ? $data['streams'] : [];
         $audio = null;
         $hasCover = false;
+        $hasVideo = false;
         foreach ($streams as $stream) {
             $type = $stream['codec_type'] ?? null;
             if ($type === 'audio' && $audio === null) {
                 $audio = $stream;
             }
-            if ($type === 'video' && (int) ($stream['disposition']['attached_pic'] ?? 0) === 1) {
-                $hasCover = true;
+            if ($type === 'video') {
+                // An embedded cover is a "video" stream of one attached picture.
+                if ((int) ($stream['disposition']['attached_pic'] ?? 0) === 1) {
+                    $hasCover = true;
+                } else {
+                    $hasVideo = true;
+                }
             }
         }
         if ($audio === null) {
@@ -122,6 +128,7 @@ class FfmpegProbe implements AudioProbe
             'tags' => $tags,
             'chapters' => $chapters,
             'has_cover' => $hasCover,
+            'has_video' => $hasVideo,
         ];
     }
 

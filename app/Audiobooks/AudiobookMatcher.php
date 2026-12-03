@@ -134,7 +134,8 @@ class AudiobookMatcher
      * the tags' author (the import's raw title, the stored title, then
      * original_title, the files' own before the library renamed it), then the catalogue's title / author (hints
      * catalogue_title / catalogue_author: Audible's, AudiobookEnricher),
-     * then an "Author - Title" name read both ways.
+     * then an "Author - Title" name read both ways, then a "Series 01 -
+     * Title" name's last piece with the tags' author.
      *
      * @return list<array{0: string, 1: ?string}>
      */
@@ -177,6 +178,13 @@ class AudiobookMatcher
                 [$a, $b] = array_map('trim', $pieces);
                 $out[] = [$b, $a];
                 $out[] = [$a, $b];
+            }
+            // "Skyward 01 - Skyward" whose tags call it "Skyward 01": the
+            // name's last piece is the title, by the tags' author. Only the
+            // last piece: the first is as often the series, which can be
+            // another book's title ("Dune - Dune Messiah").
+            if (count($pieces) >= 2 && trim((string) $author) !== '') {
+                $out[] = [trim((string) end($pieces)), $author];
             }
         }
 
