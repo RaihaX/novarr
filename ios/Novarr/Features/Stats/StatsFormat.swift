@@ -97,6 +97,16 @@ enum StatsFormat {
     /// "5 days" / "1 day".
     static func days(_ count: Int) -> String { count == 1 ? "1 day" : "\(count) days" }
 
+    /// "1 audiobook", "2 audiobooks", "1,200 chapters": a count with its noun
+    /// in the right number (`plural` for the irregular ones).
+    static func count(_ n: Int64, _ singular: String, plural: String? = nil, locale: Locale = .current) -> String {
+        "\(grouped(n, locale: locale)) \(n == 1 ? singular : plural ?? singular + "s")"
+    }
+
+    static func count(_ n: Int, _ singular: String, plural: String? = nil, locale: Locale = .current) -> String {
+        count(Int64(n), singular, plural: plural, locale: locale)
+    }
+
     // MARK: Listening now
 
     /// "4 h 28 min of 5 h 51 min · 76%" (the audiobook lengths of the Listen tab);

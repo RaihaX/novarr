@@ -86,6 +86,9 @@ extension Color {
     static let surface = Color("Surface")
     /// Reading signals: progress fills and the mark's last bar.
     static let brandAmber = Color("BrandAmber")
+    /// Amber for text: darker on light grounds (4.5:1 on white; the web's
+    /// `$amber-ink-light`), the brand amber on dark.
+    static let brandAmberInk = Color("BrandAmberInk")
     /// Text and icons on an accent fill (white on light, ink on dark, where
     /// the accent is the lighter indigo).
     static let onAccent = Color("OnAccent")

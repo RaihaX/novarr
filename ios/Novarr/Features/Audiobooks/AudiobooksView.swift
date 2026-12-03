@@ -126,7 +126,7 @@ struct AudiobooksView: View {
             .padding(.vertical, 12)
         }
         .brandBackground()
-        .navigationTitle("Audiobooks")
+        .navigationTitle("Listen")
         .searchable(text: $model.search, prompt: "Search audiobooks")
         .onChange(of: model.search) { _, _ in model.searchChanged(app: app) }
         .toolbar {

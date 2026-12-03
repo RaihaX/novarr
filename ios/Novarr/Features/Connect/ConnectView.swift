@@ -56,24 +56,27 @@ struct ConnectView: View {
                             .font(.ui(.callout))
                     }
                 }
-
-                Section {
-                    Button {
-                        Task { await verify() }
-                    } label: {
-                        HStack {
-                            Spacer()
-                            if isChecking {
-                                ProgressView()
-                                Text("Checking…").padding(.leading, 6)
-                            } else {
-                                Text("Connect").bold()
-                            }
-                            Spacer()
+            }
+            // Pinned under the form, so it rides above the keyboard (which opens at once on first launch).
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                Button {
+                    Task { await verify() }
+                } label: {
+                    HStack(spacing: 6) {
+                        if isChecking {
+                            ProgressView()
+                            Text("Checking…")
+                        } else {
+                            Text("Connect").bold()
                         }
                     }
-                    .disabled(isChecking || address.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .frame(maxWidth: .infinity, minHeight: 36)
                 }
+                .buttonStyle(.borderedProminent)
+                .disabled(isChecking || address.trimmingCharacters(in: .whitespaces).isEmpty)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .background(.bar)
             }
             .navigationTitle(isInitialSetup ? "" : "Server")
             .navigationBarTitleDisplayMode(.inline)

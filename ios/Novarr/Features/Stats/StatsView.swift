@@ -129,7 +129,7 @@ private struct StatCard<Content: View>: View {
     }
 }
 
-/// A big mono figure with its label and an optional second line.
+/// A big figure (tabular digits) with its label and an optional second line.
 private struct Tile: View {
     var label: String
     var value: String
@@ -139,7 +139,7 @@ private struct Tile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label).font(.ui(.caption, .medium)).foregroundStyle(.secondary).lineLimit(1)
-            Text(value).font(.uiMono(.title2)).foregroundStyle(accent ?? .primary).lineLimit(1).minimumScaleFactor(0.7)
+            Text(value).font(.ui(.title2).monospacedDigit()).foregroundStyle(accent ?? .primary).lineLimit(1).minimumScaleFactor(0.7)
             if let secondary {
                 Text(secondary).font(.ui(.caption)).foregroundStyle(.secondary).lineLimit(2)
             }
@@ -200,8 +200,8 @@ private struct HeadlineTiles: View {
         let range = stats.range >= 365 ? "the last year" : StatsFormat.rangeLabel(stats.range)
         let chaptersPerDay = t.days > 0 ? StatsFormat.perDay(Double(t.chapters), days) : h.chaptersPerDay
         let minutesPerDay = t.days > 0 ? StatsFormat.perDay(Double(t.listeningSeconds) / 60, days) : h.listeningMinutesPerDay
-        let finishedExtra = [h.booksFinished > 0 ? "\(h.booksFinished) books" : nil,
-                             h.audiobooksFinished > 0 ? "\(h.audiobooksFinished) audiobooks" : nil]
+        let finishedExtra = [h.booksFinished > 0 ? StatsFormat.count(h.booksFinished, "book") : nil,
+                             h.audiobooksFinished > 0 ? StatsFormat.count(h.audiobooksFinished, "audiobook") : nil]
             .compactMap { $0 }.joined(separator: " · ")
         let tiles: [Tile] = [
             Tile(label: "Chapters read", value: StatsFormat.compact(h.chaptersRead),
@@ -214,7 +214,7 @@ private struct HeadlineTiles: View {
                  secondary: "\(StatsFormat.duration(t.listeningSeconds)) in \(range)"),
             Tile(label: "Current streak", value: StatsFormat.days(h.currentStreak),
                  secondary: "Best \(StatsFormat.days(h.bestStreak))" + (h.activeToday ? " · read today" : ""),
-                 accent: h.activeToday ? .brandAmber : nil),
+                 accent: h.activeToday ? .brandAmberInk : nil),
             Tile(label: "Average per day", value: "\(StatsFormat.decimal(chaptersPerDay)) ch",
                  secondary: "\(StatsFormat.decimal(minutesPerDay)) min listening"),
         ]
@@ -254,7 +254,7 @@ private struct ListeningNowRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.title.isEmpty ? "Audiobook \(item.audiobookId)" : item.title).font(.ui(.body)).lineLimit(1)
                 if let author { Text(author).font(.ui(.caption)).foregroundStyle(.secondary).lineLimit(1) }
-                Text(StatsFormat.listeningProgress(item)).font(.uiMono(.caption)).foregroundStyle(.secondary).lineLimit(1)
+                Text(StatsFormat.listeningProgress(item)).font(.ui(.caption).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
                 ProgressView(value: StatsFormat.listeningFraction(item))
                     .tint(.brandAccent)
                     .accessibilityHidden(true)
@@ -279,12 +279,12 @@ private struct HeatmapCard: View {
         let days = stats.heatmap.days
         let active = days.filter { $0.level > 0 || $0.minutes > 0 || $0.chapters > 0 }.count
         let busiest = days.max { $0.minutes < $1.minutes }
-        var description = "Activity heatmap for the last year: \(active) active days"
+        var description = "Activity heatmap for the last year: \(StatsFormat.count(active, "active day"))"
         if let busiest, busiest.minutes > 0 {
-            description += ", busiest \(StatsFormat.shortDate(busiest.date)) with \(busiest.minutes) minutes"
+            description += ", busiest \(StatsFormat.shortDate(busiest.date)) with \(StatsFormat.count(busiest.minutes, "minute"))"
         }
         description += "."
-        return StatCard(title: "Activity", subtitle: "\(active) active days in the last year") {
+        return StatCard(title: "Activity", subtitle: "\(StatsFormat.count(active, "active day")) in the last year") {
             HeatmapChart(weeks: weeks, description: description)
             HStack {
                 Spacer()
@@ -309,7 +309,7 @@ private struct ChaptersCard: View {
         }
         description += "."
         return StatCard(title: "Chapters per \(unit)",
-                        subtitle: "\(StatsFormat.grouped(total)) chapters · \(StatsFormat.rangeLabel(stats.range))") {
+                        subtitle: "\(StatsFormat.count(total, "chapter")) · \(StatsFormat.rangeLabel(stats.range))") {
             StatsBarChart(values: series.points.map { Double($0.chapters) }, description: description,
                           xLabels: dateLabels(series.points.map(\.date)))
         }
@@ -358,7 +358,7 @@ private struct MediumCard: View {
                             Text(medium.label.isEmpty ? medium.medium : medium.label)
                                 .font(.ui(.subheadline)).lineLimit(1)
                             Spacer(minLength: 4)
-                            Text(StatsFormat.percent(medium.share)).font(.uiMono(.subheadline)).foregroundStyle(.secondary)
+                            Text(StatsFormat.percent(medium.share)).font(.ui(.subheadline).monospacedDigit()).foregroundStyle(.secondary)
                         }
                         .accessibilityElement(children: .combine)
                     }
@@ -405,13 +405,13 @@ private struct RankRow<Value: Hashable>: View {
 
     private func row(chevron: Bool) -> some View {
         HStack(spacing: 0) {
-            Text("\(rank)").font(.uiMono(.headline)).foregroundStyle(Color.brandAccent).frame(width: 28, alignment: .leading)
+            Text("\(rank)").font(.ui(.headline).monospacedDigit()).foregroundStyle(Color.brandAccent).frame(width: 28, alignment: .leading)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.ui(.body)).lineLimit(1)
                 if let caption { Text(caption).font(.ui(.caption)).foregroundStyle(.secondary).lineLimit(1) }
             }
             Spacer(minLength: 8)
-            Text(value).font(.uiMono(.subheadline)).foregroundStyle(.secondary)
+            Text(value).font(.ui(.subheadline).monospacedDigit()).foregroundStyle(.secondary)
             if chevron {
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary).padding(.leading, 6)
             }
@@ -466,8 +466,8 @@ private struct HoursCard: View {
         let byMinutes = stats.hours.contains { $0.minutes > 0 }
         let values = hours.map { Double((byMinutes ? $0?.minutes : $0?.chapters) ?? 0) }
         let peak = peakIndex(values)
-        let unit = byMinutes ? "minutes" : "chapters"
-        let description = peak.map { "Time of day: most active at \(String(format: "%02d", $0)):00 with \(Int(values[$0])) \(unit)." }
+        let unit = byMinutes ? "minute" : "chapter"
+        let description = peak.map { "Time of day: most active at \(String(format: "%02d", $0)):00 with \(StatsFormat.count(Int(values[$0]), unit))." }
             ?? "Time of day: no activity yet."
         return StatCard(title: "Time of day", subtitle: peak.map { "Most active around \(String(format: "%02d", $0)):00" }) {
             StatsBarChart(values: values, description: description, height: 120, color: .statsTertiary,
@@ -488,8 +488,8 @@ private struct WeekdaysCard: View {
             day.map(\.label).flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? labels[i]
         }
         let peak = peakIndex(values)
-        let unit = byMinutes ? "minutes" : "chapters"
-        let description = peak.map { "Weekdays: busiest is \(names[$0]) with \(Int(values[$0])) \(unit)." }
+        let unit = byMinutes ? "minute" : "chapter"
+        let description = peak.map { "Weekdays: busiest is \(names[$0]) with \(StatsFormat.count(Int(values[$0]), unit))." }
             ?? "Weekdays: no activity yet."
         var xLabels: [Int: String] = [:]
         for (i, name) in names.enumerated() { xLabels[i] = name }
@@ -508,11 +508,11 @@ private struct PaceCard: View {
         let wordsPerDay = t.days > 0 ? StatsFormat.perDay(Double(t.words), days) : stats.headline.wordsPerDay
         return StatCard(title: "Reading pace", subtitle: StatsFormat.rangeLabel(stats.range)) {
             HStack(alignment: .lastTextBaseline, spacing: 0) {
-                Text(StatsFormat.compact(Int64(wordsPerDay))).font(.uiMono(.largeTitle)).foregroundStyle(Color.brandAccent)
+                Text(StatsFormat.compact(Int64(wordsPerDay))).font(.ui(.largeTitle).monospacedDigit()).foregroundStyle(Color.brandAccent)
                 Text(" words a day").font(.ui(.body))
             }
             .accessibilityElement(children: .combine)
-            Text("\(StatsFormat.grouped(t.words)) words over \(StatsFormat.days(days)) · active on \(t.activeDays) of them")
+            Text("\(StatsFormat.count(t.words, "word")) over \(StatsFormat.days(days)) · active on \(t.activeDays) of them")
                 .font(.ui(.footnote))
                 .foregroundStyle(.secondary)
         }
@@ -534,7 +534,7 @@ private struct YearCard: View {
         var lines: [(String, String)] = []
         if let genre = year.topGenre, !genre.trimmingCharacters(in: .whitespaces).isEmpty { lines.append(("Top genre", genre)) }
         if let month = year.busiestMonth, !month.label.isEmpty || !month.month.isEmpty {
-            lines.append(("Busiest month", "\(month.label.isEmpty ? month.month : month.label) · \(month.chapters) chapters"))
+            lines.append(("Busiest month", "\(month.label.isEmpty ? month.month : month.label) · \(StatsFormat.count(month.chapters, "chapter"))"))
         }
         return VStack(alignment: .leading, spacing: 0) {
             Text("\(String(year.year)) in review").font(.ui(.title3, .semibold)).accessibilityAddTraits(.isHeader)
@@ -544,7 +544,7 @@ private struct YearCard: View {
                     GridRow {
                         ForEach(row..<min(row + 2, figures.count), id: \.self) { i in
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(figures[i].1).font(.uiMono(.title3))
+                                Text(figures[i].1).font(.ui(.title3).monospacedDigit())
                                 Text(figures[i].0).font(.ui(.caption, .medium)).opacity(0.75)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -629,7 +629,7 @@ private struct MilestoneBadge: View {
             if !milestone.earned {
                 ProgressView(value: min(max(milestone.progress, 0), 1)).tint(.brandAccent).padding(.top, 8)
                 Text("\(StatsFormat.compact(milestone.current)) / \(StatsFormat.compact(milestone.target))")
-                    .font(.uiMono(.caption2)).foregroundStyle(.secondary).padding(.top, 4)
+                    .font(.ui(.caption2).monospacedDigit()).foregroundStyle(.secondary).padding(.top, 4)
             }
         }
         .padding(12)
