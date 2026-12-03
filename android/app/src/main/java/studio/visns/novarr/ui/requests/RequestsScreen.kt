@@ -108,6 +108,7 @@ import studio.visns.novarr.api.SearchResult
 import studio.visns.novarr.domain.BookGenres
 import studio.visns.novarr.domain.Categories
 import studio.visns.novarr.domain.ComingSoon
+import studio.visns.novarr.domain.OwnerWording
 import studio.visns.novarr.domain.Requests
 import studio.visns.novarr.ui.lists.AddToCategorySheet
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -363,7 +364,7 @@ private fun SearchPart(model: RequestsViewModel, online: Boolean, nav: NavContro
             }
             if (search.results.isEmpty()) {
                 item(key = "empty") {
-                    val empty = Requests.emptySearch(search.query, skippedNames)
+                    val empty = Requests.emptySearch(search.query, skippedNames, model.isOwner)
                     Column(Modifier.readableWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         EmptyState(empty.title, empty.body, if (empty.retry) Icons.Outlined.CloudOff else Icons.Outlined.Search)
                         if (empty.retry) {
@@ -802,7 +803,7 @@ private fun MinePart(model: RequestsViewModel, online: Boolean, nav: NavControll
                         item {
                             EmptyState(
                                 "No requests yet",
-                                "Search for a book, web novel or manga and request it. You'll hear when the owner decides.",
+                                OwnerWording.text(OwnerWording.Line.NO_REQUESTS_YET, model.isOwner),
                                 Icons.Outlined.Inbox,
                             )
                         }
@@ -830,6 +831,7 @@ private fun LazyListScope.mineRows(requests: List<ReaderRequest>, model: Request
             request,
             busy = request.id in model.busy,
             online = online,
+            isOwner = model.isOwner,
             modifier = Modifier.readableWidth(),
             onOpen = { target ->
                 when (target) {
@@ -855,6 +857,7 @@ private fun MineRow(
     request: ReaderRequest,
     busy: Boolean,
     online: Boolean,
+    isOwner: Boolean,
     modifier: Modifier,
     onOpen: (RequestFormats.OpenTarget) -> Unit,
     onCancel: () -> Unit,
@@ -877,7 +880,7 @@ private fun MineRow(
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (Requests.showsWanted(request)) {
-                    Text(Requests.WANTED_LINE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                    Text(OwnerWording.text(OwnerWording.Line.WANTED, isOwner), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                 }
                 if (request.isFollower) {
                     Text("You joined this request", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1165,7 +1168,7 @@ private fun Sheets(model: RequestsViewModel, online: Boolean) {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (choices.isNotEmpty()) FormatPicker(choices, model.requestFormats, enabled = !model.sending, onToggle = model::toggleRequestFormat)
-            NoteField(model.requestNote, "Note for the owner (optional)") { model.requestNote = it }
+            NoteField(model.requestNote, OwnerWording.text(OwnerWording.Line.NOTE_LABEL, model.isOwner)) { model.requestNote = it }
         }
     }
 
@@ -1182,7 +1185,7 @@ private fun Sheets(model: RequestsViewModel, online: Boolean) {
             onDismiss = { model.freeText = null },
         ) {
             Text(
-                "The owner will look for it by hand.",
+                OwnerWording.text(OwnerWording.Line.BY_HAND, model.isOwner),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1204,7 +1207,7 @@ private fun Sheets(model: RequestsViewModel, online: Boolean) {
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 modifier = Modifier.fillMaxWidth(),
             )
-            NoteField(draft.note, "Note for the owner (optional)") { model.freeText = draft.copy(note = it) }
+            NoteField(draft.note, OwnerWording.text(OwnerWording.Line.NOTE_LABEL, model.isOwner)) { model.freeText = draft.copy(note = it) }
         }
     }
 
@@ -1319,7 +1322,7 @@ private fun Dialogs(model: RequestsViewModel) {
         AlertDialog(
             onDismissRequest = { model.confirmCancel = null },
             title = { Text("Cancel this request?") },
-            text = { Text("${request.title} will no longer be waiting for the owner.") },
+            text = { Text(OwnerWording.text(OwnerWording.Line.CANCEL_REQUEST, model.isOwner, request.title)) },
             confirmButton = { TextButton(onClick = { model.cancel(request) }) { Text("Cancel request", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { model.confirmCancel = null }) { Text("Keep") } },
         )

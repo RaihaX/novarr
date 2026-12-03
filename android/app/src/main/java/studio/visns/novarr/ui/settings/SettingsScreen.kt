@@ -59,6 +59,7 @@ import studio.visns.novarr.app.Notifications
 import studio.visns.novarr.app.Session
 import studio.visns.novarr.domain.Eink
 import studio.visns.novarr.domain.EinkMode
+import studio.visns.novarr.domain.OwnerWording
 import studio.visns.novarr.store.ListeningPrefs
 import studio.visns.novarr.store.OfflineStore
 import studio.visns.novarr.ui.CategoriesRoute
@@ -253,7 +254,7 @@ fun SettingsScreen(nav: NavController) {
                         Note("Request notifications are blocked in Android's settings, so news about requests only shows as a dot on Requests.")
                         if (!(notifyUpdates && !notificationsAllowed)) Link("Open notification settings") { openNotificationSettings(context) }
                     } else {
-                        Note("New requests to review, and the owner's decisions on yours. Checked about once an hour while the app is closed.")
+                        Note(OwnerWording.text(OwnerWording.Line.REQUEST_NOTIFICATIONS, app.isAdmin))
                     }
                 }
                 // Only on servers that send new chapters for it (meta `updates`).

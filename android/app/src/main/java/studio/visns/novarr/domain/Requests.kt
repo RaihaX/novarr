@@ -174,8 +174,8 @@ object Requests {
         return if (number == null) name else "$name #$number"
     }
 
-    /** A wanted book request's line: no ePub yet, the owner is looking for it. */
-    const val WANTED_LINE = "Waiting for the owner to find it"
+    /** A wanted book request's line: no ePub yet, the owner is looking for it (the owner's own: [OwnerWording.Line.WANTED]). */
+    val WANTED_LINE = OwnerWording.Line.WANTED.reader
 
     /** Whether a request shows [WANTED_LINE]: a wanted book still open (pending or approved, not yet available). */
     fun showsWanted(request: ReaderRequest): Boolean =
@@ -257,12 +257,12 @@ object Requests {
      * No results. When a source could not be reached ([skipped] names), the
      * search can't say the title doesn't exist: it says which sources it
      * missed and offers to try again. Only when every source answered is it
-     * "Nothing found".
+     * "Nothing found". [isOwner]: the owner reads what they can do instead of "ask the owner".
      */
-    fun emptySearch(query: String, skipped: List<String>): EmptySearch {
+    fun emptySearch(query: String, skipped: List<String>, isOwner: Boolean = false): EmptySearch {
         val names = skipped.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         if (names.isEmpty()) {
-            return EmptySearch("Nothing found for “$query”", "No source has it under that title. You can still ask the owner to find it.", retry = false)
+            return EmptySearch("Nothing found for “$query”", OwnerWording.text(OwnerWording.Line.NOTHING_FOUND, isOwner), retry = false)
         }
         val list = if (names.size == 1) names[0] else names.dropLast(1).joinToString(", ") + " and " + names.last()
         return EmptySearch("Couldn't reach $list.", "It may be there: try again in a moment, or request it anyway.", retry = true)

@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import studio.visns.novarr.app.Session
 import studio.visns.novarr.domain.BookUploads
+import studio.visns.novarr.domain.OwnerWording
 import studio.visns.novarr.ui.components.CenteredProgress
 import studio.visns.novarr.ui.components.LocalApp
 import studio.visns.novarr.ui.components.formatBytes
@@ -83,9 +84,9 @@ fun ShareEpubScreen(model: ShareEpubViewModel, onOpenApp: () -> Unit, onOpenRequ
                 }
                 if (phase is UploadPhase.Answered) {
                     val response = phase.response
-                    item { Headline(response.message ?: if (response.sent.isEmpty()) "No books were sent." else "Sent to the owner.") }
+                    item { Headline(OwnerWording.booksSent(response.message, response.sent.size, app.isAdmin)) }
                     items(response.sent) { sent ->
-                        ResultRow(Icons.Outlined.CheckCircle, MaterialTheme.colorScheme.success, sent.title.ifBlank { "Book" }, "Waiting for the owner's approval")
+                        ResultRow(Icons.Outlined.CheckCircle, MaterialTheme.colorScheme.success, sent.title.ifBlank { "Book" }, OwnerWording.text(OwnerWording.Line.BOOK_WAITING, app.isAdmin))
                     }
                     items(response.refused) { refused ->
                         ResultRow(Icons.Outlined.ErrorOutline, MaterialTheme.colorScheme.error, refused.file, refused.message.ifBlank { "Not sent." })
@@ -110,7 +111,7 @@ fun ShareEpubScreen(model: ShareEpubViewModel, onOpenApp: () -> Unit, onOpenRequ
                         OutlinedTextField(
                             value = model.note,
                             onValueChange = model::updateNote,
-                            label = { Text("Note for the owner (optional)") },
+                            label = { Text(OwnerWording.text(OwnerWording.Line.NOTE_LABEL, app.isAdmin)) },
                             supportingText = { Text("${model.note.length} / ${BookUploads.NOTE_MAX}") },
                             enabled = phase !is UploadPhase.Sending,
                             modifier = Modifier.readableWidth().padding(horizontal = 16.dp, vertical = 8.dp),
