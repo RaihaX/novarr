@@ -426,7 +426,7 @@ class AudiobookUploads
             $probes = [];
             foreach ($paths as $i => $path) {
                 try {
-                    $probes[$i] = $this->probe->probe($path);
+                    $probes[$i] = AudiobookLibrary::soundOnly($path, $this->probe->probe($path));
                 } catch (ProbeFailed $e) {
                     $who = '“' . ($entry['kind'] === 'folder' ? $entry['audio'][$i] : $entry['name']) . '”';
                     $this->fail($upload, "{$who} is not audio Novarr can play: " . rtrim($e->getMessage(), '.') . '.');

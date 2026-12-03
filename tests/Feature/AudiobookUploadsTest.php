@@ -313,6 +313,18 @@ class AudiobookUploadsTest extends TestCase
         Mail::assertNothingSent();
     }
 
+    public function test_an_mp4_is_taken_when_it_holds_sound_only_and_refused_when_it_is_a_video(): void
+    {
+        $sound = $this->uploadAll(['Skyward 01-60.mp4' => $this->audio(600000, ['title' => 'Skyward'], 'one')]);
+        $this->postJson("/api/v1/audiobook-uploads/{$sound['id']}/complete")
+            ->assertOk()->assertJsonPath('status', 'pending');
+
+        $film = $this->uploadAll(['A Film.mp4' => FakeAudioProbe::audioFile(5400000, ['title' => 'A Film'], [], false, 'two', true)]);
+        $this->postJson("/api/v1/audiobook-uploads/{$film['id']}/complete")
+            ->assertStatus(422)->assertJsonPath('code', 'not_audio')->assertJsonPath('upload.status', 'failed');
+        $this->assertStringContainsString('“A Film.mp4” is not audio Novarr can play: it is a video, not an audiobook', AudiobookUpload::find($film['id'])->error);
+    }
+
     public function test_a_large_upload_is_checked_by_a_queued_job(): void
     {
         config(['novarr.audiobooks.uploads.inline_mb' => 0]);

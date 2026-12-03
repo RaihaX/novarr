@@ -16,6 +16,8 @@ namespace App\Audiobooks;
  *   chapters     [{title: ?string, start_ms: int, end_ms: int}] in order
  *                (embedded chapters, m4b / m4a mostly; [] when none)
  *   has_cover    an embedded picture (attached_pic video stream)
+ *   has_video    moving pictures (a video stream that is not a cover): a
+ *                film, which AudiobookLibrary::soundOnly() refuses as .mp4
  */
 interface AudioProbe
 {
@@ -27,7 +29,7 @@ interface AudioProbe
     public function problem(): ?string;
 
     /**
-     * @return array{duration_ms: int, bitrate: ?int, tags: array<string, string>, chapters: list<array{title: ?string, start_ms: int, end_ms: int}>, has_cover: bool}
+     * @return array{duration_ms: int, bitrate: ?int, tags: array<string, string>, chapters: list<array{title: ?string, start_ms: int, end_ms: int}>, has_cover: bool, has_video: bool}
      *
      * @throws ProbeFailed when the file is not audio the tools can read
      */

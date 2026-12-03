@@ -84,7 +84,7 @@ class AudiobookImporter
         $probes = [];
         foreach ($files as $i => $file) {
             try {
-                $probes[$i] = $this->probe->probe($file);
+                $probes[$i] = AudiobookLibrary::soundOnly($file, $this->probe->probe($file));
             } catch (ProbeFailed $e) {
                 $who = $isFolder ? '“' . $entry['audio'][$i] . '”' : 'The file';
                 throw new ImportFailed("{$who} could not be read: " . rtrim($e->getMessage(), '.') . '.');

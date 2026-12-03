@@ -212,6 +212,58 @@ class AudiobooksTest extends TestCase
         $this->assertNull($audiobook->cover_path);
     }
 
+    public function test_a_folder_of_mp4_files_that_hold_sound_only_is_an_audiobook(): void
+    {
+        // An audiobook ripped as .mp4: AAC and an embedded cover, no pictures.
+        $tags = fn(string $title) => ['album' => 'Skyward 01', 'artist' => 'Brandon Sanderson', 'title' => $title];
+        $this->drop('Skyward 01 - Skyward/Brandon Sanderson - Skyward 02-60.mp4', FakeAudioProbe::audioFile(20000, $tags('Skyward 02-60'), [], true));
+        $this->drop('Skyward 01 - Skyward/Brandon Sanderson - Skyward 01-60.mp4', FakeAudioProbe::audioFile(10000, $tags('Skyward 01-60'), [], true));
+        $this->drop('Skyward 01 - Skyward/Skyward.jpg', FakeAudioProbe::jpeg());
+
+        $this->scan();
+
+        $audiobook = Audiobook::sole();
+        $this->assertSame(30000, $audiobook->duration_ms);
+        $this->assertSame([
+            [0, 'part-001.mp4', 'audio/mp4', 10000],
+            [1, 'part-002.mp4', 'audio/mp4', 20000],
+        ], $audiobook->parts->map(fn($p) => [$p->idx, $p->path, $p->mime, $p->duration_ms])->all());
+        $this->assertNotNull($audiobook->cover_path);
+        $this->assertDirectoryDoesNotExist(AudiobookLibrary::failedDir() . '/Skyward 01 - Skyward');
+    }
+
+    public function test_a_series_and_number_folder_matches_the_book_its_last_piece_names(): void
+    {
+        $skyward = $this->book('Skyward');
+        $dune = $this->book('Dune', 'Frank Herbert');
+        // The tags call it by its series and number; the folder's name ends with the title.
+        $this->drop('Skyward 01 - Skyward/01.mp4', FakeAudioProbe::audioFile(10000, ['album' => 'Skyward 01', 'artist' => 'Brandon Sanderson']));
+        // The first piece is not tried: the series' name is another book's title.
+        $this->drop('Dune - Dune Messiah/01.mp3', FakeAudioProbe::audioFile(10000, ['album' => 'Dune 02', 'artist' => 'Frank Herbert'], [], false, 'dune'));
+
+        $this->scan();
+
+        $this->assertSame($skyward->id, Audiobook::where('source_name', 'Skyward 01 - Skyward')->value('novel_id'));
+        $messiah = Audiobook::where('source_name', 'Dune - Dune Messiah')->sole();
+        $this->assertNull($messiah->novel_id, 'not the book called Dune (#' . $dune->id . ')');
+        $this->assertSame(Audiobook::STATUS_UNMATCHED, $messiah->status);
+    }
+
+    public function test_an_mp4_that_is_a_video_is_refused_and_other_names_are_taken_as_before(): void
+    {
+        $film = FakeAudioProbe::audioFile(5400000, ['title' => 'A Film'], [], false, '', true);
+        $this->drop('A Film (2019).mp4', $film);
+        // The audio-only names never looked at this, and still do not.
+        $this->drop('An Enhanced Book.m4b', FakeAudioProbe::audioFile(60000, ['title' => 'An Enhanced Book'], [], false, 'm4b', true));
+
+        $this->scan();
+
+        $this->assertSame(['An Enhanced Book'], Audiobook::pluck('title')->all());
+        $failed = AudiobookLibrary::failedDir();
+        $this->assertFileExists("{$failed}/A Film (2019).mp4", 'kept, not deleted');
+        $this->assertStringContainsString('it is a video, not an audiobook', file_get_contents("{$failed}/A Film (2019).mp4.reason.txt"));
+    }
+
     public function test_an_entry_still_being_copied_waits_until_it_has_settled(): void
     {
         config(['novarr.audiobooks.settle_seconds' => 120]);
@@ -905,6 +957,13 @@ class AudiobooksTest extends TestCase
             ['title' => 'Two', 'start_ms' => 5500, 'end_ms' => 100250],
         ], $answer['chapters']);
         $this->assertTrue($answer['has_cover']);
+        $this->assertFalse($answer['has_video'], 'a cover is not a video');
+        $film = FfmpegProbe::parse(['streams' => [
+            ['codec_type' => 'video', 'codec_name' => 'h264', 'disposition' => ['attached_pic' => 0]],
+            ['codec_type' => 'audio', 'codec_name' => 'aac'],
+        ], 'format' => ['duration' => '10']]);
+        $this->assertTrue($film['has_video']);
+        $this->assertFalse($film['has_cover']);
 
         // Ogg keeps its tags on the stream.
         $ogg = FfmpegProbe::parse(['streams' => [['codec_type' => 'audio', 'duration' => '3', 'tags' => ['ALBUM' => 'Ogg Book']]], 'format' => []]);
