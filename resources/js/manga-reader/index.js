@@ -88,6 +88,8 @@ export function mount(root) {
     const signal = pageAbort.signal;
     const ds = root.dataset;
     const chapterId = parseInt(ds.chapterId, 10);
+    // The series' unit word ("chapter", or "issue" on a comic), from the page.
+    const unit = ds.unit || 'chapter';
     const novelId = parseInt(ds.novelId, 10);
     const storage = safeStorage();
     const session = safeSession();
@@ -443,11 +445,11 @@ export function mount(root) {
             root.classList.add('is-empty');
             setChromeHidden(false);
             showStatus((box) => {
-                box.append(para("This chapter's pages haven't been downloaded yet.", 'mr-status-title'));
+                box.append(para(`This ${unit}'s pages haven't been downloaded yet.`, 'mr-status-title'));
                 box.append(para('They download in the background; check back soon, or read another chapter.', 'mr-status-sub'));
                 const actions = document.createElement('div');
                 actions.className = 'mr-status-actions';
-                actions.append(link(ds.novelUrl, 'Back to ' + (ds.novelName || 'the novel'), 'btn btn-primary'));
+                actions.append(link(ds.novelUrl, 'Back to ' + (ds.novelName || 'the series'), 'btn btn-primary'));
                 if (json.prev) actions.append(link(chapterUrl(json.prev.id), 'Previous: ' + json.prev.label, undefined, true));
                 if (json.next) actions.append(link(chapterUrl(json.next.id), 'Next: ' + json.next.label, undefined, true));
                 box.append(actions);
@@ -552,7 +554,7 @@ export function mount(root) {
             if (signal.aborted) return;
             setChromeHidden(false);
             showStatus((box) => {
-                box.append(para("Couldn't load this chapter's pages.", 'mr-status-title'));
+                box.append(para(`Couldn't load this ${unit}'s pages.`, 'mr-status-title'));
                 box.append(para(navigator.onLine === false ? "You're offline." : 'The server did not answer as expected.', 'mr-status-sub'));
                 const actions = document.createElement('div');
                 actions.className = 'mr-status-actions';
@@ -561,7 +563,7 @@ export function mount(root) {
                 retry.className = 'btn btn-primary';
                 retry.textContent = 'Retry';
                 retry.addEventListener('click', load, { signal });
-                actions.append(retry, link(ds.novelUrl, 'Back to ' + (ds.novelName || 'the novel')));
+                actions.append(retry, link(ds.novelUrl, 'Back to ' + (ds.novelName || 'the series')));
                 box.append(actions);
                 retry.focus({ preventScroll: true });
             });
