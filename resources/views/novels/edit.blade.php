@@ -1,5 +1,15 @@
 @extends('layouts.app')
 
+@php
+    // Worded by medium: "Edit web novel", "Edit manga", "Edit book", "Edit comic".
+    $mediumNoun = \App\Http\Helpers\LibraryMedium::noun((string) $novel->medium);
+    // Only a scraped series (web novel, manga) has a source to read chapters
+    // from; only a web novel is looked up on NovelUpdates (a manga's details
+    // come from its own source, a book's and a comic's from their files).
+    $isScraped = !$novel->isBook() && !$novel->isComic();
+    $isWebNovel = $isScraped && !$novel->isManga();
+@endphp
+
 @section('title', 'Edit · ' . $novel->name)
 
 @section('content')
@@ -10,11 +20,11 @@
 
     <div class="page-head">
         <div class="page-head-titles">
-            <span class="page-head-kicker">Novel #{{ $novel->id }}</span>
-            <h1 class="page-title mb-0">Edit novel</h1>
+            <span class="page-head-kicker">{{ ucfirst($mediumNoun) }} #{{ $novel->id }}</span>
+            <h1 class="page-title mb-0">Edit {{ $mediumNoun }}</h1>
         </div>
         <div class="page-head-actions">
-            <a href="{{ route('novels.show', $novel->id) }}" class="btn btn-secondary">View novel</a>
+            <a href="{{ route('novels.show', $novel->id) }}" class="btn btn-secondary">View {{ $mediumNoun }}</a>
         </div>
     </div>
 
@@ -42,7 +52,9 @@
                     <div class="field field-full">
                         <label for="name" class="form-label">Name</label>
                         <input type="text" name="name" id="name" class="form-control" value="{{ old('name', $novel->name) }}" required>
-                        <div class="form-text">Used to build NovelUpdates / NovelArrow URLs for metadata.</div>
+                        @if($isWebNovel)
+                            <div class="form-text">Novarr finds the series on NovelUpdates by this name when it refreshes the details.</div>
+                        @endif
                     </div>
                     <div class="field field-half">
                         <label for="author" class="form-label">Author</label>
@@ -52,14 +64,17 @@
                         <label for="no_of_chapters" class="form-label">Total chapters</label>
                         <input type="number" name="no_of_chapters" id="no_of_chapters" class="form-control" value="{{ old('no_of_chapters', $novel->no_of_chapters) }}" min="0">
                     </div>
+                    {{-- The group is the site a series is scraped from: a book or a comic has none to choose. --}}
+                    @if($isScraped)
                     <div class="field field-quarter">
-                        <label for="group_id" class="form-label">Group</label>
+                        <label for="group_id" class="form-label">Source site</label>
                         <select name="group_id" id="group_id" class="form-select">
                             @foreach($groups as $group)
                                 <option value="{{ $group->id }}" @selected(old('group_id', $novel->group_id) == $group->id)>{{ $group->label }}</option>
                             @endforeach
                         </select>
                     </div>
+                    @endif
                     @if($novel->isBook())
                         @php
                             $seriesSetBy = match ($novel->series_source) {
@@ -100,7 +115,7 @@
                             'inferred' => 'Inferred from the author and chapters' . ($novel->origin_confidence ? " ({$novel->origin_confidence} confidence)" : ''),
                             'source' => "Set by the series' source" . ($novel->origin_confidence ? " ({$novel->origin_confidence} confidence)" : ''),
                             'manual' => 'Set by you',
-                            default => 'Not detected yet — Refresh Metadata or novel:origin fills it in',
+                            default => 'Not detected yet',
                         } . ($detected ? " — {$detected}" : '');
                     @endphp
                     <div class="field field-half">
@@ -115,56 +130,58 @@
                             @endunless
                             <option value="unknown" @selected($originValue === 'unknown')>Unknown</option>
                         </select>
-                        <div class="form-text" id="originSetBy" data-origin-source="{{ $novel->origin_source }}">{{ $originSetBy }}</div>
+                        <div class="form-text" id="originSetBy" data-origin-source="{{ $novel->origin_source }}">{{ $originSetBy }}.</div>
+                        <div class="form-text" id="originHelp">Any choice but Auto is yours: automatic detection will not change it. Choose Auto to hand it back.</div>
                     </div>
+                    {{-- Only "Translated (other language)" needs the language: hidden otherwise (the
+                         origin choice then ignores it, so its stored value stays as it is). --}}
                     @unless($isMangaForm)
-                    <div class="field field-half">
-                        <label for="origin_language" class="form-label">Other original language</label>
+                    <div class="field field-half" id="originLanguageField" @if($originValue !== 'translated') hidden @endif>
+                        <label for="origin_language" class="form-label">Original language</label>
                         <select name="origin_language" id="origin_language" class="form-select">
                             @foreach($originLanguages as $code => $label)
                                 <option value="{{ $code }}" @selected($originLanguage === $code)>{{ $label }}</option>
                             @endforeach
                         </select>
-                        <div class="form-text" id="originHelp">Used with "Translated (other language)". Any choice but Auto is yours — automatic detection won't overwrite it. Pick Auto to hand it back.</div>
-                    </div>
-                    @else
-                    <div class="field field-half">
-                        <div class="form-text" id="originHelp">Any choice but Auto is yours — automatic detection won't overwrite it. Pick Auto to hand it back.</div>
                     </div>
                     @endunless
                     <div class="field field-full">
                         <label for="description" class="form-label">Synopsis</label>
-                        <textarea name="description" id="description" class="form-control" rows="5">{{ old('description', $novel->description) }}</textarea>
+                        {{-- Stored as HTML, edited as text; left unchanged, the stored HTML is kept (App\Support\SynopsisText). --}}
+                        <textarea name="description" id="description" class="form-control" rows="8" aria-describedby="descriptionHelp">{{ old('description', \App\Support\SynopsisText::toPlain($novel->description)) }}</textarea>
+                        <div class="form-text" id="descriptionHelp">Leave a blank line between paragraphs.</div>
                     </div>
                 </div>
             </div>
 
-            {{-- An uploaded book has no source to scrape: its identity is its file. --}}
-            @unless($novel->isBook())
+            {{-- A book or a comic has no source to scrape: its identity is its file. --}}
+            @if($isScraped)
             <div class="novel-form-section">
                 <div class="novel-form-section-head">
                     <span class="novel-form-section-title">Sources</span>
-                    <span class="novel-form-section-note">Where the scraper reads from</span>
+                    <span class="novel-form-section-note">Where Novarr reads the chapters from</span>
                 </div>
                 <div class="form-grid">
                     {{-- A book moved to Novels as a web novel keeps its ePub as its identity. --}}
                     @unless($novel->hasLibraryFile())
                     <div class="field field-full">
-                        <label for="translator_url" class="form-label">Source URL <span class="field-hint">translator_url — used for TOC scraping</span></label>
-                        <input type="url" name="translator_url" id="translator_url" class="form-control" value="{{ old('translator_url', $novel->translator_url) }}">
+                        <label for="translator_url" class="form-label">Source page</label>
+                        <input type="url" name="translator_url" id="translator_url" class="form-control" value="{{ old('translator_url', $novel->translator_url) }}" aria-describedby="translatorUrlHelp">
+                        <div class="form-text" id="translatorUrlHelp">The page Novarr reads the chapter list from.</div>
                     </div>
                     @endunless
+                    @if($isWebNovel)
                     <div class="field field-full">
-                        <label for="novelupdates_url" class="form-label">NovelUpdates URL <span class="field-hint">optional — overrides metadata lookup for aliased titles</span></label>
+                        <label for="novelupdates_url" class="form-label">NovelUpdates page <span class="field-hint">optional</span></label>
                         <input type="url" name="novelupdates_url" id="novelupdates_url" class="form-control" value="{{ old('novelupdates_url', $novel->novelupdates_url) }}" placeholder="https://www.novelupdates.com/series/…">
-                        <div class="form-text">Set this when the title differs from NovelUpdates. Leave blank to auto-resolve, then run Refresh Metadata.</div>
+                        <div class="form-text">Set this when the series has another name on NovelUpdates. Leave it blank for Novarr to find it, then run Refresh Metadata.</div>
                     </div>
                     <div class="field field-full" id="nuMatch" data-candidates-url="{{ route('novels.metadata_candidates', $novel->id) }}" data-choose-url="{{ route('novels.metadata_choose', $novel->id) }}">
                         @php
                             $nuScore = $novel->novelupdates_match_score;
                             $nuThreshold = \App\Scraping\NovelUpdatesMatcher::threshold();
                         @endphp
-                        <label class="form-label">NovelUpdates match <span class="field-hint">completion is only trusted at a score of {{ number_format($nuThreshold, 2) }}+</span></label>
+                        <label class="form-label">NovelUpdates match</label>
                         <div class="d-flex flex-wrap align-items-center gap-2">
                             @if($novel->novelupdates_url)
                                 <a href="{{ $novel->novelupdates_url }}" target="_blank" rel="noopener" class="mono">{{ Str::after($novel->novelupdates_url, 'novelupdates.com') }}</a>
@@ -172,27 +189,34 @@
                                 <span class="text-muted">No series matched yet</span>
                             @endif
                             @if($nuScore === null)
-                                <x-status state="paused">unscored</x-status>
+                                <x-status state="paused">not checked</x-status>
                             @elseif((float) $nuScore >= $nuThreshold)
-                                <span class="badge badge-success">score {{ number_format((float) $nuScore, 3) }}</span>
+                                <span class="badge badge-success">sure match</span>
                             @else
-                                <span class="badge badge-warning">score {{ number_format((float) $nuScore, 3) }}</span>
+                                <span class="badge badge-warning">unsure match</span>
                             @endif
                             <button type="button" class="btn btn-secondary btn-sm" data-nu-find>Find candidates</button>
                         </div>
+                        <div class="form-text">Novarr only takes the series' finished status from NovelUpdates when it is sure this is the right series.</div>
                         <ul class="list-unstyled mt-2 mb-0 d-none" data-nu-list></ul>
                     </div>
+                    {{-- chapter_url: kept and saved, but nothing in Novarr reads it now.
+                         alternative_url: for the sources set in novarr.alternative_url_group_ids,
+                         a chapter is fetched from it followed by the chapter number (chapterSourceUrl()). --}}
                     <div class="field field-half">
-                        <label for="chapter_url" class="form-label">Chapter URL base</label>
-                        <input type="url" name="chapter_url" id="chapter_url" class="form-control" value="{{ old('chapter_url', $novel->chapter_url) }}">
+                        <label for="chapter_url" class="form-label">Chapter address prefix</label>
+                        <input type="url" name="chapter_url" id="chapter_url" class="form-control" value="{{ old('chapter_url', $novel->chapter_url) }}" aria-describedby="chapterUrlHelp">
+                        <div class="form-text" id="chapterUrlHelp">Kept for your records: Novarr does not use it.</div>
                     </div>
                     <div class="field field-half">
-                        <label for="alternative_url" class="form-label">Alternative URL base</label>
-                        <input type="url" name="alternative_url" id="alternative_url" class="form-control" value="{{ old('alternative_url', $novel->alternative_url) }}">
+                        <label for="alternative_url" class="form-label">Alternative chapter address</label>
+                        <input type="url" name="alternative_url" id="alternative_url" class="form-control" value="{{ old('alternative_url', $novel->alternative_url) }}" aria-describedby="alternativeUrlHelp">
+                        <div class="form-text" id="alternativeUrlHelp">For a few sites, Novarr fetches each chapter from this address followed by the chapter number.</div>
                     </div>
+                    @endif
                 </div>
             </div>
-            @endunless
+            @endif
 
             <div class="novel-form-section">
                 <div class="novel-form-section-head">
@@ -223,6 +247,14 @@
 
 @push('scripts')
 <script>
+(() => {
+    // The original language matters only when Origin is "translated".
+    const origin = document.getElementById('origin');
+    const languageField = document.getElementById('originLanguageField');
+    if (!origin || !languageField) return;
+    origin.addEventListener('change', () => { languageField.hidden = origin.value !== 'translated'; });
+})();
+
 (() => {
     // NovelUpdates match: list scored search candidates, pick one by hand.
     const box = document.getElementById('nuMatch');
@@ -258,7 +290,7 @@
 
     async function choose(candidate, btn) {
         const ok = await Novarr.confirmDialog(
-            `Use "${candidate.title || candidate.url}" as this novel's NovelUpdates series? Metadata will be refreshed from it.`,
+            `Use "${candidate.title || candidate.url}" as this series' NovelUpdates page? Metadata will be refreshed from it.`,
             { title: 'Use this match', confirmText: 'Use this' }
         );
         if (!ok) return;
