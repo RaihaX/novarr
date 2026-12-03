@@ -192,7 +192,7 @@ class MangaUiTest extends TestCase
 
         $html = $this->get(route('novels.show', $manga->id))->assertOk()->getContent();
 
-        $this->assertMatchesRegularExpression('#href="' . preg_quote(route('chapters.show', $c2->id), '#') . '" class="btn btn-primary nv-continue">.*?Continue at chapter 2, page 17\s*</a>#s', $html);
+        $this->assertMatchesRegularExpression('#href="' . preg_quote(route('chapters.show', $c2->id), '#') . '" class="btn btn-primary nv-continue" id="nvContinue">.*?Continue at chapter 2, page 17\s*</a>#s', $html);
         $this->assertStringContainsString('34 pages', $html);
         // Text-only controls are gone.
         $this->assertStringNotContainsString('id="offlineControls"', $html);
@@ -209,7 +209,7 @@ class MangaUiTest extends TestCase
         $this->chapter($manga, 2);
 
         $html = $this->get(route('novels.show', $manga->id))->assertOk()->getContent();
-        $this->assertMatchesRegularExpression('#href="' . preg_quote(route('chapters.show', $c1->id), '#') . '" class="btn btn-primary nv-continue">.*?Start reading\s*</a>#s', $html);
+        $this->assertMatchesRegularExpression('#href="' . preg_quote(route('chapters.show', $c1->id), '#') . '" class="btn btn-primary nv-continue" id="nvContinue">.*?Start reading\s*</a>#s', $html);
     }
 
     public function testATextNovelPageKeepsItsTextControls(): void

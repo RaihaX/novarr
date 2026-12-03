@@ -1175,9 +1175,12 @@ class NovelController extends Controller
             'read_count' => $stats['read_count'] ?? 0,
             'continue_chapter_id' => $stats['continue_chapter_id'] ?? null,
             'continue_number' => $stats['continue_number'] ?? null,
+            'continue_title' => $stats['continue_title'] ?? null,
             // "Continue" rather than "Start reading": the reader has read or
             // started something here (ResumePoint found an anchor).
             'continue_started' => ($stats['continue_kind'] ?? null) !== null && $stats['continue_kind'] !== ResumePoint::START,
+            // Resuming a chapter part-read: its row says "In progress", not "Up next".
+            'continue_resumed' => ($stats['continue_kind'] ?? null) === ResumePoint::RESUME,
             // The list page holding the continue chapter, for "Jump to chapter N".
             'continue_page' => intdiv((int) ($stats['continue_index'] ?? 0), self::CHAPTERS_PER_PAGE) + 1,
             'failed_count' => $stats['failed_count'] ?? 0,
@@ -1527,7 +1530,7 @@ class NovelController extends Controller
             // statements: the reader's rows of this novel on chapter_reads
             // (user_id, novel_id), then a walk of idx_reading_order (skipped
             // when the chapter read last is unfinished).
-            $point = app(ResumePoint::class)->forNovel($id, ['id', 'chapter', 'book', 'sort_key', 'number', 'part', 'page_count'], $userId);
+            $point = app(ResumePoint::class)->forNovel($id, ['id', 'chapter', 'book', 'sort_key', 'number', 'part', 'page_count', 'label'], $userId);
             $continue = $point['chapter'] ?? null;
             $resumed = ($point['kind'] ?? null) === ResumePoint::RESUME;
             $continueChapterId = $continue?->id;
@@ -1558,6 +1561,8 @@ class NovelController extends Controller
                 'read_count' => $read_count,
                 'continue_chapter_id' => $continueChapterId,
                 'continue_number' => $continue?->displayNumber() ?: null,
+                // A book names its sections by title (App\Support\ChapterName).
+                'continue_title' => $continue?->label,
                 'continue_index' => $continueIndex,
                 'continue_kind' => $point['kind'] ?? null,
                 // A resumed chapter's position and pages (a manga's "page 12").

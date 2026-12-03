@@ -12,7 +12,8 @@
  *   · "Jump to chapter N" and the progress card's "Show" buttons.
  *   · Row selection, Mark read / unread, and the scoped Mark-read menu
  *     (moved here from the page's inline script so they also work on
- *     filtered rows).
+ *     filtered rows); after each, the page's progress, counts, Continue and
+ *     "Up next" are fetched again (refresh()).
  *
  * Turbo: initNovelPage() runs on every turbo:load and binds a given list
  * element once (a WeakSet, not a data attribute, so a restored Turbo
@@ -21,6 +22,7 @@
 import { showToast } from './toast';
 import { confirmDialog } from './confirm';
 import { deviceHeaders } from './device';
+import { chapterName } from './novel-logic';
 
 const BATCH = 100;
 const LABEL_LIMIT = 90;
@@ -65,7 +67,11 @@ class ChapterList {
 
         this.novelId = parseInt(root.dataset.novelId, 10);
         this.continueId = parseInt(root.dataset.continueId || '0', 10);
+        // "Up next", or "In progress" when Continue resumes a part-read chapter.
+        this.currentLabel = root.dataset.continueLabel || 'Up next';
         this.bookCol = root.dataset.bookCol === '1';
+        // Books: no number column; a row is named by its title (chapterName()).
+        this.numCol = root.dataset.numCol !== '0';
         // Failure reasons are the admin's (a reader cannot act on them).
         this.showReasons = root.dataset.reasons !== '0';
         this.filter = 'all';
@@ -73,6 +79,7 @@ class ChapterList {
         this.matches = [];
         this.shown = 0;
         this.seq = 0;
+        this.refreshSeq = 0;
         this.timer = null;
 
         this.readIcon = document.getElementById('checkIconTpl')?.innerHTML.trim() || '';
@@ -132,9 +139,11 @@ class ChapterList {
         }));
 
         // "Jump to chapter N": on the page that already holds it, clear any
-        // filter and scroll to the row instead of reloading.
-        const jump = this.root.querySelector('[data-jump-current]');
-        jump?.addEventListener('click', (e) => {
+        // filter and scroll to the row instead of reloading. Delegated: the
+        // link is replaced after a Mark read / unread (refresh()).
+        this.root.addEventListener('click', (e) => {
+            const jump = e.target.closest?.('[data-jump-current]');
+            if (!jump) return;
             const page = parseInt(new URLSearchParams(location.search).get('page') || '1', 10);
             if (page !== parseInt(jump.dataset.jumpPage, 10)) return;
             const row = document.getElementById(`ch-${this.continueId}`);
@@ -218,7 +227,7 @@ class ChapterList {
     renderMore() {
         const next = this.matches.slice(this.shown, this.shown + BATCH);
         if (!this.matches.length) {
-            const cols = this.bookCol ? 6 : 5;
+            const cols = 4 + (this.numCol ? 1 : 0) + (this.bookCol ? 1 : 0);
             this.filteredBody.innerHTML = `<tr><td colspan="${cols}" class="text-center text-muted py-4">No chapters match.</td></tr>`;
         } else {
             this.filteredBody.insertAdjacentHTML('beforeend', next.map((c) => this.rowHtml(c)).join(''));
@@ -269,7 +278,7 @@ class ChapterList {
         const reason = c.state === 'failed' && this.showReasons && !unavailable
             ? `<span class="ch-reason">${esc(c.reason)}${c.attempts > 1 ? ` · ${c.attempts} attempts` : ''}</span>`
             : '';
-        let status = current ? '<span class="ch-current">Up next</span>' : '';
+        let status = current ? `<span class="ch-current">${esc(this.currentLabel)}</span>` : '';
         if (unavailable) status += (this.badges.unavailable || '').replace('__DATE__', esc(c.unavailable));
         else if (c.review) status += this.badges.review || '';
         else if (c.state === 'failed') status += this.badges.failed || '';
@@ -277,8 +286,8 @@ class ChapterList {
         if (c.read) status += this.readMark();
 
         return `<tr class="${cls}" data-id="${c.id}">`
-            + `<td class="ch-select"><input type="checkbox" class="form-check-input ch-check" value="${c.id}" aria-label="Select chapter ${esc(c.chapter)}"></td>`
-            + `<td class="ch-num"><span class="ch-num-prefix">Ch. </span>${esc(c.chapter)}</td>`
+            + `<td class="ch-select"><input type="checkbox" class="form-check-input ch-check" value="${c.id}" aria-label="Select ${esc(chapterName(!this.numCol, c.label, c.chapter))}"></td>`
+            + (this.numCol ? `<td class="ch-num"><span class="ch-num-prefix">Ch. </span>${esc(c.chapter)}</td>` : '')
             + (this.bookCol ? `<td class="ch-book"><span class="ch-num-prefix">Book </span>${c.book ? esc(c.book) : '—'}</td>` : '')
             + `<td class="ch-title">${title}${pages}${c.note ? this.badges.note || '' : ''}${reason}</td>`
             + `<td class="ch-status">${status}</td>`
@@ -288,6 +297,63 @@ class ChapterList {
 
     readMark() {
         return `<span class="ch-read">${this.readIcon}Read</span>`;
+    }
+
+    // ---- After a read change: the page's own figures -----------------------
+
+    /**
+     * Fetch this page again and take from it what a read change moves: the
+     * Continue button, the Reading part of the progress card, "Jump to",
+     * the chip counts, the server-rendered rows (read marks and "Up next")
+     * and the continue chapter. Everything else (scroll, the chosen chip, a
+     * filter's rows) stays; filtered rows only move their "Up next".
+     */
+    async refresh() {
+        const seq = ++this.refreshSeq;
+        let doc;
+        try {
+            const res = await fetch(location.href, { headers: { Accept: 'text/html' } });
+            if (!res.ok) return;
+            doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+        } catch {
+            return; // the toast has said it worked; a reload shows the rest
+        }
+        const fresh = doc.querySelector('[data-novel-chapters]');
+        if (seq !== this.refreshSeq || !fresh || !this.root.isConnected) return;
+
+        this.root.dataset.continueId = fresh.dataset.continueId || '';
+        this.continueId = parseInt(fresh.dataset.continueId || '0', 10);
+        this.root.dataset.continueLabel = fresh.dataset.continueLabel || 'Up next';
+        this.currentLabel = this.root.dataset.continueLabel;
+
+        ['nvContinue', 'nvReading', 'nvJump'].forEach((id) => {
+            const now = document.getElementById(id);
+            const next = doc.getElementById(id);
+            if (now && next) now.replaceWith(document.importNode(next, true));
+        });
+        this.chips.forEach((chip) => {
+            const count = chip.querySelector('.nv-chip-count');
+            const next = fresh.querySelector(`[data-state-filter="${chip.dataset.stateFilter}"] .nv-chip-count`);
+            if (count && next) count.textContent = next.textContent;
+        });
+        const rows = fresh.querySelector('#chRows');
+        if (rows) this.serverBody.innerHTML = rows.innerHTML;
+        this.markCurrent(this.filteredBody);
+        this.refreshBulk();
+    }
+
+    // Move the "Up next" / "In progress" marker in rendered rows to the
+    // continue chapter.
+    markCurrent(body) {
+        body?.querySelectorAll('tr.chapter-row').forEach((tr) => {
+            const on = parseInt(tr.dataset.id, 10) === this.continueId;
+            tr.classList.toggle('is-current', on);
+            const cell = tr.querySelector('td.ch-status');
+            const mark = cell?.querySelector('.ch-current');
+            if (on && mark) mark.textContent = this.currentLabel;
+            else if (on && cell) cell.insertAdjacentHTML('afterbegin', `<span class="ch-current">${esc(this.currentLabel)}</span>`);
+            else if (!on && mark) mark.remove();
+        });
     }
 
     // ---- Selection and Mark read ---------------------------------------
@@ -390,6 +456,7 @@ class ChapterList {
                     : `Marked ${ids.length} chapter(s) as ${read ? 'read' : 'unread'}.`,
                 data.queued ? 'info' : 'success'
             );
+            if (!data.queued) this.refresh();
         } catch (err) {
             showToast(`Error: ${err.message}`, 'danger');
         }
@@ -439,6 +506,7 @@ class ChapterList {
                     : `Marked ${data.count} chapter(s) as ${read ? 'read' : 'unread'}.`,
                 data.queued ? 'info' : 'success'
             );
+            if (!data.queued) this.refresh();
         } catch (err) {
             showToast(`Error: ${err.message}`, 'danger');
         }

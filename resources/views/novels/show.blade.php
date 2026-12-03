@@ -23,7 +23,7 @@
     // Reading progress is read ÷ chapters known to the source, the same
     // figure the Library grid and table show.
     $readTotal = max((int) $dl['total'], (int) $read_count);
-    $readPct = $readTotal > 0 ? (int) min(100, floor($read_count / $readTotal * 100)) : 0;
+    $readPct = \App\Services\NovelHealth::readPercent((int) $read_count, $readTotal);
     $dlState = \App\Services\NovelHealth::progressState(
         $dl['percent'],
         (bool) $data->status,
@@ -32,7 +32,9 @@
     );
     $dlComplete = $dl['total'] > 0 && $dl['downloaded'] >= $dl['total'];
 
-    $continueLabel = $continue_number !== null && $continue_number !== '' ? 'chapter ' . $continue_number : null;
+    // "chapter 12", or for a book its section's title (App\Support\ChapterName).
+    // A long section title would stretch the button.
+    $continueLabel = \App\Support\ChapterName::of($data->isBook(), Str::limit((string) ($continue_title ?? ''), 60), $continue_number);
 
     $metaItems = [];
     // An uploaded book's book:// identity is no page to link to.
@@ -394,15 +396,16 @@
 
     {{-- Actions: one primary, Download for offline, and the overflow menu. --}}
     <div class="nv-actions">
+        {{-- #nvContinue, #nvReading, #nvJump, the chip counts and #chRows are
+             fetched again after a Mark read / unread (resources/js/novel.js). --}}
         @if($continue_chapter_id)
-            <a href="{{ route('chapters.show', $continue_chapter_id) }}" class="btn btn-primary nv-continue">
+            <a href="{{ route('chapters.show', $continue_chapter_id) }}" class="btn btn-primary nv-continue" id="nvContinue">
                 <x-icon name="play" :size="13" />
-                @if($read_count > 0 || !empty($continue_started) || !empty($continue_page_number))
-                    Continue{{ $continueLabel ? ' at ' . $continueLabel : ' reading' }}{{ !empty($continue_page_number) ? ', page ' . number_format($continue_page_number) : '' }}
-                @else
-                    Start reading
-                @endif
+                @php $continueStarted = $read_count > 0 || !empty($continue_started) || !empty($continue_page_number); @endphp
+                {{ \App\Support\ChapterName::action($isBook, $continueStarted, $continueLabel) }}{{ $continueStarted && !empty($continue_page_number) ? ', page ' . number_format($continue_page_number) : '' }}
             </a>
+        @else
+            <span id="nvContinue" hidden></span>
         @endif
         {{-- Offline copies hold chapter pages' HTML only: a manga's page
              images are not saved, so it has no "Download for offline". --}}
@@ -598,7 +601,7 @@
         <section class="nv-progress" aria-labelledby="nvProgressTitle">
             <h2 class="visually-hidden" id="nvProgressTitle">Progress</h2>
 
-            <div class="nv-progress-part">
+            <div class="nv-progress-part" id="nvReading">
                 <h3 class="nv-progress-key">Reading</h3>
                 @if($current_chapters > 0)
                     <p class="nv-progress-figure">
@@ -719,6 +722,12 @@
 {{-- Chapters — server-rendered page of rows; the filter (resources/js/    --}}
 {{-- novel.js) loads chapters-json once and filters it in memory.          --}}
 {{-- ===================================================================== --}}
+@php
+    // A book's sections are numbered 1..n in file order, not by the book:
+    // its rows are named by title, with no number column (ChapterName).
+    $showNumCol = !$isBook;
+    $tableCols = 4 + ($showNumCol ? 1 : 0) + ($showBookCol ? 1 : 0);
+@endphp
 <section class="card chapter-panel nv-chapters" id="chapterPanel" aria-labelledby="chaptersTitle"
          data-novel-chapters
          data-novel-id="{{ $data->id }}"
@@ -726,7 +735,9 @@
          data-chapter-url="{{ $chapterUrl }}"
          data-bulk-url="{{ route('chapters.bulk_read') }}"
          data-continue-id="{{ $continue_chapter_id }}"
+         data-continue-label="{{ !empty($continue_resumed) ? 'In progress' : 'Up next' }}"
          data-book-col="{{ $showBookCol ? 1 : 0 }}"
+         data-num-col="{{ $showNumCol ? 1 : 0 }}"
          data-reasons="{{ $isAdmin ? 1 : 0 }}">
     <div class="nv-ch-head">
         <h2 class="panel-title" id="chaptersTitle">Chapters <span class="count-chip">{{ number_format($chapters->total()) }}</span></h2>
@@ -749,7 +760,9 @@
         </div>
 
         @if($continue_chapter_id)
-            <a href="{{ request()->fullUrlWithQuery(['page' => $continue_page > 1 ? $continue_page : null]) }}#ch-{{ $continue_chapter_id }}" class="nv-jump" data-jump-current data-jump-page="{{ $continue_page }}">Jump to {{ $continueLabel ?? 'the next chapter' }}</a>
+            <a href="{{ request()->fullUrlWithQuery(['page' => $continue_page > 1 ? $continue_page : null]) }}#ch-{{ $continue_chapter_id }}" class="nv-jump" id="nvJump" data-jump-current data-jump-page="{{ $continue_page }}">Jump to {{ $continueLabel ?? 'the next chapter' }}</a>
+        @else
+            <span id="nvJump" hidden></span>
         @endif
 
         <span class="nv-ch-spacer"></span>
@@ -787,12 +800,14 @@
     <p class="nv-filter-status" id="chFilterStatus" role="status" aria-live="polite"></p>
 
     <div class="table-responsive">
-        <table class="table chapter-table align-middle" id="chapterTable">
+        <table class="table chapter-table align-middle{{ $showNumCol ? '' : ' no-num-col' }}" id="chapterTable">
             <caption class="visually-hidden">Chapters of {{ $data->name }}</caption>
             <thead>
                 <tr>
                     <th class="ch-select" style="width: 46px"><input type="checkbox" id="chSelectAll" class="form-check-input" aria-label="Select all chapters shown"></th>
-                    <th style="width: 84px">Ch.</th>
+                    @if($showNumCol)
+                        <th style="width: 84px">Ch.</th>
+                    @endif
                     @if($showBookCol)
                         <th style="width: 60px">Book</th>
                     @endif
@@ -812,8 +827,10 @@
                         $review = !$unavailable && $state !== 'downloaded' && (int) ($chapter->attempts ?? 0) >= \App\NovelChapter::REVIEW_ATTEMPTS;
                     @endphp
                     <tr class="chapter-row is-{{ $unavailable ? 'unavailable' : $state }}{{ $isRead ? ' is-read' : '' }}{{ $isCurrent ? ' is-current' : '' }}" id="ch-{{ $chapter->id }}">
-                        <td class="ch-select"><input type="checkbox" class="form-check-input ch-check" value="{{ $chapter->id }}" aria-label="Select chapter {{ $chapter->chapter }}"></td>
-                        <td class="ch-num"><span class="ch-num-prefix">Ch. </span>{{ $chapter->chapter }}</td>
+                        <td class="ch-select"><input type="checkbox" class="form-check-input ch-check" value="{{ $chapter->id }}" aria-label="Select {{ \App\Support\ChapterName::of($isBook, $chapter->label, (string) $chapter->chapter) }}"></td>
+                        @if($showNumCol)
+                            <td class="ch-num"><span class="ch-num-prefix">Ch. </span>{{ $chapter->chapter }}</td>
+                        @endif
                         @if($showBookCol)
                             <td class="ch-book"><span class="ch-num-prefix">Book </span>{{ $chapter->book ?: '—' }}</td>
                         @endif
@@ -835,7 +852,7 @@
                         </td>
                         <td class="ch-status">
                             @if($isCurrent)
-                                <span class="ch-current">Up next</span>
+                                <span class="ch-current">{{ !empty($continue_resumed) ? 'In progress' : 'Up next' }}</span>
                             @endif
                             @if($state !== 'downloaded' && !$isAdmin)
                                 <x-status state="queued">Not downloaded yet</x-status>
@@ -856,7 +873,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="{{ $showBookCol ? 6 : 5 }}" class="text-center text-muted py-4">No chapters found.</td>
+                        <td colspan="{{ $tableCols }}" class="text-center text-muted py-4">No chapters found.</td>
                     </tr>
                 @endforelse
             </tbody>

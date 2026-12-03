@@ -289,6 +289,23 @@ class NovelHealth
     }
 
     /**
+     * Reading progress as a whole percent, rounded to nearest (2 of 3 is
+     * 67), but never 100 until everything is read and never 0 once
+     * something is.
+     */
+    public static function readPercent(int $read, int $total): int
+    {
+        if ($total <= 0 || $read <= 0) {
+            return 0;
+        }
+        if ($read >= $total) {
+            return 100;
+        }
+
+        return (int) max(1, min(99, round($read / $total * 100)));
+    }
+
+    /**
      * The one definition of download progress, shared by the novel page and
      * the novels list so both always show the same figure:
      *
