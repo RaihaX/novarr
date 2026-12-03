@@ -293,7 +293,16 @@ data class NovelExtras(
     @SerialName("source_url") val sourceUrl: String? = null,
     @Serializable(with = SourceUnavailableOrNull::class)
     @SerialName("source_unavailable") val sourceUnavailable: SourceUnavailable? = null,
+    /** A comic's start year; null when unknown or from an older server. */
+    @SerialName("start_year") @Serializable(with = IntOrNull::class) val startYear: Int? = null,
+    /** A comic's runs of issues not in the library, ascending (absent on an older server: none). */
+    @Serializable(with = MissingIssueRunList::class)
+    @SerialName("missing_issues") val missingIssues: List<MissingIssueRun> = emptyList(),
 )
+
+/** One run of missing issues: `from`..`to` (one issue when equal), [count] of them. */
+@Serializable
+data class MissingIssueRun(val from: Int, val to: Int, val count: Int = 0)
 
 /** `GET /novels/{id}`: the summary fields plus extras, flattened in one JSON object. */
 @Serializable(with = NovelDetailSerializer::class)
@@ -477,6 +486,7 @@ object WantToReadList : LossyListSerializer<WantToReadItem>(WantToReadItem.seria
 object MangaPageList : LossyListSerializer<MangaPage>(MangaPage.serializer())
 object HighlightList : LossyListSerializer<Highlight>(Highlight.serializer())
 object StringList : LossyListSerializer<String>(String.serializer())
+object MissingIssueRunList : LossyListSerializer<MissingIssueRun>(MissingIssueRun.serializer())
 
 /** A nested object that decodes as null instead of failing its parent. */
 @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
