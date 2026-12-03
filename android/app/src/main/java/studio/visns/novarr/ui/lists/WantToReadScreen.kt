@@ -2,7 +2,6 @@ package studio.visns.novarr.ui.lists
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -17,7 +16,6 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -132,13 +130,9 @@ fun WantToReadScreen(nav: NavController) {
                             Icons.Outlined.BookmarkBorder,
                         )
                     }
+                    // One status line: a started item says so in place of the cell's "NOT STARTED".
                     else -> items(shown, key = { it.novel.id }) { item ->
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            LibraryCell(item.novel) { nav.navigate(NovelRoute(item.novel.id)) }
-                            if (ReadingLists.started(item)) {
-                                Text("STARTED", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                            }
-                        }
+                        LibraryCell(item.novel, caption = ReadingLists.caption(item)) { nav.navigate(NovelRoute(item.novel.id)) }
                     }
                 }
             }
