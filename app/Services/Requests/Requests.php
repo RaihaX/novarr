@@ -493,13 +493,20 @@ class Requests
     private function matchWaitingAudiobook(Audiobook $audiobook, int $novelId): void
     {
         $matcher = app(\App\Audiobooks\AudiobookMatcher::class);
+        // Why it was not linked, as its note. Only on one still waiting for the owner: an audiobook
+        // the owner left standalone meanwhile keeps that choice (its status is not put back to unmatched).
+        $leave = function (string $why) use ($audiobook): void {
+            if ($audiobook->status === Audiobook::STATUS_UNMATCHED) {
+                $audiobook->forceFill(['match_note' => $why])->saveQuietly();
+            }
+        };
         if (Audiobook::where('novel_id', $novelId)->whereKeyNot($audiobook->id)->exists()) {
-            $audiobook->forceFill(['status' => Audiobook::STATUS_UNMATCHED, 'match_note' => \App\Audiobooks\AudiobookMatcher::NOTE_ALREADY_LINKED])->saveQuietly();
+            $leave(\App\Audiobooks\AudiobookMatcher::NOTE_ALREADY_LINKED);
 
             return;
         }
         if (($refused = $matcher->match($audiobook, $novelId)) !== null) {
-            $audiobook->forceFill(['status' => Audiobook::STATUS_UNMATCHED, 'match_note' => $refused])->saveQuietly();
+            $leave($refused);
         }
     }
 

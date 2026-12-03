@@ -47,8 +47,7 @@
     </div>
 </div>
 
-@if(session('success'))<div class="alert alert-success" role="status">{{ session('success') }}</div>@endif
-@if(session('error'))<div class="alert alert-warning" role="status">{{ session('error') }}</div>@endif
+{{-- The layout shows the flashed success / error message (layouts.app): not repeated here. --}}
 @if($status['problem'])<div class="alert alert-danger" role="alert" id="probeProblem">{{ $status['problem'] }} Nothing is imported until then; the inbox is left as it is.</div>@endif
 
 <div class="ab-manage-totals" id="audiobookTotals">
@@ -138,7 +137,7 @@
                             @csrf
                             @if($abReturn)<input type="hidden" name="return" value="shelf">@endif
                             <input type="hidden" name="novel_id" value="{{ $book->id }}">
-                            <button type="submit" class="btn btn-sm {{ $others !== [] ? 'btn-secondary' : 'btn-primary' }}">{{ $others !== [] ? 'Add as another part' : 'It’s this one' }}</button>
+                            <button type="submit" class="btn btn-sm {{ $others !== [] || $closest ? 'btn-secondary' : 'btn-primary' }}">{{ $others !== [] ? 'Add as another part' : 'It’s this one' }}</button>
                         </form>
                     @endif
                 </div>

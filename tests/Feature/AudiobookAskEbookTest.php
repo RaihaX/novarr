@@ -254,6 +254,24 @@ class AudiobookAskEbookTest extends TestCase
         $this->assertSame(NovelRequest::STATUS_APPROVED, $request->fresh()->status);
     }
 
+    public function test_one_left_standalone_meanwhile_keeps_that_choice_when_the_book_has_an_audiobook(): void
+    {
+        $audiobook = $this->audiobook();
+        $request = $this->requests()->createBookForAudiobook($this->owner(), $audiobook)['request'];
+        // The owner pressed "Leave it standalone" while the ebook was being looked for.
+        $audiobook->forceFill(['status' => Audiobook::STATUS_READY, 'match_note' => null])->save();
+        $book = $this->book('The Hidden Garden', 'Ada Wren');
+        $this->audiobook('The Hidden Garden, another reading', 'Ada Wren', Audiobook::STATUS_READY)->forceFill(['novel_id' => $book->id])->save();
+
+        $this->requests()->approve($request, $this->owner(), ['novel_id' => $book->id]);
+
+        $audiobook->refresh();
+        $this->assertNull($audiobook->novel_id);
+        $this->assertSame(Audiobook::STATUS_READY, $audiobook->status);
+        $this->assertNull($audiobook->match_note);
+        $this->assertNull($audiobook->book_request_id);
+    }
+
     public function test_a_matcher_failure_does_not_fail_the_approval(): void
     {
         $audiobook = $this->audiobook();
