@@ -4,7 +4,8 @@
     reader. The sheet uses window.Novarr.openSheet (resources/js/modal.js):
     focus trap, inert page, Esc / backdrop to close, focus back to "More".
     Readers (sign-in on, not the admin) get no Discover tab and no Manage or System
-    links; with sign-in on the sheet also has Account and Sign out.
+    links; with sign-in on the sheet also has Account and Sign out (set apart
+    at the end). Manage and System are collapsible groups (resources/js/more-sheet.js).
 --}}
 @php
     $tabAdmin = Gate::allows('admin');
@@ -44,7 +45,7 @@
     }
     $manageLinks = $tabAdmin ? [
         ['route' => 'downloads.index', 'match' => ['downloads.*', 'books.review*'], 'label' => 'Downloads', 'icon' => 'download',
-            'meta' => !empty($downloadsAttention) ? $downloadsAttention . ' need you' : null],
+            'meta' => !empty($downloadsAttention) ? $downloadsAttention . ' need you' : null, 'count' => (int) ($downloadsAttention ?? 0)],
         ['route' => 'audiobooks.manage', 'match' => 'audiobooks.manage*', 'label' => 'Audiobook inbox', 'icon' => 'headphones'],
         ['route' => 'books.calibre', 'match' => 'books.calibre*', 'label' => 'Calibre import', 'icon' => 'library'],
         ['route' => 'books.upload', 'match' => 'books.upload*', 'label' => 'Upload a book', 'icon' => 'file-text'],
@@ -106,10 +107,24 @@
             @endforeach
         </ul>
         @can('admin')
+        {{-- Manage and System fold away (resources/js/more-sheet.js): closed
+             unless remembered open or holding the current page; the header
+             carries the group's waiting count so a closed group still shows it. --}}
         @foreach(['Manage' => $manageLinks, 'System' => $systemLinks] as $sectionTitle => $sectionLinks)
+        @php
+            $groupOn = collect($sectionLinks)->contains(fn($l) => request()->routeIs($l['match']));
+            $groupCount = (int) collect($sectionLinks)->sum(fn($l) => (int) ($l['count'] ?? 0));
+        @endphp
         <div class="nv-sheet-sep" role="presentation"></div>
-        <h3 class="nv-sheet-title" id="moreSheet{{ $sectionTitle }}">{{ $sectionTitle }}</h3>
-        <ul class="nv-sheet-list" aria-labelledby="moreSheet{{ $sectionTitle }}">
+        <div class="nv-sheet-group" data-sheet-group="{{ Str::lower($sectionTitle) }}" @if($groupOn) data-sheet-group-current @endif>
+        <h3 class="nv-sheet-group-head">
+            <button type="button" class="nv-sheet-group-toggle" id="moreSheet{{ $sectionTitle }}" data-sheet-group-toggle aria-expanded="{{ $groupOn ? 'true' : 'false' }}" aria-controls="moreSheet{{ $sectionTitle }}List">
+                <span>{{ $sectionTitle }}</span>
+                @if($groupCount > 0)<span class="nav-count chip-mono chip-mono-pending"><span class="visually-hidden">, </span>{{ $groupCount }}<span class="visually-hidden"> need you</span></span>@endif
+                <x-icon name="chevron-down" :size="18" class="nv-sheet-group-chevron" />
+            </button>
+        </h3>
+        <ul class="nv-sheet-list" id="moreSheet{{ $sectionTitle }}List" aria-labelledby="moreSheet{{ $sectionTitle }}" @unless($groupOn) hidden @endunless>
             @foreach($sectionLinks as $l)
                 @php $on = request()->routeIs($l['match']); @endphp
                 <li>
@@ -121,6 +136,7 @@
                 </li>
             @endforeach
         </ul>
+        </div>
         @endforeach
         @endcan
         <div class="nv-sheet-sep" role="presentation"></div>
@@ -135,17 +151,22 @@
                     <span class="nv-sheet-item-meta" data-theme-label>System</span>
                 </button>
             </li>
-            @if(!empty($navUser))
+        </ul>
+        {{-- Set apart, last in the reading order: not a row a thumb lands on
+             at the end of a scroll. --}}
+        @if(!empty($navUser))
+        <div class="nv-sheet-sep nv-sheet-sep-end" role="presentation"></div>
+        <ul class="nv-sheet-list">
             <li>
                 <form method="POST" action="{{ route('logout') }}" data-turbo="false">
                     @csrf
-                    <button type="submit" class="nv-sheet-item">
+                    <button type="submit" class="nv-sheet-item nv-sheet-item-danger">
                         <x-icon name="log-out" :size="20" />
                         <span>Sign out</span>
                     </button>
                 </form>
             </li>
-            @endif
         </ul>
+        @endif
     </div>
 </div>

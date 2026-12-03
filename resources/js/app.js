@@ -79,6 +79,10 @@ import { initGeneratedCover, teardownGeneratedCover } from './generated-cover';
 document.addEventListener('turbo:load', initGeneratedCover);
 document.addEventListener('turbo:before-render', teardownGeneratedCover);
 
+// The phone More sheet's Manage / System groups, opened as last left; per visit.
+import { initMoreSheetGroups } from './more-sheet';
+document.addEventListener('turbo:load', initMoreSheetGroups);
+
 // Server-painted page tabs (Manage audiobooks: Inbox / Asked for / Find a download); per visit.
 import { initPageTabs, teardownPageTabs } from './page-tabs';
 document.addEventListener('turbo:load', initPageTabs);

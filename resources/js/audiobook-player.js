@@ -36,7 +36,7 @@ import { confirmDialog } from './confirm';
 import { deviceHeaders } from './device';
 import {
     SPEEDS, SLEEP_END_OF_CHAPTER, totalDuration, clampPosition, partAt, positionOf, chapterAt,
-    previousChapterTarget, nextChapterTarget, skip, normalizeSpeed, startSleepTimer, sleepTimerDue,
+    previousChapterTarget, nextChapterTarget, chapterSkipEnabled, skip, normalizeSpeed, startSleepTimer, sleepTimerDue,
     sleepRemaining, formatTime, resumePosition, progressBody, saveDue, sortBookmarks, bookmarkLabel, keyAction,
     playedClock, isActuallyPlaying, playedUpdate, playedTake, playedSettled,
     MARK_UNREAD, MARK_FINISHED, markOptions, markBody, markUnreadNeedsConfirm,
@@ -408,8 +408,8 @@ function createPlayer(root, book) {
             seekbackward: (d) => seekTo(skip(position(), -1000 * (d?.seekOffset || 15), duration)),
             seekforward: (d) => seekTo(skip(position(), 1000 * (d?.seekOffset || 30), duration)),
             seekto: (d) => { if (d && Number.isFinite(d.seekTime)) seekTo(d.seekTime * 1000); },
-            previoustrack: () => seekTo(previousChapterTarget(chapters, position())),
-            nexttrack: () => { const t = nextChapterTarget(chapters, position()); if (t !== null) seekTo(t); },
+            previoustrack: () => previousChapter(),
+            nexttrack: () => nextChapter(),
         };
         for (const [action, fn] of Object.entries(handlers)) {
             try { ms.setActionHandler(action, fn); } catch { /* not supported here */ }
@@ -449,7 +449,7 @@ function createPlayer(root, book) {
     function setSleep(choice) {
         sleepTimer = choice ? startSleepTimer(choice, Date.now(), chapters, position()) : null;
         if (sleepStatus) {
-            sleepStatus.textContent = !sleepTimer ? '' : sleepTimer.kind === 'chapter' ? 'Stops at the end of this chapter' : `Stops in ${formatTime(sleepRemaining(sleepTimer, Date.now()))}`;
+            sleepStatus.textContent = !sleepTimer ? '' : sleepTimer.kind === 'chapter' ? `Stops at the end of this ${root.dataset.abTrack === 'part' ? 'part' : 'chapter'}` : `Stops in ${formatTime(sleepRemaining(sleepTimer, Date.now()))}`;
         }
         say(sleepTimer ? sleepStatus.textContent : 'Sleep timer off.');
     }
@@ -472,11 +472,25 @@ function createPlayer(root, book) {
     root.querySelectorAll('[data-ab-skip]').forEach((btn) => {
         on(btn, 'click', () => seekTo(skip(position(), Number(btn.dataset.abSkip) * 1000, duration)));
     });
-    on($('[data-ab-prev-chapter]'), 'click', () => seekTo(previousChapterTarget(chapters, position())));
-    on($('[data-ab-next-chapter]'), 'click', () => {
+    // One track (or none): previous / next have nothing to go to.
+    const canSkipChapters = chapterSkipEnabled(chapters);
+    function previousChapter() {
+        if (canSkipChapters) seekTo(previousChapterTarget(chapters, position()));
+    }
+    function nextChapter() {
+        if (!canSkipChapters) return;
         const t = nextChapterTarget(chapters, position());
         if (t !== null) seekTo(t);
+    }
+    ['[data-ab-prev-chapter]', '[data-ab-next-chapter]'].forEach((sel) => {
+        const btn = $(sel);
+        if (!btn) return;
+        btn.disabled = !canSkipChapters;
+        if (canSkipChapters) btn.removeAttribute('aria-disabled');
+        else btn.setAttribute('aria-disabled', 'true');
     });
+    on($('[data-ab-prev-chapter]'), 'click', previousChapter);
+    on($('[data-ab-next-chapter]'), 'click', nextChapter);
     chapterList?.querySelectorAll('[data-ab-chapter] button').forEach((btn) => {
         on(btn, 'click', () => {
             const ch = chapters[Number(btn.closest('[data-ab-chapter]').dataset.abChapter)];

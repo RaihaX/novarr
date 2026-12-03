@@ -723,7 +723,7 @@ export function initRequestsPage() {
             const review = el('a', 'btn btn-sm btn-primary', label);
             review.href = req.review_url;
             review.setAttribute('aria-label', `${label}: ${req.title}`);
-            const decline = el('button', 'btn btn-sm btn-ghost', 'Decline');
+            const decline = el('button', 'btn btn-sm btn-outline-danger req-decline-btn', 'Decline');
             decline.type = 'button';
             decline.setAttribute('aria-label', `Decline ${req.title}`);
             decline.addEventListener('click', () => openDecline(req, decline), { signal });
@@ -771,7 +771,7 @@ export function initRequestsPage() {
         const approve = el('button', 'btn btn-sm btn-primary', 'Approve');
         approve.type = 'button';
         approve.setAttribute('aria-label', `Approve ${req.title}`);
-        const decline = el('button', 'btn btn-sm btn-ghost', 'Decline');
+        const decline = el('button', 'btn btn-sm btn-outline-danger req-decline-btn', 'Decline');
         decline.type = 'button';
         decline.setAttribute('aria-label', `Decline ${req.title}`);
         approve.addEventListener('click', () => approveRequest(req, row, approve, chosen, errorBox, false), { signal });

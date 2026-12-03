@@ -958,6 +958,75 @@ class AudiobooksTest extends TestCase
             ->assertSee('data-chip="audiobooks"', false)->assertSee('The Final Empire')->assertDontSee('Silent Book');
     }
 
+    public function test_the_header_length_rounds_to_the_nearest_minute_and_time_left_still_rounds_down(): void
+    {
+        $this->assertSame('45 s', AudiobookLibrary::humanLength(45000));
+        $this->assertSame('59 s', AudiobookLibrary::humanLength(59999));
+        $this->assertSame('1 min', AudiobookLibrary::humanLength(60000));
+        $this->assertSame('1 min', AudiobookLibrary::humanLength(89000));
+        $this->assertSame('2 min', AudiobookLibrary::humanLength(90000));
+        $this->assertSame('2 min', AudiobookLibrary::humanLength(95000));
+        $this->assertSame('1 h', AudiobookLibrary::humanLength(3570000));
+        $this->assertSame('11 h 27 min', AudiobookLibrary::humanLength(41234000));
+        $this->assertSame('11 h 28 min', AudiobookLibrary::humanLength(41250000));
+        $this->assertSame('0 s', AudiobookLibrary::humanLength(-5));
+        // The shared formatter (lengths on lists, "… left") is unchanged.
+        $this->assertSame('1 min', AudiobookLibrary::humanDuration(95000));
+        $this->assertSame('11 h 27 min', AudiobookLibrary::humanDuration(41234000));
+    }
+
+    public function test_the_player_says_parts_for_whole_files_and_has_no_skip_with_one_track(): void
+    {
+        // Chapter marks inside one file: "Chapters", skipping on.
+        $chaptered = $this->imported();
+        $html = $this->get(route('audiobooks.show', $chaptered->id))->assertOk()->getContent();
+        $this->assertStringContainsString('data-ab-track="chapter"', $html);
+        $this->assertMatchesRegularExpression('#id="abChaptersTitle">Chapters <span class="count-chip">2</span>#', $html);
+        $this->assertStringContainsString('data-ab-prev-chapter aria-label="Previous chapter" title="Previous chapter" >', $html);
+        $this->assertStringNotContainsString('aria-disabled', $this->controls($html));
+        $this->assertStringContainsString('· 10 min', $html);
+
+        // Three files, one track each: "Parts"; 95 s says "2 min".
+        $tags = ['album' => 'Three Parts', 'artist' => 'Brandon Sanderson'];
+        $this->drop('Three Parts/1.mp3', FakeAudioProbe::audioFile(35000, $tags + ['title' => 'One']));
+        $this->drop('Three Parts/2.mp3', FakeAudioProbe::audioFile(30000, $tags + ['title' => 'Two']));
+        $this->drop('Three Parts/3.mp3', FakeAudioProbe::audioFile(30000, $tags + ['title' => 'Three']));
+        $this->scan();
+        $parts = Audiobook::where('title', 'Three Parts')->sole();
+        $this->assertSame('files', $parts->chapters_source);
+        $html = $this->get(route('audiobooks.show', $parts->id))->assertOk()->getContent();
+        $this->assertStringContainsString('data-ab-track="part"', $html);
+        $this->assertMatchesRegularExpression('#id="abChaptersTitle">Parts <span class="count-chip">3</span>#', $html);
+        $this->assertStringContainsString('aria-label="Previous part" title="Previous part"', $html);
+        $this->assertStringContainsString('aria-label="Next part" title="Next part"', $html);
+        $this->assertStringContainsString('<option value="chapter">End of part</option>', $html);
+        $this->assertStringContainsString('· 2 min', $html);
+        $this->assertStringNotContainsString('aria-disabled', $this->controls($html));
+
+        // Imported before the source was recorded: one track per file still reads as parts.
+        $parts->forceFill(['chapters_source' => null])->save();
+        $chaptered->forceFill(['chapters_source' => null])->save();
+        $this->assertTrue(AudiobookLibrary::tracksAreParts($parts->fresh()));
+        $this->assertFalse(AudiobookLibrary::tracksAreParts($chaptered->fresh()));
+
+        // One file, one track: nothing to skip to.
+        $this->drop('short_story.mp3', FakeAudioProbe::audioFile(45000));
+        $this->scan();
+        $single = Audiobook::where('title', 'short story')->sole();
+        $controls = $this->controls($this->get(route('audiobooks.show', $single->id))->assertOk()->getContent());
+        $this->assertMatchesRegularExpression('#data-ab-prev-chapter aria-label="Previous part" title="Previous part"\s+disabled aria-disabled="true"#', $controls);
+        $this->assertMatchesRegularExpression('#data-ab-next-chapter aria-label="Next part" title="Next part"\s+disabled aria-disabled="true"#', $controls);
+        $this->assertSame(2, substr_count($controls, 'disabled aria-disabled="true"'), 'only the chapter buttons');
+    }
+
+    /** The player's transport row. */
+    private function controls(string $html): string
+    {
+        preg_match('#<div class="ab-controls".*?</div>#s', $html, $m);
+
+        return $m[0] ?? '';
+    }
+
     // --- Storage, schedule, probe ---------------------------------------------
 
     public function test_storage_counts_audiobook_files_as_their_own_bucket(): void
