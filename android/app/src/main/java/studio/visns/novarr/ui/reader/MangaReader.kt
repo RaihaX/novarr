@@ -177,7 +177,7 @@ class MangaReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateH
         if (id != chapterId) return
         showingCache = loaded == null && cached != null
         var chapter = loaded ?: cached ?: run {
-            phase = ReaderPhase.Failed(failure?.userMessage ?: "This chapter isn't available.")
+            phase = ReaderPhase.Failed(failure?.userMessage ?: "This ${unit.singular} isn't available.")
             return
         }
         localFiles = session?.store?.let { store ->
@@ -239,7 +239,7 @@ fun MangaReaderScreen(nav: NavController, route: ReaderRoute) {
             ReaderPhase.Loaded -> model.pages?.let { pages ->
                 if (pages.pages.isEmpty()) {
                     Column(Modifier.align(Alignment.Center).padding(32.dp)) {
-                        CenteredNote("This chapter's pages haven't been downloaded on the server yet.", colors.secondary)
+                        CenteredNote("This ${model.unit.singular}'s pages haven't been downloaded on the server yet.", colors.secondary)
                     }
                 } else if (model.mode.paged) {
                     PagedChapter(pages, model, colors, onTap = { chromeHidden = !chromeHidden }, onOpen = { model.open(it.id) })
@@ -256,7 +256,7 @@ fun MangaReaderScreen(nav: NavController, route: ReaderRoute) {
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             ReaderTopBar(
-                model.pages?.chapter?.title.orEmpty(),
+                model.pages?.chapter?.let { model.unit.label(it.label, it.number) }.orEmpty(),
                 modeLabel(model),
                 colors,
                 model.showingCache,
@@ -273,7 +273,10 @@ fun MangaReaderScreen(nav: NavController, route: ReaderRoute) {
                 enter = if (eink) EnterTransition.None else fadeIn() + slideInVertically { it },
                 exit = if (eink) ExitTransition.None else fadeOut() + slideOutVertically { it },
             ) {
-                ReaderBottomBar(colors, model.pages?.prev, model.pages?.next, onOpen = { model.open(it.id) }, onChapters = openChapters) {
+                ReaderBottomBar(
+                    colors, model.pages?.prev, model.pages?.next, onOpen = { model.open(it.id) }, onChapters = openChapters,
+                    unit = model.unit, rightToLeft = model.mode.rightToLeft,
+                ) {
                     val total = model.pages?.pages?.size ?: 0
                     if (total > 0) {
                         Text(
@@ -515,14 +518,14 @@ private fun EndOfChapter(pages: MangaPages, model: MangaReaderViewModel, colors:
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text("End of ${pages.chapter.title}", color = colors.text, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-            ChapterButtons(pages.prev, pages.next, colors, onOpen)
+            Text("End of ${model.unit.label(pages.chapter.label, pages.chapter.number)}", color = colors.text, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            ChapterButtons(pages.prev, pages.next, colors, model.unit, model.mode.rightToLeft, onOpen)
             val next = pages.next
             if (next != null) {
-                CenteredNote(next.title + if (next.downloaded == false) " · not downloaded yet" else "", colors.secondary)
+                CenteredNote(model.unit.label(next.label, next.chapter) + if (next.downloaded == false) " · not downloaded yet" else "", colors.secondary)
             } else {
                 CenteredNote("You're all caught up.", colors.secondary)
-                CheckForChaptersControl(model.novelId, compact = true, tint = colors.secondary)
+                CheckForChaptersControl(model.novelId, compact = true, tint = colors.secondary, unit = model.unit)
             }
         }
     }

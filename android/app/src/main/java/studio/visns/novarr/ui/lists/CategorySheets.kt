@@ -44,6 +44,7 @@ import studio.visns.novarr.api.SearchResult
 import studio.visns.novarr.domain.Categories
 import studio.visns.novarr.domain.Categories.Tri
 import studio.visns.novarr.domain.ReadingLists
+import studio.visns.novarr.domain.OwnerWording
 import studio.visns.novarr.ui.components.LocalApp
 import studio.visns.novarr.ui.theme.BrandFonts
 
@@ -177,7 +178,7 @@ fun AddToCategorySheet(result: SearchResult, sending: Boolean, onDismiss: () -> 
         if (!inLibrary) {
             Text(
                 if (result.requested?.byMe == true) "You've asked for it: it goes into these categories once it's in the library."
-                else "Not in the library yet: this asks the owner for it, and it goes into these categories once it's here.",
+                else OwnerWording.text(OwnerWording.Line.CATEGORY_REQUESTS, LocalApp.current.isAdmin),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

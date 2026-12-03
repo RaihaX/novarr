@@ -114,6 +114,9 @@ class RequestsViewModel(private val app: AppModel, initial: Section, initialQuer
         private set
     var canDecide by mutableStateOf(false)
         private set
+
+    /** The owner (sign-in off counts): the hints say what happens for them, not "the owner" ([OwnerWording]). */
+    val isOwner: Boolean get() = app.isAdmin
     var review by mutableStateOf<List<ReaderRequest>>(emptyList())
         private set
     var listsLoaded by mutableStateOf(false)
@@ -589,7 +592,7 @@ class RequestsViewModel(private val app: AppModel, initial: Section, initialQuer
                 updateResults { Requests.markRequested(it, result.key) }
                 requestSheet = null
                 // Not out yet: the line says it's under Coming soon.
-                notice = ComingSoon.requestedNotice(created.request)
+                notice = ComingSoon.requestedNotice(created.request, isOwner = app.isAdmin)
                 loadLists()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
@@ -615,7 +618,7 @@ class RequestsViewModel(private val app: AppModel, initial: Section, initialQuer
             try {
                 val note = requestNote.trim().takeIf { it.isNotEmpty() }?.take(Requests.NOTE_MAX)
                 val sent = formats.map { format -> postFormat(client, result, shelf, searchId, format, note) }
-                val message = RequestFormats.outcomeMessage(sent)
+                val message = RequestFormats.outcomeMessage(sent, isOwner = app.isAdmin)
                 if (sent.any { it.ok }) {
                     requestSheet = null
                     notice = message
@@ -687,7 +690,7 @@ class RequestsViewModel(private val app: AppModel, initial: Section, initialQuer
         viewModelScope.launch {
             try {
                 val sent = postFormat(client, result, fromShelf, searchId, Format.AUDIOBOOK, null)
-                val message = RequestFormats.outcomeMessage(listOf(sent))
+                val message = RequestFormats.outcomeMessage(listOf(sent), isOwner = app.isAdmin)
                 if (sent.ok) {
                     notice = message
                     loadLists()
@@ -717,7 +720,7 @@ class RequestsViewModel(private val app: AppModel, initial: Section, initialQuer
                 val created = if (fromShelf) createFromShelf(client, result, null) else client.createRequest(searchId!!, result.key, null)
                 app.noteSuccess()
                 updateResults { Requests.markRequested(it, result.key) }
-                notice = if (created.joined) Requests.JOINED_NOTICE else ComingSoon.requestedNotice(created.request)
+                notice = if (created.joined) Requests.JOINED_NOTICE else ComingSoon.requestedNotice(created.request, isOwner = app.isAdmin)
                 loadLists()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
@@ -774,7 +777,7 @@ class RequestsViewModel(private val app: AppModel, initial: Section, initialQuer
                 )
                 app.noteSuccess()
                 freeText = null
-                notice = ComingSoon.requestedNotice(created)
+                notice = ComingSoon.requestedNotice(created, isOwner = app.isAdmin)
                 loadLists()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
@@ -806,7 +809,7 @@ class RequestsViewModel(private val app: AppModel, initial: Section, initialQuer
                         RequestFormats.Sent(format, failure = Requests.message(e))
                     }
                 }
-                val message = RequestFormats.outcomeMessage(sent)
+                val message = RequestFormats.outcomeMessage(sent, isOwner = app.isAdmin)
                 if (sent.any { it.ok }) {
                     freeText = null
                     notice = message

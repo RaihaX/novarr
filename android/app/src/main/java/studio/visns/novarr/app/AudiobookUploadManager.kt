@@ -57,6 +57,7 @@ import studio.visns.novarr.api.ApiClient
 import studio.visns.novarr.api.ApiError
 import studio.visns.novarr.domain.AudiobookUploads
 import studio.visns.novarr.domain.AudiobookUploads.Status
+import studio.visns.novarr.domain.OwnerWording
 import studio.visns.novarr.store.AudiobookUploadEntry
 import studio.visns.novarr.store.AudiobookUploadStore
 import studio.visns.novarr.store.UploadFileRef
@@ -617,7 +618,7 @@ class AudiobookUploadWorker(context: Context, params: WorkerParameters) : Corout
         val entry = save(store) { it.copy(status = status.name, message = message, doneBytes = if (status == Status.FAILED) it.doneBytes else it.totalBytes) }
             ?: return Result.success()
         val (heading, text) = when (status) {
-            Status.PENDING -> "Audiobook sent" to "${entry.title}: waiting for the owner's approval."
+            Status.PENDING -> "Audiobook sent" to OwnerWording.text(OwnerWording.Line.UPLOAD_SENT, app.isAdmin, entry.title)
             Status.APPROVED -> "Audiobook added" to "${entry.title} is in the library."
             Status.DECLINED -> "Audiobook declined" to (message ?: "${entry.title} wasn't added.")
             else -> "Upload failed" to (message ?: "${entry.title} couldn't be uploaded.")

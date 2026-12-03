@@ -9,6 +9,7 @@ import studio.visns.novarr.api.AuthTokenResponse
 import studio.visns.novarr.api.ChapterEnvelope
 import studio.visns.novarr.api.HomeFeed
 import studio.visns.novarr.api.MangaPages
+import studio.visns.novarr.api.MissingIssueRun
 import studio.visns.novarr.api.NovarrJson
 import studio.visns.novarr.api.NovelDetail
 import studio.visns.novarr.api.NovelEnvelope
@@ -120,6 +121,27 @@ class DecodingTest {
         // The cache writes it back flat and reads it through the same path.
         val again = NovarrJson.decodeFromString(NovelDetail.serializer(), NovarrJson.encodeToString(NovelDetail.serializer(), detail))
         assertEquals(detail, again)
+    }
+
+    @Test
+    fun comicDetailReadsMissingIssuesAndYearLeniently() {
+        val json = """{"novel":{"id":46,"name":"Night Ferry","medium":"comic","description":"D","start_year":2019,
+            "missing_issues":[{"from":3,"to":3,"count":1},{"from":5,"to":6,"count":2},{"from":"x"}]}}"""
+        val detail = NovarrJson.decodeFromString(NovelEnvelope.serializer(), json).novel
+        // The malformed run is dropped; the rest of the detail is kept.
+        assertEquals(listOf(MissingIssueRun(3, 3, 1), MissingIssueRun(5, 6, 2)), detail.extras.missingIssues)
+        assertEquals(2019, detail.extras.startYear)
+        assertEquals("D", detail.description)
+        val again = NovarrJson.decodeFromString(NovelDetail.serializer(), NovarrJson.encodeToString(NovelDetail.serializer(), detail))
+        assertEquals(detail, again)
+        // An older server sends neither; something that is not a list reads as none.
+        val older = NovarrJson.decodeFromString(NovelEnvelope.serializer(), """{"novel":{"id":46,"description":"D"}}""").novel
+        assertEquals(emptyList<MissingIssueRun>(), older.extras.missingIssues)
+        assertNull(older.extras.startYear)
+        val odd = NovarrJson.decodeFromString(NovelEnvelope.serializer(), """{"novel":{"id":46,"description":"D","missing_issues":"none","start_year":"?"}}""").novel
+        assertEquals(emptyList<MissingIssueRun>(), odd.extras.missingIssues)
+        assertNull(odd.extras.startYear)
+        assertEquals("D", odd.description)
     }
 
     @Test

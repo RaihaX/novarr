@@ -117,7 +117,7 @@ class BulkActions(private val app: AppModel) {
     suspend fun removeDownloads(ids: List<Int>): String {
         val store = app.active?.store ?: return "Not connected."
         ids.forEach { app.downloads.remove(it, store) }
-        return "Removed the downloads of ${count(ids.size)}."
+        return "Removed the downloaded chapters of ${count(ids.size)}."
     }
 
     /** Listen: each audiobook downloaded (Wi-Fi only if Settings says so). */
@@ -128,7 +128,7 @@ class BulkActions(private val app: AppModel) {
 
     suspend fun removeAudiobookDownloads(books: List<AudiobookSummary>): String {
         books.forEach { app.audiobookDownloads.remove(it.id) }
-        return if (books.size == 1) "Removed 1 audiobook download." else "Removed ${books.size} audiobook downloads."
+        return if (books.size == 1) "Removed 1 downloaded audiobook." else "Removed ${books.size} downloaded audiobooks."
     }
 
     private fun count(n: Int) = if (n == 1) "1 series" else "$n series"

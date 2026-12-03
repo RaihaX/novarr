@@ -25,6 +25,9 @@ class AudiobookTimeline(parts: List<Span>, chapters: List<AudiobookChapter>) {
     /** The server's chapters (sorted, clamped to the book), or one per part when it sent none. */
     val chapters: List<AudiobookChapter> = normaliseChapters(chapters, this.parts, totalMs)
 
+    /** The sections are the book's parts (the server sent no chapters), so the player calls them parts. */
+    val chaptersAreParts: Boolean = this.parts.isNotEmpty() && chapters.none { it.startMs >= 0 && (totalMs == 0L || it.startMs < totalMs) }
+
     /** Whole-book position → part and offset. Clamped to the book; the very end is the last part's end. */
     fun toPart(positionMs: Long): PartPosition {
         if (parts.isEmpty()) return PartPosition(0, 0)

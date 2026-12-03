@@ -7,6 +7,17 @@ with the APK (the update prompt in the app, the download page and the
 "new version" email show it) and refuses to release while the section is
 missing or still says "Notes to come".
 
+## 1.34 (35)
+
+- Library: status, origin and sort are behind one Filters button that shows how many are on ("Filters · 2"), so the covers start higher. What you chose shows as chips you can tap away.
+- Settings: a short list of sections (Home, Reading, Listening and so on), each on its own screen, instead of one long page.
+- A series: long chapter lists have a scroll handle that shows the chapter you are at, and "Jump to where I am". Chapter search opens at the top with the keyboard. A very long title stops at three lines; tap it to see all of it.
+- Comics: issues are called issues, and an issue the library does not have shows in its place in the list ("Issue 7 is not in the library").
+- Reading right to left: the next and previous chapter arrows swap sides, like the pages.
+- Listening: the player's two sliders are labelled "Chapter" and "Book".
+- Your stats: the big numbers follow the 30 days / 90 days / 1 year switch, with the all-time figure underneath. Streaks have their own group, times read "4 h 37 min" everywhere, and listening per day is a bar chart.
+- Wording: books and chapters saved on the device are "Downloaded". If you run the server, Requests and uploads speak to you as the owner.
+
 ## 1.33 (34)
 
 - Listening: a Big button mode (the player's ⋮ menu) turns the whole screen into one play / pause button, so you can pause without looking. Nothing on it skips or seeks, and a swipe does nothing. To return to the normal player, hold "Hold to leave big button" or press Back twice; one Back or a swipe in from the edge only shows a reminder.

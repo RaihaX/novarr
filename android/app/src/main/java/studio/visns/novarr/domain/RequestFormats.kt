@@ -136,9 +136,11 @@ object RequestFormats {
      * only thing done, "They aren't…" when every part is new, not out yet
      * and due the same day, else one sentence per part naming it ("The
      * audiobook isn't out yet…"), after "You'll hear…" for any part that is
-     * out. A joined request keeps its own line.
+     * out. A joined request keeps its own line. [isOwner]: "You decide
+     * under To review." instead of "You'll hear…".
      */
-    fun outcomeMessage(results: List<Sent>, locale: Locale = Locale.getDefault()): String {
+    fun outcomeMessage(results: List<Sent>, locale: Locale = Locale.getDefault(), isOwner: Boolean = false): String {
+        val decides = OwnerWording.text(OwnerWording.Line.DECIDES, isOwner)
         val done = results.filter { it.ok }
         val failed = results.filterNot { it.ok }
         if (done.isEmpty() && failed.size == 1) return failed.single().failure.orEmpty()
@@ -156,13 +158,13 @@ object RequestFormats {
             val days = soon.map { s -> s.request?.let { Requests.releaseDayLabel(it, locale) } }
             when {
                 created.isEmpty() -> sentences += Requests.JOINED_NOTICE
-                soon.isEmpty() -> sentences += ComingSoon.OWNER_DECIDES
+                soon.isEmpty() -> sentences += decides
                 // The one thing done, and it isn't out: "It isn't out yet…".
                 done.size == 1 -> sentences += ComingSoon.notOutYet(days.single())
                 // Every part new, none out, the same day: "They aren't out yet…".
                 soon.size == done.size && days.distinct().size == 1 -> sentences += ComingSoon.notOutYet(days.first(), plural = true)
                 else -> {
-                    if (soon.size < createdSent.size) sentences += ComingSoon.OWNER_DECIDES
+                    if (soon.size < createdSent.size) sentences += decides
                     soon.forEachIndexed { i, s -> sentences += ComingSoon.notOutYet(days[i], noun = s.format.noun) }
                 }
             }

@@ -67,7 +67,13 @@ data class StatsHeadline(
     @SerialName("chapters_per_day") val chaptersPerDay: Double = 0.0,
     @SerialName("words_per_day") val wordsPerDay: Double = 0.0,
     @SerialName("listening_minutes_per_day") val listeningMinutesPerDay: Double = 0.0,
+    /** [seriesFinished] by medium; null from a server that predates it. */
+    @SerialName("series_finished_by_medium") val seriesFinishedByMedium: StatsByMedium? = null,
 )
+
+/** A figure split by medium (`{novel, manga, book, comic}`). */
+@Serializable
+data class StatsByMedium(val novel: Int = 0, val manga: Int = 0, val book: Int = 0, val comic: Int = 0)
 
 @Serializable
 data class StatsRangeTotals(
@@ -76,6 +82,11 @@ data class StatsRangeTotals(
     val words: Long = 0,
     @SerialName("listening_seconds") val listeningSeconds: Long = 0,
     @SerialName("active_days") val activeDays: Int = 0,
+    // In the range; null from a server that predates them (the tiles then show the all-time figure).
+    @SerialName("series_finished") val seriesFinished: Int? = null,
+    @SerialName("books_finished") val booksFinished: Int? = null,
+    @SerialName("audiobooks_finished") val audiobooksFinished: Int? = null,
+    @SerialName("series_finished_by_medium") val seriesFinishedByMedium: StatsByMedium? = null,
 )
 
 @Serializable

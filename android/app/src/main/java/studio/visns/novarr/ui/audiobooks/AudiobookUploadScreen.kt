@@ -69,6 +69,7 @@ import studio.visns.novarr.app.Session
 import studio.visns.novarr.app.UploadStartException
 import studio.visns.novarr.domain.AudiobookUploads
 import studio.visns.novarr.domain.AudiobookUploads.Status
+import studio.visns.novarr.domain.OwnerWording
 import studio.visns.novarr.store.UploadFileRef
 import studio.visns.novarr.ui.components.CenteredProgress
 import studio.visns.novarr.ui.components.LocalApp
@@ -238,7 +239,8 @@ fun AudiobookUploadScreen(model: AudiobookUploadViewModel, onClose: () -> Unit, 
             else -> LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 32.dp)) {
                 item {
                     Text(
-                        "One .m4b, or every part of one book (.mp3, .m4a, .mp4, .aac, .ogg, .opus, .flac). It uploads in the background, even with the app closed; the owner approves it before it joins the library.",
+                        "One .m4b, or every part of one book (.mp3, .m4a, .mp4, .aac, .ogg, .opus, .flac). It uploads in the background, even with the app closed; " +
+                            OwnerWording.text(OwnerWording.Line.UPLOAD_APPROVAL, app.isAdmin),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.readableWidth().padding(16.dp),
@@ -281,7 +283,7 @@ fun AudiobookUploadScreen(model: AudiobookUploadViewModel, onClose: () -> Unit, 
                             OutlinedTextField(
                                 value = model.note,
                                 onValueChange = model::updateNote,
-                                label = { Text("Note for the owner (optional)") },
+                                label = { Text(OwnerWording.text(OwnerWording.Line.NOTE_LABEL, app.isAdmin)) },
                                 supportingText = { Text("${model.note.length} / ${AudiobookUploads.NOTE_MAX}") },
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -406,7 +408,7 @@ private fun UploadRow(upload: AudiobookUploadView, inset: Dp, onCancel: () -> Un
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(entry.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Text(
-                state.label,
+                OwnerWording.uploadStatus(state, LocalApp.current.isAdmin),
                 style = MaterialTheme.typography.labelMedium,
                 color = when (state) {
                     Status.APPROVED -> scheme.success

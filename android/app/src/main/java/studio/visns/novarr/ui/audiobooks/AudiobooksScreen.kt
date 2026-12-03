@@ -53,6 +53,7 @@ import studio.visns.novarr.domain.AudiobookMark
 import studio.visns.novarr.domain.AudiobookMarks
 import studio.visns.novarr.domain.BookSeries
 import studio.visns.novarr.domain.ListeningSync
+import studio.visns.novarr.domain.OwnerWording
 import studio.visns.novarr.store.OfflineStore
 import studio.visns.novarr.ui.AudiobookUploadRoute
 import studio.visns.novarr.ui.BookSeriesRoute
@@ -310,7 +311,7 @@ fun AudiobooksScreen(nav: NavController) {
                     shownItems.isEmpty() -> item(span = full) {
                         EmptyState(
                             if (model.search.isBlank()) "No audiobooks yet" else "No audiobooks match",
-                            if (model.search.isBlank()) "Audiobooks your server's owner adds show up here, and on the book's page."
+                            if (model.search.isBlank()) OwnerWording.text(OwnerWording.Line.NO_AUDIOBOOKS, app.isAdmin)
                             else "Try another title, author or narrator.",
                             Icons.Outlined.Headphones,
                         )

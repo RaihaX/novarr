@@ -1,5 +1,7 @@
 package studio.visns.novarr.ui.series
 
+import studio.visns.novarr.domain.TitleClamp
+import studio.visns.novarr.ui.components.ClampedTitle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -198,7 +200,7 @@ private fun BookSeriesHeader(page: BookSeries.Page, modifier: Modifier = Modifie
     var expanded by rememberSaveable { mutableStateOf(false) }
     var overflows by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier.padding(top = 8.dp, bottom = 12.dp)) {
-        Text(page.name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+        ClampedTitle(page.name, lines = TitleClamp.SERIES_LINES, style = MaterialTheme.typography.headlineSmall)
         page.author?.let { Text(it, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         // "4 books · Complete · 3 in your library": each part only when known.
         val facts = listOfNotNull(

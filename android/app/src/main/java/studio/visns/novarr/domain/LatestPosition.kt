@@ -68,10 +68,10 @@ object LatestPosition {
     }
 
     /** "Chapter 124: The Gate · 40% was read on Kindle 2 hours ago. Go there?" */
-    fun message(position: ReadingPosition): String {
+    fun message(position: ReadingPosition, unit: MediumUnit = MediumUnit.CHAPTER): String {
         val chapter = position.chapterLabel?.takeIf { it.isNotBlank() }
-            ?: position.chapterNumber?.takeIf { it.isNotBlank() }?.let { "Chapter $it" }
-            ?: "Another chapter"
+            ?: position.chapterNumber?.takeIf { it.isNotBlank() }?.let { "${unit.capitalised} $it" }
+            ?: "Another ${unit.singular}"
         val percent = position.progress?.takeIf { it in 1..99 }?.let { " · $it%" }.orEmpty()
         val device = position.deviceName?.takeIf { it.isNotBlank() } ?: "another device"
         val whenText = position.ageSeconds?.let(::relativeTime) ?: "recently"

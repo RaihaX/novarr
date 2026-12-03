@@ -22,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -140,61 +141,6 @@ fun BarChart(
     }
 }
 
-/** A line with a soft fill under it, with y ticks; for listening minutes. */
-@Composable
-fun LineChart(
-    values: List<Float>,
-    description: String,
-    modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.tertiary,
-    height: Dp = 140.dp,
-    xLabels: Map<Int, String> = emptyMap(),
-) {
-    val measurer = rememberTextMeasurer()
-    val style = axisStyle()
-    val grid = MaterialTheme.colorScheme.outlineVariant
-    val eink = LocalEink.current
-    val ticks = remember(values) { StatsFormat.niceTicks((values.maxOrNull() ?: 0f).toDouble()) }
-    val labelRoom = with(LocalDensity.current) { if (xLabels.isEmpty()) 0f else 16.dp.toPx() }
-    Canvas(modifier.fillMaxWidth().height(height).clearAndSetSemantics { contentDescription = description }) {
-        val tickTexts = ticks.map { measurer.measure(StatsFormat.compact(it.toLong()), style) }
-        val axisWidth = (tickTexts.maxOfOrNull { it.size.width } ?: 0) + 6.dp.toPx()
-        val top = 6.dp.toPx()
-        val bottom = size.height - labelRoom
-        val chartHeight = bottom - top
-        val top0 = ticks.last().coerceAtLeast(1.0)
-        ticks.forEachIndexed { i, tick ->
-            val y = bottom - (tick / top0 * chartHeight).toFloat()
-            drawLine(grid, Offset(axisWidth, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
-            val text = tickTexts[i]
-            drawText(text, topLeft = Offset(0f, (y - text.size.height / 2f).coerceIn(0f, size.height - text.size.height)))
-        }
-        if (values.isEmpty()) return@Canvas
-        val width = size.width - axisWidth
-        fun x(i: Int) = axisWidth + if (values.size == 1) width / 2 else i * width / (values.size - 1)
-        fun y(v: Float) = bottom - (v / top0 * chartHeight).toFloat()
-        val line = Path().apply {
-            values.forEachIndexed { i, v -> if (i == 0) moveTo(x(i), y(v)) else lineTo(x(i), y(v)) }
-        }
-        if (!eink) {
-            val area = Path().apply {
-                addPath(line)
-                lineTo(x(values.lastIndex), bottom)
-                lineTo(x(0), bottom)
-                close()
-            }
-            drawPath(area, color.copy(alpha = 0.18f))
-        }
-        drawPath(line, color, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-        xLabels.forEach { (i, label) ->
-            if (i !in values.indices) return@forEach
-            val text = measurer.measure(label, style)
-            val px = (x(i) - text.size.width / 2f).coerceIn(axisWidth, size.width - text.size.width)
-            drawText(text, topLeft = Offset(px, bottom + 3.dp.toPx()))
-        }
-    }
-}
-
 /** A ring of slices ([colors] per input index) with [center] text inside. */
 @Composable
 fun Donut(
@@ -203,7 +149,7 @@ fun Donut(
     description: String,
     modifier: Modifier = Modifier,
     size: Dp = 132.dp,
-    center: String? = null,
+    center: List<String>? = null,
     centerCaption: String? = null,
 ) {
     val sweeps = remember(shares) { StatsFormat.donutSweeps(shares) }
@@ -229,9 +175,18 @@ fun Donut(
             }
         }
         if (center != null) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(center, style = MaterialTheme.typography.titleMedium.copy(fontFamily = BrandFonts.GeistMono))
-                centerCaption?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            // Inside the ring at any value and font scale: one line per part ("11 h" / "5 min"), and the
+            // sizes capped in dp so a large font scale can't push the text onto the ring.
+            val density = LocalDensity.current
+            val figure = MaterialTheme.typography.titleSmall.copy(fontFamily = BrandFonts.GeistMono)
+            val caption = MaterialTheme.typography.labelSmall
+            fun capped(style: TextStyle, maxDp: Float) = with(density) {
+                val cap = maxDp.dp.toSp()
+                if (style.fontSize.value > cap.value) style.copy(fontSize = cap, lineHeight = cap * 1.2f) else style
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(size - 18.dp * 2 - 12.dp)) {
+                center.forEach { Text(it, style = capped(figure, 15f), maxLines = 1, textAlign = TextAlign.Center) }
+                centerCaption?.let { Text(it, style = capped(caption, 11f), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
             }
         }
     }
