@@ -188,11 +188,35 @@ enum Requests {
 
     /// "Couldn't reach: X, Y." for the sources a search skipped; nil when none were.
     static func skippedLabel(_ names: [String]) -> String? {
+        let distinct = distinctNames(names)
+        return distinct.isEmpty ? nil : "Couldn't reach: \(distinct.joined(separator: ", "))."
+    }
+
+    /// A finished search with no results while a source could not be reached:
+    /// "Couldn't reach X and Y." in place of "Nothing found" (that source was
+    /// never asked). Nil when there are results or every source answered.
+    static func unreachableEmpty(results: Int, skipped names: [String]) -> String? {
+        let distinct = distinctNames(names)
+        guard results == 0, !distinct.isEmpty else { return nil }
+        return "Couldn't reach \(spokenList(distinct))."
+    }
+
+    /// The Discover shelf's error: short, since "Try again" sits beside it
+    /// (the server's own message ends "Try again later").
+    static let shelfError = "Couldn't load this list."
+
+    private static func distinctNames(_ names: [String]) -> [String] {
         var distinct: [String] = []
         for name in names where !name.trimmingCharacters(in: .whitespaces).isEmpty && !distinct.contains(name) {
             distinct.append(name)
         }
-        return distinct.isEmpty ? nil : "Couldn't reach: \(distinct.joined(separator: ", "))."
+        return distinct
+    }
+
+    /// "A", "A and B", "A, B and C".
+    private static func spokenList(_ names: [String]) -> String {
+        guard names.count > 1, let last = names.last else { return names.first ?? "" }
+        return names.dropLast().joined(separator: ", ") + " and " + last
     }
 
     /// Marks `key` as requested by this account after a successful request

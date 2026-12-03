@@ -25,6 +25,14 @@ struct RequestsView: View {
             if model == nil {
                 let made = RequestsModel(app: app, section: section)
                 if let query { made.searchFor(query) }
+                #if DEBUG
+                // Debug builds only: `-debugRequestSearch manga:lantern` searches at once, for simulator checks.
+                if let raw = UserDefaults.standard.string(forKey: "debugRequestSearch"),
+                   let colon = raw.firstIndex(of: ":"),
+                   let medium = RequestMedium(rawValue: String(raw[..<colon])) {
+                    made.searchFor(String(raw[raw.index(after: colon)...]), medium: medium)
+                }
+                #endif
                 model = made
             }
         }
@@ -193,10 +201,24 @@ private struct RequestsSearchPart: View {
 
     @ViewBuilder
     private func results(_ search: RequestSearch) -> some View {
-        if let skipped = Requests.skippedLabel(search.skippedSources.map { $0.sourceName.isEmpty ? $0.source : $0.sourceName }) {
-            Text(skipped).font(.ui(.footnote)).foregroundStyle(.secondary)
-        }
-        if search.results.isEmpty {
+        let skippedNames = search.skippedSources.map { $0.sourceName.isEmpty ? $0.source : $0.sourceName }
+        if let unreachable = Requests.unreachableEmpty(results: search.results.count, skipped: skippedNames) {
+            // No results, but a source was never asked: not "Nothing found".
+            ContentUnavailableView {
+                Label(unreachable, systemImage: "wifi.exclamationmark")
+            } description: {
+                Text("Try again in a moment, or ask the owner to find it.")
+            } actions: {
+                Button("Try again") {
+                    model.query = search.query
+                    runSearch()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!online || model.searching || wait > 0)
+                Button("Request it anyway") { model.openFreeText() }
+                    .disabled(!online)
+            }
+        } else if search.results.isEmpty {
             ContentUnavailableView {
                 Label("Nothing found for “\(search.query)”", systemImage: "magnifyingglass")
             } description: {
@@ -207,6 +229,9 @@ private struct RequestsSearchPart: View {
                     .disabled(!online)
             }
         } else {
+            if let skipped = Requests.skippedLabel(skippedNames) {
+                Text(skipped).font(.ui(.footnote)).foregroundStyle(.secondary)
+            }
             ForEach(search.results) { result in
                 ResultCard(model: model, result: result, fromShelf: false)
             }
@@ -265,9 +290,10 @@ private struct DiscoverShelf: View {
     private var content: some View {
         if model.browseResults.isEmpty, model.browseLoading || !model.browseLoaded {
             ProgressView().progressViewStyle(.linear)
-        } else if model.browseResults.isEmpty, let error = model.browseError {
+        } else if model.browseResults.isEmpty, model.browseError != nil {
             HStack {
-                Text(error).font(.ui(.footnote)).foregroundStyle(.red)
+                // Non-blocking: the rest of the screen works, so not in red.
+                Text(Requests.shelfError).font(.ui(.footnote)).foregroundStyle(.secondary)
                 Spacer()
                 Button("Try again") { model.loadBrowse(list: model.browseList) }.disabled(!app.isReachable)
             }

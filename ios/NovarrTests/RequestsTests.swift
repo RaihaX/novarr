@@ -482,3 +482,21 @@ final class RequestsCallCounter: @unchecked Sendable {
     var value: Int { lock.withLock { count } }
     func bump() { lock.withLock { count += 1 } }
 }
+
+extension RequestsTests {
+    @Test func noResultsWithAnUnreachableSourceIsNotNothingFound() {
+        #expect(Requests.unreachableEmpty(results: 0, skipped: ["MangaDex"]) == "Couldn't reach MangaDex.")
+        #expect(Requests.unreachableEmpty(results: 0, skipped: ["Comick", "Bato", "Comick"]) == "Couldn't reach Comick and Bato.")
+        #expect(Requests.unreachableEmpty(results: 0, skipped: ["A", "B", "C"]) == "Couldn't reach A, B and C.")
+        // Every source answered: "Nothing found" stays.
+        #expect(Requests.unreachableEmpty(results: 0, skipped: []) == nil)
+        #expect(Requests.unreachableEmpty(results: 0, skipped: [" "]) == nil)
+        // Results found: they show, with the small "Couldn't reach" line.
+        #expect(Requests.unreachableEmpty(results: 2, skipped: ["MangaDex"]) == nil)
+    }
+
+    @Test func shelfErrorDoesNotContradictItsButton() {
+        #expect(Requests.shelfError == "Couldn't load this list.")
+        #expect(!Requests.shelfError.contains("later"))
+    }
+}
