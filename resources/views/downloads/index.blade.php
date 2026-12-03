@@ -130,12 +130,12 @@
         <ul class="dl-grabs">
             @foreach($attention['choice'] as $w)
                 {{-- Where its interactive search is (DownloadWanted::pageUrl(): a comic request's is Manage comics, not the Books review). --}}
-                @php $url = $w->pageUrl() ?? ($w->novel ? route('novels.show', $w->novel->id) : null); @endphp
+                @php $url = $w->chooseUrl() ?? ($w->novel ? route('novels.show', $w->novel->id) : null); @endphp
                 <li class="dl-grab">
                     <div class="dl-grab-body">
                         <span class="dl-grab-title">{{ $w->request?->title ?? $w->novel?->name ?? 'Wanted #' . $w->id }}</span>
                         <span class="dl-grab-meta">{{ \App\Downloads\Downloads::kindLabel($w->kind) }} · last searched {{ $w->last_searched_at?->diffForHumans() ?? 'never' }}</span>
-                        <span class="dl-grab-status">Results found, none clear enough to take by itself.</span>
+                        <span class="dl-grab-status">Results found, none clear enough to take by itself. Choose runs the search and lists them.</span>
                     </div>
                     @if($url)<a class="btn btn-sm btn-primary" href="{{ $url }}">Choose</a>@endif
                 </li>

@@ -309,6 +309,7 @@
                         'grabs' => \App\DownloadGrab::where('kind', 'comic')->where('novel_id', $data->id)->orderByDesc('id')->limit(10)->get(),
                         'heading' => 'Search Usenet & torrents for more of it',
                         'finderId' => 'comicFinder',
+                        'autoSearch' => request()->boolean('search'),
                     ])
                 </details>
             @endif
@@ -352,6 +353,7 @@
                     'grabs' => \App\DownloadGrab::where('kind', 'audiobook')->where('novel_id', $data->id)->orderByDesc('id')->limit(10)->get(),
                     'heading' => 'Search Usenet & torrents for the audiobook',
                     'finderId' => 'audiobookFinder',
+                    'autoSearch' => request()->boolean('search'),
                 ])
                 @endif
             </details>

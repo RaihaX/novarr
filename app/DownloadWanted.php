@@ -99,7 +99,7 @@ class DownloadWanted extends Model
             return $this->novel_id ? route('novels.show', $this->novel_id) . '#findAudiobook' : null;
         }
         if ($this->isSeriesIssues()) {
-            return route('novels.show', $this->novel_id);
+            return route('novels.show', $this->novel_id) . '#findComics';
         }
 
         if ($this->kind === DownloadGrab::KIND_COMIC) {
@@ -109,6 +109,22 @@ class DownloadWanted extends Model
         }
 
         return $this->novel_request_id ? route('books.review', $this->novel_request_id) : null;
+    }
+
+    /**
+     * pageUrl() for "Choose" (Downloads → Needs you): with search=1, so the
+     * page runs the search as it opens and the results to choose from are
+     * there, instead of a search box that looks like nothing to choose.
+     */
+    public function chooseUrl(): ?string
+    {
+        $url = $this->pageUrl();
+        if ($url === null) {
+            return null;
+        }
+        [$page, $fragment] = array_pad(explode('#', $url, 2), 2, null);
+
+        return $page . (str_contains($page, '?') ? '&' : '?') . 'search=1' . ($fragment !== null ? '#' . $fragment : '');
     }
 
     /** Its grab still in a client, or finished and not yet imported. */

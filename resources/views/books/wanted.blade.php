@@ -144,6 +144,7 @@
                     'novelId' => null,
                     'grabs' => \App\DownloadGrab::where('novel_request_id', $book->id)->orderByDesc('id')->limit(10)->get(),
                     'finderId' => 'wantedFinder',
+                    'autoSearch' => request()->boolean('search'),
                 ])
                 @endif
             </div>

@@ -275,13 +275,18 @@ class ComicDownloadsTest extends TestCase
 
         $page = $this->get(route('downloads.index'))->assertOk()->assertSee('Pick a result');
         $url = route('comics.manage', ['request' => $request->id]) . '#comicSearch';
-        $page->assertSee('href="' . e($url) . '"', false);
+        // Choose asks the page to run the search as it opens: the results are what there is to choose from.
+        $choose = route('comics.manage', ['request' => $request->id, 'search' => 1]) . '#comicSearch';
+        $this->assertSame($choose, DownloadWanted::where('kind', 'comic')->sole()->chooseUrl());
+        $page->assertSee('href="' . e($choose) . '"', false);
         $page->assertDontSee(route('books.review', $request->id), false);
+        $this->get($choose)->assertOk()->assertSee('data-auto-search="1"', false);
 
         // Where it leads exists (the Books review page is not a comic request's), with the search pointed at the request.
         $this->get(route('books.review', $request->id))->assertNotFound();
         $manage = $this->get($url)->assertOk();
         $manage->assertSee('data-request-id="' . $request->id . '"', false);
+        $manage->assertDontSee('data-auto-search', false); // "Find it" and a reload do not search by themselves
         $manage->assertSee('value="Alex Rider"', false);
         $manage->assertSee('Search for “Alex Rider”');
         // Its row under "Asked for by readers" leads to the same search.
@@ -290,6 +295,8 @@ class ComicDownloadsTest extends TestCase
         // Without ?request= (or with a request that is not a waiting comic) it is the plain search.
         $this->get(route('comics.manage'))->assertOk()->assertSee('data-request-id=""', false)->assertSee('Search for a comic');
         $this->get(route('comics.manage', ['request' => 999999]))->assertOk()->assertSee('data-request-id=""', false);
+        // …and never searches by itself: there is nothing to search for.
+        $this->get(route('comics.manage', ['search' => 1]))->assertOk()->assertDontSee('data-auto-search', false);
     }
 
     public function test_a_comic_request_search_asks_the_catalogues_for_comics_only_and_takes_book_links(): void
