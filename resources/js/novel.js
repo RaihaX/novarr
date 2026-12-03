@@ -21,6 +21,7 @@
 import { showToast } from './toast';
 import { confirmDialog } from './confirm';
 import { deviceHeaders } from './device';
+import { chapterName } from './novel-logic';
 
 const BATCH = 100;
 const LABEL_LIMIT = 90;
@@ -66,6 +67,8 @@ class ChapterList {
         this.novelId = parseInt(root.dataset.novelId, 10);
         this.continueId = parseInt(root.dataset.continueId || '0', 10);
         this.bookCol = root.dataset.bookCol === '1';
+        // Books: no number column; a row is named by its title (chapterName()).
+        this.numCol = root.dataset.numCol !== '0';
         // Failure reasons are the admin's (a reader cannot act on them).
         this.showReasons = root.dataset.reasons !== '0';
         this.filter = 'all';
@@ -218,7 +221,7 @@ class ChapterList {
     renderMore() {
         const next = this.matches.slice(this.shown, this.shown + BATCH);
         if (!this.matches.length) {
-            const cols = this.bookCol ? 6 : 5;
+            const cols = 4 + (this.numCol ? 1 : 0) + (this.bookCol ? 1 : 0);
             this.filteredBody.innerHTML = `<tr><td colspan="${cols}" class="text-center text-muted py-4">No chapters match.</td></tr>`;
         } else {
             this.filteredBody.insertAdjacentHTML('beforeend', next.map((c) => this.rowHtml(c)).join(''));
@@ -277,8 +280,8 @@ class ChapterList {
         if (c.read) status += this.readMark();
 
         return `<tr class="${cls}" data-id="${c.id}">`
-            + `<td class="ch-select"><input type="checkbox" class="form-check-input ch-check" value="${c.id}" aria-label="Select chapter ${esc(c.chapter)}"></td>`
-            + `<td class="ch-num"><span class="ch-num-prefix">Ch. </span>${esc(c.chapter)}</td>`
+            + `<td class="ch-select"><input type="checkbox" class="form-check-input ch-check" value="${c.id}" aria-label="Select ${esc(chapterName(!this.numCol, c.label, c.chapter))}"></td>`
+            + (this.numCol ? `<td class="ch-num"><span class="ch-num-prefix">Ch. </span>${esc(c.chapter)}</td>` : '')
             + (this.bookCol ? `<td class="ch-book"><span class="ch-num-prefix">Book </span>${c.book ? esc(c.book) : '—'}</td>` : '')
             + `<td class="ch-title">${title}${pages}${c.note ? this.badges.note || '' : ''}${reason}</td>`
             + `<td class="ch-status">${status}</td>`

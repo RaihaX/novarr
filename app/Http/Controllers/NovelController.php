@@ -1169,6 +1169,7 @@ class NovelController extends Controller
             'read_count' => $stats['read_count'] ?? 0,
             'continue_chapter_id' => $stats['continue_chapter_id'] ?? null,
             'continue_number' => $stats['continue_number'] ?? null,
+            'continue_title' => $stats['continue_title'] ?? null,
             // "Continue" rather than "Start reading": the reader has read or
             // started something here (ResumePoint found an anchor).
             'continue_started' => ($stats['continue_kind'] ?? null) !== null && $stats['continue_kind'] !== ResumePoint::START,
@@ -1548,6 +1549,8 @@ class NovelController extends Controller
                 'read_count' => $read_count,
                 'continue_chapter_id' => $continueChapterId,
                 'continue_number' => $continue?->displayNumber() ?: null,
+                // A book names its sections by title (App\Support\ChapterName).
+                'continue_title' => $continue?->label,
                 'continue_index' => $continueIndex,
                 'continue_kind' => $point['kind'] ?? null,
                 // A resumed chapter's position and pages (a manga's "page 12").

@@ -790,6 +790,9 @@ $amber-text: var(--nv-amber-ink);
         }
 
         .ch-num-prefix { display: inline; color: $muted; }
+
+        // A book has no number (or book) cell: its state starts the line.
+        &.no-num-col > tbody > .chapter-row > .ch-status { grid-column: 2; }
     }
 
     .chapter-panel.is-selecting .chapter-table > tbody > .chapter-row > .ch-select { display: block; }

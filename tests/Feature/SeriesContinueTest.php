@@ -128,6 +128,57 @@ class SeriesContinueTest extends TestCase
         $this->assertContinue(ResumePoint::RESUME, 'c3');
     }
 
+    // ---- Books: sections named by title -------------------------------
+
+    public function test_a_book_names_its_sections_by_title_not_number(): void
+    {
+        $this->series([1, 2, 3], Novel::MEDIUM_BOOK);
+        $this->ch['c1']->forceFill(['label' => 'Books by Brandon Sanderson'])->saveQuietly();
+        $this->ch['c2']->forceFill(['label' => 'Prologue'])->saveQuietly();
+        $this->ch['c3']->forceFill(['label' => 'Chapter 1'])->saveQuietly();
+
+        $html = $this->get(route('novels.show', $this->novel->id))->assertOk()->getContent();
+        $this->assertStringContainsString('Start: Books by Brandon Sanderson', $html);
+
+        $this->state('c1', ['read_at' => now()->subHour(), 'progress' => 100]);
+        \Illuminate\Support\Facades\Cache::flush(); // written past ReadState
+        $html = $this->get(route('novels.show', $this->novel->id))->assertOk()->getContent();
+
+        $this->assertStringContainsString('Continue: Prologue', $html);
+        $this->assertStringContainsString('Jump to Prologue', $html);
+        $this->assertStringNotContainsString('chapter 2', $html);
+        // No number column: the title is the label.
+        $this->assertStringNotContainsString('<th style="width: 84px">Ch.</th>', $html);
+        $this->assertStringNotContainsString('class="ch-num"', $html);
+        $this->assertStringContainsString('data-num-col="0"', $html);
+        $this->assertStringContainsString('aria-label="Select Prologue"', $this->row($html, 'c2'));
+        // Counts stay counts.
+        $this->assertStringContainsString('1 of 3 read', $html);
+    }
+
+    public function test_a_book_section_without_a_title_is_a_section_number(): void
+    {
+        $this->series([1, 2], Novel::MEDIUM_BOOK);
+        $this->ch['c2']->forceFill(['label' => ''])->saveQuietly();
+        $this->state('c1', ['read_at' => now()->subHour(), 'progress' => 100]);
+
+        $this->get(route('novels.show', $this->novel->id))->assertOk()
+            ->assertSee('Continue: section 2')
+            ->assertDontSee('Continue at chapter 2');
+    }
+
+    public function test_a_web_novel_keeps_its_chapter_numbers(): void
+    {
+        $this->series([1, 2, 3]);
+        $this->state('c1', ['read_at' => now()->subHour(), 'progress' => 100]);
+
+        $html = $this->get(route('novels.show', $this->novel->id))->assertOk()->getContent();
+        $this->assertStringContainsString('Continue at chapter 2', $html);
+        $this->assertStringContainsString('Jump to chapter 2', $html);
+        $this->assertStringContainsString('<th style="width: 84px">Ch.</th>', $html);
+        $this->assertStringContainsString('aria-label="Select chapter 2"', $this->row($html, 'c2'));
+    }
+
     // ---------------------------------------------------------------------
 
     private function series(array $numbers, string $medium = Novel::MEDIUM_NOVEL): void
