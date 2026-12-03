@@ -17,8 +17,9 @@ use Tests\TestCase;
 /**
  * The resume rule every surface shares (App\Services\ResumePoint): the API's
  * resume_chapter_id (Android, iOS, Kindle), the web Home's Continue shelf,
- * /continue, the novel page's Continue/Start button and Home's New chapters
- * "Read from". Every case is built once and asked through every entry point,
+ * /continue and Home's New chapters "Read from". (The series page's own
+ * Continue follows its list instead: App\Services\SeriesContinue,
+ * SeriesContinueTest.) Every case is built once and asked through every entry point,
  * which must agree. Chapters are named by key, never by id.
  */
 class ResumePointTest extends TestCase
@@ -253,7 +254,7 @@ class ResumePointTest extends TestCase
             $summary = collect($this->getJson('/api/v1/novels' . $medium)->assertOk()->json('novels'))->firstWhere('id', $this->novel->id);
             $this->assertSame($expected, $summary['resume_chapter_id'], "api json: {$label}");
 
-            // The web: Home's Continue shelf, /continue and the novel page.
+            // The web: Home's Continue shelf and /continue.
             $listed = in_array($kind, [ResumePoint::RESUME, ResumePoint::NEXT], true);
             $item = collect(app(HomeController::class)->continueReading(8, $reader->id))
                 ->first(fn($i) => $i['novel']->id === $this->novel->id);
@@ -265,12 +266,6 @@ class ResumePointTest extends TestCase
             } else {
                 $this->assertNull($item, "continue list leaves it out: {$label}");
                 $this->get('/continue')->assertRedirect(route('home'));
-            }
-
-            $page = $this->get(route('novels.show', $this->novel->id))->assertOk();
-            $page->assertViewHas('continue_chapter_id', $kind === ResumePoint::CAUGHT_UP ? null : $expected);
-            if ($kind !== ResumePoint::CAUGHT_UP) {
-                $page->assertSee($kind === ResumePoint::START ? 'Start reading' : 'Continue');
             }
 
             // Home's New chapters "Read from" (every chapter here is new).
@@ -309,7 +304,8 @@ class ResumePointTest extends TestCase
         $this->assertSame($this->ch['c1']->id, collect($this->getJson('/api/v1/novels')->json('novels'))->firstWhere('id', $this->novel->id)['resume_chapter_id']);
         $this->get('/continue')->assertRedirect(route('chapters.show', $this->ch['c1']->id));
         $this->get(route('home'))->assertOk()->assertViewHas('hero', fn($h) => $h['chapter']->id === $this->ch['c1']->id && $h['resume']);
-        $this->get(route('novels.show', $this->novel->id))->assertOk()->assertViewHas('continue_chapter_id', $this->ch['c1']->id);
+        // The series page follows its list: chapter 1 is read, so not it.
+        $this->get(route('novels.show', $this->novel->id))->assertOk()->assertViewHas('continue_chapter_id', $this->ch['c3']->id);
 
         // Finishing it goes back to where the reader was: the next unread after it.
         $this->postJson("/api/v1/chapters/{$this->ch['c1']->id}/progress", ['progress' => 100])->assertOk();
@@ -555,8 +551,9 @@ class ResumePointTest extends TestCase
         $this->postJson(route('chapters.toggle_read', $this->ch['c8']->id))->assertOk()->assertJson(['read' => true]);
 
         $this->get('/continue')->assertRedirect(route('chapters.show', $this->ch['c4']->id));
-        $this->get(route('novels.show', $this->novel->id))->assertOk()->assertViewHas('continue_chapter_id', $this->ch['c4']->id);
         $this->assertSame($this->ch['c4']->id, Presenter::resumeChapterIds()[$this->novel->id]);
+        // The series page follows its list: after the furthest chapter marked read.
+        $this->get(route('novels.show', $this->novel->id))->assertOk()->assertViewHas('continue_chapter_id', $this->ch['c9']->id);
     }
 
     public function test_the_api_hand_mark_and_look_up_do_not_move_resume_chapter_id(): void

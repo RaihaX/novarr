@@ -1,0 +1,171 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Novel;
+use App\NovelChapter;
+use App\Services\ResumePoint;
+use App\Services\SeriesContinue;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+/**
+ * The series page's Continue chapter and "Up next" (App\Services\
+ * SeriesContinue): a chapter the list shows as read is never it.
+ */
+class SeriesContinueTest extends TestCase
+{
+    use RefreshDatabase;
+
+    /** @var array<string, NovelChapter> */
+    private array $ch = [];
+
+    private Novel $novel;
+
+    public function test_manga_with_part_chapters_continues_at_the_first_unread_after_the_furthest_read(): void
+    {
+        // Mynoghra: 1 and 2.1 read; 1 was opened again (a position on a read
+        // chapter, the most recent activity). The next unread is 2.2.
+        $this->series([1, 2.1, 2.2], Novel::MEDIUM_MANGA);
+        $this->state('c1', ['read_at' => now()->subHours(2), 'progress' => 20, 'progress_at' => now()->subMinutes(5)]);
+        $this->state('c2.1', ['read_at' => now()->subHour(), 'progress' => 100, 'progress_at' => now()->subHour()]);
+
+        $this->assertContinue(ResumePoint::NEXT, 'c2.2');
+        $html = $this->get(route('novels.show', $this->novel->id))->assertOk()->getContent();
+        $this->assertStringNotContainsString('Continue at chapter 1<', $html);
+        $this->assertSame(1, substr_count($html, '<span class="ch-current">Up next</span>'));
+        $this->assertStringContainsString('<span class="ch-current">Up next</span>', $this->row($html, 'c2.2'));
+        $this->assertStringNotContainsString('Up next', $this->row($html, 'c1'));
+    }
+
+    public function test_a_read_chapter_with_a_stale_position_is_not_resumed(): void
+    {
+        $this->series([1, 2, 3]);
+        $this->state('c1', ['read_at' => now()->subHours(3), 'progress' => 100, 'progress_at' => now()->subHours(3)]);
+        // Marked read on open in the web reader, then left at 40 %.
+        $this->state('c2', ['read_at' => now()->subHour(), 'progress' => 40, 'progress_at' => now()->subMinutes(30)]);
+
+        $this->assertContinue(ResumePoint::NEXT, 'c3');
+    }
+
+    public function test_a_chapter_in_progress_and_not_read_is_resumed(): void
+    {
+        $this->series([1, 2, 3], Novel::MEDIUM_MANGA);
+        $this->state('c1', ['read_at' => now()->subHours(3), 'progress' => 100, 'progress_at' => now()->subHours(3)]);
+        $this->state('c2', ['read_at' => null, 'progress' => 50, 'progress_at' => now()->subMinutes(10)]);
+
+        $this->assertContinue(ResumePoint::RESUME, 'c2');
+    }
+
+    public function test_gaps_continue_after_the_furthest_read(): void
+    {
+        $this->series([1, 2, 3, 4]);
+        $this->state('c1', ['read_at' => now()->subHour(), 'progress' => 100]);
+        $this->state('c3', ['read_at' => now()->subHours(2), 'progress' => 100]);
+
+        $this->assertContinue(ResumePoint::NEXT, 'c4');
+    }
+
+    public function test_only_earlier_chapters_unread_continues_at_the_first_of_them(): void
+    {
+        $this->series([1, 2, 3]);
+        $this->state('c1', ['read_at' => now()->subHour(), 'progress' => 100]);
+        $this->state('c3', ['read_at' => now()->subHour(), 'progress' => 100]);
+
+        $this->assertContinue(ResumePoint::NEXT, 'c2');
+    }
+
+    public function test_everything_read_is_all_caught_up(): void
+    {
+        $this->series([1, 2]);
+        $this->state('c1', ['read_at' => now()->subHour(), 'progress' => 100]);
+        $this->state('c2', ['read_at' => now()->subHour(), 'progress' => 100]);
+
+        $this->assertSame(['chapter' => null, 'kind' => ResumePoint::CAUGHT_UP], $this->point());
+        $this->get(route('novels.show', $this->novel->id))->assertOk()
+            ->assertViewHas('continue_chapter_id', null)
+            ->assertSee('All caught up')
+            ->assertDontSee('Up next');
+    }
+
+    public function test_nothing_read_starts_at_the_first_chapter(): void
+    {
+        $this->series([1, 2.1, 2.2]);
+
+        $this->assertContinue(ResumePoint::START, 'c1');
+        $this->get(route('novels.show', $this->novel->id))->assertSee('Start reading');
+    }
+
+    public function test_reading_order_is_the_lists_not_creation_order(): void
+    {
+        // Created out of order: 2.2, 1, 2.1, 3. Read 1 and 2.1.
+        $this->series([2.2, 1, 2.1, 3]);
+        $this->state('c1', ['read_at' => now()->subHour(), 'progress' => 100]);
+        $this->state('c2.1', ['read_at' => now()->subHour(), 'progress' => 100]);
+
+        $this->assertContinue(ResumePoint::NEXT, 'c2.2');
+    }
+
+    public function test_not_downloaded_and_blacklisted_chapters_are_skipped(): void
+    {
+        $this->series([1, 2, 3, 4]);
+        $this->ch['c2']->forceFill(['status' => 0])->saveQuietly();
+        $this->ch['c3']->forceFill(['blacklist' => 1])->saveQuietly();
+        $this->state('c1', ['read_at' => now()->subHour(), 'progress' => 100]);
+
+        $this->assertContinue(ResumePoint::NEXT, 'c4');
+    }
+
+    public function test_a_position_write_moves_the_page_at_once(): void
+    {
+        $this->series([1, 2, 3]);
+        $this->state('c1', ['read_at' => now()->subHour(), 'progress' => 100]);
+        $this->assertContinue(ResumePoint::NEXT, 'c2'); // warms the page's cache
+
+        // An app reads 40 % into chapter 3 (no read mark): resume it.
+        $this->postJson("/api/v1/chapters/{$this->ch['c3']->id}/progress", ['progress' => 40])->assertOk();
+
+        $this->assertContinue(ResumePoint::RESUME, 'c3');
+    }
+
+    // ---------------------------------------------------------------------
+
+    private function series(array $numbers, string $medium = Novel::MEDIUM_NOVEL): void
+    {
+        $this->novel = Novel::create(['name' => 'Continue Series', 'status' => 0, 'group_id' => 1, 'no_of_chapters' => count($numbers), 'medium' => $medium]);
+        foreach ($numbers as $n) {
+            $chapter = NovelChapter::create([
+                'novel_id' => $this->novel->id, 'chapter' => $n, 'book' => 0,
+                'label' => "Chapter {$n}", 'url' => "https://example.test/{$this->novel->id}/{$n}",
+            ]);
+            $chapter->forceFill(['status' => 1, 'download_date' => now()->subDay(), 'page_count' => $medium === Novel::MEDIUM_MANGA ? 20 : null])->saveQuietly();
+            $this->ch["c{$n}"] = $chapter;
+        }
+    }
+
+    private function state(string $key, array $row): void
+    {
+        $this->setReadState($this->ch[$key], $row + ['progress_at' => $row['read_at'] ?? now()]);
+    }
+
+    private function point(): ?array
+    {
+        return app(SeriesContinue::class)->forNovel($this->novel->id, ['id'], $this->owner()->id);
+    }
+
+    private function assertContinue(string $kind, string $key): void
+    {
+        $point = $this->point();
+        $this->assertSame([$kind, $this->ch[$key]->id], [$point['kind'] ?? null, $point['chapter']?->id], "{$kind} {$key}");
+        $this->get(route('novels.show', $this->novel->id))->assertOk()
+            ->assertViewHas('continue_chapter_id', $this->ch[$key]->id);
+    }
+
+    private function row(string $html, string $key): string
+    {
+        $id = $this->ch[$key]->id;
+        $this->assertSame(1, preg_match('#<tr [^>]*id="ch-' . $id . '".*?</tr>#s', $html, $m));
+
+        return $m[0];
+    }
+}

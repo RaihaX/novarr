@@ -9,9 +9,10 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Where "Continue" / "Start" opens a series for a reader — the one rule every
- * surface uses (the web Home, the novel page, /continue, the summary email,
+ * surface uses (the web Home, /continue, the summary email,
  * and through the API's resume_chapter_id the Android and iOS apps and the
- * KOReader plugin), so every device picks the same chapter.
+ * KOReader plugin), so every device picks the same chapter. The series
+ * page's Continue follows its chapter list instead (SeriesContinue).
  *
  * Over the series' downloaded, non-blacklisted, not soft-deleted chapters in
  * reading order (NovelChapter::scopeOrdered()):
@@ -176,7 +177,7 @@ class ResumePoint
 
     /**
      * The resume point of each of $novelIds (a handful: Home's Continue
-     * shelf, the novel page, the summary email), keyed by novel id, as
+     * shelf, the summary email), keyed by novel id, as
      * ['chapter' => NovelChapter|null, 'kind' => RESUME|NEXT|START|CAUGHT_UP].
      * A RESUME chapter carries the reader's state (NovelChapter::readState()),
      * so its position can be shown. CAUGHT_UP has no chapter unless
