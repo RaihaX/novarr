@@ -16,7 +16,7 @@ class ContinueButtonTest {
     @Test
     fun finishedReadsAgainFromTheFirstChapter() {
         val chapters = listOf(chapter(1, read = true), chapter(2, read = true), chapter(3, read = true))
-        assertEquals(ContinueButton.Action("Read again", 1), ContinueButton.of(true, true, 3, chapters))
+        assertEquals(ContinueButton.Action("Read again", 1, again = true), ContinueButton.of(true, true, 3, chapters))
     }
 
     @Test
@@ -27,7 +27,7 @@ class ContinueButtonTest {
 
     @Test
     fun readAgainBeforeTheListLoadsUsesTheResumeChapter() {
-        assertEquals(ContinueButton.Action("Read again", 9), ContinueButton.of(true, true, 9, emptyList()))
+        assertEquals(ContinueButton.Action("Read again", 9, again = true), ContinueButton.of(true, true, 9, emptyList()))
         assertNull(ContinueButton.of(true, true, null, emptyList()))
     }
 

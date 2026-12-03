@@ -279,7 +279,7 @@ fun NovelScreen(nav: NavController, novelId: Int) {
                                 PrimaryButton(
                                     summary,
                                     ContinueButton.of(summary.finished, model.hasStarted, model.resumeChapterId, model.chapters),
-                                ) { id -> open(id) }
+                                ) { action -> open(action.chapterId, offerLatest = !action.again) }
                                 // The book has an audiobook (and the server still offers them):
                                 // one Listen button, or a button per audiobook when it has several.
                                 val parts = summary.audiobookParts
@@ -623,9 +623,9 @@ private fun ProgressBlock(summary: NovelSummary) {
 }
 
 @Composable
-private fun PrimaryButton(summary: NovelSummary, action: ContinueButton.Action?, onOpen: (Int) -> Unit) {
+private fun PrimaryButton(summary: NovelSummary, action: ContinueButton.Action?, onOpen: (ContinueButton.Action) -> Unit) {
     if (action != null) {
-        Button(onClick = { onOpen(action.chapterId) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+        Button(onClick = { onOpen(action) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
             // "Continue · <chapter>": a long chapter title ends in an ellipsis rather than a second line.
             Text(action.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

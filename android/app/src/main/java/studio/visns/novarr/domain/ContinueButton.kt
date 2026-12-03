@@ -16,7 +16,8 @@ import studio.visns.novarr.api.ChapterListItem
  * Null when there is nothing to open (no chapter downloaded on the server).
  */
 object ContinueButton {
-    data class Action(val label: String, val chapterId: Int)
+    /** [again]: reading a finished series from the start, so the reader does not offer the newer place read elsewhere. */
+    data class Action(val label: String, val chapterId: Int, val again: Boolean = false)
 
     const val READ_AGAIN = "Read again"
     const val START = "Start reading"
@@ -25,7 +26,7 @@ object ContinueButton {
     fun of(finished: Boolean, started: Boolean, resumeChapterId: Int?, chapters: List<ChapterListItem>): Action? {
         if (finished) {
             val first = chapters.firstOrNull { it.downloaded } ?: chapters.firstOrNull()
-            (first?.id ?: resumeChapterId)?.let { return Action(READ_AGAIN, it) }
+            (first?.id ?: resumeChapterId)?.let { return Action(READ_AGAIN, it, again = true) }
             return null
         }
         val resume = resumeChapterId ?: return null
