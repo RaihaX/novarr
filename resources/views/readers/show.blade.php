@@ -3,7 +3,6 @@
 @section('title', $reader->name)
 
 @section('breadcrumb')
-    <li><a href="{{ route('readers.index') }}">Readers</a></li>
     <li aria-current="page">{{ $reader->name }}</li>
 @endsection
 

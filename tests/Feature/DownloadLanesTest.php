@@ -582,7 +582,7 @@ class DownloadLanesTest extends TestCase
         $this->assertSame(['downloading' => 1, 'queued' => 7, 'sources' => 4], $json['summary']);
 
         $page = $this->get(route('activity.index'))->assertOk();
-        $page->assertSee('Downloads by source');
+        $page->assertSee('>By source</h2>', false);
         $page->assertSee('1 source downloading now · 7 chapters queued across 4 sources');
         $page->assertSee('Cooling down until ' . $rows['d.test']['cooldown_until']);
         $page->assertSee('&lt;script&gt;alert(1)&lt;/script&gt;', false);

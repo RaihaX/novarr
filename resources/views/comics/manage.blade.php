@@ -5,10 +5,6 @@
      torrents search (App\Http\Controllers\ComicController::manage()). --}}
 
 @section('title', 'Manage comics')
-@section('breadcrumb')
-    @include('partials.breadcrumb', ['trail' => [['Comics', route('novels.index', ['medium' => 'comic'])], ['Manage']]])
-@endsection
-
 @section('content')
 @php
     $h = fn ($bytes) => \App\Support\Bytes::human($bytes);
@@ -24,7 +20,6 @@
 <div class="ab-page ab-manage">
 <div class="page-head">
     <div class="page-head-titles">
-        <span class="page-head-kicker">Comics</span>
         <h1 class="page-title mb-0">Manage comics</h1>
         <p class="page-head-sub mb-0">
             Drop a comic (a <code>.cbz</code>, <code>.cbr</code>, <code>.cb7</code>, <code>.cbt</code> or <code>.pdf</code> file,

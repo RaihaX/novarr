@@ -216,10 +216,26 @@
                     <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
                 </div>
             @endif
-            {{-- System pages pass a trail: @section('breadcrumb') … --}}
-            @hasSection('breadcrumb')
+            {{-- A page in the Manage or System menu starts its trail with that
+                 group and its menu entry (App\Support\Navigation: the menus'
+                 own definition); a deeper page adds the rest with
+                 @section('breadcrumb'), as do pages outside those menus, and
+                 may point the entry's link elsewhere (@section('breadcrumbEntry', url)). --}}
+            @php $navPlace = \App\Support\Navigation::place(request()); @endphp
+            @if($navPlace || View::hasSection('breadcrumb'))
                 <nav class="page-breadcrumb" aria-label="Breadcrumb">
-                    <ol>@yield('breadcrumb')</ol>
+                    <ol>
+                        @if($navPlace)
+                            <li><span>{{ $navPlace['group'] }}</span></li>
+                            @if($navPlace['own'] && !View::hasSection('breadcrumb'))
+                                <li aria-current="page"><span>{{ $navPlace['label'] }}</span></li>
+                            @else
+                                {{-- @section('breadcrumbEntry', …) escapes its value already. --}}
+                                <li><a href="{!! View::hasSection('breadcrumbEntry') ? View::yieldContent('breadcrumbEntry') : e($navPlace['href']) !!}">{{ $navPlace['label'] }}</a></li>
+                            @endif
+                        @endif
+                        @yield('breadcrumb')
+                    </ol>
                 </nav>
             @endif
             @yield('content')

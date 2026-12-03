@@ -1,10 +1,6 @@
 @extends('layouts.app')
 
 @section('title', 'Storage · Health')
-@section('breadcrumb')
-    @include('partials.breadcrumb', ['trail' => [['System'], ['Health', route('health.index')], ['Storage']]])
-@endsection
-
 @push('styles')
 <style>
     /* Health → Storage: CSS bars, no chart library. Colours are theme tokens. */

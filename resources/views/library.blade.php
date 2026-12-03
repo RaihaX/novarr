@@ -6,9 +6,8 @@
 <div class="lib-page">
 <div class="page-head">
     <div class="page-head-titles">
-        <span class="page-head-kicker">On this device</span>
         <h1 class="page-title mb-0">Offline</h1>
-        <p class="page-head-sub mb-0">Series cached in this browser — they open and read without a connection.</p>
+        <p class="page-head-sub mb-0">Saved on this device: these series open and read without a connection.</p>
     </div>
     <div class="page-head-actions">
         <x-status state="attention" id="offlineBadge" class="d-none" label="Offline" />
@@ -18,7 +17,7 @@
 
 <div class="d-flex flex-wrap align-items-center gap-3 mb-4">
     <p class="library-status mb-0" id="libStatus" role="status">
-        <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>Loading downloaded novels…
+        <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>Loading saved series…
     </p>
     {{-- Reading progress made offline waits here until the next connection. --}}
     <span class="dl-note" id="dlQueueNote" hidden>
@@ -170,7 +169,7 @@
                 grid.innerHTML = '';
 
                 if (!novels.length) {
-                    status.textContent = 'Nothing downloaded yet';
+                    status.textContent = 'Nothing saved on this device yet';
                     grid.innerHTML = `
                         <li class="novels-empty">
                             <span class="novels-empty-title">No offline novels</span>

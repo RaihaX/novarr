@@ -43,24 +43,16 @@
     if (!empty($navUser)) {
         $moreLinks[] = ['route' => 'account', 'match' => 'account', 'label' => 'Account', 'icon' => 'user', 'meta' => $navUser->username];
     }
-    $manageLinks = $tabAdmin ? [
-        ['route' => 'downloads.index', 'match' => ['downloads.*', 'books.review*'], 'label' => 'Downloads', 'icon' => 'download',
-            'meta' => !empty($downloadsAttention) ? $downloadsAttention . ' need you' : null, 'count' => (int) ($downloadsAttention ?? 0)],
-        ['route' => 'audiobooks.manage', 'match' => 'audiobooks.manage*', 'label' => 'Audiobook inbox', 'icon' => 'headphones'],
-        ['route' => 'books.calibre', 'match' => 'books.calibre*', 'label' => 'Calibre import', 'icon' => 'library'],
-        ['route' => 'books.upload', 'match' => 'books.upload*', 'label' => 'Upload a book', 'icon' => 'file-text'],
-        ['route' => 'novels.create', 'match' => 'novels.create', 'label' => 'Add a series', 'icon' => 'plus'],
-    ] : [];
-    $systemLinks = $tabAdmin ? [
-        ['route' => 'health.index', 'match' => 'health.index', 'label' => 'Health', 'icon' => 'heart-pulse'],
-        ['route' => 'health.storage', 'match' => 'health.storage', 'label' => 'Storage', 'icon' => 'layout-grid'],
-        ['route' => 'health.sources', 'match' => 'health.sources', 'label' => 'Sources', 'icon' => 'refresh-cw'],
-        ['route' => 'activity.index', 'match' => 'activity.*', 'label' => 'Activity', 'icon' => 'activity'],
-        ['route' => 'readers.index', 'match' => 'readers.*', 'label' => 'Readers', 'icon' => 'users'],
-        ['route' => 'commands.index', 'match' => 'commands.*', 'label' => 'Commands', 'icon' => 'terminal'],
-        ['route' => 'logs.index', 'match' => 'logs.*', 'label' => 'Logs', 'icon' => 'scroll-text'],
-        ['route' => 'settings.index', 'match' => 'settings.*', 'label' => 'Settings', 'icon' => 'settings'],
-    ] : [];
+    // Manage and System: one definition with the desktop menu and the
+    // breadcrumb (App\Support\Navigation); empty for a reader.
+    $tabCounts = ['downloads' => (int) ($downloadsAttention ?? 0), 'books-to-check' => (int) ($booksToCheck ?? 0)];
+    $tabGroups = collect(\App\Support\Navigation::groups())->map(fn($g) => array_map(function ($l) use ($tabCounts) {
+        $count = $tabCounts[$l['key']] ?? 0;
+
+        return $l + ['count' => $count, 'meta' => $count > 0 ? $count . ' ' . ($l['countLabel'] ?? '') : null];
+    }, $g['links']));
+    $manageLinks = $tabGroups['manage'] ?? [];
+    $systemLinks = $tabGroups['system'] ?? [];
     $tabMore = collect($moreLinks)->merge($manageLinks)->merge($systemLinks)->contains(fn($l) => request()->routeIs($l['match']));
 @endphp
 <nav class="tabbar" aria-label="Primary">
@@ -113,7 +105,7 @@
         @foreach(['Manage' => $manageLinks, 'System' => $systemLinks] as $sectionTitle => $sectionLinks)
         @php
             $groupOn = collect($sectionLinks)->contains(fn($l) => request()->routeIs($l['match']));
-            $groupCount = (int) collect($sectionLinks)->sum(fn($l) => (int) ($l['count'] ?? 0));
+            $groupCount = \App\Support\Navigation::groupCount($sectionLinks);
         @endphp
         <div class="nv-sheet-sep" role="presentation"></div>
         <div class="nv-sheet-group" data-sheet-group="{{ Str::lower($sectionTitle) }}" @if($groupOn) data-sheet-group-current @endif>
@@ -128,7 +120,7 @@
             @foreach($sectionLinks as $l)
                 @php $on = request()->routeIs($l['match']); @endphp
                 <li>
-                    <a href="{{ route($l['route']) }}" class="nv-sheet-item {{ $on ? 'is-active' : '' }}" data-sheet-close @if($on) aria-current="page" @endif>
+                    <a href="{{ $l['href'] }}" class="nv-sheet-item {{ $on ? 'is-active' : '' }}" data-sheet-close @if($on) aria-current="page" @endif>
                         <x-icon :name="$l['icon']" :size="20" />
                         <span>{{ $l['label'] }}</span>
                         @isset($l['meta'])<span class="nv-sheet-item-meta">{{ $l['meta'] }}</span>@endisset

@@ -1,10 +1,6 @@
 @extends('layouts.app')
 
 @section('title', 'Sources · Health')
-@section('breadcrumb')
-    @include('partials.breadcrumb', ['trail' => [['System'], ['Health', route('health.index')], ['Sources']]])
-@endsection
-
 @push('styles')
 <style>
     /* Health → Sources: 7-day bars (ok over failed per day), no chart library. */
