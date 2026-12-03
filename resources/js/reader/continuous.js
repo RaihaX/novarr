@@ -2,7 +2,6 @@
 // The next chapter's full page is fetched and only its section and
 // #readerState are lifted out; the page's own <script> tags are never
 // inserted, so the reader module is not evaluated again by an append.
-import { isLookupChapter } from './latest-position.js';
 import { nextReady } from './navigation.js';
 
 const MAX_APPENDED = 15;
@@ -31,8 +30,8 @@ export function initContinuous(ctx) {
 
     async function appendNext(last) {
         try {
-            // Tagged as a background fetch: the server must not mark the
-            // chapter read just because we loaded it ahead of the reader.
+            // Tagged as a background fetch: the server must not record it as
+            // the reading position just because we loaded it ahead of the reader.
             const res = await fetch(last.next.url, { headers: { 'Accept': 'text/html', 'X-Novarr-Fetch': 'continuous' } });
             if (!res.ok) throw new Error('HTTP ' + res.status);
             const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
@@ -65,9 +64,8 @@ export function initContinuous(ctx) {
             sections.push(entry);
             // Its highlights rode in with its reader state (reader/highlights.js).
             ctx.drawSectionHighlights?.(entry);
-            // The fetch did NOT mark it read; that happens once the reader
-            // actually scrolls into it (sectionObserver below).
-            if (nextState.deferRead) sectionObserver?.observe(section);
+            // Read marks for it come from automark.js once it is the chapter
+            // being read (its own clock starts then).
         } catch (err) {
             ctx.autoLoadStopped = true; // fall back to the CTA link
         }
@@ -81,40 +79,9 @@ export function initContinuous(ctx) {
         sentinelObserver.observe(sentinel);
     }
 
-    // ---- Mark read on view ----
-    // Chapters fetched in the background (inline continuous sections, or this
-    // page if it was rendered from a Turbo prefetch) arrive with deferRead:
-    // the server skipped the read-mark. Mark them via the progress endpoint
-    // only when actually shown — for inline sections, once the section's top
-    // passes 40% of the viewport (the same point findCurrentIdx switches the
-    // "current" chapter). queuedFetch parks the write if we're offline.
-    const markedOnView = new Set();
-    function markReadOnView(id) {
-        if (markedOnView.has(id) || signal.aborted) return;
-        markedOnView.add(id);
-        // A look-up chapter served to a prefetch (deferRead) is marked read
-        // like any other, but `lookup` keeps it from becoming the series'
-        // latest position (NovelChapterController::progress).
-        const body = isLookupChapter(ctx.state, id) ? { read: true, lookup: true } : { read: true };
-        ctx.readFetch(`/chapters/${id}/progress`, body)
-            .then((data) => { if (data?.success) ctx.setSectionRead(id, true); })
-            .catch(() => markedOnView.delete(id));
-    }
-    ctx.markReadOnView = markReadOnView;
-    const sectionObserver = 'IntersectionObserver' in window
-        ? new IntersectionObserver((entries) => {
-            for (const e of entries) {
-                if (!e.isIntersecting) continue;
-                sectionObserver.unobserve(e.target);
-                markReadOnView(parseInt(e.target.dataset.id, 10));
-            }
-        }, { rootMargin: '0px 0px -60% 0px' })
-        : null;
-
     ctx.cta = cta;
 
     return function cleanup() {
         sentinelObserver?.disconnect();
-        sectionObserver?.disconnect();
     };
 }

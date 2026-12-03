@@ -9,8 +9,9 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
- * Opening a chapter marks it read — background fetches (prefetch, offline
- * download, continuous reading) must not.
+ * Opening a chapter in the web reader does not mark it read (the reader JS
+ * marks it once read, resources/js/reader/read-mark-logic.js); background
+ * fetches (prefetch, offline download, continuous reading) never do.
  */
 class ChapterReadMarkingTest extends TestCase
 {
@@ -39,22 +40,22 @@ class ChapterReadMarkingTest extends TestCase
         return $chapter->fresh();
     }
 
-    public function test_plain_get_marks_the_chapter_read(): void
+    public function test_plain_get_does_not_mark_the_chapter_read(): void
     {
         $chapter = $this->downloadedChapter();
 
-        $this->get(route('chapters.show', $chapter->id))->assertOk();
+        $this->get(route('chapters.show', $chapter->id))
+            ->assertOk()
+            ->assertSee('"read":false', false);
 
-        $this->assertNotNull($this->readAtOf($chapter));
+        $this->assertNull($this->readAtOf($chapter));
     }
 
     public function test_turbo_prefetch_does_not_mark_the_chapter_read(): void
     {
         $chapter = $this->downloadedChapter();
 
-        $this->get(route('chapters.show', $chapter->id), ['X-Sec-Purpose' => 'prefetch'])
-            ->assertOk()
-            ->assertSee('"deferRead":true', false);
+        $this->get(route('chapters.show', $chapter->id), ['X-Sec-Purpose' => 'prefetch'])->assertOk();
 
         $this->assertNull($this->readAtOf($chapter));
     }
@@ -109,5 +110,52 @@ class ChapterReadMarkingTest extends TestCase
         $state = $this->readStateOf($chapter);
         $this->assertSame(40, (int) $state->progress);
         $this->assertNull($state->read_at);
+    }
+
+    public function test_web_position_at_the_end_does_not_mark_read_by_itself(): void
+    {
+        $chapter = $this->downloadedChapter();
+
+        $this->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class)
+            ->postJson(route('chapters.progress', $chapter->id), ['progress' => 100, 'auto_read' => false])
+            ->assertOk()
+            ->assertJson(['success' => true, 'read' => false]);
+
+        $state = $this->readStateOf($chapter);
+        $this->assertSame(100, (int) $state->progress);
+        $this->assertNull($state->read_at);
+    }
+
+    public function test_web_position_beacon_form_field_also_holds_the_mark(): void
+    {
+        $chapter = $this->downloadedChapter();
+
+        $this->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class)
+            ->post(route('chapters.progress', $chapter->id), ['progress' => '100', 'auto_read' => '0'])
+            ->assertOk();
+
+        $this->assertNull($this->readAtOf($chapter));
+    }
+
+    public function test_a_position_at_the_end_without_the_flag_still_marks_read_for_the_apps(): void
+    {
+        $chapter = $this->downloadedChapter();
+
+        $this->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class)
+            ->postJson(route('chapters.progress', $chapter->id), ['progress' => 100])
+            ->assertOk()
+            ->assertJson(['success' => true, 'read' => true]);
+
+        $this->assertNotNull($this->readAtOf($chapter));
+    }
+
+    public function test_the_reader_mark_with_auto_read_off_still_marks_read(): void
+    {
+        $chapter = $this->downloadedChapter();
+
+        $this->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class)
+            ->postJson(route('chapters.progress', $chapter->id), ['progress' => 100, 'read' => true, 'auto_read' => false])
+            ->assertOk()
+            ->assertJson(['success' => true, 'read' => true]);
     }
 }

@@ -23,6 +23,10 @@
     // A next chapter that is still pending: "Mark read" (stay here) replaces
     // "Mark read & continue", and the Next block is plain text with a check.
     $nextReady = $next && $next->status;
+    // A chapter not downloaded yet: its empty-state card carries the actions
+    // (download, check for new chapters); the footer keeps only the plain
+    // "Mark read", so nothing is offered twice.
+    $hasContent = (bool) $chapter->rawText();
     // Honest minutes-left: real word count of this chapter's body, scaled by
     // how much of it is still below the viewport (see updateMinutesLeft()).
     $wordCount = str_word_count(strip_tags((string) $chapter->description));
@@ -251,7 +255,7 @@
                             <span class="reader-kicker-sep">&middot;</span><span>Book {{ $chapter->book }}</span>
                         @endif
                         @unless($chapter->status)
-                            <span class="reader-kicker-sep">&middot;</span><span class="reader-kicker-pending">Pending</span>
+                            <span class="reader-kicker-sep">&middot;</span><span class="reader-kicker-pending">Not downloaded yet</span>
                         @endunless
                         {{-- Minutes left only when there is a body to time: a
                              pending chapter has none, so its kicker must not end
@@ -264,7 +268,7 @@
                     <div class="reader-title-rule" aria-hidden="true"></div>
                 </header>
 
-                @if($chapter->rawText())
+                @if($hasContent)
                     <div class="chapter-content" id="chapterContent">
                         {!! $chapter->description !!}
                     </div>
@@ -318,8 +322,8 @@
                      chapter under the viewport (continuous reading moves on
                      to chapters whose next may differ). --}}
                 @if($next)
-                    <a href="{{ route('chapters.show', $next->id) }}" id="nextChapterCta" class="reader-continue {{ $nextReady ? '' : 'd-none' }}">Mark read &amp; continue</a>
-                    <button type="button" id="markReadStay" class="reader-continue {{ $nextReady ? 'd-none' : '' }}" title="Mark this chapter read — the next one is not downloaded yet">Mark read</button>
+                    <a href="{{ route('chapters.show', $next->id) }}" id="nextChapterCta" class="reader-continue {{ $nextReady && $hasContent ? '' : 'd-none' }}">Mark read &amp; continue</a>
+                    <button type="button" id="markReadStay" class="reader-continue {{ !$nextReady && $hasContent ? '' : 'd-none' }}" title="Mark this chapter read — the next one is not downloaded yet">Mark read</button>
                 @else
                     <span id="endOfNovelNote" class="reader-caughtup">You're all caught up &mdash; no next chapter yet.</span>
                 @endif
@@ -332,7 +336,7 @@
                     <div id="navNextPending" class="reader-navblock reader-navblock-next is-pending {{ $nextReady ? 'd-none' : '' }}">
                         <span class="reader-navblock-dir">Next</span>
                         <span class="reader-navblock-label"><span class="nav-pending-label">{{ $navLabel($next) }}</span> &mdash; not downloaded yet</span>
-                        <button type="button" class="reader-ghost reader-check-btn" data-check-novel="{{ $novelId }}" title="Ask the source for new chapters and download them">
+                        <button type="button" class="reader-ghost reader-check-btn {{ $hasContent ? '' : 'd-none' }}" data-check-novel="{{ $novelId }}" title="Ask the source for new chapters and download them">
                             <x-icon name="refresh-cw" :size="13" /><span class="check-label">Check for new chapters</span>
                         </button>
                     </div>

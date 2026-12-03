@@ -37,8 +37,10 @@ class ReaderAccountsTest extends TestCase
         $ownerBrowser = $this->webSignIn($owner->username, self::OWNER_PASSWORD);
         $readerBrowser = $this->webSignIn('sam', self::READER_PASSWORD);
 
-        // The reader opens chapter 1 (marks it read) and marks 2 read via the API-style write.
+        // The reader reads chapter 1 (opened, then the reader's automatic
+        // mark) and marks 2 read via the API-style write.
         $this->withBrowser($readerBrowser)->get(route('chapters.show', $chapters[1]->id))->assertOk();
+        $this->withBrowser($readerBrowser)->postJson(route('chapters.progress', $chapters[1]->id), ['read' => true])->assertOk();
         $this->withBrowser($readerBrowser)->postJson(route('chapters.progress', $chapters[2]->id), ['read' => true])->assertOk();
         // The owner marks chapter 3 through a token.
         $this->asToken($this->tokenFor($owner))->postJson("/api/v1/chapters/{$chapters[3]->id}/read", ['read' => true])->assertOk();

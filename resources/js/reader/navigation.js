@@ -76,7 +76,7 @@ export function initNavigation(ctx) {
         // the right one and "Mark read" marks what you're looking at.
         history.replaceState(history.state, '', cur.url);
         setNavBlock(document.getElementById('navPrev'), cur.prev, '← Previous');
-        applyNextUi(cur.next);
+        applyNextUi(cur.next, cur.hasContent !== false);
         applyFooterState(footer, cur);
         if (cur.title) document.title = cur.title;
         if (announcer) announcer.textContent = 'Now reading ' + chLabel(cur, 200);
@@ -95,26 +95,29 @@ export function initNavigation(ctx) {
     // ---- The next chapter: go there, or (not downloaded yet) stay ----
     // "Mark read & continue" + the Next link when it can be opened; "Mark
     // read" + "<label> — not downloaded yet" with a check button when not.
+    // A chapter not downloaded itself (`hasContent` false) has its own card
+    // with those actions: no primary mark and no second check button here.
     const nextUi = {
         cta: document.getElementById('nextChapterCta'),
         stay: document.getElementById('markReadStay'),
         link: document.getElementById('navNext'),
         pending: document.getElementById('navNextPending'),
     };
-    function applyNextUi(next) {
+    function applyNextUi(next, hasContent = true) {
         const ready = nextReady(next);
         const pending = !!next && !ready;
         if (nextUi.cta) {
-            nextUi.cta.classList.toggle('d-none', !ready);
+            nextUi.cta.classList.toggle('d-none', !ready || !hasContent);
             if (ready) nextUi.cta.href = next.url;
         }
-        nextUi.stay?.classList.toggle('d-none', !pending);
+        nextUi.stay?.classList.toggle('d-none', !pending || !hasContent);
         if (ready) setNavBlock(nextUi.link, next, 'Next →');
         else nextUi.link?.classList.add('d-none');
         if (nextUi.pending) {
             nextUi.pending.classList.toggle('d-none', !pending);
             const label = nextUi.pending.querySelector('.nav-pending-label');
             if (pending && label) label.textContent = chLabel(next);
+            nextUi.pending.querySelector('.reader-check-btn')?.classList.toggle('d-none', !hasContent);
         }
     }
     ctx.applyNextUi = applyNextUi;

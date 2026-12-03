@@ -77,21 +77,28 @@ class ReadingClientTest extends TestCase
         $this->assertSame(['ip' => null, 'device' => null, 'client' => null, 'public' => false], ReadingClient::columnsOf(null));
     }
 
-    public function test_opening_a_chapter_in_the_web_reader_stamps_the_read_and_the_position(): void
+    public function test_reading_a_chapter_in_the_web_reader_stamps_the_read_and_the_position(): void
     {
         [, $chapters] = $this->novelWithChapters('Web Read', 2);
 
-        $this->withServerVariables(['REMOTE_ADDR' => '192.168.1.40'])
+        $browser = fn() => $this->withServerVariables(['REMOTE_ADDR' => '192.168.1.40'])
             ->withHeader('User-Agent', self::FIREFOX_UA)
-            ->withUnencryptedCookies(['novarr_device' => 'browser-abc-12345', 'novarr_device_name' => 'Study Mac'])
-            ->get(route('chapters.show', $chapters[1]->id))->assertOk();
+            ->withUnencryptedCookies(['novarr_device' => 'browser-abc-12345', 'novarr_device_name' => 'Study Mac']);
+
+        // Opening it records the position; the read mark comes from the
+        // reader JS once the chapter has been read (chapters.progress).
+        $browser()->get(route('chapters.show', $chapters[1]->id))->assertOk();
+        $this->assertFalse(DB::table('chapter_reads')->where('novel_chapter_id', $chapters[1]->id)->whereNotNull('read_at')->exists());
+
+        $position = $this->position($chapters[1]);
+        $this->assertSame(['192.168.1.40', 'Study Mac', 'Firefox on macOS', false], [$position->ip, $position->device_name, $position->client, $position->public]);
+
+        $browser()->withCredentials()->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class)
+            ->postJson(route('chapters.progress', $chapters[1]->id), ['read' => true])->assertOk();
 
         $row = $this->row($chapters[1]);
         $this->assertNotNull($row->read_at);
         $this->assertSame(['192.168.1.40', 'Study Mac', 'Firefox on macOS', false], [$row->ip, $row->device, $row->client, (bool) $row->public]);
-
-        $position = $this->position($chapters[1]);
-        $this->assertSame(['192.168.1.40', 'Study Mac', 'Firefox on macOS', false], [$position->ip, $position->device_name, $position->client, $position->public]);
     }
 
     public function test_an_api_read_names_the_token_unless_the_device_names_itself(): void

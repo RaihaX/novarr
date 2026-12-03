@@ -410,13 +410,16 @@ class ResumePointTest extends TestCase
         }
         $this->actAsReader($this->readers['owner']);
 
+        // Opened as a look-up, then the reader's read mark for it (automark.js).
         $this->get(route('chapters.show', $this->ch['c30']->id) . '?lookup=1')->assertOk();
+        $this->post(route('chapters.progress', $this->ch['c30']->id), ['read' => true, 'lookup' => true])->assertOk();
 
         $this->assertTrue((bool) DB::table('chapter_reads')->where('user_id', $owner)->where('novel_chapter_id', $this->ch['c30']->id)->value('manual'));
         $this->assertResume(ResumePoint::NEXT, 'c11');
 
         // Opened to read, it is reading.
         $this->get(route('chapters.show', $this->ch['c31']->id))->assertOk();
+        $this->post(route('chapters.progress', $this->ch['c31']->id), ['read' => true])->assertOk();
         $this->assertResume(ResumePoint::NEXT, 'c32');
     }
 
@@ -548,8 +551,10 @@ class ResumePointTest extends TestCase
     {
         $this->series(10);
         $this->actAsReader($this->owner());
+        // Read in the web reader: opened, then its automatic read mark.
         foreach (['c1', 'c2', 'c3'] as $key) {
             $this->get(route('chapters.show', $this->ch[$key]->id))->assertOk();
+            $this->post(route('chapters.progress', $this->ch[$key]->id), ['read' => true])->assertOk();
         }
         $this->travel(5)->minutes();
         $this->postJson(route('chapters.toggle_read', $this->ch['c8']->id))->assertOk()->assertJson(['read' => true]);
