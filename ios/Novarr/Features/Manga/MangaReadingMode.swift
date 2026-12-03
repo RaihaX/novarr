@@ -28,6 +28,32 @@ enum MangaReadingMode: String, CaseIterable, Sendable {
         }
     }
 
+    /// The bottom bar's caption, short enough to show in full at the phone's width.
+    var shortTitle: String {
+        switch self {
+        case .leftToRight: "Left to right"
+        case .rightToLeft: "Right to left"
+        case .vertical: "Vertical"
+        }
+    }
+
+    /// The mode's symbol: the way the pages go.
+    var symbol: String {
+        switch self {
+        case .leftToRight: "arrow.right"
+        case .rightToLeft: "arrow.left"
+        case .vertical: "arrow.down"
+        }
+    }
+
+    /// The chapter buttons from left to right: right to left puts Next on
+    /// the left, the way its pages go.
+    var chapterSteps: (left: ChapterStep, right: ChapterStep) {
+        isRightToLeft ? (.next, .previous) : (.previous, .next)
+    }
+
+    enum ChapterStep { case previous, next }
+
     /// The series' own mode, under "Follow series" in the menu.
     var seriesTitle: String {
         switch self {

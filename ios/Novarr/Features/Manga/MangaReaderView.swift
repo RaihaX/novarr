@@ -126,13 +126,11 @@ struct MangaReaderView: View {
                 .font(.ui(.title3, .semibold))
                 .foregroundStyle(Color(white: 0.9))
                 .multilineTextAlignment(.center)
+            // Right to left: Next on the left, the way the pages go.
+            let steps = model.mode.chapterSteps
             HStack(spacing: 12) {
-                if let prev = pages.prev {
-                    chapterButton(prev, title: "Previous", systemImage: "chevron.left", prominent: false)
-                }
-                if let next = pages.next {
-                    chapterButton(next, title: "Next chapter", systemImage: "chevron.right", prominent: true)
-                }
+                endButton(steps.left, pages, onLeft: true)
+                endButton(steps.right, pages, onLeft: false)
             }
             if let next = pages.next {
                 Text(next.label + (next.downloaded == false ? " · not downloaded yet" : ""))
@@ -152,6 +150,21 @@ struct MangaReaderView: View {
         .frame(maxWidth: 520)
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private func endButton(_ step: MangaReadingMode.ChapterStep, _ pages: MangaPages, onLeft: Bool) -> some View {
+        let symbol = onLeft ? "chevron.left" : "chevron.right"
+        switch step {
+        case .previous:
+            if let prev = pages.prev {
+                chapterButton(prev, title: "Previous", systemImage: symbol, prominent: false)
+            }
+        case .next:
+            if let next = pages.next {
+                chapterButton(next, title: "Next chapter", systemImage: symbol, prominent: true)
+            }
+        }
     }
 
     private func chapterButton(_ ref: ChapterRef, title: String, systemImage: String, prominent: Bool) -> some View {
@@ -232,37 +245,47 @@ struct MangaReaderView: View {
                     }
                 }
             } label: {
-                Label("Reading mode: \(model.override.title)", systemImage: "rectangle.split.3x1")
+                // The icon shows the way the pages go in the mode in use.
+                Label("Reading mode: \(model.override.title)", systemImage: model.mode.symbol)
             }
         }
         ToolbarItemGroup(placement: .bottomBar) {
-            Button {
-                if let prev = model.pages?.prev { Task { await model.go(to: prev, app: app) } }
-            } label: {
-                Label("Previous chapter", systemImage: "chevron.left")
-            }
-            .disabled(model.pages?.prev == nil)
+            // Right to left: Next on the left, the way the pages go.
+            let steps = model.mode.chapterSteps
+            barButton(steps.left, onLeft: true)
             Spacer()
             if model.pageCount > 0 {
                 VStack(spacing: 1) {
                     Text("\(min(model.currentPage, model.pageCount - 1) + 1) / \(model.pageCount)")
                         .font(.uiMono(.caption))
-                    Text(model.mode.title)
-                        .font(.ui(.caption2))
-                        .foregroundStyle(Color(white: 0.6))
+                    HStack(spacing: 3) {
+                        Image(systemName: model.mode.symbol)
+                        Text(model.mode.shortTitle)
+                    }
+                    .font(.ui(.caption2))
+                    .foregroundStyle(Color(white: 0.6))
                 }
+                // The caption is never cut: the item takes the width it needs.
+                .lineLimit(1)
+                .fixedSize()
                 .foregroundStyle(Color(white: 0.85))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Page \(min(model.currentPage, model.pageCount - 1) + 1) of \(model.pageCount), \(model.mode.title)")
             }
             Spacer()
-            Button {
-                if let next = model.pages?.next { Task { await model.go(to: next, app: app) } }
-            } label: {
-                Label("Next chapter", systemImage: "chevron.right")
-            }
-            .disabled(model.pages?.next == nil)
+            barButton(steps.right, onLeft: false)
         }
+    }
+
+    private func barButton(_ step: MangaReadingMode.ChapterStep, onLeft: Bool) -> some View {
+        let ref = step == .next ? model.pages?.next : model.pages?.prev
+        return Button {
+            if let ref { Task { await model.go(to: ref, app: app) } }
+        } label: {
+            Label(step == .next ? "Next chapter" : "Previous chapter",
+                  systemImage: onLeft ? "chevron.left" : "chevron.right")
+        }
+        .disabled(ref == nil)
     }
 }
 

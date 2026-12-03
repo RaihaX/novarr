@@ -115,6 +115,18 @@ struct MangaReadingTests {
         #expect(MangaReadingMode.rightToLeft.isRightToLeft)
     }
 
+    @Test func eachModeHasItsOwnCaptionAndSymbol() {
+        #expect(MangaReadingMode.allCases.map(\.shortTitle) == ["Left to right", "Right to left", "Vertical"])
+        #expect(MangaReadingMode.allCases.map(\.symbol) == ["arrow.right", "arrow.left", "arrow.down"])
+        #expect(Set(MangaReadingMode.allCases.map(\.symbol)).count == MangaReadingMode.allCases.count)
+    }
+
+    @Test func rightToLeftPutsNextChapterOnTheLeft() {
+        #expect(MangaReadingMode.rightToLeft.chapterSteps == (.next, .previous))
+        #expect(MangaReadingMode.leftToRight.chapterSteps == (.previous, .next))
+        #expect(MangaReadingMode.vertical.chapterSteps == (.previous, .next))
+    }
+
     @Test func overrideResolves() {
         #expect(MangaModeOverride.follow.resolve(.rightToLeft) == .rightToLeft)
         #expect(MangaModeOverride.follow.resolve(.vertical) == .vertical)
