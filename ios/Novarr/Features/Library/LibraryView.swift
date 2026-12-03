@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// The Library: medium tabs (Web Novels · Manga · Comics · Books), the
-/// category tabs (All · each category in order · Uncategorised), origin and
-/// status filters, search and sort, and the multi-select (a context menu's
+/// category tabs (All · each category in order · Uncategorised), one Filters
+/// control (status and origin, in a sheet) with chips for the choices in
+/// effect, search and sort, and the multi-select (a context menu's
 /// "Select", then taps) with Set categories, Mark read / unread (with Undo)
 /// and Download. On Books, a book series' books share one tile
 /// (`LibraryModel.groupsBookSeries`). Mirrors android ui/library/LibraryScreen.kt.
@@ -10,6 +11,7 @@ struct LibraryView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var model = LibraryModel()
+    @State private var showFilters = false
 
     private var columns: [GridItem] {
         [GridItem(.adaptive(minimum: sizeClass == .regular ? 150 : 104, maximum: 200),
@@ -32,10 +34,22 @@ struct LibraryView: View {
         let visible = model.visible(list: list, comics: comics)
         let selection = model.selection
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                shelfTabs(list: list)
-                if listsOffered && !app.lists.lists.isEmpty { categoryTabs }
-                filterChips(list: list)
+            VStack(alignment: .leading, spacing: sizeClass == .regular ? 12 : 8) {
+                // The status and origin filters sit behind one Filters control at the end of
+                // the last tab row, so the covers start near the top (they took a row of their own).
+                let categories = listsOffered && !app.lists.lists.isEmpty
+                let choices = model.activeChoices(comics: comics)
+                HStack(spacing: 12) {
+                    shelfTabs(list: list).fadesTrailingEdge(!categories)
+                    if !categories { filtersButton(choices.count) }
+                }
+                if categories {
+                    HStack(spacing: 12) {
+                        categoryTabs.fadesTrailingEdge()
+                        filtersButton(choices.count)
+                    }
+                }
+                if !choices.isEmpty { activeChips(choices) }
                 if model.isShowingCache {
                     OfflinePill().frame(maxWidth: .infinity)
                 }
@@ -49,7 +63,11 @@ struct LibraryView: View {
         }
         .brandBackground()
         .navigationTitle("Library")
-        .searchable(text: $model.search, prompt: "Title or author")
+        // Phone: a small title, so the first covers start in the top third of the screen
+        // (the tab bar already says Library).
+        .navigationBarTitleDisplayMode(sizeClass == .regular ? .automatic : .inline)
+        // Kept in view under the small title (it would otherwise start hidden).
+        .searchable(text: $model.search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Title or author")
         .toolbar {
             if !selection.active {
                 if sizeClass == .regular {
@@ -92,8 +110,15 @@ struct LibraryView: View {
             }
         }
         .seriesSelection(selection, shown: visible, categorise: listsOffered) { read in model.markRead(read) }
+        .sheet(isPresented: $showFilters) { filtersSheet(list: list) }
         .refreshable { await model.load(app: app) }
-        .task { await model.refreshIfStale(app: app) }
+        .task {
+            await model.refreshIfStale(app: app)
+            #if DEBUG
+            // Debug builds only: `-debugLibraryFilters YES` opens the Filters sheet, for simulator screenshots.
+            if UserDefaults.standard.bool(forKey: "debugLibraryFilters") { showFilters = true }
+            #endif
+        }
         .onChange(of: app.readStateRevision) { Task { await model.refreshIfStale(app: app) } }
         // The remembered category was deleted elsewhere: back to All.
         .onChange(of: app.lists.lists) {
@@ -142,27 +167,32 @@ struct LibraryView: View {
         }
     }
 
-    private func filterChips(list: ReadingList?) -> some View {
+    /// "Filters", or "Filters · 2" with choices in effect: opens the sheet.
+    private func filtersButton(_ count: Int) -> some View {
+        Button { showFilters = true } label: {
+            Chip(selected: count > 0) {
+                Image(systemName: "line.3.horizontal.decrease")
+                Text(LibraryFilter.filtersLabel(activeCount: count))
+            }
+            .fixedSize()
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(count > 0 ? "Filters, \(count) on" : "Filters")
+    }
+
+    /// The choices in effect as one row of chips; a tap removes one.
+    private func activeChips(_ choices: [LibraryFilter.ActiveChoice]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                if model.originOffered(comics: comics) {
-                    originMenu(list: list)
-                }
-                ForEach(LibraryFilter.Filter.allCases) { filter in
-                    let selected = model.filter == filter
-                    Button {
-                        model.filter = filter
-                    } label: {
-                        Chip(selected: selected) {
-                            Text(filter.title)
-                            if !model.novels.isEmpty {
-                                Text("\(model.count(filter, list: list, comics: comics))")
-                                    .foregroundStyle(selected ? Color.onAccent.opacity(0.8) : Color.secondary)
-                            }
+                ForEach(choices) { choice in
+                    Button { model.clear(choice) } label: {
+                        Chip(selected: true) {
+                            Text(choice.title(unit))
+                            Image(systemName: "xmark").font(.caption2.weight(.semibold))
                         }
                     }
                     .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityLabel("Remove filter: \(choice.title(unit))")
                 }
             }
             .padding(.vertical, 2)
@@ -170,22 +200,54 @@ struct LibraryView: View {
         .scrollClipDisabled()
     }
 
-    private func originMenu(list: ReadingList?) -> some View {
-        let origin = model.origin(comics: comics)
-        return Menu {
-            Picker("Origin", selection: Binding(get: { origin }, set: { model.originChoice = $0 })) {
-                ForEach(SeriesOrigin.Filter.allCases) { option in
-                    Text("\(option.title) · \(seriesCount(model.count(option, list: list, comics: comics)))").tag(option)
+    /// The status and origin choices, with their counts, "Clear all" and "Done".
+    private func filtersSheet(list: ReadingList?) -> some View {
+        let count = model.activeChoices(comics: comics).count
+        return NavigationStack {
+            Form {
+                Section("Status") {
+                    Picker("Status", selection: $model.filter) {
+                        ForEach(LibraryFilter.Filter.allCases) { filter in
+                            countedRow(filter.title(unit), model.novels.isEmpty ? nil
+                                       : model.count(filter, list: list, comics: comics)).tag(filter)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                }
+                if model.originOffered(comics: comics) {
+                    Section("Origin") {
+                        Picker("Origin", selection: Binding(get: { model.origin(comics: comics) },
+                                                            set: { model.originChoice = $0 })) {
+                            ForEach(SeriesOrigin.Filter.allCases) { option in
+                                countedRow(option.title, model.count(option, list: list, comics: comics)).tag(option)
+                            }
+                        }
+                        .pickerStyle(.inline)
+                        .labelsHidden()
+                    }
                 }
             }
-        } label: {
-            Chip(selected: origin != .all) {
-                Image(systemName: "globe")
-                Text(origin == .all ? "Origin" : origin.title)
-                Image(systemName: "chevron.down").font(.caption2)
+            .navigationTitle("Filters")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Clear all") { model.clearFilters() }.disabled(count == 0)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { showFilters = false }
+                }
             }
         }
-        .accessibilityLabel(origin == .all ? "Filter by origin" : "Origin: \(origin.title). Change origin")
+        .presentationDetents([.medium, .large])
+    }
+
+    private func countedRow(_ title: String, _ count: Int?) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            if let count { Text("\(count)").foregroundStyle(.secondary).monospacedDigit() }
+        }
     }
 
     // MARK: The grid
@@ -269,13 +331,31 @@ struct LibraryView: View {
         return "the \(others.dropLast().joined(separator: ", ")) and \(others.last!) tabs"
     }
 
+    /// Chapters, or issues on the Comics tab.
+    private var unit: ChapterUnit { model.shelf(comics: comics).unit }
+
     /// "Reading", "Korean", or "Reading · Korean": the filters in effect, for the empty state.
     private var filtersText: String {
         let origin = model.origin(comics: comics)
         return [
-            (model.filter != .all || origin == .all) ? model.filter.title : nil,
+            (model.filter != .all || origin == .all) ? model.filter.title(unit) : nil,
             origin == .all ? nil : (origin == .unknown ? "Unknown origin" : origin.title),
         ].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+private extension View {
+    /// A strip beside the Filters control fades out at its right edge
+    /// (rather than running under the control), which also says it scrolls.
+    @ViewBuilder
+    func fadesTrailingEdge(_ fades: Bool = true) -> some View {
+        if fades {
+            mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.85),
+                                        .init(color: .clear, location: 1)],
+                                startPoint: .leading, endPoint: .trailing))
+        } else {
+            self
+        }
     }
 }
 

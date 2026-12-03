@@ -16,6 +16,9 @@ enum LibraryFilter {
             }
         }
 
+        /// What the shelf's series are made of: issues on Comics.
+        var unit: ChapterUnit { self == .comics ? .issue : .chapter }
+
         /// The shelf's series in running text ("No books yet").
         var noun: String {
             switch self {
@@ -63,11 +66,14 @@ enum LibraryFilter {
     enum Filter: String, CaseIterable, Identifiable, Sendable {
         case all, reading, newChapters, notStarted, finished
         var id: String { rawValue }
-        var title: String {
+        var title: String { title(.chapter) }
+
+        /// "New issues" on the Comics tab (`unit`); the others read the same.
+        func title(_ unit: ChapterUnit) -> String {
             switch self {
             case .all: "All"
             case .reading: "Reading"
-            case .newChapters: "New chapters"
+            case .newChapters: "New \(unit.plural)"
             case .notStarted: "Not started"
             case .finished: "Finished"
             }
@@ -94,6 +100,47 @@ enum LibraryFilter {
             case .recentlyUpdated: "Recently updated"
             }
         }
+    }
+
+    /// One choice in effect under the Filters control (a removable chip).
+    enum ActiveChoice: Hashable, Identifiable, Sendable {
+        case status(Filter)
+        case origin(SeriesOrigin.Filter)
+
+        var id: String {
+            switch self {
+            case .status(let filter): "status." + filter.rawValue
+            case .origin(let origin): "origin." + origin.rawValue
+            }
+        }
+
+        var title: String { title(.chapter) }
+
+        func title(_ unit: ChapterUnit) -> String {
+            switch self {
+            case .status(let filter): filter.title(unit)
+            case .origin(let origin): origin == .unknown ? "Unknown origin" : origin.title
+            }
+        }
+    }
+
+    /// The choices in effect: a status other than All, an origin other than
+    /// All (pass the origin in effect: `.all` while the Origin filter is hidden).
+    static func activeChoices(filter: Filter, origin: SeriesOrigin.Filter) -> [ActiveChoice] {
+        var choices: [ActiveChoice] = []
+        if filter != .all { choices.append(.status(filter)) }
+        if origin != .all { choices.append(.origin(origin)) }
+        return choices
+    }
+
+    /// How many choices are in effect, for "Filters · 2".
+    static func activeCount(filter: Filter, origin: SeriesOrigin.Filter) -> Int {
+        activeChoices(filter: filter, origin: origin).count
+    }
+
+    /// The Filters control's label: "Filters", or "Filters · 2" with choices in effect.
+    static func filtersLabel(activeCount: Int) -> String {
+        activeCount > 0 ? "Filters · \(activeCount)" : "Filters"
     }
 
     /// The grid: `novels` in `list` (when one is chosen: a category tab),

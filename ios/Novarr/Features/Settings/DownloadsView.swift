@@ -10,7 +10,7 @@ struct DownloadsView: View {
         List {
             if let items {
                 if items.isEmpty {
-                    ContentUnavailableView("No downloads", systemImage: "arrow.down.circle",
+                    ContentUnavailableView("Nothing downloaded", systemImage: "arrow.down.circle",
                                            description: Text("Use “Download” on a series to read it without a connection."))
                         .listRowSeparator(.hidden)
                 } else {
@@ -30,7 +30,7 @@ struct DownloadsView: View {
                                     Task { await remove(item) }
                                 }
                             }
-                            .accessibilityAction(named: "Remove \(item.name) downloads") {
+                            .accessibilityAction(named: "Remove \(item.name) from this device") {
                                 Task { await remove(item) }
                             }
                         }
@@ -43,7 +43,7 @@ struct DownloadsView: View {
             }
         }
         .brandBackground()
-        .navigationTitle("Downloads")
+        .navigationTitle("Downloaded")
         .task(id: app.downloads.revision) { await reload() }
     }
 

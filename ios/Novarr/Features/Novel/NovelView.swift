@@ -36,14 +36,14 @@ struct NovelView: View {
                             .listRowSeparator(.hidden)
                         // A book is complete on arrival: nothing to check for.
                         if !summary.isBook {
-                            CheckForChaptersControl(novelId: model.novelId)
+                            CheckForChaptersControl(novelId: model.novelId, unit: model.unit)
                                 .listRowSeparator(.hidden)
                         }
                         downloadBlock
                             .listRowSeparator(.hidden)
                         if let unavailable = model.detail?.sourceUnavailable, unavailable.count > 0 {
                             Label(unavailable.message.isEmpty
-                                  ? "\(unavailable.count) chapters can't be fetched from the source."
+                                  ? "\(model.unit.count(unavailable.count)) can't be fetched from the source."
                                   : unavailable.message,
                                   systemImage: "exclamationmark.triangle")
                                 .font(.ui(.footnote))
@@ -69,8 +69,16 @@ struct NovelView: View {
             .frame(maxWidth: sizeClass == .regular ? 860 : .infinity)
             .frame(maxWidth: .infinity)
             .searchable(text: $model.chapterSearch, placement: .navigationBarDrawer(displayMode: .automatic),
-                        prompt: "Search chapters")
+                        prompt: "Search \(model.unit.plural)")
             .toolbar { toolbarContent(proxy: proxy) }
+            #if DEBUG
+            // Debug builds only: `-debugScrollToLast YES` scrolls to the end of the list.
+            .task(id: model.visibleChapters.last?.id) {
+                guard UserDefaults.standard.bool(forKey: "debugScrollToLast"), let last = model.visibleChapters.last else { return }
+                try? await Task.sleep(for: .seconds(1))
+                proxy.scrollTo("c\(last.id)", anchor: .bottom)
+            }
+            #endif
         }
         .navigationTitle(model.summary?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
@@ -95,10 +103,10 @@ struct NovelView: View {
                 OfflinePill().padding(.bottom, 12)
             }
         }
-        .confirmationDialog("Remove offline chapters?", isPresented: $confirmRemove, titleVisibility: .visible) {
-            Button("Remove Downloads", role: .destructive) { Task { await model.removeDownloads(app: app) } }
+        .confirmationDialog("Remove offline \(model.unit.plural)?", isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Remove Downloaded \(model.unit.titlePlural)", role: .destructive) { Task { await model.removeDownloads(app: app) } }
         } message: {
-            Text("Chapters stay on your server; only this device's copies are removed.")
+            Text("\(model.unit.titlePlural) stay on your server; only this device's copies are removed.")
         }
         .confirmationDialog(bulkTitle, isPresented: Binding(
             get: { bulkConfirmation != nil }, set: { if !$0 { bulkConfirmation = nil } }
@@ -119,7 +127,7 @@ struct NovelView: View {
 
     private var bulkTitle: String {
         guard let request = bulkConfirmation else { return "" }
-        return request.read ? "Mark every chapter as read?" : "Mark every chapter as unread?"
+        return "Mark every \(model.unit.noun) as \(request.read ? "read" : "unread")?"
     }
 
     // MARK: Sections
@@ -169,7 +177,7 @@ struct NovelView: View {
             .buttonStyle(.plain)
             .accessibilityHint("Opens the reader")
         } else {
-            Text(summary.finished ? "You've read everything here." : "No chapters downloaded on the server yet.")
+            Text(summary.finished ? "You've read everything here." : "No \(model.unit.plural) downloaded on the server yet.")
                 .font(.ui(.callout))
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
@@ -194,7 +202,7 @@ struct NovelView: View {
             }
         } else {
             HStack {
-                Label(offline == 0 ? "Not available offline" : "\(offline.formatted()) chapters on this device",
+                Label(offline == 0 ? "Not available offline" : "\(model.unit.count(offline)) on this device",
                       systemImage: offline == 0 ? "icloud" : "arrow.down.circle.fill")
                     .font(.ui(.footnote))
                     .foregroundStyle(.secondary)
@@ -215,14 +223,14 @@ struct NovelView: View {
 
     @ViewBuilder
     private var downloadMenuItems: some View {
-        Button("Download All Chapters", systemImage: "arrow.down.circle") {
+        Button("Download All \(model.unit.titlePlural)", systemImage: "arrow.down.circle") {
             Task { await model.download(.all, app: app) }
         }
-        Button("Download Unread Chapters", systemImage: "arrow.down.circle.dotted") {
+        Button("Download Unread \(model.unit.titlePlural)", systemImage: "arrow.down.circle.dotted") {
             Task { await model.download(.unread, app: app) }
         }
         if !model.cachedIDs.isEmpty {
-            Button("Remove Downloads", systemImage: "trash", role: .destructive) { confirmRemove = true }
+            Button("Remove Downloaded \(model.unit.titlePlural)", systemImage: "trash", role: .destructive) { confirmRemove = true }
         }
     }
 
@@ -259,29 +267,26 @@ struct NovelView: View {
         let visible = model.visibleChapters
         Section {
             if model.chapters.isEmpty && model.phase == .loaded {
-                Text("No chapters yet.").foregroundStyle(.secondary)
+                Text("No \(model.unit.plural) yet.").foregroundStyle(.secondary)
             } else if visible.isEmpty && !model.chapterSearch.isEmpty {
-                Text("No chapters match “\(model.chapterSearch)”.").foregroundStyle(.secondary)
+                Text("No \(model.unit.plural) match “\(model.chapterSearch)”.").foregroundStyle(.secondary)
             }
-            ForEach(visible) { chapter in
-                NavigationLink(value: model.readerRoute(chapterId: chapter.id)) {
-                    ChapterRow(chapter: chapter, isOffline: model.cachedIDs.contains(chapter.id))
+            // A comic's skipped issues sit in their place in the list (not while searching).
+            ForEach(model.chapterSearch.isEmpty ? IssueList.rows(visible, missing: model.detail?.missingIssues ?? []) : visible.map(IssueList.Row.chapter)) { row in
+                switch row {
+                case .missing(let run):
+                    Text(IssueList.text(run))
+                        .font(.ui(.footnote))
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 17)
+                        .listRowBackground(Color.appBackground)
+                case .chapter(let chapter):
+                    chapterRow(chapter)
                 }
-                .id(RowID.chapter(chapter.id))
-                .listRowBackground(Color.appBackground)
-                .swipeActions(edge: .leading) {
-                    Button {
-                        Task { await model.setRead(chapter, read: !chapter.read, app: app) }
-                    } label: {
-                        Label(chapter.read ? "Unread" : "Read", systemImage: chapter.read ? "circle" : "checkmark.circle")
-                    }
-                    .tint(chapter.read ? .gray : .brandAccent)
-                }
-                .contextMenu { chapterMenu(chapter) }
             }
         } header: {
             HStack {
-                Text("Chapters")
+                Text(model.unit.titlePlural)
                 Spacer()
                 if !model.chapters.isEmpty {
                     Text("\(model.readCount.formatted()) of \(model.chapters.count.formatted()) read")
@@ -291,6 +296,23 @@ struct NovelView: View {
             .font(.ui(.subheadline, .semibold))
             .textCase(nil)
         }
+    }
+
+    private func chapterRow(_ chapter: ChapterListItem) -> some View {
+        NavigationLink(value: model.readerRoute(chapterId: chapter.id)) {
+            ChapterRow(chapter: chapter, isOffline: model.cachedIDs.contains(chapter.id), unit: model.unit)
+        }
+        .id(RowID.chapter(chapter.id))
+        .listRowBackground(Color.appBackground)
+        .swipeActions(edge: .leading) {
+            Button {
+                Task { await model.setRead(chapter, read: !chapter.read, app: app) }
+            } label: {
+                Label(chapter.read ? "Unread" : "Read", systemImage: chapter.read ? "circle" : "checkmark.circle")
+            }
+            .tint(chapter.read ? .gray : .brandAccent)
+        }
+        .contextMenu { chapterMenu(chapter) }
     }
 
     @ViewBuilder
@@ -318,7 +340,7 @@ struct NovelView: View {
                     }
                 }
                 if !model.isBook {
-                    Button("Check for New Chapters", systemImage: "arrow.clockwise") {
+                    Button("Check for New \(model.unit.titlePlural)", systemImage: "arrow.clockwise") {
                         app.startCheck(novelId: model.novelId)
                     }
                     .disabled(app.checks.isRunning(model.novelId))
@@ -362,9 +384,9 @@ private struct NovelHeader: View {
                     .frame(width: coverWidth)
                     .shadow(color: .black.opacity(0.2), radius: 10, y: 5)
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(summary.name)
-                        .font(.literata(sizeClass == .regular ? .largeTitle : .title2, .semibold))
-                        .fixedSize(horizontal: false, vertical: true)
+                    // A very long title clamps (tap for all of it), keeping Continue reading on the first screen.
+                    ClampedTitle(title: summary.name, lines: 3,
+                                 font: .literata(sizeClass == .regular ? .largeTitle : .title2, .semibold))
                     if let author = summary.author {
                         Text(author).font(.ui(.headline)).foregroundStyle(.secondary)
                     }
@@ -432,6 +454,8 @@ struct ChapterRow: View {
     let chapter: ChapterListItem
     let isOffline: Bool
     var isCurrent = false
+    /// A comic's default labels read "Issue N".
+    var unit: ChapterUnit = .chapter
 
     var body: some View {
         HStack(spacing: 10) {
@@ -439,7 +463,7 @@ struct ChapterRow: View {
                 .fill(chapter.read || !chapter.downloaded ? Color.clear : Color.brandAccent)
                 .frame(width: 7, height: 7)
             VStack(alignment: .leading, spacing: 2) {
-                Text(chapter.label)
+                Text(unit.label(chapter.label, number: chapter.chapter))
                     .font(isCurrent ? .ui(.body, .semibold) : .ui(.body))
                     .foregroundStyle(chapter.read && !isCurrent ? Color.secondary : Color.primary)
                     .lineLimit(2)

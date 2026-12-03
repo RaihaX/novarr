@@ -66,6 +66,25 @@ final class LibraryModel {
         originOffered(comics: comics) ? SeriesOrigin.effective(originChoice, novels) : .all
     }
 
+    /// The status and origin choices in effect (the Filters control and its chips).
+    func activeChoices(comics: Bool) -> [LibraryFilter.ActiveChoice] {
+        LibraryFilter.activeChoices(filter: filter, origin: origin(comics: comics))
+    }
+
+    /// Removes one chip's choice.
+    func clear(_ choice: LibraryFilter.ActiveChoice) {
+        switch choice {
+        case .status: filter = .all
+        case .origin: originChoice = .all
+        }
+    }
+
+    /// The Filters sheet's "Clear all".
+    func clearFilters() {
+        filter = .all
+        originChoice = .all
+    }
+
     func visible(list: ReadingList?, comics: Bool) -> [NovelSummary] {
         LibraryFilter.apply(onShelf(comics: comics), filter: filter, sort: sort, search: search, list: list,
                             origin: origin(comics: comics))

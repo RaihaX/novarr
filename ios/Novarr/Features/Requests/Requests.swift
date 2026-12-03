@@ -172,6 +172,7 @@ enum Requests {
 
     /// The notice after "Me too" joined a request.
     static let joinedNotice = "You'll be told when it's ready."
+    /// A reader's notice; the owner's is `OwnerWording.text(.requested, isOwner: true)`.
     static let requestedNotice = "Requested. You'll hear when the owner decides."
 
     /// "On MangaDex, MangaSee +2": the first `shown` distinct source names; empty with none.

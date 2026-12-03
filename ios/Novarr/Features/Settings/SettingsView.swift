@@ -85,7 +85,7 @@ struct SettingsView: View {
                     LabeledContent {
                         Text(offlineBytes.map(\.byteString) ?? "…")
                     } label: {
-                        Label("Downloads", systemImage: "arrow.down.circle")
+                        Label("Downloaded", systemImage: "arrow.down.circle")
                     }
                 }
                 LabeledContent("Cover images", value: imageBytes.map(\.byteString) ?? "…")

@@ -376,20 +376,23 @@ struct NovelDetail: Codable, Hashable, Sendable, Identifiable {
     var sourceUrl: URL?
     var altNames: [String]
     var sourceUnavailable: SourceUnavailable?
+    /// A comic's skipped issue numbers, ascending (empty when none, or an older server).
+    var missingIssues: [MissingIssues] = []
 
     var id: Int { summary.id }
 
     private enum ExtraKeys: String, CodingKey {
-        case description, sourceUrl, altNames, sourceUnavailable
+        case description, sourceUrl, altNames, sourceUnavailable, missingIssues
     }
 
     init(summary: NovelSummary, description: String? = nil, sourceUrl: URL? = nil,
-         altNames: [String] = [], sourceUnavailable: SourceUnavailable? = nil) {
+         altNames: [String] = [], sourceUnavailable: SourceUnavailable? = nil, missingIssues: [MissingIssues] = []) {
         self.summary = summary
         self.description = description
         self.sourceUrl = sourceUrl
         self.altNames = altNames
         self.sourceUnavailable = sourceUnavailable
+        self.missingIssues = missingIssues
     }
 
     init(from decoder: Decoder) throws {
@@ -399,6 +402,7 @@ struct NovelDetail: Codable, Hashable, Sendable, Identifiable {
         sourceUrl = c.lenientURL(.sourceUrl)
         altNames = c.lossyArray(String.self, .altNames)
         sourceUnavailable = try? c.decodeIfPresent(SourceUnavailable.self, forKey: .sourceUnavailable)
+        missingIssues = c.lossyArray(MissingIssues.self, .missingIssues)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -408,6 +412,7 @@ struct NovelDetail: Codable, Hashable, Sendable, Identifiable {
         try c.encodeIfPresent(sourceUrl, forKey: .sourceUrl)
         try c.encode(altNames, forKey: .altNames)
         try c.encodeIfPresent(sourceUnavailable, forKey: .sourceUnavailable)
+        if !missingIssues.isEmpty { try c.encode(missingIssues, forKey: .missingIssues) }
     }
 }
 

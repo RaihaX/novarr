@@ -211,7 +211,7 @@ private struct BookUploadContent: View {
         Section {
             if files.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Pick ePub files (.epub) to send to the owner, who adds them to the library.")
+                    Text(OwnerWording.text(.bookUploadIntro, isOwner: app.isOwner) ?? "")
                         .foregroundStyle(.secondary)
                     Button { picking = true } label: { Label("Choose ePubs", systemImage: "doc.badge.plus") }
                         .buttonStyle(.borderedProminent)
@@ -236,7 +236,8 @@ private struct BookUploadContent: View {
             if let pickError = model.pickError { Text(pickError).foregroundStyle(.red) }
         }
         Section {
-            RequestNoteField(text: $model.note, label: "Note for the owner (optional)", limit: BookUploads.noteMax)
+            RequestNoteField(text: $model.note, label: OwnerWording.text(.noteLabel, isOwner: app.isOwner) ?? "",
+                             limit: BookUploads.noteMax)
                 .disabled(model.phase == .sending)
         } footer: {
             if let email = app.serverMeta?.bookUploads?.email, !email.isEmpty {
@@ -280,11 +281,12 @@ private struct BookUploadContent: View {
     @ViewBuilder
     private func answered(_ response: BookUploadResponse, limits: BookUploads.Limits) -> some View {
         Section {
-            Text(response.message ?? (response.sent.isEmpty ? "No books were sent." : "Sent to the owner."))
+            Text(response.message ?? (response.sent.isEmpty ? "No books were sent."
+                                          : OwnerWording.text(.booksSent, isOwner: app.isOwner) ?? ""))
                 .font(.ui(.headline, .semibold))
             ForEach(Array(response.sent.enumerated()), id: \.offset) { _, sent in
                 ResultRow(icon: "checkmark.circle", tint: .green, title: sent.title.isEmpty ? "Book" : sent.title,
-                          detail: "Waiting for the owner's approval")
+                          detail: OwnerWording.text(.bookWaiting, isOwner: app.isOwner))
             }
             ForEach(Array(response.refused.enumerated()), id: \.offset) { _, refused in
                 ResultRow(icon: "exclamationmark.circle", tint: .red, title: refused.file,

@@ -53,7 +53,7 @@ struct StatsView: View {
 
     #if DEBUG
     /// Debug builds only: `-debugStatsAnchor <section>` scrolls to a section
-    /// (chapters, medium, hours, year, milestones) for screenshots.
+    /// (streaks, chapters, medium, hours, year, milestones) for screenshots.
     private func debugScroll(_ proxy: ScrollViewProxy) async {
         guard let anchor = UserDefaults.standard.string(forKey: "debugStatsAnchor") else { return }
         try? await Task.sleep(for: .seconds(1))
@@ -133,15 +133,22 @@ private struct StatCard<Content: View>: View {
 private struct Tile: View {
     var label: String
     var value: String
-    var secondary: String?
+    var lines: [String] = []
     var accent: Color?
+
+    init(_ tile: StatsTile, accent: Color? = nil) {
+        label = tile.label
+        value = tile.value
+        lines = tile.lines
+        self.accent = accent
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label).font(.ui(.caption, .medium)).foregroundStyle(.secondary).lineLimit(1)
             Text(value).font(.ui(.title2).monospacedDigit()).foregroundStyle(accent ?? .primary).lineLimit(1).minimumScaleFactor(0.7)
-            if let secondary {
-                Text(secondary).font(.ui(.caption)).foregroundStyle(.secondary).lineLimit(2)
+            ForEach(lines, id: \.self) { line in
+                Text(line).font(.ui(.caption)).foregroundStyle(.secondary).lineLimit(2)
             }
         }
         .padding(.horizontal, 14)
@@ -190,35 +197,29 @@ private func mediumName(_ medium: String?) -> String? {
 
 // MARK: Sections
 
+/// The tiles that follow the range switch (range figure big, all time under
+/// it), then the streaks apart, which no range changes.
 private struct HeadlineTiles: View {
     let stats: ReadingStats
 
     var body: some View {
-        let h = stats.headline
-        let t = stats.rangeTotals
-        let days = t.days > 0 ? t.days : stats.range
-        let range = stats.range >= 365 ? "the last year" : StatsFormat.rangeLabel(stats.range)
-        let chaptersPerDay = t.days > 0 ? StatsFormat.perDay(Double(t.chapters), days) : h.chaptersPerDay
-        let minutesPerDay = t.days > 0 ? StatsFormat.perDay(Double(t.listeningSeconds) / 60, days) : h.listeningMinutesPerDay
-        let finishedExtra = [h.booksFinished > 0 ? StatsFormat.count(h.booksFinished, "book") : nil,
-                             h.audiobooksFinished > 0 ? StatsFormat.count(h.audiobooksFinished, "audiobook") : nil]
-            .compactMap { $0 }.joined(separator: " · ")
-        let tiles: [Tile] = [
-            Tile(label: "Chapters read", value: StatsFormat.compact(h.chaptersRead),
-                 secondary: "\(StatsFormat.grouped(t.chapters)) in \(range)"),
-            Tile(label: "Words read", value: StatsFormat.compact(h.wordsRead),
-                 secondary: "\(StatsFormat.compact(t.words)) in \(range)"),
-            Tile(label: "Series finished", value: StatsFormat.grouped(h.seriesFinished),
-                 secondary: finishedExtra.isEmpty ? "All time" : finishedExtra),
-            Tile(label: "Hours listened", value: StatsFormat.hours(h.listeningSeconds),
-                 secondary: "\(StatsFormat.duration(t.listeningSeconds)) in \(range)"),
-            Tile(label: "Current streak", value: StatsFormat.days(h.currentStreak),
-                 secondary: "Best \(StatsFormat.days(h.bestStreak))" + (h.activeToday ? " · read today" : ""),
-                 accent: h.activeToday ? .brandAmberInk : nil),
-            Tile(label: "Average per day", value: "\(StatsFormat.decimal(chaptersPerDay)) ch",
-                 secondary: "\(StatsFormat.decimal(minutesPerDay)) min listening"),
-        ]
-        TwoColumns(count: tiles.count) { tiles[$0] }
+        let ranged = StatsFormat.rangedTiles(stats)
+        let streaks = StatsFormat.streakTiles(stats.headline)
+        let lit = stats.headline.activeToday && stats.headline.currentStreak > 0
+        VStack(alignment: .leading, spacing: 8) {
+            heading(StatsFormat.tilesHeading(stats.range), "all time underneath")
+            TwoColumns(count: ranged.count) { Tile(ranged[$0]) }
+            heading("Streaks", "every day counts, whatever the range").padding(.top, 8).id("streaks")
+            TwoColumns(count: streaks.count) { i in
+                Tile(streaks[i], accent: i == 0 && lit ? .brandAmberInk : nil)
+            }
+        }
+    }
+
+    private func heading(_ title: String, _ note: String) -> some View {
+        (Text(title).foregroundStyle(.primary) + Text(" · \(note)").foregroundStyle(.secondary))
+            .font(.ui(.footnote, .semibold))
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -445,7 +446,7 @@ private struct TopAudiobooksCard: View {
             ForEach(Array(stats.topAudiobooks.enumerated()), id: \.offset) { i, book in
                 RankRow(rank: i + 1, title: book.title.isEmpty ? "Audiobook \(book.id)" : book.title,
                         caption: book.author.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 },
-                        value: "\(StatsFormat.hours(book.listeningSeconds)) h",
+                        value: StatsFormat.duration(book.listeningSeconds),
                         route: book.id > 0 ? PlayerRoute(id: book.id) : nil)
             }
         }
@@ -526,7 +527,7 @@ private struct YearCard: View {
         let figures: [(String, String)] = [
             ("Chapters", StatsFormat.grouped(year.chapters)),
             ("Words", StatsFormat.compact(year.words)),
-            ("Hours listened", StatsFormat.hours(year.listeningSeconds)),
+            ("Time listened", StatsFormat.duration(year.listeningSeconds)),
             ("Active days", StatsFormat.grouped(year.activeDays)),
             ("Series finished", StatsFormat.grouped(year.seriesFinished)),
             ("Books · audiobooks", "\(year.booksFinished) · \(year.audiobooksFinished)"),

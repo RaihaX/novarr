@@ -83,11 +83,6 @@ enum StatsFormat {
         return "\(hours) h \(minutes) min"
     }
 
-    /// Hours with one decimal: 36000 s → "10.0", 5400 s → "1.5".
-    static func hours(_ seconds: Int64) -> String {
-        String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), Double(max(seconds, 0)) / 3600)
-    }
-
     /// Whole minutes (rounded down).
     static func minutes(_ seconds: Int64) -> Int64 { max(seconds, 0) / 60 }
 
@@ -299,4 +294,86 @@ enum StatsFormat {
             Point(date: $0.date, chapters: $0.chapters, words: $0.words, listeningSeconds: $0.listeningSeconds)
         })
     }
+}
+
+// MARK: Headline tiles
+
+/// One headline tile: its label, the big figure, and the small lines under it.
+struct StatsTile: Equatable, Sendable {
+    var label: String
+    var value: String
+    var lines: [String]
+}
+
+extension StatsFormat {
+    /// "1 web novel · 2 books": a finished count by medium in library order,
+    /// zero parts left out; nil when there is nothing to break down.
+    static func finishedParts(_ byMedium: [String: Int]?) -> String? {
+        guard let byMedium else { return nil }
+        let nouns: [(String, String, String)] = [("novel", "web novel", "web novels"), ("manga", "manga", "manga"),
+                                                 ("book", "book", "books"), ("comic", "comic", "comics")]
+        let parts = nouns.compactMap { key, one, many -> String? in
+            guard let n = byMedium[key], n > 0 else { return nil }
+            return count(n, one, plural: many)
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// A daily listening average in minutes: "Under 1 min" below a minute,
+    /// otherwise as `duration`.
+    static func minutesADay(_ minutes: Double) -> String {
+        guard minutes.isFinite, minutes > 0 else { return "0 min" }
+        if minutes < 1 { return "Under 1 min" }
+        return duration(Int64((minutes * 60).rounded()))
+    }
+
+    /// The tiles that follow the range switch: the selected range's figure big
+    /// and the all-time figure under it. A range figure an older server
+    /// doesn't send leaves the all-time figure big, captioned "all time".
+    static func rangedTiles(_ stats: ReadingStats) -> [StatsTile] {
+        let h = stats.headline
+        let t = stats.rangeTotals
+        let days = t.days > 0 ? t.days : stats.range
+        let chaptersPerDay = t.days > 0 ? perDay(Double(t.chapters), days) : h.chaptersPerDay
+        let minutesPerDay = t.days > 0 ? perDay(Double(t.listeningSeconds) / 60, days) : h.listeningMinutesPerDay
+        let allTime = { (figure: String) in "\(figure) all time" }
+
+        var finished: StatsTile
+        if let range = t.seriesFinished {
+            finished = StatsTile(label: "Series & books finished", value: grouped(range),
+                                 lines: [range > 0 ? finishedParts(t.seriesFinishedByMedium) : nil,
+                                         allTime(grouped(h.seriesFinished))].compactMap { $0 })
+        } else {
+            finished = StatsTile(label: "Series & books finished", value: grouped(h.seriesFinished),
+                                 lines: [finishedParts(h.seriesFinishedByMedium), "all time"].compactMap { $0 })
+        }
+        if finished.lines.isEmpty { finished.lines = ["all time"] }
+
+        let audiobooks = t.audiobooksFinished.map {
+            StatsTile(label: "Audiobooks finished", value: grouped($0), lines: [allTime(grouped(h.audiobooksFinished))])
+        } ?? StatsTile(label: "Audiobooks finished", value: grouped(h.audiobooksFinished), lines: ["all time"])
+
+        var pace = "\(minutesADay(minutesPerDay)) listening a day"
+        if t.days > 0 { pace += " · active \(t.activeDays) of \(t.days) days" }
+
+        return [
+            StatsTile(label: "Chapters read", value: compact(t.chapters), lines: [allTime(compact(h.chaptersRead))]),
+            StatsTile(label: "Words read", value: compact(t.words), lines: [allTime(compact(h.wordsRead))]),
+            StatsTile(label: "Time listened", value: duration(t.listeningSeconds),
+                      lines: [allTime(duration(h.listeningSeconds))]),
+            finished,
+            audiobooks,
+            StatsTile(label: "Chapters a day", value: decimal(chaptersPerDay), lines: [pace]),
+        ]
+    }
+
+    /// The streaks: every day counts, whatever the range.
+    static func streakTiles(_ headline: StatsHeadline) -> [StatsTile] {
+        [StatsTile(label: "Current streak", value: days(headline.currentStreak),
+                   lines: [headline.activeToday ? "Today done" : "Nothing yet today"]),
+         StatsTile(label: "Best streak", value: days(headline.bestStreak), lines: ["Your longest run"])]
+    }
+
+    /// "Last 30 days" / "Last year", above the ranged tiles.
+    static func tilesHeading(_ range: Int) -> String { range >= 365 ? "Last year" : "Last \(range) days" }
 }

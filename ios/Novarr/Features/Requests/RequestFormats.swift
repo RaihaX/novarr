@@ -138,13 +138,14 @@ extension Requests {
     /// refusal is the server's message as it is. A request that isn't out yet
     /// says so and that it is under Coming soon (`comingSoonNote`), in place
     /// of the wait for the owner when every request made is.
-    static func outcomeMessage(_ outcomes: [FormatOutcome], locale: Locale = .current) -> String {
+    /// The owner is told the request waits for their approval (`OwnerWording`).
+    static func outcomeMessage(_ outcomes: [FormatOutcome], locale: Locale = .current, isOwner: Bool = false) -> String {
         if outcomes.count == 1, let only = outcomes.first {
             switch only.result {
             case .refused(let message): return message
             case .created(let joined) where only.format == .book:
                 guard let note = comingSoonNote(only.request, locale: locale) else {
-                    return joined ? joinedNotice : requestedNotice
+                    return joined ? joinedNotice : OwnerWording.text(.requested, isOwner: isOwner) ?? "Requested."
                 }
                 return (joined ? joinedNotice : "Requested.") + " " + note
             case .created: break
@@ -173,7 +174,8 @@ extension Requests {
             let made = outcomes.filter(\.succeeded)
             let soon = made.filter { $0.request.map(isComingSoon) ?? false }
             if soon.count < made.count {
-                sentences.append(requested.isEmpty ? "You'll be told when it's ready." : "You'll hear when the owner decides.")
+                sentences.append(requested.isEmpty ? "You'll be told when it's ready."
+                                    : OwnerWording.text(.decisionComing, isOwner: isOwner) ?? "")
             }
             if made.count == 1, let note = comingSoonNote(soon.first?.request, locale: locale) {
                 sentences.append(note)

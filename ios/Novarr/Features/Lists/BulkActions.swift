@@ -156,7 +156,7 @@ final class BulkActions {
     func removeDownloads(_ ids: [Int]) async -> String {
         guard let app, let store = app.store else { return "Not connected." }
         for id in ids { await app.downloads.remove(novelId: id, store: store) }
-        return "Removed the downloads of \(seriesCount(ids.count))."
+        return "Removed the downloaded chapters of \(seriesCount(ids.count))."
     }
 }
 

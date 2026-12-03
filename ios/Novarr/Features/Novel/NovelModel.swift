@@ -35,6 +35,9 @@ final class NovelModel {
     /// A book: complete on arrival, never checked for new chapters.
     var isBook: Bool { summary?.isBook == true }
 
+    /// Chapters, or issues for a comic.
+    var unit: ChapterUnit { ChapterUnit.of(summary?.medium) }
+
     /// Where a chapter of this series opens.
     func readerRoute(chapterId: Int, offerLatest: Bool = true) -> ReaderRoute {
         ReaderRoute(novelId: novelId, chapterId: chapterId, offerLatest: offerLatest, manga: isPaged)

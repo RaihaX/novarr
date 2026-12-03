@@ -32,7 +32,7 @@ struct BrowseCategorySheet: View {
                     if !inLibrary {
                         Text(result.requested?.byMe == true
                              ? "You've asked for it: it goes into these categories once it's in the library."
-                             : "Not in the library yet: this asks the owner for it, and it goes into these categories once it's here.")
+                             : OwnerWording.text(.browseRequest, isOwner: app.isOwner) ?? "")
                             .font(.ui(.footnote)).foregroundStyle(.secondary)
                     }
                     if !online { Label("Offline · categories need a connection", systemImage: "icloud.slash").foregroundStyle(.secondary) }

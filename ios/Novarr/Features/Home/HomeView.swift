@@ -698,7 +698,7 @@ private struct HomeStatsCard: View {
 
     var body: some View {
         let h = stats.headline
-        let minutes = Int(h.listeningSecondsToday / 60)
+        let listened = StatsFormat.duration(h.listeningSecondsToday)
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Image(systemName: "chart.bar.xaxis").foregroundStyle(Color.brandAccent)
@@ -708,7 +708,7 @@ private struct HomeStatsCard: View {
             }
             HStack(alignment: .top) {
                 figure(h.chaptersToday.formatted(), h.chaptersToday == 1 ? "chapter" : "chapters")
-                figure("\(minutes)", "min listened")
+                figure(listened, "listened")
                 figure("\(h.currentStreak)", h.currentStreak == 1 ? "day streak" : "days streak",
                        accent: h.activeToday && h.currentStreak > 0)
             }
@@ -718,13 +718,14 @@ private struct HomeStatsCard: View {
         .background(Color.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Your stats. Today \(h.chaptersToday) chapters and \(minutes) minutes of listening. Streak \(h.currentStreak) days.")
+        .accessibilityLabel("Your stats. Today \(h.chaptersToday) chapters and \(listened) of listening. Streak \(h.currentStreak) days.")
         .accessibilityHint("Opens your stats")
     }
 
     private func figure(_ value: String, _ label: String, accent: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(value).font(.uiMono(.title2)).foregroundStyle(accent ? Color.brandAmber : Color.primary)
+                .lineLimit(1).minimumScaleFactor(0.6)
             Text(label).font(.ui(.caption2)).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

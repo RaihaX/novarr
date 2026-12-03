@@ -71,7 +71,7 @@ struct SettingsRequestsSection: View {
             } header: {
                 Text("Requests")
             } footer: {
-                Text("Ask for a book, web novel or manga, or send ePubs you have; the owner adds them to the library. You can also share an ePub from Files or Books to Novarr.")
+                Text(OwnerWording.text(.requestsIntro, isOwner: app.isOwner) ?? "")
             }
         }
         if requestsOffered || updatesOffered {
@@ -88,7 +88,7 @@ struct SettingsRequestsSection: View {
                         note("Notifications from Novarr are off in iOS Settings, so news about requests only shows as a dot on Requests.")
                         settingsLink
                     } else {
-                        note("New requests to review, and the owner's decisions on yours. Checked from time to time while the app is closed (iOS decides when, about once an hour at most).")
+                        note(OwnerWording.text(.requestsNotificationsNote, isOwner: app.isOwner) ?? "")
                     }
                 }
                 if updatesOffered {

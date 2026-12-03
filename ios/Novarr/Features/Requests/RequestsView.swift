@@ -207,7 +207,7 @@ private struct RequestsSearchPart: View {
             ContentUnavailableView {
                 Label(unreachable, systemImage: "wifi.exclamationmark")
             } description: {
-                Text("Try again in a moment, or ask the owner to find it.")
+                Text(OwnerWording.text(.searchUnreachable, isOwner: model.isAdmin) ?? "")
             } actions: {
                 Button("Try again") {
                     model.query = search.query
@@ -222,7 +222,7 @@ private struct RequestsSearchPart: View {
             ContentUnavailableView {
                 Label("Nothing found for “\(search.query)”", systemImage: "magnifyingglass")
             } description: {
-                Text("No source has it under that title. You can still ask the owner to find it.")
+                Text(OwnerWording.text(.nothingFound, isOwner: model.isAdmin) ?? "")
             } actions: {
                 Button("Request it anyway") { model.openFreeText() }
                     .buttonStyle(.borderedProminent)
@@ -656,7 +656,7 @@ private struct RequestsMinePart: View {
                     }
                     if model.mine.isEmpty {
                         ContentUnavailableView("No requests yet", systemImage: "tray",
-                                               description: Text("Search for a book, web novel or manga and request it. You'll hear when the owner decides."))
+                                               description: Text(OwnerWording.text(.noRequestsYet, isOwner: model.isAdmin) ?? ""))
                     }
                     // Not out yet: its own group at the top, soonest first;
                     // headers only when there is one (else the list as ever).
@@ -718,7 +718,7 @@ private struct MineRow: View {
                         Text(unreleased).font(.ui(.footnote)).foregroundStyle(.secondary)
                     }
                     if Requests.showsWanted(request) {
-                        Text(Requests.wantedLine).font(.ui(.footnote)).foregroundStyle(Color.brandAmber)
+                        Text(OwnerWording.text(.wanted, isOwner: model.isAdmin) ?? Requests.wantedLine).font(.ui(.footnote)).foregroundStyle(Color.brandAmber)
                     }
                     if request.isFollower {
                         Text("You joined this request").font(.ui(.footnote)).foregroundStyle(.secondary)
@@ -1006,7 +1006,7 @@ private struct RequestsSheets: ViewModifier {
                         RequestFormatChips(choices: choices, selection: model.requestFormats,
                                            toggle: model.toggleRequestFormat)
                     }
-                    RequestNoteField(text: $model.requestNote, label: "Note for the owner (optional)")
+                    RequestNoteField(text: $model.requestNote, label: OwnerWording.text(.noteLabel, isOwner: model.isAdmin) ?? "")
                 }
             }
             .sheet(isPresented: Binding(get: { model.freeText != nil }, set: { if !$0 { model.freeText = nil } })) {
@@ -1031,7 +1031,7 @@ private struct RequestsSheets: ViewModifier {
                 Button("Cancel request", role: .destructive) { model.cancel(request) }
                 Button("Keep", role: .cancel) { model.confirmCancel = nil }
             } message: { request in
-                Text("\(request.title) will no longer be waiting for the owner.")
+                Text(OwnerWording.cancelMessage(title: request.title, isOwner: model.isAdmin))
             }
             .alert("Leave this request?", isPresented: present(\.confirmLeave), presenting: model.confirmLeave) { request in
                 Button("Leave", role: .destructive) { model.leave(request) }
@@ -1068,7 +1068,7 @@ private struct FreeTextSheet: View {
                   confirm: offersAudiobook ? Requests.confirmLabel(draft.formats) : "Send request",
                   canConfirm: app.isReachable && !model.sending && !draft.title.trimmingCharacters(in: .whitespaces).isEmpty,
                   sending: model.sending, error: model.sheetError, onConfirm: model.sendFreeText) {
-            Text("The owner will look for it by hand.").font(.ui(.footnote)).foregroundStyle(.secondary)
+            Text(OwnerWording.text(.byHand, isOwner: model.isAdmin) ?? "").font(.ui(.footnote)).foregroundStyle(.secondary)
             TextField("Title", text: field(\.title, limit: 255))
             Picker("Medium", selection: Binding(get: { draft.medium }, set: { model.freeText?.medium = $0 })) {
                 ForEach(model.mediums) { Text($0.title).tag($0) }
@@ -1082,7 +1082,8 @@ private struct FreeTextSheet: View {
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-            RequestNoteField(text: field(\.note, limit: Requests.noteMax), label: "Note for the owner (optional)")
+            RequestNoteField(text: field(\.note, limit: Requests.noteMax),
+                             label: OwnerWording.text(.noteLabel, isOwner: model.isAdmin) ?? "")
         }
     }
 

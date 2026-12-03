@@ -158,9 +158,6 @@ struct StatsTests {
     }
 
     @Test func hoursDecimalsAndRates() {
-        #expect(StatsFormat.hours(36_000) == "10.0")
-        #expect(StatsFormat.hours(5_400) == "1.5")
-        #expect(StatsFormat.hours(0) == "0.0")
         #expect(StatsFormat.decimal(4.2) == "4.2")
         #expect(StatsFormat.decimal(12.0) == "12")
         #expect(StatsFormat.decimal(.nan) == "0")
@@ -329,5 +326,60 @@ extension StatsTests {
         #expect(StatsFormat.count(Int64(1_200), "chapter", locale: british) == "1,200 chapters")
         #expect(StatsFormat.count(1, "active day", locale: british) == "1 active day")
         #expect(StatsFormat.count(3, "series", plural: "series", locale: british) == "3 series")
+    }
+
+    // MARK: Headline tiles follow the range
+
+    @Test func rangedTilesShowTheRangeBigAndAllTimeUnder() throws {
+        let stats = try decode("""
+        {"range": 30,
+         "headline": {"chapters_read": 286, "words_read": 210448, "series_finished": 3, "audiobooks_finished": 2,
+                      "listening_seconds": 18152, "current_streak": 81, "best_streak": 81, "active_today": true,
+                      "series_finished_by_medium": {"novel": 1, "manga": 0, "book": 2, "comic": 0}},
+         "range_totals": {"days": 30, "chapters": 116, "words": 86506, "listening_seconds": 16652, "active_days": 30,
+                          "series_finished": 1, "books_finished": 0, "audiobooks_finished": 2,
+                          "series_finished_by_medium": {"novel": 1, "manga": 0, "book": 0, "comic": 0}}}
+        """)
+        #expect(stats.rangeTotals.seriesFinishedByMedium?["novel"] == 1)
+        #expect(stats.headline.seriesFinishedByMedium?["book"] == 2)
+        let tiles = StatsFormat.rangedTiles(stats)
+        #expect(tiles.map(\.label) == ["Chapters read", "Words read", "Time listened", "Series & books finished",
+                                       "Audiobooks finished", "Chapters a day"])
+        #expect(tiles[0] == StatsTile(label: "Chapters read", value: "116", lines: ["286 all time"]))
+        #expect(tiles[1].value == "87K" && tiles[1].lines == ["210K all time"])
+        #expect(tiles[2] == StatsTile(label: "Time listened", value: "4 h 37 min", lines: ["5 h 2 min all time"]))
+        #expect(tiles[3].value == "1" && tiles[3].lines == ["1 web novel", "3 all time"])
+        #expect(tiles[4].value == "2" && tiles[4].lines == ["2 all time"])
+        #expect(tiles[5].value == "3.9" && tiles[5].lines == ["9 min listening a day · active 30 of 30 days"])
+        let streaks = StatsFormat.streakTiles(stats.headline)
+        #expect(streaks == [StatsTile(label: "Current streak", value: "81 days", lines: ["Today done"]),
+                            StatsTile(label: "Best streak", value: "81 days", lines: ["Your longest run"])])
+    }
+
+    @Test func anOlderServerShowsAllTimeFiguresCaptioned() throws {
+        let stats = try decode("""
+        {"range": 90, "headline": {"series_finished": 3, "audiobooks_finished": 1},
+         "range_totals": {"days": 90, "chapters": 4}}
+        """)
+        #expect(stats.rangeTotals.seriesFinished == nil && stats.rangeTotals.audiobooksFinished == nil)
+        let tiles = StatsFormat.rangedTiles(stats)
+        #expect(tiles[3] == StatsTile(label: "Series & books finished", value: "3", lines: ["all time"]))
+        #expect(tiles[4] == StatsTile(label: "Audiobooks finished", value: "1", lines: ["all time"]))
+    }
+
+    @Test func finishedByMediumLeavesOutZerosAndAudiobooks() {
+        #expect(StatsFormat.finishedParts(["novel": 1, "manga": 0, "book": 2, "comic": 0]) == "1 web novel · 2 books")
+        #expect(StatsFormat.finishedParts(["manga": 3, "comic": 1, "audiobook": 4]) == "3 manga · 1 comic")
+        #expect(StatsFormat.finishedParts(["novel": 0]) == nil)
+        #expect(StatsFormat.finishedParts(nil) == nil)
+    }
+
+    @Test func oneTimeFormat() {
+        #expect(StatsFormat.duration(4 * 3600 + 37 * 60 + 5) == "4 h 37 min")
+        #expect(StatsFormat.duration(37 * 60) == "37 min")
+        #expect(StatsFormat.duration(0) == "0 min")
+        #expect(StatsFormat.minutesADay(9.3) == "9 min")
+        #expect(StatsFormat.minutesADay(0.4) == "Under 1 min")
+        #expect(StatsFormat.minutesADay(0) == "0 min")
     }
 }

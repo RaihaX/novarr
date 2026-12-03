@@ -3,6 +3,7 @@ import SwiftUI
 /// One line describing a check: spinner while running, then the outcome.
 struct CheckStatusLabel: View {
     let display: CheckDisplay
+    var unit: ChapterUnit = .chapter
 
     var body: some View {
         HStack(spacing: 6) {
@@ -11,7 +12,7 @@ struct CheckStatusLabel: View {
             } else {
                 Image(systemName: icon).foregroundStyle(tint)
             }
-            Text(display.text)
+            Text(display.text(unit))
                 .foregroundStyle(display.isChecking ? Color.secondary : tint)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -42,6 +43,8 @@ struct CheckStatusLabel: View {
 struct CheckForChaptersControl: View {
     let novelId: Int
     var compact = false
+    /// "Check for new issues" on a comic.
+    var unit: ChapterUnit = .chapter
 
     @Environment(AppModel.self) private var app
 
@@ -51,13 +54,13 @@ struct CheckForChaptersControl: View {
         Group {
             if compact {
                 VStack(spacing: 6) {
-                    if let display { CheckStatusLabel(display: display) }
+                    if let display { CheckStatusLabel(display: display, unit: unit) }
                     if !running { checkButton(display) }
                 }
             } else {
                 HStack(spacing: 8) {
                     if let display {
-                        CheckStatusLabel(display: display)
+                        CheckStatusLabel(display: display, unit: unit)
                         Spacer(minLength: 0)
                     }
                     if !running { checkButton(display) }
@@ -72,7 +75,7 @@ struct CheckForChaptersControl: View {
         Button {
             app.startCheck(novelId: novelId)
         } label: {
-            Label(display == nil ? "Check for new chapters" : "Check again", systemImage: "arrow.clockwise")
+            Label(display == nil ? "Check for new \(unit.plural)" : "Check again", systemImage: "arrow.clockwise")
                 .font(.ui(.footnote, .semibold))
         }
         .buttonStyle(.borderless)
