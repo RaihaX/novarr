@@ -21,7 +21,7 @@ Since {{ \Illuminate\Support\Carbon::parse($v['since'])->timezone($tz)->format('
 
 CONTINUE READING
 {!! $v['continue']['name'] !!}
-Chapter {{ number_format($v['continue']['index']) }} of {{ number_format($v['continue']['total']) }} · {{ $v['continue']['chapter_percent'] }}% of chapter
+{{ ucfirst($v['continue']['unit'] ?? 'chapter') }} {{ number_format($v['continue']['index']) }} of {{ number_format($v['continue']['total']) }} · {{ $v['continue']['chapter_percent'] }}% of {{ $v['continue']['unit'] ?? 'chapter' }}
 Resume: {!! $v['continue']['url'] ?? route('continue') !!}
 @endif
 

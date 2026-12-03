@@ -1130,10 +1130,15 @@ class NovelController extends Controller
 
         $progress = $this->calculateProgress($data, $stats);
 
+        // The list page holding the continue chapter. With no ?page the list
+        // opens there (572 read rows above it otherwise); a caught-up or
+        // untouched series has its continue chapter, if any, on page 1.
+        $resumeListPage = intdiv((int) ($stats['continue_index'] ?? 0), self::CHAPTERS_PER_PAGE) + 1;
         $chapters = NovelChapter::where('novel_id', $id)
             ->where('blacklist', 0)
             ->ordered()
-            ->paginate(self::CHAPTERS_PER_PAGE, ['id', 'novel_id', 'chapter', 'book', 'label', 'status', 'download_date', 'kind', 'attempts', 'last_failure_reason', 'page_count', 'unavailable_until']);
+            ->paginate(self::CHAPTERS_PER_PAGE, ['id', 'novel_id', 'chapter', 'book', 'label', 'status', 'download_date', 'kind', 'attempts', 'last_failure_reason', 'page_count', 'unavailable_until'],
+                'page', request()->has('page') ? null : $resumeListPage);
         $this->readState->load($chapters->getCollection());
 
         // Manga: a chapter is only marked read at its last page, so the one
@@ -1182,7 +1187,9 @@ class NovelController extends Controller
             // Resuming a chapter part-read: its row says "In progress", not "Up next".
             'continue_resumed' => ($stats['continue_kind'] ?? null) === ResumePoint::RESUME,
             // The list page holding the continue chapter, for "Jump to chapter N".
-            'continue_page' => intdiv((int) ($stats['continue_index'] ?? 0), self::CHAPTERS_PER_PAGE) + 1,
+            'continue_page' => $resumeListPage,
+            // A comic's missing issues, a quiet row each run in the list ([] otherwise).
+            'missing_issues' => \App\Comics\MissingIssues::forNovel($data),
             'failed_count' => $stats['failed_count'] ?? 0,
             'review_count' => $stats['review_count'] ?? 0,
             'progress' => round($progress),

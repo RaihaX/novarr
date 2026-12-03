@@ -164,6 +164,15 @@ class EmailSummaryTest extends TestCase
         $this->assertNotSame('', (string) Setting::get(EmailSummary::ATTENTION_HASH_KEY, ''));
     }
 
+    public function test_a_comics_row_names_issues(): void
+    {
+        $this->assertSame('Issues 3 to 5', NewChapters::chapterRange(['first' => 3.0, 'last' => 5.0, 'series_medium' => Novel::MEDIUM_COMIC]));
+        $this->assertSame('Issue 4', NewChapters::chapterRange(['first' => 4.0, 'last' => 4.0, 'series_medium' => Novel::MEDIUM_COMIC]));
+        // Older payloads and other media stay "Chapters".
+        $this->assertSame('Chapters 2,990 to 3,207', NewChapters::chapterRange(['first' => 2990.0, 'last' => 3207.0]));
+        $this->assertSame('Chapter 12', NewChapters::chapterRange(['first' => 12.0, 'last' => 12.0, 'series_medium' => Novel::MEDIUM_MANGA]));
+    }
+
     public function test_second_run_with_nothing_new_sends_nothing(): void
     {
         Mail::fake();

@@ -52,7 +52,7 @@
                             <span class="search-novel-meta">{{ $novel->author ?: 'Unknown author' }}</span>
                         </span>
                         <span class="search-novel-side">
-                            <span class="result-num">{{ number_format($novel->downloaded_chapters_count ?? 0) }} ch</span>
+                            <span class="result-num">{{ number_format($novel->downloaded_chapters_count ?? 0) }} {{ $novel->isComic() ? \App\Http\Helpers\LibraryMedium::unit($novel->medium, (int) ($novel->downloaded_chapters_count ?? 0)) : 'ch' }}</span>
                             <x-status :state="\App\Enums\NovelState::forNovel($novel)" publication />
                         </span>
                     </a>

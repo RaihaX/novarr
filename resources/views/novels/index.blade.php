@@ -21,7 +21,7 @@
     $chips = [
         'all' => ['All', null, null],
         'reading' => ['Reading', null, null],
-        'new' => ['New chapters', $chipCounts['new'], 'tone-pending'],
+        'new' => ['New ' . LibraryMedium::unit($medium, 2), $chipCounts['new'], 'tone-pending'],
         'attention' => ['Needs attention', $chipCounts['attention'], 'tone-warning'],
         'offline' => ['Offline', null, null],
         'finished' => ['Finished', null, null],
@@ -66,7 +66,7 @@
         <p class="lib-summary mb-0">
             <span class="mono-num">{{ number_format($chipCounts['all']) }}</span> {{ LibraryMedium::countNoun($medium, $chipCounts['all']) }}
             @unless($isBooks)
-            · <span class="mono-num">{{ number_format($totals['downloaded']) }}</span> chapters downloaded
+            · <span class="mono-num">{{ number_format($totals['downloaded']) }}</span> {{ LibraryMedium::unit($medium, 2) }} downloaded
             @endunless
             @if($totals['queued'] > 0)
                 · <span class="mono-num">{{ number_format($totals['queued']) }}</span> queued
@@ -476,7 +476,7 @@
                     <th class="col-status">Status</th>
                     <th class="col-read">Read</th>
                     <th class="col-progress">Downloaded</th>
-                    <th class="col-chapters">Chapters</th>
+                    <th class="col-chapters">{{ ucfirst(LibraryMedium::unit($medium, 2)) }}</th>
                     <th class="col-actions"><span class="visually-hidden">Actions</span></th>
                 </tr>
             </thead>
@@ -568,9 +568,9 @@
                         <td class="col-status">
                             <x-status :state="\App\Enums\NovelState::forNovel($novel)" publication />
                         </td>
-                        <td class="col-read" title="{{ number_format($r['read']) }} of {{ number_format($r['total']) }} chapters read">
+                        <td class="col-read" title="{{ number_format($r['read']) }} of {{ number_format($r['total']) }} {{ LibraryMedium::unit($medium, 2) }} read">
                             <div class="progress-inline">
-                                <div class="progress progress-reading" role="progressbar" aria-label="Chapters read" aria-valuenow="{{ $r['percent'] }}" aria-valuemin="0" aria-valuemax="100" aria-valuetext="{{ number_format($r['read']) }} of {{ number_format($r['total']) }} read">
+                                <div class="progress progress-reading" role="progressbar" aria-label="{{ ucfirst(LibraryMedium::unit($medium, 2)) }} read" aria-valuenow="{{ $r['percent'] }}" aria-valuemin="0" aria-valuemax="100" aria-valuetext="{{ number_format($r['read']) }} of {{ number_format($r['total']) }} read">
                                     <div class="progress-bar" style="width: {{ $r['percent'] }}%"></div>
                                 </div>
                                 <span class="progress-value" data-read-percent>{{ $r['percent'] }}%</span>
@@ -578,13 +578,13 @@
                         </td>
                         <td class="col-progress" title="{{ number_format($downloaded) }} of {{ number_format($total) }} on source downloaded">
                             <div class="progress-inline">
-                                <div class="progress" role="progressbar" aria-label="Downloaded chapters" aria-valuenow="{{ $pct }}" aria-valuemin="0" aria-valuemax="100">
+                                <div class="progress" role="progressbar" aria-label="Downloaded {{ LibraryMedium::unit($medium, 2) }}" aria-valuenow="{{ $pct }}" aria-valuemin="0" aria-valuemax="100">
                                     <div class="progress-bar {{ $barClass }}" style="width: {{ $pct }}%"></div>
                                 </div>
                                 <span class="progress-value" data-progress-percent>{{ $pct }}%</span>
                             </div>
                         </td>
-                        <td class="col-chapters" title="Downloaded of chapters on source">{{ number_format($downloaded) }} / {{ number_format($total) }}</td>
+                        <td class="col-chapters" title="Downloaded of {{ LibraryMedium::unit($medium, 2) }} on source">{{ number_format($downloaded) }} / {{ number_format($total) }}</td>
                         <td class="col-actions">
                             @can('admin')
                             <span class="row-actions">

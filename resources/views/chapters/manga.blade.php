@@ -16,7 +16,18 @@
 --}}
 
 @php
-    $chapterTitle = $chapter->label ?: 'Chapter ' . $chapter->chapter;
+    // "chapter", or "issue" on a comic (LibraryMedium::unit()); the end card reads it from data-unit.
+    $unit = \App\Http\Helpers\LibraryMedium::unit($chapter->novel->medium ?? null);
+    $chapterTitle = $chapter->label ?: ucfirst($unit) . ' ' . $chapter->chapter;
+    // A comic: the issues missing right after this one, said on the end card
+    // ("Issue 3 is not in the library"; App\Comics\MissingIssues).
+    $missingNext = null;
+    if ($chapter->novel?->isComic() && is_numeric($chapter->chapter)) {
+        $after = (int) floor((float) $chapter->chapter) + 1;
+        foreach (\App\Comics\MissingIssues::forNovel($chapter->novel) as $run) {
+            if ($run['from'] === $after) $missingNext = \App\Comics\MissingIssues::text($run);
+        }
+    }
     $novelName = $chapter->novel->name ?? 'Back';
 @endphp
 
@@ -33,6 +44,8 @@
      @can('admin') data-mode-url="{{ route('novels.reading_mode', $chapter->novel_id) }}" @endcan
      data-novel-url="{{ route('novels.show', $chapter->novel_id) }}"
      data-novel-name="{{ $chapter->novel->name ?? '' }}"
+     data-unit="{{ $unit }}"
+     @if($missingNext) data-missing-next="{{ $missingNext }}" @endif
      data-lookup="{{ request()->boolean('lookup') ? '1' : '' }}"
      aria-label="{{ $chapterTitle }} — manga reader">
 
@@ -59,8 +72,8 @@
             <button type="button" id="tocBtn" class="reader-ctl reader-ctl-icon"
                     data-bs-toggle="offcanvas" data-bs-target="#tocPanel"
                     aria-controls="tocPanel" aria-haspopup="dialog"
-                    title="Chapter list" aria-label="Chapter list">
-                <x-icon name="list" :size="14" :stroke="1.75" /><span class="reader-ctl-text">Chapters</span>
+                    title="{{ ucfirst($unit) }} list" aria-label="{{ ucfirst($unit) }} list">
+                <x-icon name="list" :size="14" :stroke="1.75" /><span class="reader-ctl-text">{{ ucfirst($unit) }}s</span>
             </button>
         </div>
     </div>
@@ -87,10 +100,10 @@
                 @endcannot
             </div>
             {{-- Previous / next chapter, either side of the page slider. --}}
-            <button type="button" class="reader-ctl reader-ctl-icon mr-chap mr-chap-prev" id="mrPrevChapter" aria-label="Previous chapter" title="Previous chapter ( [ )" disabled>
+            <button type="button" class="reader-ctl reader-ctl-icon mr-chap mr-chap-prev" id="mrPrevChapter" aria-label="Previous {{ $unit }}" title="Previous {{ $unit }} ( [ )" disabled>
                 <x-icon name="chevron-left" :size="14" :stroke="1.75" /><span class="reader-ctl-text">Prev</span>
             </button>
-            <button type="button" class="reader-ctl reader-ctl-icon mr-chap mr-chap-next" id="mrNextChapter" aria-label="Next chapter" title="Next chapter ( ] )" disabled>
+            <button type="button" class="reader-ctl reader-ctl-icon mr-chap mr-chap-next" id="mrNextChapter" aria-label="Next {{ $unit }}" title="Next {{ $unit }} ( ] )" disabled>
                 <span class="reader-ctl-text">Next</span><x-icon name="chevron-right" :size="14" :stroke="1.75" />
             </button>
             <div class="mr-controls-end">
@@ -109,8 +122,8 @@
 {{-- In-reader chapter list: the text reader's drawer (resources/js/reader/toc.js). --}}
 <div class="offcanvas offcanvas-start" tabindex="-1" id="tocPanel" role="dialog" aria-modal="true" aria-labelledby="tocPanelLabel">
     <div class="offcanvas-header pb-2">
-        <h5 class="offcanvas-title" id="tocPanelLabel">Chapters</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close chapter list"></button>
+        <h5 class="offcanvas-title" id="tocPanelLabel">{{ ucfirst($unit) }}s</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close {{ $unit }} list"></button>
     </div>
     <div class="offcanvas-body p-0 d-flex flex-column">
         <div class="toc-tools">
@@ -138,7 +151,7 @@
 @forelse ($pages as $page)
     <img src="{{ \App\Support\SignedUrls::route('chapters.page', ['id' => $chapter->id, 'page' => $page->page]) }}" alt="Page {{ $page->page }}" loading="lazy"@if($page->width && $page->height) width="{{ $page->width }}" height="{{ $page->height }}"@endif style="display:block;max-width:100%;height:auto;margin:0 auto">
 @empty
-    <p>This chapter's pages have not been downloaded yet.</p>
+    <p>This {{ $unit }}'s pages have not been downloaded yet.</p>
 @endforelse
     <p><a href="{{ route('novels.show', $chapter->novel_id) }}">Back to {{ $chapter->novel->name ?? 'the novel' }}</a></p>
 </noscript>

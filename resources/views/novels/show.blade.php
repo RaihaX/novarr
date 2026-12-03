@@ -8,7 +8,8 @@
     // Not downloaded = waiting for a first fetch (queued) + whose last fetch
     // failed (failed). "Gaps" are numbers missing from the 1..latest sequence.
     $queued = max(0, $current_chapters_not_downloaded - $failed_count);
-    $gaps = count($missing_chapters);
+    // A comic counts its missing issues by the list's rule (App\Comics\MissingIssues), so the card agrees with the rows.
+    $gaps = $data->isComic() ? array_sum(array_column($missing_issues ?? [], 'count')) : count($missing_chapters);
     $dupes = count($duplicate_chapters);
     // Readers see "not downloaded yet" in place of failures, reviews and gaps.
     $isAdmin = Gate::allows('admin');
@@ -32,9 +33,12 @@
     );
     $dlComplete = $dl['total'] > 0 && $dl['downloaded'] >= $dl['total'];
 
-    // "chapter 12", or for a book its section's title (App\Support\ChapterName).
+    // What one part of the series is called: "issue" on a comic, else "chapter" (LibraryMedium::unit()).
+    $unit = \App\Http\Helpers\LibraryMedium::unit($data->medium);
+    $units = \App\Http\Helpers\LibraryMedium::unit($data->medium, 2);
+    // "chapter 12" / "issue 12", or for a book its section's title (App\Support\ChapterName).
     // A long section title would stretch the button.
-    $continueLabel = \App\Support\ChapterName::of($data->isBook(), Str::limit((string) ($continue_title ?? ''), 60), $continue_number);
+    $continueLabel = \App\Support\ChapterName::of($data->isBook(), Str::limit((string) ($continue_title ?? ''), 60), $continue_number, $unit);
 
     $metaItems = [];
     // An uploaded book's book:// identity is no page to link to.
@@ -534,7 +538,7 @@
                 @endif
                 @unless($isBook)
                 <li>
-                    <button type="button" id="pauseToggle" class="dropdown-item" data-id="{{ $data->id }}" title="Paused novels are skipped by automatic downloads; manual commands still work">
+                    <button type="button" id="pauseToggle" class="dropdown-item" data-id="{{ $data->id }}" title="Paused series are skipped by automatic downloads; manual commands still work">
                         <x-icon name="pause" :size="14" class="icon pause-icon-pause {{ $data->paused_at ? 'd-none' : '' }}" />
                         <x-icon name="play" :size="14" class="icon pause-icon-play {{ $data->paused_at ? '' : 'd-none' }}" />
                         <span class="pause-label">{{ $data->paused_at ? 'Resume downloads' : 'Pause downloads' }}</span>
@@ -553,7 +557,7 @@
                 @endcan
                 {{-- Text-only actions: a manga has page images (no text search, ePub or Kindle). --}}
                 @unless($data->hasPages())
-                <li><a href="{{ route('search.index', ['novel' => $data->id]) }}" class="dropdown-item"><x-icon name="search" :size="14" />Search the text of this novel</a></li>
+                <li><a href="{{ route('search.index', ['novel' => $data->id]) }}" class="dropdown-item"><x-icon name="search" :size="14" />Search the text of this {{ \App\Http\Helpers\LibraryMedium::noun($data->medium) }}</a></li>
                 <li><hr class="dropdown-divider"></li>
                 <li><h6 class="dropdown-header label-caption">ePub</h6></li>
                 {{-- Only once an ePub has been built (hidden until then; a
@@ -589,7 +593,7 @@
                 @endunless
                 @can('admin')
                 <li><hr class="dropdown-divider"></li>
-                <li><button type="button" id="deleteNovel" class="dropdown-item item-danger" data-id="{{ $data->id }}" data-name="{{ $data->name }}"><x-icon name="trash-2" :size="14" />Delete {{ $isBook ? 'book' : 'novel' }}</button></li>
+                <li><button type="button" id="deleteNovel" class="dropdown-item item-danger" data-id="{{ $data->id }}" data-name="{{ $data->name }}"><x-icon name="trash-2" :size="14" />Delete {{ \App\Http\Helpers\LibraryMedium::noun($data->medium) }}</button></li>
                 @endcan
             </ul>
         </div>
@@ -608,12 +612,12 @@
                         <span class="nv-progress-pct">{{ $readPct }}%</span>
                         <span class="nv-progress-of">{{ number_format($read_count) }} of {{ number_format($readTotal) }} read</span>
                     </p>
-                    <div class="progress progress-reading" role="progressbar" aria-label="Reading progress" aria-valuenow="{{ $readPct }}" aria-valuemin="0" aria-valuemax="100" aria-valuetext="{{ number_format($read_count) }} of {{ number_format($readTotal) }} chapters read">
+                    <div class="progress progress-reading" role="progressbar" aria-label="Reading progress" aria-valuenow="{{ $readPct }}" aria-valuemin="0" aria-valuemax="100" aria-valuetext="{{ number_format($read_count) }} of {{ number_format($readTotal) }} {{ $units }} read">
                         <div class="progress-bar" style="width: {{ $readPct }}%"></div>
                     </div>
                     <p class="nv-progress-note">
                         @if($unread > 0)
-                            {{ number_format($unread) }} {{ Str::plural('chapter', $unread) }} unread
+                            {{ number_format($unread) }} {{ \App\Http\Helpers\LibraryMedium::unit($data->medium, $unread) }} unread
                         @else
                             All caught up
                         @endif
@@ -639,7 +643,7 @@
                 <p class="nv-dl-line">
                     <span class="nv-dot {{ \App\Enums\NovelState::from($dlState)->barClass() }}" aria-hidden="true"></span>
                     @if($dlComplete)
-                        <span>All {{ number_format($dl['downloaded']) }} {{ Str::plural('chapter', $dl['downloaded']) }} downloaded</span>
+                        <span>All {{ number_format($dl['downloaded']) }} {{ \App\Http\Helpers\LibraryMedium::unit($data->medium, $dl['downloaded']) }} downloaded</span>
                     @else
                         <span>Downloaded {{ number_format($dl['downloaded']) }} of {{ number_format($dl['total']) }} on source · <span data-progress-percent>{{ $dl['percent'] }}%</span></span>
                     @endif
@@ -653,7 +657,7 @@
                 @cannot('admin')
                     {{-- A reader cannot retry, review or fix anything: one quiet line. --}}
                     @if($current_chapters_not_downloaded > 0)
-                        <p class="nv-progress-note">{{ number_format($current_chapters_not_downloaded) }} {{ Str::plural('chapter', $current_chapters_not_downloaded) }} still downloading</p>
+                        <p class="nv-progress-note">{{ number_format($current_chapters_not_downloaded) }} {{ \App\Http\Helpers\LibraryMedium::unit($data->medium, $current_chapters_not_downloaded) }} still downloading</p>
                     @endif
                 @elseif($queued || $failed_count || $review_count || $gaps || $dupes)
                     <ul class="nv-issues">
@@ -672,13 +676,13 @@
                             </li>
                         @endif
                         @if($gaps > 0)
-                            <li title="Chapter numbers between 1 and the latest that no chapter covers">
+                            <li title="{{ $data->isComic() ? 'Whole issue numbers between the lowest and the highest that no issue has' : 'Chapter numbers between 1 and the latest that no chapter covers' }}">
                                 <span class="nv-issue-num tone-warning">{{ number_format($gaps) }}</span> missing from the numbering
                             </li>
                         @endif
                         @if($dupes > 0)
                             <li>
-                                <span class="nv-issue-num tone-warning">{{ number_format($dupes) }}</span> duplicated {{ Str::plural('chapter', $dupes) }}
+                                <span class="nv-issue-num tone-warning">{{ number_format($dupes) }}</span> duplicated {{ \App\Http\Helpers\LibraryMedium::unit($data->medium, $dupes) }}
                                 @can('admin')
                                 <button type="button" id="removeDupes" class="nv-link-btn" data-id="{{ $data->id }}" title="{{ $dupes }} duplicate chapter group(s) detected">Remove {{ $dupes }} duplicate(s)</button>
                                 @endcan
@@ -690,7 +694,7 @@
                 @endcannot
 
                 @if($queued + $failed_count > 0 && Gate::allows('admin'))
-                    <button type="button" class="btn btn-secondary btn-sm cmd-btn nv-progress-action" data-command="chapter" data-novel="{{ $data->id }}" title="Fetch the queued and failed chapters now">
+                    <button type="button" class="btn btn-secondary btn-sm cmd-btn nv-progress-action" data-command="chapter" data-novel="{{ $data->id }}" title="Fetch the queued and failed {{ $units }} now">
                         <span class="cmd-label">{{ $failed_count > 0 ? 'Retry downloads now' : 'Download queued now' }}</span>
                         <span class="cmd-spinner d-none"><span class="spinner-border spinner-border-sm me-1"></span>Running</span>
                         <span class="cmd-done d-none">Done</span>
@@ -702,7 +706,7 @@
                     {{-- Hourly checks: a switch, posting to the existing toggle endpoint --}}
                     <div class="form-check form-switch detail-switch mb-0">
                         <input class="form-check-input" type="checkbox" role="switch" id="frequentToggle" data-id="{{ $data->id }}" @checked($data->frequent_toc)>
-                        <label class="form-check-label" for="frequentToggle" title="Check this novel's source for new chapters every hour instead of once a day">Check this novel hourly</label>
+                        <label class="form-check-label" for="frequentToggle" title="Check this series' source for new {{ $units }} every hour instead of once a day">Check this series hourly</label>
                     </div>
                 @endif
             </div>
@@ -726,6 +730,9 @@
     // A book's sections are numbered 1..n in file order, not by the book:
     // its rows are named by title, with no number column (ChapterName).
     $showNumCol = !$isBook;
+    // The number column's heading and phone prefix: "Ch." / "#" on a comic ("#4").
+    $unitAbbr = $data->isComic() ? '#' : 'Ch.';
+    $unitPrefix = $data->isComic() ? '#' : 'Ch. ';
     $tableCols = 4 + ($showNumCol ? 1 : 0) + ($showBookCol ? 1 : 0);
 @endphp
 <section class="card chapter-panel nv-chapters" id="chapterPanel" aria-labelledby="chaptersTitle"
@@ -738,11 +745,15 @@
          data-continue-label="{{ !empty($continue_resumed) ? 'In progress' : 'Up next' }}"
          data-book-col="{{ $showBookCol ? 1 : 0 }}"
          data-num-col="{{ $showNumCol ? 1 : 0 }}"
-         data-reasons="{{ $isAdmin ? 1 : 0 }}">
+         data-reasons="{{ $isAdmin ? 1 : 0 }}"
+         data-page="{{ $chapters->currentPage() }}"
+         data-unit="{{ $unit }}"
+         data-units="{{ $units }}"
+         data-unit-prefix="{{ $unitPrefix }}">
     <div class="nv-ch-head">
-        <h2 class="panel-title" id="chaptersTitle">Chapters <span class="count-chip">{{ number_format($chapters->total()) }}</span></h2>
+        <h2 class="panel-title" id="chaptersTitle">{{ ucfirst($units) }} <span class="count-chip">{{ number_format($chapters->total()) }}</span></h2>
 
-        <div class="nv-chips" role="group" aria-label="Show chapters">
+        <div class="nv-chips" role="group" aria-label="Show {{ $units }}">
             <button type="button" class="nv-chip" data-state-filter="all" aria-pressed="true">All <span class="nv-chip-count">{{ number_format($chapters->total()) }}</span></button>
             <button type="button" class="nv-chip" data-state-filter="unread" aria-pressed="false">Unread <span class="nv-chip-count">{{ number_format($unread) }}</span></button>
             @can('admin')
@@ -760,7 +771,7 @@
         </div>
 
         @if($continue_chapter_id)
-            <a href="{{ request()->fullUrlWithQuery(['page' => $continue_page > 1 ? $continue_page : null]) }}#ch-{{ $continue_chapter_id }}" class="nv-jump" id="nvJump" data-jump-current data-jump-page="{{ $continue_page }}">Jump to {{ $continueLabel ?? 'the next chapter' }}</a>
+            <a href="{{ request()->fullUrlWithQuery(['page' => $continue_page > 1 ? $continue_page : null]) }}#ch-{{ $continue_chapter_id }}" class="nv-jump" id="nvJump" data-jump-current data-jump-page="{{ $continue_page }}">Jump to {{ $continueLabel ?? 'the next ' . $unit }}</a>
         @else
             <span id="nvJump" hidden></span>
         @endif
@@ -770,9 +781,9 @@
         {{-- Typing filters the list; Enter on a number opens that chapter
              (the old "Ch. #" jump), also without JavaScript. --}}
         <form method="GET" action="{{ route('novels.jump_chapter', $data->id) }}" class="nv-filter" role="search" data-chapter-filter-form>
-            <label for="chFilter" class="visually-hidden">Filter chapters by title or number; press Enter on a number to open it</label>
+            <label for="chFilter" class="visually-hidden">Filter {{ $units }} by title or number; press Enter on a number to open it</label>
             <x-icon name="search" :size="13" />
-            <input type="search" id="chFilter" name="n" class="form-control" placeholder="Filter or go to chapter" autocomplete="off" enterkeyhint="go" aria-describedby="chFilterStatus">
+            <input type="search" id="chFilter" name="n" class="form-control" placeholder="Filter or go to {{ $unit }}" autocomplete="off" enterkeyhint="go" aria-describedby="chFilterStatus">
         </form>
 
         <div class="nv-ch-tools">
@@ -786,12 +797,12 @@
             <div class="dropdown">
                 <button type="button" class="btn btn-secondary btn-sm dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">Mark read</button>
                 <ul class="dropdown-menu dropdown-menu-end">
-                    <li><h6 class="dropdown-header label-caption">Needs one chapter selected</h6></li>
-                    <li><button type="button" class="dropdown-item" id="chReadUpTo">Read up to selected chapter</button></li>
-                    <li><button type="button" class="dropdown-item" id="chReadFrom">Read from selected chapter to end</button></li>
+                    <li><h6 class="dropdown-header label-caption">Needs one {{ $unit }} selected</h6></li>
+                    <li><button type="button" class="dropdown-item" id="chReadUpTo">Read up to selected {{ $unit }}</button></li>
+                    <li><button type="button" class="dropdown-item" id="chReadFrom">Read from selected {{ $unit }} to end</button></li>
                     <li><hr class="dropdown-divider"></li>
-                    <li><button type="button" class="dropdown-item" id="chReadAll">Mark all chapters read</button></li>
-                    <li><button type="button" class="dropdown-item item-danger" id="chUnreadAll">Mark all chapters unread</button></li>
+                    <li><button type="button" class="dropdown-item" id="chReadAll">Mark all {{ $units }} read</button></li>
+                    <li><button type="button" class="dropdown-item item-danger" id="chUnreadAll">Mark all {{ $units }} unread</button></li>
                 </ul>
             </div>
         </div>
@@ -801,12 +812,12 @@
 
     <div class="table-responsive">
         <table class="table chapter-table align-middle{{ $showNumCol ? '' : ' no-num-col' }}" id="chapterTable">
-            <caption class="visually-hidden">Chapters of {{ $data->name }}</caption>
+            <caption class="visually-hidden">{{ ucfirst($units) }} of {{ $data->name }}</caption>
             <thead>
                 <tr>
-                    <th class="ch-select" style="width: 46px"><input type="checkbox" id="chSelectAll" class="form-check-input" aria-label="Select all chapters shown"></th>
+                    <th class="ch-select" style="width: 46px"><input type="checkbox" id="chSelectAll" class="form-check-input" aria-label="Select all {{ $units }} shown"></th>
                     @if($showNumCol)
-                        <th style="width: 84px">Ch.</th>
+                        <th style="width: 84px">{{ $unitAbbr }}</th>
                     @endif
                     @if($showBookCol)
                         <th style="width: 60px">Book</th>
@@ -817,7 +828,18 @@
                 </tr>
             </thead>
             <tbody id="chRows">
+                {{-- A comic's missing issues: each run one quiet row, just before the issue after it (App\Comics\MissingIssues). --}}
+                @php $issueRuns = \App\Comics\MissingIssues::byNextIssue($missing_issues ?? []); @endphp
                 @forelse($chapters as $chapter)
+                    @php
+                        $issueRun = \App\Comics\MissingIssues::before($issueRuns, $chapter->chapter);
+                        if ($issueRun !== null) unset($issueRuns[$issueRun['to'] + 1]);
+                    @endphp
+                    @if($issueRun !== null)
+                        <tr class="ch-gap-row" data-gap="{{ $issueRun['from'] }}-{{ $issueRun['to'] }}">
+                            <td colspan="{{ $tableCols }}">{{ \App\Comics\MissingIssues::text($issueRun) }}</td>
+                        </tr>
+                    @endif
                     @php
                         $state = \App\Http\Controllers\NovelController::chapterState($chapter);
                         $isRead = $chapter->isRead();
@@ -827,9 +849,9 @@
                         $review = !$unavailable && $state !== 'downloaded' && (int) ($chapter->attempts ?? 0) >= \App\NovelChapter::REVIEW_ATTEMPTS;
                     @endphp
                     <tr class="chapter-row is-{{ $unavailable ? 'unavailable' : $state }}{{ $isRead ? ' is-read' : '' }}{{ $isCurrent ? ' is-current' : '' }}" id="ch-{{ $chapter->id }}">
-                        <td class="ch-select"><input type="checkbox" class="form-check-input ch-check" value="{{ $chapter->id }}" aria-label="Select {{ \App\Support\ChapterName::of($isBook, $chapter->label, (string) $chapter->chapter) }}"></td>
+                        <td class="ch-select"><input type="checkbox" class="form-check-input ch-check" value="{{ $chapter->id }}" aria-label="Select {{ \App\Support\ChapterName::of($isBook, $chapter->label, (string) $chapter->chapter, $unit) }}"></td>
                         @if($showNumCol)
-                            <td class="ch-num"><span class="ch-num-prefix">Ch. </span>{{ $chapter->chapter }}</td>
+                            <td class="ch-num"><span class="ch-num-prefix">{{ $unitPrefix }}</span>{{ $chapter->chapter }}</td>
                         @endif
                         @if($showBookCol)
                             <td class="ch-book"><span class="ch-num-prefix">Book </span>{{ $chapter->book ?: '—' }}</td>
@@ -873,7 +895,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="{{ $tableCols }}" class="text-center text-muted py-4">No chapters found.</td>
+                        <td colspan="{{ $tableCols }}" class="text-center text-muted py-4">No {{ $units }} found.</td>
                     </tr>
                 @endforelse
             </tbody>
@@ -1087,8 +1109,8 @@
     if (deleteBtn) {
         deleteBtn.addEventListener('click', async () => {
             const ok = await Novarr.confirmDialog(
-                `Delete "${deleteBtn.dataset.name}" and all of its chapters? This cannot be undone from the UI.`,
-                { title: 'Delete novel', confirmText: 'Delete', danger: true }
+                `Delete "${deleteBtn.dataset.name}" and all of its {{ $units }}? This cannot be undone from the UI.`,
+                { title: 'Delete {{ \App\Http\Helpers\LibraryMedium::noun($data->medium) }}', confirmText: 'Delete', danger: true }
             );
             if (!ok) return;
             deleteBtn.disabled = true;
@@ -1105,7 +1127,7 @@
                     window.location.href = @json($libraryUrl);
                 } else {
                     deleteBtn.disabled = false;
-                    Novarr.showToast('Failed to delete novel.', 'danger');
+                    Novarr.showToast('Failed to delete {{ \App\Http\Helpers\LibraryMedium::noun($data->medium) }}.', 'danger');
                 }
             } catch (err) {
                 deleteBtn.disabled = false;
@@ -1169,7 +1191,7 @@
                 const data = await response.json();
                 if (data.success) {
                     frequentToggle.checked = !!data.frequent;
-                    Novarr.showToast(data.frequent ? 'This novel is now checked hourly for new chapters.' : 'Back to the daily check.', 'success');
+                    Novarr.showToast(data.frequent ? 'This series is now checked hourly for new {{ $units }}.' : 'Back to the daily check.', 'success');
                 } else {
                     frequentToggle.checked = !wanted;
                     Novarr.showToast('Could not change hourly checks.', 'danger');
