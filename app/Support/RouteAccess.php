@@ -269,7 +269,7 @@ final class RouteAccess
         // The owner's own comic files (App\Comics\ComicUploads); readers cannot upload comics
         'comics.upload', 'comics.uploads.store', 'comics.uploads.show', 'comics.uploads.chunk', 'comics.uploads.complete',
         'comics.uploads.destroy', 'comics.uploads.check',
-        'api.v1.audiobooks.inbox', 'api.v1.audiobooks.match', 'api.v1.audiobooks.scan',
+        'api.v1.audiobooks.inbox', 'api.v1.audiobooks.match', 'api.v1.audiobooks.scan', 'api.v1.audiobooks.book_matches', 'api.v1.audiobooks.ask_ebook',
         // Reviewing readers' audiobook uploads (the sample streams the pending file)
         'audiobooks.uploads.review', 'audiobooks.uploads.approve', 'audiobooks.uploads.use_existing',
         'audiobooks.uploads.decline', 'audiobooks.uploads.sample',

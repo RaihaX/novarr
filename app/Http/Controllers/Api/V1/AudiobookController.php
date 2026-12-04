@@ -8,8 +8,12 @@ use App\Audiobooks\AudiobookInbox;
 use App\Audiobooks\AudiobookLibrary;
 use App\Audiobooks\AudiobookMatcher;
 use App\Audiobooks\ListeningProgress;
+use App\Http\Controllers\AudiobookController as WebAudiobookController;
 use App\Http\Controllers\Controller;
 use App\Jobs\ScanAudiobooks;
+use App\Novel;
+use App\Services\Requests\RequestRefused;
+use App\Services\Requests\Requests;
 use App\Support\CurrentReader;
 use App\Support\ReadingClient;
 use Carbon\Carbon;
@@ -22,7 +26,7 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  * The audiobooks API (see the audiobooks contract, v1): the list, one
  * audiobook with its parts / chapters / the reader's bookmarks, streaming a
  * part (HTTP Range), the reader's progress and bookmarks, and the owner's
- * inbox, match and "scan now".
+ * inbox, match (with its book search and "Ask for the ebook") and "scan now".
  *
  * Every reader sees every audiobook that is not removed (status is only
  * informational); progress and bookmarks are each reader's own.
@@ -114,7 +118,7 @@ class AudiobookController extends Controller
     /** GET /api/v1/audiobooks/{id} — the detail, with the reader's progress and bookmarks. */
     public function show(int $id): JsonResponse
     {
-        $audiobook = static::find($id);
+        $audiobook = AudiobookPresenter::load(static::find($id));
         $userId = static::readerId();
 
         return response()->json(['audiobook' => AudiobookPresenter::detail(
@@ -270,6 +274,93 @@ class AudiobookController extends Controller
         $audiobook = AudiobookPresenter::load($audiobook->fresh());
 
         return response()->json(['audiobook' => AudiobookPresenter::summary($audiobook, $this->progress->get(static::readerId(), $id))]);
+    }
+
+    /**
+     * GET /api/v1/audiobooks/{id}/book-matches?q=&author= (admin) — the
+     * match page's book search (AudiobookMatcher::searchBooksDetailed()):
+     * q blank is its cleaned title; author absent is its own, present but
+     * empty is none (the title alone). exact false: only the closest.
+     */
+    public function bookMatches(Request $request, int $id): JsonResponse
+    {
+        $audiobook = static::find($id, false);
+        $request->validate([
+            'q' => 'nullable|string|max:255',
+            'author' => 'nullable|string|max:255',
+        ]);
+        $q = trim((string) $request->query('q', ''));
+        if ($q === '') {
+            $q = AudiobookMatcher::cleanTitle((string) $audiobook->title);
+        }
+        $author = $request->has('author') ? trim((string) $request->query('author', '')) : trim((string) $audiobook->author);
+        $search = AudiobookMatcher::searchBooksDetailed($q, 20, $author);
+        // Their covers in one query.
+        $books = (new \Illuminate\Database\Eloquent\Collection($search['books']->all()))->load('file');
+        // Each book's audiobooks (the cached map: no query per row).
+        $parts = AudiobookLibrary::novelParts();
+        // The ebook asked for it, while that request still waits (as the web page).
+        $bound = $audiobook->novel_id === null && $audiobook->book_request_id !== null ? $audiobook->bookRequest : null;
+
+        return response()->json([
+            'q' => $q,
+            'author' => $author,
+            'exact' => (bool) $search['exact'],
+            'books' => $books->map(fn(Novel $book) => [
+                'id' => (int) $book->id,
+                'title' => (string) $book->name,
+                'author' => $book->author ?: null,
+                'series' => (string) $book->series !== '' ? (string) $book->series : null,
+                'series_index' => (string) $book->series !== '' && $book->series_index !== null ? (float) $book->series_index : null,
+                'cover_url' => Presenter::url($book->coverUrl('md')),
+                // It has an audiobook already, this one apart.
+                'has_audiobook' => collect($parts[(int) $book->id] ?? [])->contains(fn($p) => (int) $p['id'] !== (int) $audiobook->id),
+            ])->values()->all(),
+            'asked_ebook' => $bound !== null && $bound->isPending() ? [
+                'request_id' => (int) $bound->id,
+                'title' => (string) $bound->title,
+                'author' => $bound->author ?: null,
+            ] : null,
+        ]);
+    }
+
+    /**
+     * POST /api/v1/audiobooks/{id}/ask-ebook (admin) — {title?, author?} (the
+     * audiobook's own when absent): "Ask for the ebook"
+     * (Requests::createBookForAudiobook()) → 201 {request, joined, message};
+     * refused → 422 {message, code, novel_id (in_library)}.
+     */
+    public function askEbook(Request $request, Requests $requests, int $id): JsonResponse
+    {
+        $audiobook = static::find($id, false);
+        $data = $request->validate([
+            'title' => 'nullable|string|max:255',
+            'author' => 'nullable|string|max:255',
+        ]);
+
+        try {
+            $made = $requests->createBookForAudiobook(app(CurrentReader::class)->user(), $audiobook, $data['title'] ?? null, $data['author'] ?? null);
+        } catch (RequestRefused $e) {
+            $book = $e->errorCode === 'in_library' && !empty($e->extra['novel_id']) ? Novel::find((int) $e->extra['novel_id']) : null;
+            $body = ['message' => $book !== null ? WebAudiobookController::inLibraryMessage((string) $book->name) : $e->getMessage(), 'code' => $e->errorCode];
+            if ($book !== null) {
+                $body['novel_id'] = (int) $book->id;
+            }
+
+            return response()->json($body, 422);
+        }
+        $made['request']->refresh();
+
+        return response()->json([
+            'request' => [
+                'id' => (int) $made['request']->id,
+                'title' => (string) $made['request']->title,
+                'author' => $made['request']->author ?: null,
+                'status' => (string) $made['request']->status,
+            ],
+            'joined' => (bool) $made['joined'],
+            'message' => WebAudiobookController::askedEbookMessage((string) $made['request']->title, (bool) $made['joined']),
+        ], 201);
     }
 
     /** POST /api/v1/audiobooks/scan (admin) — queue a scan of the inbox now → 202. */
