@@ -33,7 +33,7 @@ class NovarrApplication : Application(), SingletonImageLoader.Factory {
                 // In the app: the new-chapters notification and what it listed are seen.
                 model.clearNewChapters()
                 // Back from "Install unknown apps": carry on with a waiting update.
-                model.updater.onForeground()
+                if (BuildConfig.SELF_UPDATE) model.updater.onForeground()
             }
 
             override fun onStop(owner: LifecycleOwner) {

@@ -13,10 +13,11 @@ object AppUpdate {
      * This app's release in [meta]: `android_app`, and only when it names this
      * app's [applicationId] as its package. Missing, null or another package's
      * release: none (as when the server publishes no APK). `meta.android` is
-     * the old app's and is never used.
+     * the old app's and is never used. With [selfUpdate] off (the Google Play
+     * build, BuildConfig.SELF_UPDATE: Play updates it) there is never one.
      */
-    fun ownRelease(meta: ServerMeta?, applicationId: String): AndroidRelease? =
-        meta?.androidApp?.takeIf { it.packageName == applicationId }
+    fun ownRelease(meta: ServerMeta?, applicationId: String, selfUpdate: Boolean): AndroidRelease? =
+        if (!selfUpdate) null else meta?.androidApp?.takeIf { it.packageName == applicationId }
 
 
     /** Meta is re-fetched at launch and when Settings opens; otherwise not more often than this. */

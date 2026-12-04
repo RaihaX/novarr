@@ -4,8 +4,7 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- In-app update: installs the server's APK over this app (with the system's confirmation). -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- REQUEST_INSTALL_PACKAGES (the in-app update) is in src/direct/AndroidManifest.xml: the Google Play build has none. -->
     <!-- "Novarr 1.4 is available" from the background check; a runtime permission on Android 13+. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Audiobooks: playback keeps going with the app closed (a foreground media service), the

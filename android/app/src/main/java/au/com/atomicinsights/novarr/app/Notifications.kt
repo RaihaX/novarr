@@ -12,6 +12,7 @@ import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import au.com.atomicinsights.novarr.BuildConfig
 import au.com.atomicinsights.novarr.RootActivity
 import au.com.atomicinsights.novarr.R
 import au.com.atomicinsights.novarr.api.FeedItem
@@ -87,7 +88,8 @@ object Notifications {
     fun ensureChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         manager.createNotificationChannels(
-            NotifyChannel.entries.map { channel ->
+            // The Google Play build has no "App updates" channel (Play updates it).
+            NotifyChannel.entries.filter { BuildConfig.SELF_UPDATE || it != NotifyChannel.APP_UPDATES }.map { channel ->
                 NotificationChannel(channel.id, channel.title, channel.importance).apply { description = channel.description }
             },
         )

@@ -22,8 +22,14 @@ object SettingsSections {
         }
     }
 
-    /** The sections shown: Listening only on servers with audiobooks. */
-    fun visible(audiobooks: Boolean): List<Section> = Section.entries.filter { it != Section.LISTENING || audiobooks }
+    /**
+     * The sections shown: Listening only on servers with audiobooks;
+     * Notifications only when it has a switch in it ([notifications]: always
+     * in the self-updating build, which has the app-update switch; in the
+     * Google Play build only when the server offers requests or new chapters).
+     */
+    fun visible(audiobooks: Boolean, notifications: Boolean = true): List<Section> =
+        Section.entries.filter { (it != Section.LISTENING || audiobooks) && (it != Section.NOTIFICATIONS || notifications) }
 
     /** A section's title: Server is "Server & account" when signed in (with sign-in off there is no account). */
     fun title(section: Section, signedIn: Boolean): String =
@@ -49,10 +55,11 @@ object SettingsSections {
     /**
      * Notifications: the kinds this server offers, each on or off
      * ([on] already false while Android blocks it, as its switch shows):
-     * "App updates on · Requests off · New chapters on".
+     * "App updates on · Requests off · New chapters on". [updates] is null
+     * in the Google Play build (no app-update switch there).
      */
-    fun notificationsSummary(updates: Boolean, requests: Boolean?, newChapters: Boolean?): String = listOfNotNull(
-        "App updates ${onOff(updates)}",
+    fun notificationsSummary(updates: Boolean?, requests: Boolean?, newChapters: Boolean?): String = listOfNotNull(
+        updates?.let { "App updates ${onOff(it)}" },
         requests?.let { "Requests ${onOff(it)}" },
         newChapters?.let { "New chapters ${onOff(it)}" },
     ).joinToString(" · ")

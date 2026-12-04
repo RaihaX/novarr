@@ -137,7 +137,7 @@ fun SettingsScreen(nav: NavController) {
         SettingsSections.Section.READING -> SettingsSections.readingSummary(volumeKeys)
         SettingsSections.Section.DISPLAY -> SettingsSections.displaySummary(einkMode.title)
         SettingsSections.Section.NOTIFICATIONS -> SettingsSections.notificationsSummary(
-            notifyUpdates && allowed.first,
+            (notifyUpdates && allowed.first).takeIf { BuildConfig.SELF_UPDATE },
             (notifyRequests && allowed.second).takeIf { requestsOffered },
             (notifyNewChapters && allowed.third).takeIf { updatesOffered },
         )
@@ -153,7 +153,7 @@ fun SettingsScreen(nav: NavController) {
                 // Streaks, totals and graphs of the reader's own reading and listening.
                 Link("Your stats", trailing = "Streaks, totals, graphs", chevron = true) { nav.navigate(StatsRoute) }
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                SettingsSections.visible(audiobooksOffered).forEach { section ->
+                SettingsSections.visible(audiobooksOffered, BuildConfig.SELF_UPDATE || requestsOffered || updatesOffered).forEach { section ->
                     SectionRow(SettingsSections.title(section, signedIn = active?.account != null), summary(section)) {
                         nav.navigate(SettingsSectionRoute(section.name))
                     }
@@ -351,6 +351,8 @@ fun SettingsSectionScreen(nav: NavController, section: SettingsSections.Section)
                 }
 
                 if (section == SettingsSections.Section.NOTIFICATIONS) {
+                // Not in the Google Play build: Play updates it.
+                if (BuildConfig.SELF_UPDATE) {
                 // Shows off while Android blocks them, whatever the saved choice.
                 SwitchRow("Notify me about app updates", notifyUpdates && notificationsAllowed) { on ->
                     app.setUpdateNotifications(on)
@@ -362,6 +364,7 @@ fun SettingsSectionScreen(nav: NavController, section: SettingsSections.Section)
                 } else {
                     Note("Checks your server for a newer Novarr about twice a day, even while the app is closed.")
                 }
+                }
                 // Only on servers that take requests.
                 if (requestsOffered) {
                     SwitchRow("Notify me about requests", notifyRequests && requestNotificationsAllowed) { on ->
@@ -370,7 +373,7 @@ fun SettingsSectionScreen(nav: NavController, section: SettingsSections.Section)
                     }
                     if (notifyRequests && !requestNotificationsAllowed) {
                         Note("Request notifications are blocked in Android's settings, so news about requests only shows as a dot on Requests.")
-                        if (!(notifyUpdates && !notificationsAllowed)) Link("Open notification settings") { openNotificationSettings(context) }
+                        if (!(BuildConfig.SELF_UPDATE && notifyUpdates && !notificationsAllowed)) Link("Open notification settings") { openNotificationSettings(context) }
                     } else {
                         Note(OwnerWording.text(OwnerWording.Line.REQUEST_NOTIFICATIONS, app.isAdmin))
                     }

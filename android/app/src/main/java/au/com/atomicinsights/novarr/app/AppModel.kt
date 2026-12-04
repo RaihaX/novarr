@@ -255,7 +255,8 @@ class AppModel(private val context: Context) {
     val audiobookUploads = AudiobookUploadManager(context, this)
 
     init {
-        updater.cleanUp()
+        // The Google Play build never updates itself: the updater is never started.
+        if (BuildConfig.SELF_UPDATE) updater.cleanUp()
         Notifications.ensureChannels(context)
         scope.launch {
             clearInstalledUpdateNotice()
@@ -435,12 +436,12 @@ class AppModel(private val context: Context) {
 
     /** The server's APK when it is newer than this app, else null (the Settings row). */
     val availableUpdate: Flow<AndroidRelease?> = _meta.map { meta ->
-        AppUpdate.ownRelease(meta, BuildConfig.APPLICATION_ID)?.takeIf { AppUpdate.available(it, BuildConfig.VERSION_CODE) }
+        AppUpdate.ownRelease(meta, BuildConfig.APPLICATION_ID, BuildConfig.SELF_UPDATE)?.takeIf { AppUpdate.available(it, BuildConfig.VERSION_CODE) }
     }
 
     /** [availableUpdate] unless its banner was dismissed (Home). */
     val updateBanner: Flow<AndroidRelease?> = combine(_meta, prefs.dismissedUpdateBuild) { meta, dismissed ->
-        AppUpdate.ownRelease(meta, BuildConfig.APPLICATION_ID)?.takeIf { AppUpdate.available(it, BuildConfig.VERSION_CODE, dismissed) }
+        AppUpdate.ownRelease(meta, BuildConfig.APPLICATION_ID, BuildConfig.SELF_UPDATE)?.takeIf { AppUpdate.available(it, BuildConfig.VERSION_CODE, dismissed) }
     }
 
     /** Hides the banner for [release]'s build; a newer build brings it back. */
@@ -479,7 +480,7 @@ class AppModel(private val context: Context) {
      */
     suspend fun takeNotificationPermissionPrompt(): Boolean {
         if (!Notifications.needsPermission(context)) return false
-        val wanted = prefs.updateNotifications.first() ||
+        val wanted = (BuildConfig.SELF_UPDATE && prefs.updateNotifications.first()) ||
             (_requestsOffered.value && prefs.requestNotifications.first()) ||
             (_updatesOffered.value && prefs.newChapterNotifications.first())
         if (!wanted || prefs.notificationPermissionAsked()) return false

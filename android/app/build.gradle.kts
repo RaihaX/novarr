@@ -43,6 +43,21 @@ android {
         buildConfigField("String", "DEFAULT_SERVER", "\"" + (releaseProps.getProperty("defaultServer") ?: "") + "\"")
     }
 
+    // Two ways out, one applicationId and version: "direct" is the APK readers download from their
+    // server and updates itself in-app; "play" is the App Bundle for Google Play, which updates it
+    // (no self-updater and no REQUEST_INSTALL_PACKAGES, which is in src/direct's manifest only).
+    flavorDimensions += "channel"
+    productFlavors {
+        create("direct") {
+            dimension = "channel"
+            buildConfigField("boolean", "SELF_UPDATE", "true")
+        }
+        create("play") {
+            dimension = "channel"
+            buildConfigField("boolean", "SELF_UPDATE", "false")
+        }
+    }
+
     buildTypes {
         release {
             signingConfig = signingConfigs.findByName("release")

@@ -18,6 +18,16 @@ class SettingsSectionsTest {
     }
 
     @Test
+    fun notificationsHiddenWhenItHasNoSwitch() {
+        // The Google Play build on a server offering neither requests nor new chapters.
+        assertEquals(
+            listOf(Section.SERVER, Section.HOME, Section.READING, Section.DISPLAY, Section.LISTENING, Section.OFFLINE, Section.ABOUT),
+            SettingsSections.visible(audiobooks = true, notifications = false),
+        )
+        assertEquals(Section.entries.toList(), SettingsSections.visible(audiobooks = true, notifications = true))
+    }
+
+    @Test
     fun routesNameTheirSection() {
         Section.entries.forEach { assertEquals(it, Section.from(it.name)) }
         assertNull(Section.from("DOWNLOADS"))
@@ -42,6 +52,8 @@ class SettingsSectionsTest {
         assertEquals("E-ink mode Auto", SettingsSections.displaySummary("Auto"))
         assertEquals("App updates on", SettingsSections.notificationsSummary(true, null, null))
         assertEquals("App updates off · Requests on · New chapters off", SettingsSections.notificationsSummary(false, true, false))
+        // The Google Play build: no app-update switch, so no word about updates.
+        assertEquals("Requests on · New chapters off", SettingsSections.notificationsSummary(null, true, false))
         assertEquals("Skip back 15 s, forward 30 s · Wi-Fi only downloads", SettingsSections.listeningSummary(15, 30, true))
         assertEquals("Skip back 10 s, forward 10 s", SettingsSections.listeningSummary(10, 10, false))
         assertEquals("Version 2.4.0 · Update available", SettingsSections.aboutSummary("2.4.0", true))

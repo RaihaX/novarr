@@ -58,11 +58,12 @@ object UpdateCheck : BackgroundCheck {
     override val key = "update"
     override val periodMs = 12 * BackgroundSchedule.HOUR_MS
 
-    override suspend fun enabled(prefs: AppPrefs): Boolean = prefs.updateNotifications.first()
+    // Never in the Google Play build (Play updates it): not scheduled, whatever the saved switch.
+    override suspend fun enabled(prefs: AppPrefs): Boolean = BuildConfig.SELF_UPDATE && prefs.updateNotifications.first()
 
     override suspend fun run(context: Context, model: AppModel, server: String) {
         // Meta is public: this client carries no token.
-        val release = AppUpdate.ownRelease(ApiClient(server, model.http).meta(), BuildConfig.APPLICATION_ID)
+        val release = AppUpdate.ownRelease(ApiClient(server, model.http).meta(), BuildConfig.APPLICATION_ID, BuildConfig.SELF_UPDATE)
         val installed = BuildConfig.VERSION_CODE
         if (!AppUpdate.available(release, installed)) {
             // Installed (or the server stepped back): a notice still showing is out of date.

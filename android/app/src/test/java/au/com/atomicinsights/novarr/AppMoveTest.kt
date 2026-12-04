@@ -29,35 +29,44 @@ class AppMoveTest {
         """{"package":"$pkg","version":"1.40","build":$build,"url":"https://host/app/android-app","size":10,"sha256":"ab","notes":["x"]}"""
 
     private fun offered(meta: ServerMeta, installed: Int = 39): Boolean =
-        AppUpdate.available(AppUpdate.ownRelease(meta, me), installed)
+        AppUpdate.available(AppUpdate.ownRelease(meta, me, true), installed)
 
     // Update channel
 
     @Test
     fun missingAppReleaseOffersNothingAndNeverFallsBackToTheOldAppsKey() {
         // "android" (the old app's, build 999) is there; this app ignores it.
-        assertNull(AppUpdate.ownRelease(meta(null), me))
-        assertNull(AppUpdate.ownRelease(meta("null"), me))
-        assertNull(AppUpdate.ownRelease(meta("\"yes\""), me))
-        assertNull(AppUpdate.ownRelease(null, me))
+        assertNull(AppUpdate.ownRelease(meta(null), me, true))
+        assertNull(AppUpdate.ownRelease(meta("null"), me, true))
+        assertNull(AppUpdate.ownRelease(meta("\"yes\""), me, true))
+        assertNull(AppUpdate.ownRelease(null, me, true))
         assertFalse(offered(meta(null)))
     }
 
     @Test
     fun anotherPackagesReleaseOffersNothing() {
-        assertNull(AppUpdate.ownRelease(meta(appRelease("studio.visns.novarr", 50)), me))
+        assertNull(AppUpdate.ownRelease(meta(appRelease("studio.visns.novarr", 50)), me, true))
         assertFalse(offered(meta(appRelease("studio.visns.novarr", 50))))
         // A release without a package is not this app's either.
-        assertNull(AppUpdate.ownRelease(meta("""{"version":"1.40","build":50,"url":"https://host/x"}"""), me))
+        assertNull(AppUpdate.ownRelease(meta("""{"version":"1.40","build":50,"url":"https://host/x"}"""), me, true))
     }
 
     @Test
     fun ownPackageWithAHigherBuildIsAnUpdate() {
-        val release = AppUpdate.ownRelease(meta(appRelease(me, 40)), me)
+        val release = AppUpdate.ownRelease(meta(appRelease(me, 40)), me, true)
         assertEquals(me, release?.packageName)
         assertEquals(40, release?.build)
         assertEquals(listOf("x"), release?.notes)
         assertTrue(offered(meta(appRelease(me, 40))))
+    }
+
+    @Test
+    fun selfUpdateOffOffersNothingEvenForANewerOwnRelease() {
+        // The Google Play build (BuildConfig.SELF_UPDATE false): Play updates it.
+        assertNull(AppUpdate.ownRelease(meta(appRelease(me, 40)), me, false))
+        assertNull(AppUpdate.ownRelease(meta(appRelease(me, 999)), me, false))
+        assertNull(AppUpdate.ownRelease(null, me, false))
+        assertFalse(AppUpdate.available(AppUpdate.ownRelease(meta(appRelease(me, 40)), me, false), 39))
     }
 
     @Test
