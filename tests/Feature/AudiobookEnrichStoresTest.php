@@ -402,6 +402,25 @@ class AudiobookEnrichStoresTest extends TestCase
         Http::assertNotSent(self::asked('au'));
     }
 
+    public function test_a_graphicaudio_release_is_found_by_the_title_after_its_number_and_the_author_in_brackets(): void
+    {
+        // "The Legends Of The First Empire [04] Age Of Legend [01]" by "GraphicAudio [Michael J.Sullivan]", 5.65 h:
+        // one part of a dramatization Audible does not sell; the book is "Age of Legend", 14.57 h.
+        $book = self::product('1490656243', 'Age of Legend', 'Book Four of The Legends of the First Empire', ['Michael J. Sullivan'], 874,
+            ['series' => [['title' => 'Legends of the First Empire', 'sequence' => '4']]]);
+        $this->fakeStores(['us' => ['Age Of Legend' => [$book]], 'uk' => ['Age Of Legend' => [$book]], 'au' => ['Age Of Legend' => [$book]]]);
+        $audiobook = self::audiobook(['title' => 'The Legends Of The First Empire Age Of Legend', 'author' => 'GraphicAudio [Michael J.Sullivan]',
+            'duration_ms' => self::hours(5.65), 'source_name' => 'The Legends Of The First Empire [04] Age Of Legend [01]']);
+
+        $result = app(AudiobookEnricher::class)->enrich($audiobook);
+
+        $this->assertSame([false, false, 'found'], [$result['matched'], $result['recording'], $result['how']]);
+        $audiobook->refresh();
+        $this->assertSame(['Age of Legend', 'Michael J. Sullivan', 'Legends of the First Empire', 4.0, null],
+            [$audiobook->title, $audiobook->author, $audiobook->series, $audiobook->series_index, $audiobook->asin]);
+        $this->assertSame('The Legends Of The First Empire Age Of Legend', $audiobook->original_title);
+    }
+
     public function test_another_stores_recording_three_percent_away_is_not_these_files(): void
     {
         // "The Queen of Attolia", 9.07 h: US 9.55 h (Steve West), UK 8.80 h (Owen Findlay), 3.0 % away. Neither.

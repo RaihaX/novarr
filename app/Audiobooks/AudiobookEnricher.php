@@ -25,7 +25,9 @@ use Illuminate\Support\Str;
  *            Farilane" / "Skyward 01"; the linked book's name; the inbox
  *            file or folder name and its " - " pieces). The author searched
  *            is searchAuthor()'s: no bracketed note, and none at all for a
- *            placeholder or publisher ("Various Artists", "GraphicAudio"),
+ *            placeholder or publisher ("Various Artists", "GraphicAudio";
+ *            but the person in its brackets, "GraphicAudio [Michael
+ *            J.Sullivan]"),
  *            then the linked book's author. The first product with the same
  *            title and author (Audible::best()) and a length within ±3 % of
  *            the files' wins; without a usable author both lengths must be
@@ -87,6 +89,9 @@ class AudiobookEnricher
     /** Chapter titles that only number the parts ("Part 1", "Chapter 03", "Track 3", "CD 2", "01"). */
     public const PLACEHOLDER_TITLE = '/^\s*(?:(?:part|chapter|track|cd|disc|disk|file|kapitel|chapitre)\s*[-_#.]?\s*)?\d{1,4}\s*$/iu';
 
+    /** Products asked of Audible for a search by the title alone (10 with the author; Audible::search() caps at 25). */
+    public const TITLE_ONLY_RESULTS = 25;
+
     /** At most this many titles are searched for one audiobook (candidates()). */
     public const MAX_CANDIDATES = 6;
 
@@ -96,6 +101,9 @@ class AudiobookEnricher
 
     /** A product that is not the book itself: an adaptation, or one part of a recording ("(1 of 3)"). */
     public const NOT_THE_WORK = '/dramati[sz]ed|adaptation|\b\d+\s+of\s+\d+\b/iu';
+
+    /** A bracketed note that says what the release is, not who wrote it ("Dramatized Adaptation", "Full Cast"). */
+    public const NOT_A_PERSON = '/dramati|adaptation|abridged|audio|cast|edition|version|series|trilogy|saga|chronicles|book|volume|part|retail|remaster/iu';
 
     /** "Authors" that are not a person: placeholders and publishers (searchAuthor()). */
     public const NOT_AUTHORS = [
@@ -318,7 +326,9 @@ class AudiobookEnricher
     private function search(string $title, ?string $author, ?int $duration, ?string $region = null): array
     {
         $clean = AudiobookMatcher::cleanTitle($title);
-        $products = $this->audible->search($clean, $author, region: $region);
+        // By the title alone a common one returns many products ("Age of Myth": the dramatized
+        // edition is past the tenth), so more are asked for than with the author.
+        $products = $this->audible->search($clean, $author, $author === null ? self::TITLE_ONLY_RESULTS : 10, $region);
         if ($products === null) {
             return [null, false, []];
         }
@@ -327,7 +337,7 @@ class AudiobookEnricher
         $tolerance = $author === null || $region !== null ? Audible::LOOSE_TOLERANCE : null;
         $product = Audible::best($products, $clean, $author, $duration, $tolerance);
         if ($product === null && $author !== null) {
-            $more = $this->audible->search($clean, region: $region) ?? [];
+            $more = $this->audible->search($clean, null, self::TITLE_ONLY_RESULTS, $region) ?? [];
             $products = [...$products, ...$more];
             $product = Audible::best($more, $clean, $author, $duration, $tolerance);
         }
@@ -387,7 +397,10 @@ class AudiobookEnricher
      *   own       the title asked for, the stored title, original_title
      *   repaired  each of those without a leading track number ("02
      *             Farilane", "01 - The Black Prism") or a trailing bare
-     *             number ("Skyward 01"); the linked book's name; the inbox
+     *             number ("Skyward 01"); the linked book's name; the title
+     *             after a bracketed number in the inbox name ("The Legends
+     *             Of The First Empire [04] Age Of Legend [01]" → "Age Of
+     *             Legend"); the inbox
      *             file / folder name without its audio extension, whole and
      *             then its " - " pieces (the last first), leaving out the
      *             author and pieces of fewer than 3 letters
@@ -405,6 +418,10 @@ class AudiobookEnricher
             $repaired[] = $audiobook->novel?->name;
         }
         $source = trim((string) $audiobook->source_name);
+        // "Series [04] Title [01]", as scene releases name a book of a series: the title after the number.
+        if (preg_match('/\[\s*\d{1,3}(?:\.\d+)?\s*\]\s*([^\[\]()]+)/u', $source, $m) && preg_match_all('/\p{L}/u', $m[1]) >= 3) {
+            $repaired[] = trim($m[1]);
+        }
         if ($source !== '') {
             $source = AudiobookMatcher::cleanTitle(preg_replace('/\.(?:m4b|m4a|mp4|mp3|aac|ogg|opus|flac)$/iu', '', $source) ?? $source);
             $pieces = array_reverse(preg_split('/\s+[-–—]\s+/u', $source) ?: []);
@@ -533,26 +550,51 @@ class AudiobookEnricher
      * notes removed ("Michael J. Sullivan (Rise and Fall)" → "Michael J.
      * Sullivan"); null when nothing is left or it is a placeholder or a
      * publisher (NOT_AUTHORS: "Various Artists", "GraphicAudio"), compared
-     * case-insensitively with punctuation and spaces ignored.
+     * case-insensitively with punctuation and spaces ignored. A publisher
+     * with the author in its brackets, as GraphicAudio's releases are
+     * tagged ("GraphicAudio [Michael J.Sullivan]"), is that author: the
+     * last bracket that names someone (two words or more of letters, not a
+     * placeholder itself, not a note about the release: NOT_A_PERSON).
      */
     public static function searchAuthor(?string $author): ?string
     {
         $author = trim((string) $author);
+        $notes = [];
         do {
             $before = $author;
-            $author = trim(preg_replace('/\s*(?:\([^()]*\)|\[[^\[\]]*\])\s*$/u', '', $author) ?? $author);
+            if (preg_match('/\s*(?:\(([^()]*)\)|\[([^\[\]]*)\])\s*$/u', $author, $m)) {
+                $notes[] = trim(($m[1] ?? '') !== '' ? $m[1] : ($m[2] ?? ''));
+                $author = trim(mb_substr($author, 0, mb_strlen($author) - mb_strlen($m[0])));
+            }
         } while ($author !== $before && $author !== '');
-        $key = static::nameKey($author);
-        if ($key === '') {
-            return null;
+        if (!static::isPlaceholder($author)) {
+            return $author;
         }
-        foreach (self::NOT_AUTHORS as $placeholder) {
-            if (static::nameKey($placeholder) === $key) {
-                return null;
+        // Nobody outside the brackets: the person inside them, when there is one.
+        foreach ($notes as $note) {
+            if (!static::isPlaceholder($note) && !preg_match(self::NOT_A_PERSON, $note)
+                && preg_match('/^\p{L}[\p{L}.\'’-]*(?:[\s.]+\p{L}[\p{L}.\'’-]*)+$/u', $note)) {
+                return $note;
             }
         }
 
-        return $author;
+        return null;
+    }
+
+    /** No name at all, or one of NOT_AUTHORS (case, punctuation and spaces ignored). */
+    private static function isPlaceholder(string $name): bool
+    {
+        $key = static::nameKey($name);
+        if ($key === '') {
+            return true;
+        }
+        foreach (self::NOT_AUTHORS as $placeholder) {
+            if (static::nameKey($placeholder) === $key) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** A name compared case-insensitively, punctuation and spaces ignored. */

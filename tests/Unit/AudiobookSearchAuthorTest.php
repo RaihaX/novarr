@@ -33,6 +33,14 @@ class AudiobookSearchAuthorTest extends TestCase
             'null' => [null, null],
             'only a note' => ['(unknown)', null],
             'a publisher inside a name is kept' => ['Audible Smith', 'Audible Smith'],
+            // GraphicAudio's releases: the publisher outside, the author in the brackets.
+            'the author in a publisher\'s brackets' => ['GraphicAudio [Michael J.Sullivan]', 'Michael J.Sullivan'],
+            'spelled apart, in round brackets' => ['Graphic Audio (Michael J. Sullivan)', 'Michael J. Sullivan'],
+            'a publisher with a note about the release' => ['GraphicAudio [Dramatized Adaptation]', null],
+            'a publisher with a cast note' => ['GraphicAudio (Full Cast)', null],
+            'a publisher with one word' => ['GraphicAudio [Sullivan]', null],
+            'a publisher in a publisher\'s brackets' => ['GraphicAudio [Recorded Books]', null],
+            'the person outside wins' => ['Michael J. Sullivan [GraphicAudio]', 'Michael J. Sullivan'],
         ];
     }
 
