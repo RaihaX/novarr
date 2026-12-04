@@ -117,7 +117,8 @@ final class MeasuredChapter: @unchecked Sendable {
 /// Paged reading: the chapter laid out into screen-sized pages with the
 /// current typography and margins. Taps on the outer thirds and swipes turn
 /// pages, the middle third toggles the chrome, a long press on a paragraph
-/// highlights it. Past the last page the next chapter opens (when it is
+/// highlights it. The whole screen takes them, margins included
+/// (`PageTouchSurface` under the page). Past the last page the next chapter opens (when it is
 /// downloaded); back from the first, the previous one opens at its end.
 /// Progress follows scroll mode's rules through the same `ReaderModel`.
 /// Same behaviour as Android's `PagedChapterText`.
@@ -155,6 +156,11 @@ struct PagedChapterView<Header: View, Footer: View>: View {
                                 typography: typography, captionSize: captionSize)
             ZStack(alignment: .top) {
                 if let measured {
+                    // Under the page: the margins and the strips above and below the
+                    // text turn pages too (the page itself only covers the text column).
+                    PageTouchSurface(onAction: perform)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .accessibilityHidden(true)
                     pageView(measured, column: column, pageHeight: spec.pageHeight, fullWidth: geo.size.width)
                         .padding(.top, topPad)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -167,6 +173,7 @@ struct PagedChapterView<Header: View, Footer: View>: View {
                         .foregroundStyle(theme.secondaryText.opacity(0.8))
                         .frame(maxHeight: .infinity, alignment: .bottom)
                         .padding(.bottom, insets.bottom + 14)
+                        .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 } else {
                     ProgressView().tint(theme.secondaryText)
@@ -438,10 +445,7 @@ final class PageCanvasView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     @objc private func tapped(_ gesture: UITapGestureRecognizer) {
-        // Thirds of the whole screen, not of the text column.
-        let host = window ?? self
-        let point = gesture.location(in: host)
-        onAction?(TapZones.action(x: point.x, width: host.bounds.width, y: point.y, height: host.bounds.height))
+        onAction?(zoneAction(at: gesture.location(in: self)))
     }
 
     @objc private func swiped(_ gesture: UISwipeGestureRecognizer) {
@@ -473,5 +477,55 @@ final class PageCanvasView: UIView {
             manager.drawGlyphs(forGlyphRange: glyphs, at: origin)
             context.restoreGState()
         }
+    }
+}
+
+extension UIView {
+    /// What a tap at `point` (in this view) does: thirds of the whole screen,
+    /// not of this view, so the zones are the same wherever the tap lands.
+    func zoneAction(at point: CGPoint) -> TapZones.Action {
+        let host: UIView = window ?? self
+        let inHost = convert(point, to: host)
+        return TapZones.action(x: inHost.x, width: host.bounds.width, y: inHost.y, height: host.bounds.height)
+    }
+}
+
+/// The layer under a page that takes the touches the page does not get: the
+/// side margins, the strip above the first line and the one under the last.
+/// The page (`PageCanvas`) is only as wide as the text column, so without
+/// this a thumb on the edge of the screen, where a phone is held, turned
+/// nothing. Same zones and swipes as the page; no long press (no text there).
+private struct PageTouchSurface: UIViewRepresentable {
+    var onAction: (TapZones.Action) -> Void
+
+    func makeUIView(context: Context) -> PageTouchSurfaceView { PageTouchSurfaceView() }
+
+    func updateUIView(_ view: PageTouchSurfaceView, context: Context) { view.onAction = onAction }
+}
+
+final class PageTouchSurfaceView: UIView {
+    var onAction: ((TapZones.Action) -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isOpaque = false
+        backgroundColor = .clear
+        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
+        for direction in [UISwipeGestureRecognizer.Direction.left, .right] {
+            let swipe = UISwipeGestureRecognizer(target: self, action: #selector(swiped(_:)))
+            swipe.direction = direction
+            addGestureRecognizer(swipe)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    @objc private func tapped(_ gesture: UITapGestureRecognizer) {
+        onAction?(zoneAction(at: gesture.location(in: self)))
+    }
+
+    @objc private func swiped(_ gesture: UISwipeGestureRecognizer) {
+        onAction?(gesture.direction == .left ? .next : .previous)
     }
 }

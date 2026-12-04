@@ -3,6 +3,10 @@
 Newest first. Each section is `## <MARKETING_VERSION> (<CURRENT_PROJECT_VERSION>)`
 from `project.yml`, then a short list in plain English for readers.
 
+## 2.11 (13)
+
+- Reading in pages: a tap anywhere on the left or right side of the screen turns the page, including the margins and the very edge. Before, only a tap on the text itself did.
+
 ## 2.10 (12)
 
 - Owner: Match to a book says when an audiobook is no longer in the library, instead of asking you to update the server.
