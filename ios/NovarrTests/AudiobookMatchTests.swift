@@ -366,6 +366,92 @@ struct AudiobookMatchTests {
                                              message: APIError.unreachable("").errorDescription ?? ""))
     }
 
+    // MARK: A removed audiobook (404 audiobook_missing) vs an older server (404, no code)
+
+    static let missingJSON = #"{"message": "That audiobook does not exist.", "code": "audiobook_missing"}"#
+
+    @Test func missingIsNotAnOlderServer() {
+        let missing = APIError.rejected(HTTPFailure(status: 404, message: "That audiobook does not exist.",
+                                                    code: "audiobook_missing"))
+        #expect(AudiobookMatching.isMissing(missing))
+        #expect(!AudiobookMatching.isUnsupported(missing))
+        #expect(AudiobookMatching.message(missing) == "This audiobook is no longer in the library.")
+        #expect(AudiobookMatching.missing == "This audiobook is no longer in the library.")
+
+        // Laravel's route-not-found: no code.
+        let old = APIError.rejected(HTTPFailure(status: 404, message: "Not found."))
+        #expect(!AudiobookMatching.isMissing(old))
+        #expect(AudiobookMatching.isUnsupported(old))
+        #expect(AudiobookMatching.message(old) == AudiobookMatching.unsupported)
+        #expect(AudiobookMatching.isUnsupported(.http(status: 404, message: nil)))
+        #expect(!AudiobookMatching.isMissing(.http(status: 404, message: nil)))
+
+        // Another code on a 404 is still an older server's answer, not a missing audiobook.
+        #expect(!AudiobookMatching.isMissing(.rejected(HTTPFailure(status: 404, code: "something_else"))))
+
+        // The code on another status is not a missing audiobook.
+        #expect(!AudiobookMatching.isMissing(.rejected(HTTPFailure(status: 422, code: "audiobook_missing"))))
+
+        // A 422 keeps the server's sentence.
+        let refused = APIError.rejected(HTTPFailure(status: 422, message: "That is not a book in the library."))
+        #expect(!AudiobookMatching.isMissing(refused))
+        #expect(!AudiobookMatching.isUnsupported(refused))
+        #expect(AudiobookMatching.message(refused) == "That is not a book in the library.")
+    }
+
+    @Test func eachMatchEndpointCarriesTheMissingCode() async throws {
+        let client = StubURLProtocol.client(token: "tok") { _, _ in (404, Self.json(Self.missingJSON)) }
+        let calls: [() async throws -> Void] = [
+            { _ = try await client.audiobookBookMatches(id: 12, title: nil, author: nil) },
+            { _ = try await client.askAudiobookEbook(id: 12, title: "T", author: "A") },
+            { try await client.matchAudiobook(id: 12, novelId: 5026) },
+        ]
+        for call in calls {
+            do {
+                try await call()
+                Issue.record("expected a 404")
+            } catch {
+                let api = APIError.from(error)
+                #expect(api.status == 404)
+                #expect(api.code == "audiobook_missing")
+                #expect(AudiobookMatching.isMissing(api))
+            }
+        }
+    }
+
+    @MainActor @Test func aRemovedAudiobookSaysSoEverywhere() async throws {
+        // The first open: the usual failure, with the missing sentence (not "Update the server").
+        let gone = Self.model { _, _ in (404, Self.json(Self.missingJSON)) }
+        await gone.start()
+        guard case .failed(_, let message) = gone.phase else {
+            Issue.record("expected a failure, got \(gone.phase)")
+            return
+        }
+        #expect(message == AudiobookMatching.missing)
+
+        // A search over results.
+        let later = Self.model { request, _ in
+            request.url?.query == nil ? (200, Self.json(Self.matchesJSON)) : (404, Self.json(Self.missingJSON))
+        }
+        await later.start()
+        await later.search()
+        #expect(later.phase == .loaded)
+        #expect(later.actionError == AudiobookMatching.missing)
+
+        // Ask for the ebook and It's this one.
+        let posts = Self.model { request, _ in
+            request.httpMethod == "POST" ? (404, Self.json(Self.missingJSON)) : (200, Self.json(Self.matchesJSON))
+        }
+        await posts.start()
+        await posts.askEbook()
+        #expect(posts.askFailed)
+        #expect(posts.askMessage == AudiobookMatching.missing)
+        let book = try #require(posts.matches?.books.first)
+        #expect(!(await posts.match(book)))
+        #expect(posts.actionError == AudiobookMatching.missing)
+        #expect(posts.phase == .loaded)
+    }
+
     @Test func wording() {
         #expect(AudiobookMatching.audiobookLine(Self.audiobook) == "Brent Weeks · 6 h 13 min")
         #expect(AudiobookMatching.audiobookLine(AudiobookSummary(id: 1)) == "No author in its tags")
