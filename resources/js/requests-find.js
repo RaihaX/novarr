@@ -41,7 +41,7 @@ import {
     POLL_MS, resultAction, sourceLine, skippedLine, searchingLine,
     retryAfterSeconds, requestedAfterLeaving,
     browseUrl, browseState, browseLoadingLine, shelfMetaLine, newResults, requestBody,
-    BOOK_SHELVES, genreParam, readShelfState, validShelfState, shelfStateQuery, fallbackChart, shelfHeading,
+    BOOK_SHELVES, genreParam, readShelfState, validShelfState, shelfStateQuery, fallbackChart, chartToKeep, shelfHeading,
     formatChoices, chosenFormats, audiobookAction, formatOutcome,
     MEDIUM_STORAGE_KEY, initialMedium, initialQuery, mediumNoun, searchBox, seriesLine,
     withComingSoon, requestedLine, noMatchHint,
@@ -853,7 +853,9 @@ export function initFind({ root, signal, fixedMedium = null, sourceCounts = {}, 
 
     // ---- Books: the shelf switch and the genre chips ------------------------------
     // Built once the taxonomy is known; shown for books only. Choosing keeps
-    // the chart when the new shelf offers it, else Most read / Popular.
+    // the chart the reader picked when the new shelf offers it, else opens
+    // the new shelf's first chart (the server's order: Trending now with
+    // Hardcover, Most read without, Popular this week for All books).
     let chipsFor = null; // the shelf the chips were built for
 
     function pressable(label, on, onClick) {
@@ -909,20 +911,23 @@ export function initFind({ root, signal, fixedMedium = null, sourceCounts = {}, 
         });
     }
 
-    /** The reader picked a shelf or a genre: show it, on the chart they had when it is offered there. */
+    /** The reader picked a shelf or a genre: show it, on the chart they chose when it is offered there. */
     function chooseBook(shelf, genre) {
         if (shelf === bookState.shelf && genre === bookState.genre) return;
-        const chart = keyList(shelfList) || bookState.chart;
+        // The chart on screen, unless it is just where the shelf opened (its first).
+        const chart = shelfList ? chartToKeep(keyList(shelfList), shelfLists) : bookState.chart;
         bookState = { shelf, genre, chart };
         renderBookControls();
-        openScope(bookScope(), chart);
+        openScope(bookScope(), chart || null);
     }
 
     /** Keep the book shelf state in the page's URL (a reload or the back button returns to it). */
     function rememberShelf() {
         if (shelfMedium !== 'book' || !shelfList) return;
         bookState = { ...bookState, chart: keyList(shelfList) };
-        const url = `${window.location.pathname}${shelfStateQuery(window.location.search, bookState)}${window.location.hash}`;
+        // The shown shelf's first chart is left out of the address: a reload opens on it anyway.
+        const first = shelfLists.find((l) => l && l.id);
+        const url = `${window.location.pathname}${shelfStateQuery(window.location.search, bookState, first ? first.id : '')}${window.location.hash}`;
         if (url !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
             window.history.replaceState(window.history.state, '', url);
         }

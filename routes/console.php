@@ -338,6 +338,20 @@ $oneServer(Schedule::command('books:series-info --limit=200')
     ->withoutOverlapping(60)
     ->runInBackground());
 
+// The Requests page's Hardcover charts of the book shelves and genres
+// (App\Books\HardcoverCharts: Trending now, New & popular): nightly, the
+// month's trending books and every shelf and genre's two charts are fetched
+// afresh (about thirty Hardcover calls, a second apart), so readers rarely
+// meet a cold chart. The lists are kept 26 hours, past the next run. 05:30:
+// after books:series-info (05:10) has had the Hardcover rate to itself.
+// Only with Hardcover set up and switched on.
+$oneServer(Schedule::command('books:charts')
+    ->dailyAt('05:30')
+    ->when(fn() => \App\Books\HardcoverCharts::enabled())
+    ->name('books_charts')
+    ->withoutOverlapping(30)
+    ->runInBackground());
+
 // Audiobooks dropped into the inbox folder (App\Audiobooks\AudiobookInbox):
 // every 10 minutes, the entries whose files have settled (not changed for
 // novarr.audiobooks.settle_seconds) are probed, moved into the library and

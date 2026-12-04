@@ -49,7 +49,7 @@
      Hidden until the call answers with at least one list. --}}
 <section class="req-section req-discover" id="reqDiscover" aria-labelledby="reqDiscoverTitle" hidden>
     <div class="req-section-head">
-        {{-- With a book shelf or genre chosen, the heading says which and which chart ("Fantasy · Most read"). --}}
+        {{-- With a book shelf or genre chosen, the heading says which and which chart ("Fantasy · Trending now", "All fiction · Most read"). --}}
         <h2 class="req-section-title" id="reqDiscoverTitle"><span id="reqDiscoverLead">Discover <span id="reqDiscoverNoun">{{ $shelfNoun }}</span></span><span id="reqDiscoverWhat" hidden></span></h2>
         {{-- One button per list, built from the answer's `lists`; left out with one list. --}}
         <div class="btn-group segmented req-discover-tabs" role="group" aria-label="Lists" id="reqDiscoverTabs" hidden></div>

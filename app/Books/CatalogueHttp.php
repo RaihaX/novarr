@@ -67,8 +67,9 @@ class CatalogueHttp
      *
      * @param  array<string, string>  $headers
      * @param  ?callable  $before  called right before the request is sent (a throttle), not on a cache hit
+     * @param  ?int  $cacheSeconds  a shorter life than the catalogues' usual (as getJson())
      */
-    public static function postJson(string $label, string $url, array $body, array $headers = [], ?callable $before = null): ?array
+    public static function postJson(string $label, string $url, array $body, array $headers = [], ?callable $before = null, ?int $cacheSeconds = null): ?array
     {
         $key = 'catalogue_v1_' . sha1('POST|' . $url . '|' . json_encode($body));
 
@@ -102,7 +103,7 @@ class CatalogueHttp
             }
 
             return $json;
-        });
+        }, $cacheSeconds);
     }
 
     /** Largest image downloaded (bytes). */

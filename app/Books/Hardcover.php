@@ -29,7 +29,11 @@ use Illuminate\Support\Facades\Log;
  *     the most readers finished this week; "Popular on Hardcover" =
  *     `books_trending(duration: all)`, the most finished of all time. Both
  *     answer ranked ids only; a second query (`books(where: {id: {_in:}})`)
- *     reads their titles, authors and covers.
+ *     reads their titles, authors and covers;
+ *   - the Trending now and New & popular charts of a book shelf or genre
+ *     (HardcoverCharts): the month's trending ids (trendingIds()), their
+ *     rows with their Genre tags (booksByIds()), and the recent books of
+ *     some Genre tags, the most read first (booksWhere()).
  *
  * Hardcover allows 60 requests a minute (a burst of 10): calls are spaced
  * by novarr.books.hardcover_interval_ms (1 s) and answers are cached a day
@@ -47,6 +51,15 @@ class Hardcover
 
     /** The fields read of a book in the `books` table (the Discover lists). */
     private const BOOK_FIELDS = 'id title subtitle slug release_year release_date description users_count rating image { url } contributions { author { name } }';
+
+    /**
+     * A book's Genre tags only (HardcoverCharts): a list of {tag, tagSlug,
+     * count, category…}, most given first; null or [] when it has none.
+     */
+    private const GENRE_FIELD = 'genres: cached_tags(path: "Genre")';
+
+    /** The most ids books_trending answers in one call (an offset reaches further). */
+    public const TRENDING_MAX = 100;
 
     public static function token(): string
     {
@@ -70,8 +83,10 @@ class Hardcover
 
     /**
      * One GraphQL request (throttled, cached); its `data`, or null.
+     * $cacheSeconds: a shorter life for the raw answer than the usual day
+     * (CatalogueHttp::postJson()).
      */
-    public function query(string $query, array $variables = []): ?array
+    public function query(string $query, array $variables = [], ?int $cacheSeconds = null): ?array
     {
         if (!static::enabled()) {
             return null;
@@ -82,6 +97,7 @@ class Hardcover
             ['query' => $query, 'variables' => $variables === [] ? new \stdClass() : $variables],
             ['authorization' => static::authorization()],
             fn() => static::throttle(),
+            $cacheSeconds,
         );
 
         return is_array($json['data'] ?? null) ? $json['data'] : null;
@@ -267,30 +283,16 @@ class Hardcover
      */
     public function trending(string $duration, int $page, int $perPage): ?array
     {
-        if (!static::enabled() || !in_array($duration, self::DURATIONS, true)) {
-            return null;
-        }
-        $data = $this->query(
-            'query Trending($limit: Int!, $offset: Int!) { books_trending(duration: ' . $duration . ', limit: $limit, offset: $offset) { ids error } }',
-            ['limit' => $perPage, 'offset' => ($page - 1) * $perPage],
-        );
-        $ids = array_values(array_filter(array_map('intval', (array) ($data['books_trending']['ids'] ?? [])), fn($id) => $id > 0));
-        if ($data === null || (!empty($data['books_trending']['error']) && $ids === [])) {
+        $ids = $this->trendingIds($duration, $perPage, ($page - 1) * $perPage);
+        if ($ids === null) {
             return null;
         }
         if ($ids === []) {
             return ['items' => [], 'has_more' => false];
         }
-
-        $books = $this->query('query Books($ids: [Int!]) { books(where: {id: {_in: $ids}}) { ' . self::BOOK_FIELDS . ' } }', ['ids' => $ids]);
-        if ($books === null) {
+        $byId = $this->booksByIds($ids);
+        if ($byId === null) {
             return null;
-        }
-        $byId = [];
-        foreach ((array) ($books['books'] ?? []) as $book) {
-            if (is_array($book) && isset($book['id'])) {
-                $byId[(int) $book['id']] = $book;
-            }
         }
         $items = [];
         // In Hardcover's ranked order.
@@ -301,6 +303,85 @@ class Hardcover
         }
 
         return ['items' => $items, 'has_more' => count($ids) >= $perPage];
+    }
+
+    /**
+     * books_trending's ranked ids (the books the most readers finished in
+     * the window), at most TRENDING_MAX from $offset; null when Hardcover
+     * could not be asked or answered an error without ids.
+     *
+     * @param  string  $duration  week, month, three_month, one_year, all
+     * @return ?list<int>
+     */
+    public function trendingIds(string $duration, int $limit, int $offset = 0, ?int $cacheSeconds = null): ?array
+    {
+        if (!static::enabled() || !in_array($duration, self::DURATIONS, true)) {
+            return null;
+        }
+        $data = $this->query(
+            'query Trending($limit: Int!, $offset: Int!) { books_trending(duration: ' . $duration . ', limit: $limit, offset: $offset) { ids error } }',
+            ['limit' => max(1, min(self::TRENDING_MAX, $limit)), 'offset' => max(0, $offset)],
+            $cacheSeconds,
+        );
+        $ids = array_values(array_filter(array_map('intval', (array) ($data['books_trending']['ids'] ?? [])), fn($id) => $id > 0));
+        if ($data === null || (!empty($data['books_trending']['error']) && $ids === [])) {
+            return null;
+        }
+
+        return $ids;
+    }
+
+    /**
+     * The `books` rows of these ids, keyed by id (in no particular order:
+     * the caller ranks them), with their Genre tags as `genres` when
+     * $withGenres. Null when Hardcover could not be asked.
+     *
+     * @param  list<int>  $ids
+     * @return ?array<int, array>
+     */
+    public function booksByIds(array $ids, bool $withGenres = false, ?int $cacheSeconds = null): ?array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        $books = $this->query(
+            'query Books($ids: [Int!]) { books(where: {id: {_in: $ids}}) { ' . self::BOOK_FIELDS . ($withGenres ? ' ' . self::GENRE_FIELD : '') . ' } }',
+            ['ids' => array_values($ids)],
+            $cacheSeconds,
+        );
+        if ($books === null) {
+            return null;
+        }
+        $byId = [];
+        foreach ((array) ($books['books'] ?? []) as $book) {
+            if (is_array($book) && isset($book['id'])) {
+                $byId[(int) $book['id']] = $book;
+            }
+        }
+
+        return $byId;
+    }
+
+    /**
+     * The `books` rows matching a where-expression (a books_bool_exp, e.g.
+     * released since a year and carrying one of some Genre tags), the most
+     * read first (users_count), at most $limit, with their Genre tags as
+     * `genres` when $withGenres. Null when Hardcover could not be asked.
+     *
+     * @return ?list<array>
+     */
+    public function booksWhere(array $where, int $limit = 100, bool $withGenres = false, ?int $cacheSeconds = null): ?array
+    {
+        $books = $this->query(
+            'query Books($w: books_bool_exp!, $n: Int!) { books(where: $w, order_by: {users_count: desc}, limit: $n) { ' . self::BOOK_FIELDS . ($withGenres ? ' ' . self::GENRE_FIELD : '') . ' } }',
+            ['w' => $where, 'n' => max(1, min(100, $limit))],
+            $cacheSeconds,
+        );
+        if ($books === null) {
+            return null;
+        }
+
+        return array_values(array_filter((array) ($books['books'] ?? []), 'is_array'));
     }
 
     /** A `books` row (or a search document) as a Discover item; null without a title or slug. */
