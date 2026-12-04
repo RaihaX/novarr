@@ -331,7 +331,7 @@ class SeparateLibrariesTest extends TestCase
 
         $html = $this->get(route('novels.discover', ['medium' => 'manga']))->assertOk()->getContent();
         $this->assertStringContainsString('No manga sources are set up.', $html);
-        $this->assertStringContainsString('href="' . e(route('novels.create', ['medium' => 'manga'])) . '">Add manually</a>', $html);
+        $this->assertStringContainsString('href="' . e(route('novels.create', ['medium' => 'manga'])) . '" class="btn btn-primary">Add manually</a>', $html);
         $this->assertStringNotContainsString('id="discoverSource"', $html);
         $this->assertStringNotContainsString('loadList(', $html);
 
