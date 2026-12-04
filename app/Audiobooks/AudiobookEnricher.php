@@ -34,7 +34,16 @@ use Illuminate\Support\Str;
  *            the same author, the lengths within ±1 %, and every significant
  *            word of one of its own titles in Audible's title or subtitle,
  *            one at least in the title ("The Rise and Fall, Book 1 - Nolyn"
- *            is "Nolyn"). Then
+ *            is "Nolyn"). All of that in the home store (Audible::region()).
+ *            When it finds no recording but knows the BOOK (workProduct():
+ *            a product with the same title and author, both named, not an
+ *            adaptation or a part, in the library's language or none), the
+ *            other stores (Audible::fallbackRegions(), in order) are searched
+ *            for the title that found it, by the strict rule with both
+ *            lengths known and within ±1 % (another store's recording of the
+ *            same book is easily 3 % away); the first hit is the recording, and its store is kept in audible_region with
+ *            the ASIN (the home store's too; a stored ASIN is asked of its
+ *            store). Then
  *            Audnexus' record and chapters for that ASIN. It repairs two
  *            things: the TITLE becomes Audible's when it was found by a
  *            repaired title or the loose rule (the old one kept as
@@ -53,6 +62,15 @@ use Illuminate\Support\Str;
  *              Audible's names and offsets as they are (nothing scaled),
  *              the last chapter ending at the end of the files. Real
  *              embedded chapters are never replaced.
+ *            No store has the recording: the WORK FILL from the book's
+ *            product (with Audnexus' record, home store) when the
+ *            audiobook's language is unknown or the library's: series +
+ *            number (when it has none), description (when missing), the
+ *            title repair when a repaired title found it, the author repair.
+ *            Never what belongs to a recording: asin, audible_region,
+ *            narrator, year, cover, chapters, metadata_source, and the
+ *            product's language is not taken ("The Death of Dulgath" 12.57 h
+ *            is the 13.15 h one's book, not its recording).
  *   itunes   Apple Books' audiobook search: a 1200 px cover for one that
  *            still has none.
  *
@@ -74,7 +92,10 @@ class AudiobookEnricher
 
     /** Words the loose rule does not need to find in Audible's title (besides pure numbers). */
     public const LOOSE_STOP_WORDS = ['the', 'a', 'an', 'of', 'and', 'by', 'to', 'in', 'book', 'bk', 'vol', 'volume', 'part',
-        'novella', 'episode', 'no', 'unabridged'];
+        'novella', 'episode', 'no', 'unabridged', 'ungekurzt', 'gekurzt', 'ungekuerzt', 'gekuerzt'];
+
+    /** A product that is not the book itself: an adaptation, or one part of a recording ("(1 of 3)"). */
+    public const NOT_THE_WORK = '/dramati[sz]ed|adaptation|\b\d+\s+of\s+\d+\b/iu';
 
     /** "Authors" that are not a person: placeholders and publishers (searchAuthor()). */
     public const NOT_AUTHORS = [
@@ -110,13 +131,18 @@ class AudiobookEnricher
      *
      * @param  array{cover?: bool, title?: ?string, author?: ?string}  $options  cover: use Audible's cover even
      *         when it has one; title / author: what to search for (the import's raw tags)
-     * @return array{asked: bool, matched: bool, asin: ?string, changed: list<string>, product: ?array, how: ?string}
+     * @return array{asked: bool, matched: bool, asin: ?string, changed: list<string>, product: ?array, how: ?string,
+     *               recording: bool, region: ?string}
      *         how: 'asin' (by the stored ASIN), 'exact' (by one of its own titles), 'found' (by a repaired
-     *         title), 'loose' (by the loose rule) or null (no match)
+     *         title), 'loose' (by the loose rule) or null (no match); recording: the product is the files'
+     *         recording (every match); region: its store ('us', 'uk', …). A work fill (the book known, not
+     *         the recording) is matched false, product null, asin unchanged, how 'exact' or 'found',
+     *         recording false, region null, with what it filled in changed.
      */
     public function enrich(Audiobook $audiobook, array $options = []): array
     {
-        $result = ['asked' => false, 'matched' => false, 'asin' => $audiobook->asin, 'changed' => [], 'product' => null, 'how' => null];
+        $result = ['asked' => false, 'matched' => false, 'asin' => $audiobook->asin, 'changed' => [], 'product' => null, 'how' => null,
+            'recording' => false, 'region' => null];
         if (static::sources() === []) {
             return $result;
         }
@@ -127,18 +153,24 @@ class AudiobookEnricher
 
         if (static::enabled('audible')) {
             try {
-                [$product, $asked, $how] = $this->lookup($audiobook, $title, $author);
+                [$product, $asked, $how, $region, $recording] = $this->lookup($audiobook, $title, $author);
             } catch (\Throwable $e) {
                 Log::info("Audiobook {$audiobook->id}: the Audible lookup failed: " . $e->getMessage());
-                [$product, $asked, $how] = [null, false, null];
+                [$product, $asked, $how, $region, $recording] = [null, false, null, null, false];
             }
             $result['asked'] = $asked;
-            if ($product !== null) {
+            if ($product !== null && $recording) {
                 $result['matched'] = true;
                 $result['asin'] = $product['asin'];
                 $result['product'] = $product;
                 $result['how'] = $how;
-                $changes = $this->apply($audiobook, $product, (bool) ($options['cover'] ?? false), $how);
+                $result['recording'] = true;
+                $result['region'] = $region;
+                $changes = $this->apply($audiobook, $product, (bool) ($options['cover'] ?? false), $how, $region);
+            } elseif ($product !== null) {
+                // The book, in another recording: only what belongs to the book.
+                $result['how'] = $how;
+                $changes = $this->applyWork($audiobook, $product, $how);
             }
         }
 
@@ -177,21 +209,29 @@ class AudiobookEnricher
     }
 
     /**
-     * The Audible product: by the stored ASIN, else by the searches of
-     * candidates() (the first strict hit), else by the loose rule over
-     * every product those searches returned. [product or null, whether
-     * Audible answered the first search, how it was found: 'asin', 'exact'
-     * (one of the audiobook's own titles), 'found' (a repaired title),
-     * 'loose' (the loose rule) or null].
+     * The Audible product: by the stored ASIN (asked of its store), else by
+     * the searches of candidates() in the home store (the first strict
+     * hit), else by the loose rule over every product those searches
+     * returned; else, when they returned the book (workProduct()), by the
+     * other stores (Audible::fallbackRegions(), in order: the strict rule
+     * on the title that returned it); else that book's product for the
+     * work fill (not a recording; none for an audiobook in another
+     * language). With Audnexus' record merged over a search's product.
+     * [product or null, whether Audible answered the first search, how it
+     * was found: 'asin', 'exact' (one of the audiobook's own titles), 'found'
+     * (a repaired title), 'loose' (the loose rule) or null, the store of the
+     * recording (null for a work fill), whether the product is the files'
+     * recording].
      *
-     * @return array{0: ?array, 1: bool, 2: ?string}
+     * @return array{0: ?array, 1: bool, 2: ?string, 3: ?string, 4: bool}
      */
     private function lookup(Audiobook $audiobook, string $title, ?string $author): array
     {
         if ($audiobook->asin && Audible::validAsin((string) $audiobook->asin)) {
-            $details = $this->audible->details((string) $audiobook->asin);
+            $region = Audible::storeRegion($audiobook->audible_region);
+            $details = $this->audible->details((string) $audiobook->asin, $region);
 
-            return [$details, $details !== null, $details !== null ? 'asin' : null];
+            return $details !== null ? [$details, true, 'asin', $region, true] : [null, false, null, null, false];
         }
 
         $duration = (int) $audiobook->duration_ms > 0 ? (int) $audiobook->duration_ms : null;
@@ -200,30 +240,59 @@ class AudiobookEnricher
 
         $product = null;
         $how = null;
+        $region = Audible::region();
+        // Every product the searches returned, with the title that returned it: [product, title, own].
         $seen = [];
         $first = true;
         foreach ($this->candidates($audiobook, $title, $author) as [$candidate, $own]) {
             [$found, $asked, $products] = $this->search($candidate, $searchAuthor, $duration);
             if ($first && !$asked) {
-                return [null, false, null];
+                return [null, false, null, null, false];
             }
             $first = false;
-            array_push($seen, ...$products);
+            foreach ($products as $p) {
+                $seen[] = [$p, $candidate, $own];
+            }
             if ($found !== null) {
                 [$product, $how] = [$found, $own ? 'exact' : 'found'];
                 break;
             }
         }
         if ($product === null) {
-            $product = $this->looseMatch($seen, $this->ownTitles($audiobook, $title), $searchAuthor, $duration);
+            $product = $this->looseMatch(array_column($seen, 0), $this->ownTitles($audiobook, $title), $searchAuthor, $duration);
             $how = $product !== null ? 'loose' : null;
         }
         if ($product === null) {
-            return [null, true, null];
+            // An audiobook in another language than the library's is not the book the
+            // home store lists in the library's: no work product, so no other store either.
+            $language = strtolower(trim((string) $audiobook->language));
+            $foreign = $language !== '' && $language !== AudiobookLanguage::wanted();
+            $work = $foreign ? null : $this->workProduct($seen, $searchAuthor);
+            if ($work === null) {
+                return [null, true, null, null, false];
+            }
+            [$book, $candidate, $own] = $work;
+            $how = $own ? 'exact' : 'found';
+            // The home store knows the book: the recording may be sold in another store.
+            foreach (Audible::fallbackRegions() as $other) {
+                [$found] = $this->search($candidate, $searchAuthor, $duration, $other);
+                if ($found !== null) {
+                    [$product, $region] = [$found, $other];
+                    break;
+                }
+            }
+            if ($product === null) {
+                return [$this->withDetails($book, null), true, $how, null, false];
+            }
         }
 
-        // Audnexus' record is fuller (the full-size image, the primary series).
-        $details = $this->audible->details($product['asin']);
+        return [$this->withDetails($product, $region), true, $how, $region, true];
+    }
+
+    /** Audnexus' record (fuller: the full-size image, the primary series) merged over a search's product. */
+    private function withDetails(array $product, ?string $region): array
+    {
+        $details = $this->audible->details($product['asin'], $region);
         if ($details !== null) {
             foreach ($details as $field => $value) {
                 if ($value !== null && $value !== [] && $value !== '') {
@@ -232,34 +301,82 @@ class AudiobookEnricher
             }
         }
 
-        return [$product, true, $how];
+        return $product;
     }
 
     /**
      * Audible's best product for this title (and author: searched with it,
-     * then without it), by Audible::best()'s rules; without a usable author
-     * the runtimes must be known and within Audible::LOOSE_TOLERANCE.
-     * [product or null, whether Audible answered the first search, every
-     * product the searches returned].
+     * then without it) in $region's store (null = the home store), by
+     * Audible::best()'s rules; without a usable author the runtimes must be
+     * known and within Audible::LOOSE_TOLERANCE, and so they must in
+     * another store. [product or null, whether
+     * Audible answered the first search, every product the searches
+     * returned].
      *
      * @return array{0: ?array, 1: bool, 2: list<array>}
      */
-    private function search(string $title, ?string $author, ?int $duration): array
+    private function search(string $title, ?string $author, ?int $duration, ?string $region = null): array
     {
         $clean = AudiobookMatcher::cleanTitle($title);
-        $products = $this->audible->search($clean, $author);
+        $products = $this->audible->search($clean, $author, region: $region);
         if ($products === null) {
             return [null, false, []];
         }
-        $tolerance = $author === null ? Audible::LOOSE_TOLERANCE : null;
+        // Another store is asked for the files' recording only: there both lengths must be known and
+        // within 1 % ("The Queen of Attolia", 9.07 h, is 3.0 % from the UK store's by another narrator).
+        $tolerance = $author === null || $region !== null ? Audible::LOOSE_TOLERANCE : null;
         $product = Audible::best($products, $clean, $author, $duration, $tolerance);
         if ($product === null && $author !== null) {
-            $more = $this->audible->search($clean) ?? [];
+            $more = $this->audible->search($clean, region: $region) ?? [];
             $products = [...$products, ...$more];
             $product = Audible::best($more, $clean, $author, $duration, $tolerance);
         }
 
         return [$product, true, $products];
+    }
+
+    /**
+     * The book's product among what the home store's searches returned (in
+     * order), whatever its length: the first with the same title (its own
+     * or "title: subtitle", against the title that returned it, cleaned)
+     * and the same author, both naming someone (no usable author of ours:
+     * none); not an adaptation or a part (NOT_THE_WORK in its title or
+     * subtitle); in the library's language or none named. [product, the
+     * title that returned it, whether that is one of the audiobook's own],
+     * or null.
+     *
+     * @param  list<array{0: array, 1: string, 2: bool}>  $seen
+     * @return ?array{0: array, 1: string, 2: bool}
+     */
+    private function workProduct(array $seen, ?string $author): ?array
+    {
+        if ($author === null) {
+            return null;
+        }
+        $ours = array_values(array_filter(array_map('trim', preg_split('/\s*(?:,|&|;| and )\s*/u', $author) ?: []), fn($a) => $a !== ''));
+        if ($ours === []) {
+            return null;
+        }
+        foreach ($seen as [$p, $candidate, $own]) {
+            if ($p['authors'] === [] || !BookLookup::sameAuthor($ours, $p['authors'])) {
+                continue;
+            }
+            if (preg_match(self::NOT_THE_WORK, (string) $p['title']) || preg_match(self::NOT_THE_WORK, (string) $p['subtitle'])) {
+                continue;
+            }
+            $language = AudibleCatalogue::languageCode($p['language'] ?? null);
+            if ($language !== null && $language !== AudiobookLanguage::wanted()) {
+                continue;
+            }
+            $clean = AudiobookMatcher::cleanTitle($candidate);
+            foreach (array_filter([$p['title'], $p['subtitle'] !== null ? $p['title'] . ': ' . $p['subtitle'] : null]) as $t) {
+                if (BookLookup::sameTitleAndAuthor($clean, $ours, $t, $p['authors'])) {
+                    return [$p, $candidate, $own];
+                }
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -449,41 +566,29 @@ class AudiobookEnricher
      * or 'loose', not by the ASIN or one of its own titles; by the loose
      * rule not when the stored title is Audible's in short) and an author that was a
      * placeholder or carried a bracketed note; everything else only when
-     * missing.
+     * missing. A search's match keeps the store it was found in ($region)
+     * with the ASIN.
      *
      * @return list<string> the fields changed
      */
-    private function apply(Audiobook $audiobook, array $product, bool $forceCover, ?string $how = null): array
+    private function apply(Audiobook $audiobook, array $product, bool $forceCover, ?string $how = null, ?string $region = null): array
     {
         $changed = [];
         if ($audiobook->asin !== $product['asin']) {
             $audiobook->asin = $product['asin'];
             $changed[] = 'asin';
         }
+        if ($how !== 'asin' && $region !== null) {
+            $audiobook->audible_region = $region;
+        }
         $audiobook->metadata_source = 'audible';
 
         // The author first, so the title is checked against the right one.
-        $stored = trim((string) $audiobook->author);
-        if ($stored !== '' && static::searchAuthor($stored) !== $stored) {
-            $authors = array_slice(array_values(array_filter($product['authors'] ?? [], fn($name) => !preg_match('/\s-\s\S/u', (string) $name))), 0, 3);
-            $author = $authors !== [] ? implode(', ', $authors) : static::searchAuthor($stored);
-            if ($author !== null && $author !== $stored) {
-                $audiobook->author = mb_substr($author, 0, 255);
-                $changed[] = 'author';
-            }
+        if ($this->repairAuthor($audiobook, $product)) {
+            $changed[] = 'author';
         }
-        if ($how === 'found' || $how === 'loose') {
-            $title = trim(mb_substr((string) $product['title'], 0, 255));
-            $old = (string) $audiobook->title;
-            // By the loose rule a title that is Audible's in short stays ("Star Wars: Lost Stars"
-            // for "Journey to Star Wars: The Force Awakens: Lost Stars"): only a garbled one is replaced.
-            $short = $how === 'loose' && ($words = static::significantWords(AudiobookMatcher::cleanTitle($old))) !== []
-                && array_diff($words, static::words($title)) === [];
-            if ($title !== '' && $title !== trim($old) && !$short && !app(AudiobookNaming::class)->titleTaken($audiobook, $title)) {
-                $audiobook->original_title ??= $old;
-                $audiobook->title = $title;
-                $changed[] = 'title';
-            }
+        if (($how === 'found' || $how === 'loose') && $this->takeTitle($audiobook, $product, $how)) {
+            $changed[] = 'title';
         }
 
         if (trim((string) $audiobook->narrator) === '' && $product['narrators'] !== []) {
@@ -498,9 +603,7 @@ class AudiobookEnricher
             $audiobook->year = (int) $product['year'];
             $changed[] = 'year';
         }
-        if (trim((string) $audiobook->series) === '' && !empty($product['series'])) {
-            $audiobook->series = mb_substr((string) $product['series'], 0, 255);
-            $audiobook->series_index = $product['series_index'];
+        if ($this->fillSeries($audiobook, $product)) {
             $changed[] = 'series';
         }
         if (($audiobook->cover_path === null || $forceCover) && !empty($product['cover_url'])
@@ -515,8 +618,95 @@ class AudiobookEnricher
     }
 
     /**
+     * The work fill: the book's product, not the files' recording. Only the
+     * book's: the author repair, the title repair when a repaired title
+     * found it ($how 'found'; never for one of its own titles), series +
+     * number when it has none, the description when it has none. Never the
+     * ASIN, its store, narrator, year, cover, chapters or metadata_source.
+     *
+     * @return list<string> the fields changed
+     */
+    private function applyWork(Audiobook $audiobook, array $product, ?string $how): array
+    {
+        $changed = [];
+        if ($this->repairAuthor($audiobook, $product)) {
+            $changed[] = 'author';
+        }
+        if ($how === 'found' && $this->takeTitle($audiobook, $product, $how)) {
+            $changed[] = 'title';
+        }
+        if ($this->fillSeries($audiobook, $product)) {
+            $changed[] = 'series';
+        }
+        if (trim((string) $audiobook->description) === '' && !empty($product['description'])) {
+            $audiobook->description = $product['description'];
+            $changed[] = 'description';
+        }
+
+        return $changed;
+    }
+
+    /**
+     * A placeholder author or one with a bracketed note becomes Audible's
+     * (up to three, without translators and the like; else the stored one
+     * without its note). True when changed.
+     */
+    private function repairAuthor(Audiobook $audiobook, array $product): bool
+    {
+        $stored = trim((string) $audiobook->author);
+        if ($stored === '' || static::searchAuthor($stored) === $stored) {
+            return false;
+        }
+        $authors = array_slice(array_values(array_filter($product['authors'] ?? [], fn($name) => !preg_match('/\s-\s\S/u', (string) $name))), 0, 3);
+        $author = $authors !== [] ? implode(', ', $authors) : static::searchAuthor($stored);
+        if ($author === null || $author === $stored) {
+            return false;
+        }
+        $audiobook->author = mb_substr($author, 0, 255);
+
+        return true;
+    }
+
+    /**
+     * Audible's title for one found by a repaired title or the loose rule
+     * (the old one kept as original_title); not when another audiobook by
+     * the author has it, and by the loose rule not when the stored title is
+     * Audible's in short. True when changed.
+     */
+    private function takeTitle(Audiobook $audiobook, array $product, string $how): bool
+    {
+        $title = trim(mb_substr((string) $product['title'], 0, 255));
+        $old = (string) $audiobook->title;
+        // By the loose rule a title that is Audible's in short stays ("Star Wars: Lost Stars"
+        // for "Journey to Star Wars: The Force Awakens: Lost Stars"): only a garbled one is replaced.
+        $short = $how === 'loose' && ($words = static::significantWords(AudiobookMatcher::cleanTitle($old))) !== []
+            && array_diff($words, static::words($title)) === [];
+        if ($title === '' || $title === trim($old) || $short || app(AudiobookNaming::class)->titleTaken($audiobook, $title)) {
+            return false;
+        }
+        $audiobook->original_title ??= $old;
+        $audiobook->title = $title;
+
+        return true;
+    }
+
+    /** Audible's series and number for an audiobook without a series. True when filled. */
+    private function fillSeries(Audiobook $audiobook, array $product): bool
+    {
+        if (trim((string) $audiobook->series) !== '' || empty($product['series'])) {
+            return false;
+        }
+        $audiobook->series = mb_substr((string) $product['series'], 0, 255);
+        $audiobook->series_index = $product['series_index'];
+
+        return true;
+    }
+
+    /**
      * Audnexus' chapters in place of placeholder ones, when the runtimes
-     * agree within CHAPTER_TOLERANCE. True when replaced.
+     * agree within CHAPTER_TOLERANCE; asked of the store the audiobook's
+     * ASIN is from (audible_region; null = the home store). True when
+     * replaced.
      */
     public function applyChapters(Audiobook $audiobook, string $asin): bool
     {
@@ -527,7 +717,7 @@ class AudiobookEnricher
         if ($duration <= 0) {
             return false;
         }
-        $answer = $this->audible->chapters($asin);
+        $answer = $this->audible->chapters($asin, $audiobook->audible_region);
         if ($answer === null || abs($answer['runtime_ms'] - $duration) > $duration * self::CHAPTER_TOLERANCE) {
             return false;
         }

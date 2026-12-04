@@ -23,7 +23,9 @@ use Illuminate\Console\Command;
  * Each is then named the library's way (App\Audiobooks\AudiobookNaming:
  * the plain title, the series and number in their own fields). An
  * unmatched one that Audible finds is matched again with Audible's title
- * and author too.
+ * and author too. One whose recording no store has, but whose book Audible
+ * knows, gets the book's series and description only (the work fill: its
+ * line ends "(another recording)").
  */
 class EnrichAudiobooksCommand extends Command
 {
@@ -53,7 +55,7 @@ class EnrichAudiobooksCommand extends Command
         }
         $audiobooks = $query->limit(max(1, (int) $this->option('limit')))->get();
 
-        $counts = ['seen' => 0, 'matched' => 0, 'changed' => 0, 'failed' => 0];
+        $counts = ['seen' => 0, 'matched' => 0, 'work' => 0, 'changed' => 0, 'failed' => 0];
         foreach ($audiobooks as $audiobook) {
             $counts['seen']++;
             $original = (string) $audiobook->title;
@@ -76,13 +78,20 @@ class EnrichAudiobooksCommand extends Command
             if ($result['matched']) {
                 $counts['matched']++;
             }
+            // The book known, the files another recording (AudiobookEnricher's work fill).
+            $work = !$result['matched'] && $result['how'] !== null;
+            if ($work) {
+                $counts['work']++;
+            }
             if ($result['changed'] !== []) {
                 $counts['changed']++;
-                $this->line("#{$audiobook->id} {$audiobook->title}: " . implode(', ', $result['changed']));
+                $this->line("#{$audiobook->id} {$audiobook->title}: " . implode(', ', $result['changed']) . ($work ? ' (another recording)' : ''));
             }
             static::rematch($matcher, $audiobook, $result);
         }
-        $this->info("{$counts['seen']} looked up, {$counts['matched']} found on Audible, {$counts['changed']} changed, {$counts['failed']} could not be asked.");
+        $this->info("{$counts['seen']} looked up, {$counts['matched']} found on Audible"
+            . ($counts['work'] > 0 ? ", {$counts['work']} in another recording" : '')
+            . ", {$counts['changed']} changed, {$counts['failed']} could not be asked.");
 
         return self::SUCCESS;
     }
