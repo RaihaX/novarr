@@ -10,6 +10,7 @@ use App\Audiobooks\AudiobookUploads;
 use App\Audiobooks\UploadRefused;
 use App\Novel;
 use App\Support\CurrentReader;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -76,10 +77,22 @@ class AudiobookUploadController extends Controller
         // Full matches, else the closest (exact false: the page says so).
         $search = $q !== '' ? AudiobookMatcher::searchBooksDetailed($q) : ['books' => collect(), 'exact' => true];
         $results = $search['books'];
-        // Books that have audiobooks (the cached map: no query per result).
-        $linked = $results->isEmpty() ? [] : array_intersect_key(AudiobookLibrary::novelMap(), array_flip($results->pluck('id')->all()));
         $chosenId = (int) $request->query('novel_id', $suggested?->id ?? 0);
         $chosen = $chosenId > 0 ? Novel::with('file')->find($chosenId) : null;
+
+        // One list to choose from. On top, always in view: the suggestion, and
+        // the chosen book when no search result holds it (so a new search never
+        // hides what "Add to the library" would use). Under the search box: the
+        // results, without the books already on top.
+        $picks = collect([$suggested, $chosen !== null && !$results->contains('id', $chosen->id) ? $chosen : null])
+            ->filter()->unique('id')->values();
+        $found = $results->count();
+        // (An Eloquent collection, whatever the search answered: the rows show covers.)
+        $results = EloquentCollection::make($results->reject(fn($r) => $picks->contains('id', $r->id))->values()->all());
+        $results->loadMissing('file');
+        // Books that have audiobooks (the cached map: no query per row).
+        $listed = $picks->pluck('id')->merge($results->pluck('id'))->all();
+        $linked = $listed === [] ? [] : array_intersect_key(AudiobookLibrary::novelMap(), array_flip($listed));
 
         $duplicate = !empty($probe['duplicate_of']) ? Audiobook::withTrashed()->with('novel')->find($probe['duplicate_of']) : null;
         // The chosen book's audiobooks in the library (listening order): replace
@@ -94,7 +107,10 @@ class AudiobookUploadController extends Controller
             'chosen' => $chosen,
             'q' => $q !== '' ? $q : AudiobookMatcher::cleanTitle((string) ($probe['title'] ?? $upload->displayTitle())),
             'searched' => $q !== '',
+            'picks' => $picks,
             'results' => $results,
+            // How many books the search found, the ones shown on top included.
+            'found' => $found,
             'closest' => !$search['exact'] && $results->isNotEmpty(),
             'linked' => $linked,
             'duplicate' => $duplicate,

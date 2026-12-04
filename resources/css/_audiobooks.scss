@@ -630,6 +630,133 @@
     audio { max-width: 100%; height: 36px; }
 }
 
-.abu-decline { border-top: 1px solid $border; padding-top: $s-3; }
+.abu-decline { border-top: 1px solid $border; padding-top: $s-4; }
+
+// --- The owner's review of an uploaded audiobook (audiobooks/upload_review).
+// The page frame is the book review's (_books.scss); the rows are its own:
+// that page's rows and search form are cut for a catalogue cover and three
+// search boxes, and squeeze this page's one box and its coverless rows.
+
+// The files carry no cover: a headphones mark in the cover's place.
+.abu-cover-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: $text-muted;
+}
+
+// One search box that takes the width, its button beside it.
+.abu-search {
+    display: flex;
+    flex-direction: column;
+    gap: $s-1;
+
+    .form-label { margin: 0; }
+}
+
+.abu-search-row {
+    display: flex;
+    gap: $s-2;
+
+    .form-control { flex: 1 1 auto; min-width: 0; }
+
+    .btn {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        gap: $s-2;
+    }
+}
+
+// A book to choose: cover, what tells it apart, the choice.
+.abu-match {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    gap: $s-4;
+    align-items: center;
+    padding: $s-3;
+    border: $hairline solid $border;
+    border-radius: $radius;
+
+    &.is-chosen {
+        border-color: $accent;
+        background-color: rgba($accent, 0.06);
+    }
+
+    // On a narrow phone the choice drops under the text, clear of long titles.
+    @media (max-width: 420px) {
+        grid-template-columns: 44px minmax(0, 1fr);
+
+        > .btn,
+        > .abu-match-chosen { grid-column: 2; justify-self: start; }
+    }
+}
+
+.abu-match-note {
+    font-family: $font-mono;
+    font-size: $fs-micro;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: $text-muted;
+}
+
+.abu-match-title {
+    color: inherit;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+
+    &:hover { color: $link-hover; text-decoration: underline; }
+}
+
+.abu-match-has {
+    display: inline-flex;
+    align-items: center;
+    gap: $s-1;
+}
+
+.abu-match-chosen {
+    display: inline-flex;
+    align-items: center;
+    gap: $s-1;
+    padding: 0 $s-2;
+    font-size: $fs-caption;
+    font-weight: 600;
+    color: $accent;
+    white-space: nowrap;
+}
+
+// The decision stays in view beside a long list of results.
+.abu-decide {
+    @media (min-width: 901px) {
+        position: sticky;
+        top: $s-4;
+    }
+}
+
+// What "Add to the library" will add it as: the chosen book, with its cover.
+.abu-decide-book {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr);
+    gap: $s-4;
+    align-items: center;
+}
+
+// The ways to add it to the chosen book, side by side.
+.abu-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $s-2;
+
+    form { margin: 0; }
+}
+
+.abu-standalone {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $s-1 $s-3;
+
+    .form-text { margin: 0; }
+}
 
 .abu-mine { margin-bottom: $s-4; }

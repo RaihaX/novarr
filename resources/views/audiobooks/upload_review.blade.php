@@ -73,8 +73,13 @@
 
     {{-- The files at a glance --}}
     <section class="book-file-strip" aria-labelledby="fileTitle">
-        <div class="cover book-file-cover">
-            @if($cover)<img src="{{ $cover }}" alt="The files’ cover">@endif
+        <div class="cover book-file-cover {{ $cover ? '' : 'abu-cover-empty' }}">
+            @if($cover)
+                <img src="{{ $cover }}" alt="The files’ cover">
+            @else
+                <x-icon name="headphones" :size="24" :stroke="1.5" />
+                <span class="visually-hidden">No cover in the files</span>
+            @endif
         </div>
         <div class="book-file-main">
             <span class="page-head-kicker">Uploaded by {{ $uploader?->name ?? 'someone' }}{{ $upload->created_at ? ' · ' . $upload->created_at->diffForHumans() : '' }}</span>
@@ -133,46 +138,70 @@
     <div class="book-review-work">
         <section class="book-review-panel" aria-labelledby="whichBookTitle">
             <h2 class="req-section-title" id="whichBookTitle">Which book is it?</h2>
-            @if($suggested)
-                <p class="form-text mb-2">
-                    {{ $upload->novel_id ? 'Uploaded for' : 'Novarr suggests' }}
-                    <a href="{{ route('novels.show', $suggested->id) }}"><strong>{{ $suggested->name }}</strong></a>{{ $suggested->author ? ' · ' . $suggested->author : '' }}.
-                    @if($chosen && $chosen->id !== $suggested->id)
-                        <a href="{{ route('audiobooks.uploads.review', [$upload->id, 'novel_id' => $suggested->id]) }}">Use it</a>
-                    @endif
-                </p>
+            {{-- Where "Use this" goes: the same page with that book chosen (and the search kept). --}}
+            @php
+                $use = fn($book) => route('audiobooks.uploads.review', array_filter([$upload->id, 'novel_id' => $book->id, 'q' => $searched ? $q : null]));
+            @endphp
+            @if($picks->isNotEmpty())
+                <ul class="book-review-matches" aria-label="{{ $suggested ? 'Suggested book' : 'Chosen book' }}" id="uploadPicks">
+                    @foreach($picks as $p)
+                        @include('audiobooks._upload_match', [
+                            'book' => $p,
+                            'note' => $suggested && $p->id === $suggested->id ? ($upload->novel_id ? 'Uploaded for this book' : 'Novarr suggests') : null,
+                            'link' => $use($p),
+                            'isChosen' => $chosen && $chosen->id === $p->id,
+                            'hasAudiobook' => isset($linked[$p->id]),
+                        ])
+                    @endforeach
+                </ul>
             @else
-                <p class="form-text mb-2">No book in the library has this title and author. Search for it, or add it standalone.</p>
+                <p class="form-text mb-0">No book in the library has this title and author. Search for it, or add it standalone.</p>
             @endif
 
-            <form method="GET" action="{{ route('audiobooks.uploads.review', $upload->id) }}" class="book-review-search" role="search">
-                <input type="search" name="q" class="form-control" placeholder="Title, author or both" aria-label="Book to search for" value="{{ $q }}">
-                <button type="submit" class="btn btn-secondary">Search</button>
+            <form method="GET" action="{{ route('audiobooks.uploads.review', $upload->id) }}" class="abu-search" role="search">
+                <label for="uploadBookSearch" class="form-label">{{ $picks->isNotEmpty() ? 'Not the right book? Search the library' : 'Search the library' }}</label>
+                <div class="abu-search-row">
+                    <input type="search" name="q" id="uploadBookSearch" class="form-control" placeholder="Title, author or both" value="{{ $q }}">
+                    {{-- A new search keeps the book already chosen. --}}
+                    @if($chosen && (!$suggested || $chosen->id !== $suggested->id))
+                        <input type="hidden" name="novel_id" value="{{ $chosen->id }}">
+                    @endif
+                    <button type="submit" class="btn btn-secondary"><x-icon name="search" :size="14" /> Search</button>
+                </div>
             </form>
             @if($searched)
                 @if($closest)
-                    <p class="form-text mb-2" data-search-closest>No book matches every word of “{{ $q }}”. Closest:</p>
+                    <p class="form-text mb-0" data-search-closest>No book matches every word of “{{ $q }}”. Closest:</p>
                 @endif
-                <ul class="book-review-matches" aria-label="Books found">
+                <ul class="book-review-matches" aria-label="Books found" id="uploadResults">
                     @forelse($results as $r)
-                        <li class="book-match {{ $chosen && $chosen->id === $r->id ? 'is-chosen' : '' }}">
-                            <div class="book-match-body">
-                                <span class="book-match-title">{{ $r->name }}</span>
-                                <span class="book-match-meta">{{ $r->author ?: 'Unknown author' }}{{ isset($linked[$r->id]) ? ' · has an audiobook' : '' }}</span>
-                            </div>
-                            <a href="{{ route('audiobooks.uploads.review', [$upload->id, 'novel_id' => $r->id, 'q' => $q]) }}" class="btn btn-sm btn-ghost">Use this</a>
-                        </li>
+                        @include('audiobooks._upload_match', [
+                            'book' => $r,
+                            'note' => null,
+                            'link' => $use($r),
+                            'isChosen' => $chosen && $chosen->id === $r->id,
+                            'hasAudiobook' => isset($linked[$r->id]),
+                        ])
                     @empty
-                        <li class="book-match"><span class="book-match-meta">No book found. Try fewer words, or the author’s surname.</span></li>
+                        <li class="book-match-empty">
+                            @if($found > 0)
+                                Nothing else matches “{{ $q }}”: only {{ $found === 1 ? 'the book' : 'the books' }} above.
+                            @else
+                                No book found. Try fewer words, or the author’s surname.
+                            @endif
+                        </li>
                     @endforelse
                 </ul>
             @endif
         </section>
 
-        <aside class="book-review-panel book-review-apply" aria-labelledby="decideTitle">
+        <aside class="book-review-panel book-review-apply abu-decide" aria-labelledby="decideTitle">
             <h2 class="req-section-title" id="decideTitle">Add it</h2>
             @if($chosen)
-                <p class="mb-2">As the audiobook of <strong>{{ $chosen->name }}</strong>{{ $chosen->author ? ' · ' . $chosen->author : '' }}.</p>
+                <div class="abu-decide-book" id="uploadChosen">
+                    <x-cover :novel="$chosen" size="sm" decorative class="abu-match-cover" />
+                    <p class="mb-0">As the audiobook of <strong>{{ $chosen->name }}</strong>{{ $chosen->author ? ' · ' . $chosen->author : '' }}.</p>
+                </div>
                 @if($bookAudiobooks->count() === 1)
                     <div class="alert alert-warning" role="status" id="bookHasAudiobook">
                         “{{ $chosen->name }}” already has an audiobook: <a href="{{ route('audiobooks.show', $bookAudiobook->id) }}">{{ $bookAudiobook->title }}</a>.
@@ -185,37 +214,44 @@
                         Add this one as another part, or keep one of them.
                     </div>
                 @endif
-                {{-- Replace only a book's one audiobook; with several, add another part or keep one. --}}
-                @if($bookAudiobooks->count() <= 1)
-                <form method="POST" action="{{ route('audiobooks.uploads.approve', $upload->id) }}" class="mb-2">
-                    @csrf
-                    <input type="hidden" name="novel_id" value="{{ $chosen->id }}">
-                    @if($bookAudiobook)
-                        <input type="hidden" name="replace" value="1">
-                        <button type="submit" class="btn btn-primary" id="approveReplace">Replace it with this one</button>
-                    @else
-                        <button type="submit" class="btn btn-primary" id="approveBtn">Add to the library</button>
+                {{-- The ways to add it to this book, side by side: the usual one first. --}}
+                <div class="abu-actions">
+                    {{-- Replace only a book's one audiobook; with several, add another part or keep one. --}}
+                    @if($bookAudiobooks->count() <= 1)
+                        <form method="POST" action="{{ route('audiobooks.uploads.approve', $upload->id) }}">
+                            @csrf
+                            <input type="hidden" name="novel_id" value="{{ $chosen->id }}">
+                            @if($bookAudiobook)
+                                <input type="hidden" name="replace" value="1">
+                                <button type="submit" class="btn btn-primary" id="approveReplace">Replace it with this one</button>
+                            @else
+                                <button type="submit" class="btn btn-primary" id="approveBtn">Add to the library</button>
+                            @endif
+                        </form>
                     @endif
-                </form>
-                @endif
-                @if($bookAudiobooks->isNotEmpty())
-                    <form method="POST" action="{{ route('audiobooks.uploads.approve', $upload->id) }}" class="mb-2">
-                        @csrf
-                        <input type="hidden" name="novel_id" value="{{ $chosen->id }}">
-                        <input type="hidden" name="add" value="1">
-                        <button type="submit" class="btn {{ $bookAudiobooks->count() > 1 ? 'btn-primary' : 'btn-secondary' }}" id="approveAdd">Add as another part</button>
-                    </form>
-                    <form method="POST" action="{{ route('audiobooks.uploads.use_existing', $upload->id) }}" class="mb-2">
-                        @csrf
-                        <input type="hidden" name="audiobook_id" value="{{ $bookAudiobook->id }}">
-                        <button type="submit" class="btn btn-secondary btn-sm">Keep the existing one{{ $bookAudiobooks->count() > 1 ? ' (' . $bookAudiobook->title . ')' : '' }}</button>
-                    </form>
-                @endif
+                    @if($bookAudiobooks->isNotEmpty())
+                        <form method="POST" action="{{ route('audiobooks.uploads.approve', $upload->id) }}">
+                            @csrf
+                            <input type="hidden" name="novel_id" value="{{ $chosen->id }}">
+                            <input type="hidden" name="add" value="1">
+                            <button type="submit" class="btn {{ $bookAudiobooks->count() > 1 ? 'btn-primary' : 'btn-secondary' }}" id="approveAdd">Add as another part</button>
+                        </form>
+                        <form method="POST" action="{{ route('audiobooks.uploads.use_existing', $upload->id) }}">
+                            @csrf
+                            <input type="hidden" name="audiobook_id" value="{{ $bookAudiobook->id }}">
+                            <button type="submit" class="btn btn-secondary">Keep the existing one{{ $bookAudiobooks->count() > 1 ? ' (' . $bookAudiobook->title . ')' : '' }}</button>
+                        </form>
+                    @endif
+                </div>
             @endif
-            <form method="POST" action="{{ route('audiobooks.uploads.approve', $upload->id) }}" class="mb-3">
+            @unless($chosen)
+                <p class="form-text mb-0">No book is chosen. Choose one, or add it on its own.</p>
+            @endunless
+            <form method="POST" action="{{ route('audiobooks.uploads.approve', $upload->id) }}" class="abu-standalone">
                 @csrf
                 <input type="hidden" name="standalone" value="1">
-                <button type="submit" class="btn {{ $chosen ? 'btn-ghost btn-sm' : 'btn-primary' }}" id="approveStandalone">Add it standalone (no book)</button>
+                <button type="submit" class="btn {{ $chosen ? 'btn-secondary btn-sm' : 'btn-primary' }}" id="approveStandalone">Add it standalone (no book)</button>
+                <span class="form-text">It gets its own page under Audiobooks, linked to no book.</span>
             </form>
 
             <form method="POST" action="{{ route('audiobooks.uploads.decline', $upload->id) }}" class="abu-decline" novalidate>

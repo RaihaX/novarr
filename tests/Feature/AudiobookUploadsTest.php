@@ -445,6 +445,49 @@ class AudiobookUploadsTest extends TestCase
         $this->get("/novels/{$book->id}")->assertOk()->assertSee('id="listenBtn"', false);
     }
 
+    public function test_the_review_lists_each_book_once_and_marks_the_chosen_one(): void
+    {
+        $sam = $this->reader();
+        $suggested = $this->book();
+        $other = $this->book('The Well of Ascension');
+        $this->book('The Hero of Ages');
+        Audiobook::create(['title' => 'Well', 'novel_id' => $other->id, 'status' => Audiobook::STATUS_READY, 'dir' => 'w', 'duration_ms' => 1, 'fingerprint' => 'well']);
+        $upload = $this->pendingUpload($sam, ['The Final Empire.m4b' => $this->audio()]);
+        $url = "/audiobooks/uploads/{$upload->id}";
+        // The page's rows, its chosen rows and its search form.
+        $read = function (string $query = '') use ($url): array {
+            $html = $this->get($url . $query)->assertOk()->getContent();
+            preg_match('/<form[^>]*class="abu-search".*?<\/form>/s', $html, $form);
+
+            return ['html' => $html, 'rows' => substr_count($html, 'data-match-row'), 'chosen' => substr_count($html, 'data-match-chosen'), 'search' => $form[0] ?? ''];
+        };
+
+        // As it opens: the suggestion alone, already chosen, nothing to carry through a search.
+        $page = $read();
+        $this->assertSame([1, 1], [$page['rows'], $page['chosen']]);
+        $this->assertStringContainsString('Novarr suggests', $page['html']);
+        $this->assertStringContainsString('id="approveBtn"', $page['html']);
+        $this->assertStringNotContainsString('name="novel_id"', $page['search']);
+
+        // Another book chosen from a search that also finds the suggestion: every book once,
+        // the suggestion still on top and offering itself, the choice kept by the next search.
+        $page = $read("?q=Sanderson&novel_id={$other->id}");
+        $this->assertSame([3, 1], [$page['rows'], $page['chosen']]);
+        $this->assertSame(1, substr_count($page['html'], 'Has an audiobook already'));
+        $this->assertStringContainsString("novel_id={$suggested->id}&amp;q=Sanderson", $page['html']);
+        $this->assertStringContainsString('name="novel_id" value="' . $other->id . '"', $page['search']);
+        $this->assertStringContainsString('id="approveReplace"', $page['html']);
+
+        // A search that does not find the chosen book keeps it in view, above the results.
+        $page = $read("?q=Hero&novel_id={$other->id}");
+        $this->assertSame([3, 1], [$page['rows'], $page['chosen']]);
+        $this->assertLessThan(strpos($page['html'], 'id="uploadResults"'), strpos($page['html'], 'data-match-chosen'));
+
+        // A search that finds only the book on top says so; one that finds nothing says that.
+        $this->get($url . '?q=Final+Empire')->assertOk()->assertSee('only the book above')->assertDontSee('No book found');
+        $this->get($url . '?q=zzzz')->assertOk()->assertSee('No book found')->assertDontSee('only the book above');
+    }
+
     public function test_approving_standalone_or_onto_a_book_that_has_one(): void
     {
         $sam = $this->reader();
