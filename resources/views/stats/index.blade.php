@@ -362,7 +362,7 @@
             <span class="chart-note">@if(($peakHour['minutes'] ?? 0) > 0) Most around {{ sprintf('%02d:00', $peakHour['hour']) }} @else Minutes, {{ $rangeLabel }} @endif</span>
         </div>
         <div class="card-body">
-            @include('stats._bars', ['bars' => $hourBars, 'label' => 'Bar chart of minutes by hour of day' . (($peakHour['minutes'] ?? 0) > 0 ? ', peak at ' . sprintf('%02d:00', $peakHour['hour']) : ''), 'tone' => 'is-pattern', 'every' => 6, 'height' => 140])
+            @include('stats._bars', ['bars' => $hourBars, 'label' => 'Bar chart of minutes by hour of day' . (($peakHour['minutes'] ?? 0) > 0 ? ', peak at ' . sprintf('%02d:00', $peakHour['hour']) : ''), 'tone' => 'is-pattern', 'every' => 6, 'clear' => 1, 'height' => 140])
         </div>
     </div>
     <div class="card">

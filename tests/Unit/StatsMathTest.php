@@ -35,6 +35,9 @@ class StatsMathTest extends TestCase
         $this->assertSame(range(0, 6), $shown(7, 1));
         $this->assertSame(range(0, 6), $shown(7, 0));
         $this->assertSame([0], $shown(1, 5));
+        // The hour chart: a step of 6 drops 18; a clearance of 1 keeps it.
+        $this->assertSame([0, 6, 12, 23], $shown(24, 6));
+        $this->assertSame([0, 6, 12, 18, 23], array_values(array_filter(range(0, 23), fn($i) => StatsMath::showsLabel($i, 24, 6, 1))));
     }
 
     public function test_heatmap_levels(): void

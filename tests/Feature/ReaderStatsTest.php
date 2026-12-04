@@ -572,9 +572,9 @@ class ReaderStatsTest extends TestCase
             $this->assertSame([0, 5, 10, 15, 20, 29], array_keys(array_filter(array_column($daily['spans'], 1))));
             $this->assertSame('is-shown is-last', $daily['spans'][29][0]);
         }
-        // Hour of day and weekday: the weekday chart labels every bar.
+        // Hour of day keeps 18 beside 23 (wide columns: clear 1); the weekday chart labels every bar.
         [$hours, $weekdays] = array_slice($thirty, 2, 2);
-        $this->assertSame(['00', '06', '12', '23'], array_values(array_filter(array_column($hours['spans'], 1), fn($l) => $l !== '')));
+        $this->assertSame(['00', '06', '12', '18', '23'], array_values(array_filter(array_column($hours['spans'], 1), fn($l) => $l !== '')));
         $this->assertSame(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], array_column($weekdays['spans'], 1));
 
         // 90 days: every fifteenth day and the last, not the 75th.

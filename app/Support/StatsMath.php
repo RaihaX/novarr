@@ -72,15 +72,18 @@ final class StatsMath
      * labelled. The last bar always is; a regular label only when it sits
      * at least one full step before the last, because the last label is
      * right-aligned and would touch a nearer one (30 days: 0, 5 … 20, 29).
+     * $clear: how many bars before the last a regular label must sit, when
+     * a full step is more than the chart needs (the 24 wide hour columns:
+     * 1 keeps 18 beside 23).
      */
-    public static function showsLabel(int $i, int $n, int $every): bool
+    public static function showsLabel(int $i, int $n, int $every, ?int $clear = null): bool
     {
         $every = max(1, $every);
         if ($i === $n - 1) {
             return true;
         }
 
-        return $i % $every === 0 && ($n - 1 - $i) >= $every;
+        return $i % $every === 0 && ($n - 1 - $i) >= max(1, $clear ?? $every);
     }
 
     /**
