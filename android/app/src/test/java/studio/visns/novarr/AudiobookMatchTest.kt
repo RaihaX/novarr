@@ -220,6 +220,23 @@ class AudiobookMatchTest {
         assertEquals("That book is gone.", AudiobookMatch.message(ApiError.Http(422, "That book is gone.")))
     }
 
+    @Test
+    fun aRemovedAudiobookSaysSoWhicheverEndpoint() {
+        val missing = ApiError.Http(404, "That audiobook does not exist.", code = "audiobook_missing")
+        assertEquals(AudiobookMatch.AUDIOBOOK_MISSING, AudiobookMatch.message(missing))
+        assertEquals(AudiobookMatch.AUDIOBOOK_MISSING, AudiobookMatch.message(missing, newEndpoint = true))
+        assertEquals(AudiobookMatch.AUDIOBOOK_MISSING, AudiobookMatch.message(missing, newEndpoint = false))
+        // A 404 without the code: an old server (new endpoints) or the usual 404 (match).
+        val noCode = ApiError.Http(404, "Not Found")
+        assertEquals(AudiobookMatch.NEEDS_NEWER_SERVER, AudiobookMatch.message(noCode, newEndpoint = true))
+        assertEquals(noCode.userMessage, AudiobookMatch.message(noCode, newEndpoint = false))
+        // Another code on a 404 is not the removed audiobook.
+        assertEquals(AudiobookMatch.NEEDS_NEWER_SERVER, AudiobookMatch.message(ApiError.Http(404, null, code = "other")))
+        // A 422 is unchanged.
+        assertEquals("That book is gone.", AudiobookMatch.message(ApiError.Http(422, "That book is gone."), newEndpoint = false))
+        assertEquals("That book is gone.", AudiobookMatch.message(ApiError.Http(422, "That book is gone.", code = "audiobook_missing")))
+    }
+
     // The screen's states
 
     /** A fake server for the screen: book-matches by its query, ask-ebook and match by [ask] / [match]. */
@@ -237,6 +254,24 @@ class AudiobookMatchTest {
             }
         }
         val model = AudiobookMatchModel(12) { ApiClient("http://host", server.client, token = "tok") }
+    }
+
+    @Test
+    fun aRemovedAudiobookShowsWhereTheErrorShows() = runTest {
+        val gone = 404 to """{"message": "That audiobook does not exist.", "code": "audiobook_missing"}"""
+        val s = Screen({ gone }, ask = gone, match = gone)
+        s.model.search()
+        assertEquals(AudiobookMatch.AUDIOBOOK_MISSING, s.model.failure)
+        s.model.keepOnItsOwn()
+        assertEquals(AudiobookMatch.AUDIOBOOK_MISSING, s.model.notice)
+        assertNull(s.model.done)
+    }
+
+    @Test
+    fun anOldServerShowsTheNewerServerLine() = runTest {
+        val s = Screen({ 404 to """{"message": "Not Found"}""" })
+        s.model.search()
+        assertEquals(AudiobookMatch.NEEDS_NEWER_SERVER, s.model.failure)
     }
 
     @Test

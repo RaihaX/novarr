@@ -43,6 +43,9 @@ object AudiobookMatch {
     /** A 404 from `book-matches` or `ask-ebook`: the server predates matching from the app. */
     const val NEEDS_NEWER_SERVER = "This server can't match audiobooks from the app yet — update Novarr."
 
+    /** A 404 with `code: audiobook_missing` from any audiobook endpoint: the audiobook was removed. */
+    const val AUDIOBOOK_MISSING = "This audiobook is no longer in the library."
+
     /** The line that replaces "Ask for the ebook" while the ebook is awaited. */
     fun asked(title: String?): String =
         title?.trim()?.takeIf { it.isNotEmpty() }?.let { "Ebook asked for: “$it”. It is matched when it arrives." }
@@ -94,10 +97,14 @@ object AudiobookMatch {
 
     /**
      * What a failed call shows: the server's own sentence for a 422, else the
-     * usual message. A 404 from the two new endpoints ([newEndpoint]) is the
-     * newer-server line; from `match` (as old as audiobooks) it is not.
+     * usual message. A 404 with `code: audiobook_missing`, from any endpoint
+     * ([newEndpoint] or not), means the audiobook was removed from the library.
+     * Any other 404 from the two new endpoints ([newEndpoint]) is the
+     * newer-server line (an old server's route-not-found has no code); from
+     * `match` (as old as audiobooks) it is not.
      */
     fun message(error: ApiError, newEndpoint: Boolean = true): String = when {
+        error is ApiError.Http && error.status == 404 && error.code == "audiobook_missing" -> AUDIOBOOK_MISSING
         newEndpoint && error is ApiError.Http && error.status == 404 -> NEEDS_NEWER_SERVER
         error is ApiError.Http && error.status == 422 && !error.serverMessage.isNullOrBlank() -> error.serverMessage
         else -> error.userMessage

@@ -7,6 +7,10 @@ with the APK (the update prompt in the app, the download page and the
 "new version" email show it) and refuses to release while the section is
 missing or still says "Notes to come".
 
+## 1.36 (37)
+
+- Owner: Match to a book says when an audiobook is no longer in the library, instead of asking you to update the server.
+
 ## 1.35 (36)
 
 - Owner: match an audiobook to a book from the app, search by title and author, and ask for the ebook.
