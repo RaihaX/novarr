@@ -167,6 +167,24 @@ class AndroidReleaseAnnouncementTest extends TestCase
             $this->assertSame(0, $code);
             $this->assertSame('1.17', json_decode($output, true)['version']);
 
+            // --package=<id> (anywhere among the arguments) adds the key first.
+            [$code] = $run('--package=au.com.atomicinsights.novarr', $changelog, '1.17', '18', $out);
+            $this->assertSame(0, $code);
+            $this->assertSame(['package' => 'au.com.atomicinsights.novarr', 'version' => '1.17', 'build' => 18, 'notes' => ['Progress syncs.', 'A “Stats” page.']], json_decode((string) file_get_contents($out), true));
+
+            [$code, $output] = $run($changelog, '1.17', '--package=studio.visns.novarr', '18');
+            $this->assertSame(0, $code);
+            $this->assertSame(['package', 'version', 'build', 'notes'], array_keys(json_decode($output, true)));
+            $this->assertSame('studio.visns.novarr', json_decode($output, true)['package']);
+
+            [$code, $output] = $run($changelog, '1.17', '18', $out, '--package=');
+            $this->assertSame(2, $code);
+            $this->assertStringContainsString('--package needs an application id', $output);
+
+            [$code, $output] = $run('--package=x', $changelog, '1.17');
+            $this->assertSame(2, $code);
+            $this->assertStringContainsString('Usage:', $output);
+
             [$code, $output] = $run($changelog, '1.18', '19', "{$dir}/other.json");
             $this->assertSame(1, $code);
             $this->assertStringContainsString('still says "Notes to come"', $output);
