@@ -19,6 +19,18 @@ export function fieldState(field) {
     return String(field?.value ?? '');
 }
 
+// Never a change: what the form does not post, or what a person cannot edit.
+const SKIP_TYPES = new Set(['hidden', 'submit', 'button', 'reset', 'fieldset', 'object', 'output']);
+
+/**
+ * Whether the save bar watches a form element: everything the form posts
+ * that a person can change. A section's Test button (type "button", no
+ * name) is not one, so pressing it is never an unsaved change.
+ */
+export function isWatchedField(el) {
+    return !!el?.name && !SKIP_TYPES.has(String(el.type || '').toLowerCase());
+}
+
 /** Every field's state, in order: what the page loaded with, or what it holds now. */
 export function snapshot(fields) {
     return Array.from(fields || [], fieldState);

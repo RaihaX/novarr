@@ -600,7 +600,7 @@ export function initFind({ root, signal, fixedMedium = null, sourceCounts = {}, 
                 noteDlg.close();
                 return;
             }
-            noteDlg.error(messageOf(r, 'The request was not made'));
+            noteDlg.failed(r, 'The request was not made');
         } catch (err) {
             if (!signal.aborted) noteDlg.error(networkMessage(err, 'The request was not made'));
         } finally {
@@ -618,7 +618,7 @@ export function initFind({ root, signal, fixedMedium = null, sourceCounts = {}, 
         const checked = [...noteFormatList.querySelectorAll('input[name="format"]:checked')].map((i) => i.value);
         const formats = chosenFormats(noteChoices, checked);
         if (!formats.length) {
-            noteDlg.error('Choose the book, the audiobook, or both.');
+            noteDlg.error('Choose the book, the audiobook, or both.', null, $('reqNoteFormats'));
             noteFormatList.querySelector('input:not(:disabled)')?.focus();
             return;
         }
@@ -693,7 +693,7 @@ export function initFind({ root, signal, fixedMedium = null, sourceCounts = {}, 
         const note = $('reqFreeNote').value.trim();
         const m = freeDlg.form.querySelector('input[name="medium"]:checked')?.value || 'book';
         if (title === '') {
-            freeDlg.error('Give the title of the series.');
+            freeDlg.error('Give the title of the series.', null, $('reqFreeName'));
             $('reqFreeName').focus();
             return;
         }
@@ -714,7 +714,7 @@ export function initFind({ root, signal, fixedMedium = null, sourceCounts = {}, 
                 ? (r.data.audiobook_id ? { label: 'Listen', href: `/audiobooks/${r.data.audiobook_id}` }
                     : (r.data.novel_id ? { label: 'Open it', href: `/novels/${r.data.novel_id}` } : null))
                 : null;
-            freeDlg.error(messageOf(r, 'The request was not made'), link2);
+            freeDlg.failed(r, 'The request was not made', link2);
         } catch (err) {
             if (!signal.aborted) freeDlg.error(networkMessage(err, 'The request was not made'));
         } finally {

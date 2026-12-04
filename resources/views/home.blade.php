@@ -398,7 +398,10 @@
             @endif
         </div>
         @if(count($wtr['items']) === 0)
-            <p class="home-quiet">Shortlist what to read next: tap <strong>Want to read</strong> on a series’ page and it waits here.</p>
+            {{-- The one empty state (components/empty), titled as the Want to read page's. --}}
+            <x-empty id="homeWantToReadEmpty" icon="bookmark" title="Nothing on Want to read yet">
+                Shortlist what to read next: tap <strong>Want to read</strong> on a series’ page and it waits here.
+            </x-empty>
         @else
             <div class="home-shelf">
                 @foreach($wtr['items'] as $item)

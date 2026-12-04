@@ -443,6 +443,38 @@ class DownloadsTest extends TestCase
         $this->assertDirectoryDoesNotExist($dir, 'a usenet download leaves the inbox');
     }
 
+    /** A finished ebook's row says what its review decided, not "waiting" for ever. */
+    public function test_a_reviewed_download_says_what_its_review_decided(): void
+    {
+        $finish = function (string $guid, int $nzb): array {
+            $request = $this->wantedRequest();
+            $grab = $this->grab(['novel_request_id' => $request->id, 'guid' => $guid, 'client_ref' => (string) $nzb]);
+            $this->finishedEpub('Ada.Wren-The.Quiet.Orchard.RETAIL.EPUB');
+            $this->nzbHistory[$nzb] = ['NZBID' => $nzb, 'Name' => 'x', 'Status' => 'SUCCESS/UNPACK', 'DestDir' => '/downloads/Novarr-Books/Ada.Wren-The.Quiet.Orchard.RETAIL.EPUB'];
+            app(DownloadPoller::class)->poll();
+            $this->assertSame('Finished: waiting for your review', $grab->fresh()->present()['status_line'], 'still waiting');
+
+            return [$request->fresh(), $grab];
+        };
+        $queue = fn () => $this->get(route('downloads.index', ['tab' => 'queue']))->assertOk();
+
+        // Declined on its review page.
+        [$request, $grab] = $finish('g-declined', 101);
+        $queue()->assertSee('Finished: waiting for your review');
+        $this->post(route('books.review.decline', $request->id), ['reason' => 'Wrong edition.'])->assertRedirect();
+        $this->assertSame('Declined: not added to the library', $grab->fresh()->present()['status_line']);
+        $queue()->assertSee('Declined: not added to the library')->assertDontSee('Finished: waiting for your review');
+        $request->forceDelete();
+
+        // Added to the library on its review page.
+        [$request, $grab] = $finish('g-approved', 102);
+        $this->post(route('books.review.approve', $request->id), ['match' => 'file', 'title' => 'The Quiet Orchard', 'author' => 'Ada Wren', 'cover' => 'none'])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('approved', $request->fresh()->status);
+        $this->assertSame('Imported: in the library', $grab->fresh()->present()['status_line']);
+        $queue()->assertSee('Imported: in the library')->assertDontSee('Finished: waiting for your review');
+    }
+
     public function test_a_finished_torrent_ebook_is_copied_and_left_seeding(): void
     {
         $grab = $this->grab(['protocol' => 'torrent', 'client' => 'transmission', 'client_ref' => 'abc0', 'completed_path' => 'Orchard']);
@@ -1114,7 +1146,8 @@ class DownloadsTest extends TestCase
         $this->assertSame('Imported: in the library', $lines(['status' => 'imported', 'kind' => 'ebook', 'imported_type' => DownloadGrab::IMPORTED_BOOK]));
         $this->assertSame('Imported: in the audiobooks', $lines(['status' => 'imported', 'kind' => 'audiobook', 'imported_type' => DownloadGrab::IMPORTED_AUDIOBOOK]));
         $this->assertSame('Imported: in the comics', $lines(['status' => 'imported', 'kind' => 'comic', 'imported_type' => DownloadGrab::IMPORTED_COMIC]));
-        $this->assertSame('Finished: waiting for your review', $lines(['status' => 'imported', 'kind' => 'ebook', 'imported_type' => DownloadGrab::IMPORTED_REQUEST]));
+        // (Its review's outcome: test_a_reviewed_download_says_what_its_review_decided.)
+        $this->assertSame('Finished: no longer in the review queue', $lines(['status' => 'imported', 'kind' => 'ebook', 'imported_type' => DownloadGrab::IMPORTED_REQUEST]));
         $this->assertSame('Finished: waiting for the comics scan', $lines(['status' => 'completed', 'kind' => 'comic']));
 
         // A plain wanted row: no "Wanted" badge (the tab says it), "Search now" and "Choose" (the results to pick from).

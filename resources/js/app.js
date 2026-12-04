@@ -18,6 +18,7 @@ import { focusTrap, releaseFocusTrap, openSheet, closeSheet, closeAll, initSheet
 import { initPalette, openPalette, closePalette } from './palette';
 import { initFunnelBanner, setFunnelState } from './funnel';
 import * as discoverPaging from './discover-paging';
+import { emptyStateElement } from './empty-state';
 import {
     initOffline, downloadNovel, removeNovel, getLibrary,
     getNovel, isDownloaded, queuedFetch, flushQueue,
@@ -158,6 +159,8 @@ window.Novarr = {
     openPalette, closePalette,
     // Discover "Load more" paging decisions — see discover-paging.js
     discoverPaging,
+    // The one empty state for lists painted in the page (Discover) — see empty-state.js
+    emptyStateElement,
 };
 
 // Document-level listeners: bound once, survive Turbo body swaps.

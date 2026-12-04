@@ -11,17 +11,14 @@
  *
  * Decisions in ./settings-logic.js. The routes come from data-* attributes.
  */
-import { snapshot, isDirty, currentSection, isAtBottom } from './settings-logic';
+import { snapshot, isDirty, isWatchedField, currentSection, isAtBottom } from './settings-logic';
 import { revealScroll } from './scroll-strip-logic';
 
 let controller = null;
 let observers = [];
 
-// Fields the save bar watches: everything the form posts that a person can change.
-const SKIP_TYPES = new Set(['hidden', 'submit', 'button', 'reset', 'fieldset', 'object', 'output']);
-
 function watchedFields(form) {
-    return [...form.elements].filter((el) => el.name && !SKIP_TYPES.has(el.type));
+    return [...form.elements].filter(isWatchedField);
 }
 
 function csrfToken() {

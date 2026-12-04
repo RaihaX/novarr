@@ -47,6 +47,8 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
+                {{-- An error not about one field (requests-dom.js makeDialog()); a field's sits under it. --}}
+                <div class="alert alert-danger form-errors-summary req-dialog-error" role="alert" tabindex="-1" hidden></div>
                 <p class="req-dialog-subject" id="reqNoteSubject"></p>
                 <p class="req-dialog-meta" id="reqNoteMeta" hidden></p>
                 <p class="req-dialog-synopsis" id="reqNoteSynopsis" hidden></p>
@@ -59,7 +61,6 @@
                 <label class="form-label" for="reqNoteText">{{ $noteLabel }} <span class="text-muted">(optional)</span></label>
                 <textarea class="form-control" id="reqNoteText" name="note" rows="3" maxlength="500" aria-describedby="reqNoteCount"></textarea>
                 <div class="form-text" id="reqNoteCount">0 / 500</div>
-                <div class="alert alert-danger req-dialog-error mt-3 mb-0" role="alert" hidden></div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
@@ -78,6 +79,8 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
+                {{-- An error not about one field (requests-dom.js makeDialog()); a field's sits under it. --}}
+                <div class="alert alert-danger form-errors-summary req-dialog-error" role="alert" tabindex="-1" hidden></div>
                 <div class="mb-3">
                     <label class="form-label" for="reqFreeName">Title</label>
                     <input type="text" class="form-control" id="reqFreeName" name="title" maxlength="255" required autocomplete="off">
@@ -100,7 +103,6 @@
                 <label class="form-label" for="reqFreeNote">{{ $noteLabel }} <span class="text-muted">(optional)</span></label>
                 <textarea class="form-control" id="reqFreeNote" name="note" rows="3" maxlength="500" aria-describedby="reqFreeCount"></textarea>
                 <div class="form-text" id="reqFreeCount">0 / 500</div>
-                <div class="alert alert-danger req-dialog-error mt-3 mb-0" role="alert" hidden></div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>

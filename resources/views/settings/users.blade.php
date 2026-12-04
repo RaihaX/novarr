@@ -154,23 +154,24 @@
                                 <div class="users-actions">
                                     <details class="users-detail" @if($editBag->any()) open @endif>
                                         <summary class="btn btn-secondary btn-sm">Edit</summary>
-                                        <form method="POST" action="{{ route('settings.users.update', $u->id) }}" class="users-form">
+                                        <form method="POST" action="{{ route('settings.users.update', $u->id) }}" class="users-form" novalidate>
                                             @csrf
                                             @method('PUT')
+                                            <x-form-errors :fields="['name' => 'name-' . $u->id, 'username' => 'username-' . $u->id, 'email' => 'email-' . $u->id]" :bag="'edit' . $u->id" />
                                             <div class="form-row">
                                                 <label class="form-label" for="name-{{ $u->id }}">Display name</label>
-                                                <input type="text" name="name" id="name-{{ $u->id }}" class="form-control @if($editBag->has('name')) is-invalid @endif" value="{{ $editBag->any() ? old('name', $u->name) : $u->name }}" maxlength="80" required>
-                                                @if($editBag->has('name'))<div class="invalid-feedback">{{ $editBag->first('name') }}</div>@endif
+                                                <input type="text" name="name" id="name-{{ $u->id }}" class="form-control @if($editBag->has('name')) is-invalid @endif" value="{{ $editBag->any() ? old('name', $u->name) : $u->name }}" maxlength="80" required @invalid('name', 'name-' . $u->id, null, 'edit' . $u->id)>
+                                                <x-field-error field="name" :input="'name-' . $u->id" :bag="'edit' . $u->id" />
                                             </div>
                                             <div class="form-row">
                                                 <label class="form-label" for="username-{{ $u->id }}">Sign-in name</label>
-                                                <input type="text" name="username" id="username-{{ $u->id }}" class="form-control @if($editBag->has('username')) is-invalid @endif" value="{{ $editBag->any() ? old('username', $u->username) : $u->username }}" maxlength="60" autocapitalize="none" spellcheck="false" required>
-                                                @if($editBag->has('username'))<div class="invalid-feedback">{{ $editBag->first('username') }}</div>@endif
+                                                <input type="text" name="username" id="username-{{ $u->id }}" class="form-control @if($editBag->has('username')) is-invalid @endif" value="{{ $editBag->any() ? old('username', $u->username) : $u->username }}" maxlength="60" autocapitalize="none" spellcheck="false" required @invalid('username', 'username-' . $u->id, null, 'edit' . $u->id)>
+                                                <x-field-error field="username" :input="'username-' . $u->id" :bag="'edit' . $u->id" />
                                             </div>
                                             <div class="form-row">
                                                 <label class="form-label" for="email-{{ $u->id }}">Email</label>
-                                                <input type="email" name="email" id="email-{{ $u->id }}" class="form-control @if($editBag->has('email')) is-invalid @endif" value="{{ $editBag->any() ? old('email', $u->email) : $u->email }}" maxlength="255" autocapitalize="none" spellcheck="false">
-                                                @if($editBag->has('email'))<div class="invalid-feedback">{{ $editBag->first('email') }}</div>@endif
+                                                <input type="email" name="email" id="email-{{ $u->id }}" class="form-control @if($editBag->has('email')) is-invalid @endif" value="{{ $editBag->any() ? old('email', $u->email) : $u->email }}" maxlength="255" autocapitalize="none" spellcheck="false" @invalid('email', 'email-' . $u->id, null, 'edit' . $u->id)>
+                                                <x-field-error field="email" :input="'email-' . $u->id" :bag="'edit' . $u->id" />
                                                 <div class="form-text">Optional. They can sign in with it, and sign-in codes are emailed there.</div>
                                             </div>
                                             <div class="acct-actions">
@@ -181,13 +182,13 @@
 
                                     <details class="users-detail" @if($passBag->any()) open @endif>
                                         <summary class="btn btn-secondary btn-sm">{{ $u->password_set_at === null ? 'Set password' : ($isOwner ? 'Change password' : 'Reset password') }}</summary>
-                                        <form method="POST" action="{{ route('settings.users.password', $u->id) }}" class="users-form">
+                                        <form method="POST" action="{{ route('settings.users.password', $u->id) }}" class="users-form" novalidate>
                                             @csrf
                                             <input type="text" name="username" value="{{ $u->username }}" autocomplete="username" hidden readonly>
                                             <div class="form-row">
                                                 <label class="form-label" for="password-{{ $u->id }}">New password</label>
-                                                <input type="password" name="password" id="password-{{ $u->id }}" class="form-control @if($passBag->has('password')) is-invalid @endif" autocomplete="new-password" minlength="12" required>
-                                                @if($passBag->has('password'))<div class="invalid-feedback">{{ $passBag->first('password') }}</div>@endif
+                                                <input type="password" name="password" id="password-{{ $u->id }}" class="form-control @if($passBag->has('password')) is-invalid @endif" autocomplete="new-password" minlength="12" required @invalid('password', 'password-' . $u->id, null, 'password' . $u->id)>
+                                                <x-field-error field="password" :input="'password-' . $u->id" :bag="'password' . $u->id" />
                                                 <div class="form-text">At least 12 characters, and not their name or email.{{ $isOwner ? '' : ' Tell ' . $u->name . ' the new password; they can change it on their Account page.' }}</div>
                                             </div>
                                             <div class="acct-actions">
@@ -274,21 +275,20 @@
                 <div class="card-body">
                     <h2 class="acct-card-title" id="inviteTitle">Invite a reader</h2>
                     <p class="acct-text">They get an email with a link, then choose their own sign-in name and password. Readers can read everything and keep their own progress, highlights and stats; they cannot change series or settings.</p>
-                    <form method="POST" action="{{ route('settings.users.invites.store') }}">
+                    <form method="POST" action="{{ route('settings.users.invites.store') }}" novalidate>
                         @csrf
+                        <x-form-errors :fields="['name' => 'invite-name', 'email' => 'invite-email']" bag="invite" />
                         <div class="form-row">
                             <label class="form-label" for="invite-name">Name</label>
-                            <input type="text" name="name" id="invite-name" class="form-control @if($inviteBag->has('name')) is-invalid @endif" value="{{ $inviteBag->any() ? old('name') : '' }}" maxlength="80" autocomplete="off" required>
-                            @if($inviteBag->has('name'))<div class="invalid-feedback">{{ $inviteBag->first('name') }}</div>@endif
+                            <input type="text" name="name" id="invite-name" class="form-control @if($inviteBag->has('name')) is-invalid @endif" value="{{ $inviteBag->any() ? old('name') : '' }}" maxlength="80" autocomplete="off" required @invalid('name', 'invite-name', null, 'invite')>
+                            <x-field-error field="name" input="invite-name" bag="invite" />
                         </div>
                         <div class="form-row">
                             <label class="form-label" for="invite-email">Email</label>
-                            <input type="email" name="email" id="invite-email" class="form-control @if($inviteBag->has('email')) is-invalid @endif" value="{{ $inviteBag->any() ? old('email') : '' }}" maxlength="255" autocomplete="off" autocapitalize="none" spellcheck="false" required>
-                            @if($inviteBag->has('email'))
-                                <div class="invalid-feedback" id="inviteEmailError">{{ $inviteBag->first('email') }}
-                                    @if($duplicateId)<a href="#invite-{{ $duplicateId }}">Go to the invite</a>@endif
-                                </div>
-                            @endif
+                            <input type="email" name="email" id="invite-email" class="form-control @if($inviteBag->has('email')) is-invalid @endif" value="{{ $inviteBag->any() ? old('email') : '' }}" maxlength="255" autocomplete="off" autocapitalize="none" spellcheck="false" required @invalid('email', 'invite-email', null, 'invite')>
+                            <x-field-error field="email" input="invite-email" bag="invite">
+                                @if($duplicateId) <a href="#invite-{{ $duplicateId }}">Go to the invite</a>@endif
+                            </x-field-error>
                         </div>
                         <div class="acct-actions">
                             <button type="submit" class="btn btn-primary">Send invite</button>
@@ -304,29 +304,30 @@
                     <details class="acct-disclosure" id="add" @if($addBag->any()) open @endif>
                         <summary>Add without an invite</summary>
                         <p class="form-text">Make the account yourself and tell them the password.</p>
-                        <form method="POST" action="{{ route('settings.users.store') }}">
+                        <form method="POST" action="{{ route('settings.users.store') }}" novalidate>
                             @csrf
+                            <x-form-errors :fields="['name' => 'add-name', 'username' => 'add-username', 'email' => 'add-email', 'password' => 'add-password']" bag="add" />
                             <div class="form-row">
                                 <label class="form-label" for="add-name">Display name</label>
-                                <input type="text" name="name" id="add-name" class="form-control @if($addBag->has('name')) is-invalid @endif" value="{{ $addBag->any() ? old('name') : '' }}" maxlength="80" required>
-                                @if($addBag->has('name'))<div class="invalid-feedback">{{ $addBag->first('name') }}</div>@endif
+                                <input type="text" name="name" id="add-name" class="form-control @if($addBag->has('name')) is-invalid @endif" value="{{ $addBag->any() ? old('name') : '' }}" maxlength="80" required @invalid('name', 'add-name', null, 'add')>
+                                <x-field-error field="name" input="add-name" bag="add" />
                             </div>
                             <div class="form-row">
                                 <label class="form-label" for="add-username">Sign-in name</label>
-                                <input type="text" name="username" id="add-username" class="form-control @if($addBag->has('username')) is-invalid @endif" value="{{ $addBag->any() ? old('username') : '' }}" maxlength="60" autocapitalize="none" spellcheck="false" autocomplete="off" required>
-                                @if($addBag->has('username'))<div class="invalid-feedback">{{ $addBag->first('username') }}</div>@endif
+                                <input type="text" name="username" id="add-username" class="form-control @if($addBag->has('username')) is-invalid @endif" value="{{ $addBag->any() ? old('username') : '' }}" maxlength="60" autocapitalize="none" spellcheck="false" autocomplete="off" required @invalid('username', 'add-username', null, 'add')>
+                                <x-field-error field="username" input="add-username" bag="add" />
                                 <div class="form-text">What they type to sign in, e.g. “sam”. Not case-sensitive.</div>
                             </div>
                             <div class="form-row">
                                 <label class="form-label" for="add-email">Email <span class="form-text">(optional)</span></label>
-                                <input type="email" name="email" id="add-email" class="form-control @if($addBag->has('email')) is-invalid @endif" value="{{ $addBag->any() ? old('email') : '' }}" maxlength="255" autocapitalize="none" spellcheck="false" autocomplete="off">
-                                @if($addBag->has('email'))<div class="invalid-feedback">{{ $addBag->first('email') }}</div>@endif
+                                <input type="email" name="email" id="add-email" class="form-control @if($addBag->has('email')) is-invalid @endif" value="{{ $addBag->any() ? old('email') : '' }}" maxlength="255" autocapitalize="none" spellcheck="false" autocomplete="off" @invalid('email', 'add-email', null, 'add')>
+                                <x-field-error field="email" input="add-email" bag="add" />
                                 <div class="form-text">Needed for sign-in codes on the public address.</div>
                             </div>
                             <div class="form-row">
                                 <label class="form-label" for="add-password">First password</label>
-                                <input type="password" name="password" id="add-password" class="form-control @if($addBag->has('password')) is-invalid @endif" autocomplete="new-password" minlength="12" required>
-                                @if($addBag->has('password'))<div class="invalid-feedback">{{ $addBag->first('password') }}</div>@endif
+                                <input type="password" name="password" id="add-password" class="form-control @if($addBag->has('password')) is-invalid @endif" autocomplete="new-password" minlength="12" required @invalid('password', 'add-password', null, 'add')>
+                                <x-field-error field="password" input="add-password" bag="add" />
                                 <div class="form-text">At least 12 characters, and not their name. They can change it on their Account page.</div>
                             </div>
                             <div class="acct-actions">

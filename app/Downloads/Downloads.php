@@ -128,10 +128,30 @@ final class Downloads
                 $grab->kind === DownloadGrab::KIND_AUDIOBOOK => 'Imported: ' . (str_replace(': still looking', ', still looking', (string) $grab->error) ?: 'in the audiobooks'),
                 $grab->kind === DownloadGrab::KIND_COMIC => 'Imported: in the comics',
                 $grab->imported_type === DownloadGrab::IMPORTED_BOOK => 'Imported: in the library',
+                $grab->imported_type === DownloadGrab::IMPORTED_REQUEST => self::reviewOutcome($grab),
                 default => 'Finished: waiting for your review',
             },
             DownloadGrab::STATUS_FAILED => 'Failed: ' . ($grab->error ?: 'no reason given'),
             default => ucfirst((string) $grab->status),
+        };
+    }
+
+    /**
+     * An ePub that went to the review queue (imported_id: the upload, a
+     * NovelRequest): what its review decided, so a finished review no longer
+     * reads as waiting. Added (approved, or closed with the library's copy):
+     * in the library; declined: declined; still pending: waiting.
+     */
+    private static function reviewOutcome(DownloadGrab $grab): string
+    {
+        $upload = $grab->imported_id ? \App\NovelRequest::find($grab->imported_id) : null;
+
+        return match ($upload?->status) {
+            \App\NovelRequest::STATUS_APPROVED => 'Imported: in the library',
+            \App\NovelRequest::STATUS_DECLINED => 'Declined: not added to the library',
+            \App\NovelRequest::STATUS_PENDING => 'Finished: waiting for your review',
+            // The upload was deleted (or never recorded): nothing left to review.
+            default => 'Finished: no longer in the review queue',
         };
     }
 

@@ -43,11 +43,11 @@
                     <form method="POST" action="{{ route('login.second_step.verify') }}" class="auth-form" data-turbo="false" novalidate>
                         @csrf
                         <input type="hidden" name="method" value="totp">
-                        @error('totp')<div class="alert alert-danger" role="alert" id="totpError">{{ $message }}</div>@enderror
                         <div class="form-row">
                             <label for="totp-code" class="form-label">Code from your authenticator app</label>
-                            <input type="text" name="code" id="totp-code" class="form-control code-input" inputmode="numeric" pattern="[0-9 ]*" maxlength="7"
-                                   autocomplete="one-time-code" autocorrect="off" spellcheck="false" required @unless($has(SecondStep::PASSKEY)) autofocus @endunless>
+                            <input type="text" name="code" id="totp-code" class="form-control code-input @error('totp') is-invalid @enderror" inputmode="numeric" pattern="[0-9 ]*" maxlength="7"
+                                   autocomplete="one-time-code" autocorrect="off" spellcheck="false" required @unless($has(SecondStep::PASSKEY)) autofocus @endunless @invalid('totp', 'totp-code')>
+                            <x-field-error field="totp" input="totp-code" />
                         </div>
                         <button type="submit" class="btn btn-primary w-100">Continue</button>
                     </form>
@@ -89,11 +89,11 @@
                     <form method="POST" action="{{ route('login.second_step.verify') }}" class="auth-form" data-turbo="false" novalidate>
                         @csrf
                         <input type="hidden" name="method" value="recovery">
-                        @error('recovery')<div class="alert alert-danger" role="alert">{{ $message }}</div>@enderror
                         <div class="form-row">
                             <label for="recovery-code" class="form-label">Recovery code</label>
-                            <input type="text" name="code" id="recovery-code" class="form-control code-input" placeholder="xxxxx-xxxxx" maxlength="11"
-                                   autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+                            <input type="text" name="code" id="recovery-code" class="form-control code-input @error('recovery') is-invalid @enderror" placeholder="xxxxx-xxxxx" maxlength="11"
+                                   autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required @invalid('recovery', 'recovery-code')>
+                            <x-field-error field="recovery" input="recovery-code" />
                             <div class="form-text">Each recovery code works once.</div>
                         </div>
                         <button type="submit" class="btn btn-primary w-100">Continue</button>

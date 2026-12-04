@@ -64,7 +64,7 @@ class MetadataController extends Controller
 
         $validated = $request->validate([
             'url' => ['required', 'string', 'max:2048', 'regex:#^https?://(www\.)?novelupdates\.com/series/[a-z0-9-]+/?$#i'],
-        ]);
+        ], [], ['url' => 'NovelUpdates page']);
 
         $novel->forceFill([
             'novelupdates_url' => rtrim($validated['url'], '/') . '/',

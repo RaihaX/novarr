@@ -530,4 +530,41 @@ class ReaderStatsTest extends TestCase
         }
         $this->assertStringContainsString('aria-current="page"', $html);
     }
+
+    public function test_a_year_of_weeks_is_labelled_by_month_and_the_days_as_before(): void
+    {
+        $this->enableSignIn();
+        $reader = $this->makeReader();
+        $novel = $this->series('Shadow Slave', Novel::MEDIUM_NOVEL, false, ['Fantasy']);
+        $this->read($reader->id, $this->chapter($novel, 2500), '2026-11-27 08:15:00');
+        $axes = function (string $html): array {
+            preg_match_all('#<div class="bar-chart-x([^"]*)"[^>]*>(.*?)</div>#s', $html, $m, PREG_SET_ORDER);
+
+            return array_map(function (array $axis) {
+                preg_match_all('#<span class="([^"]*)">([^<]*)</span>#', $axis[2], $spans, PREG_SET_ORDER);
+
+                return ['class' => trim($axis[1]), 'spans' => array_map(fn($s) => [trim($s[1]), trim($s[2])], $spans)];
+            }, $m);
+        };
+
+        // 1 year: a month name under each month's first week, nothing else; every other one hidden on a phone.
+        $html = $this->asSignedIn($reader)->get('/stats?range=365')->assertOk()->getContent();
+        $weekly = array_slice($axes($html), 0, 2);
+        $this->assertCount(2, $weekly, 'chapters and listening per week');
+        foreach ($weekly as $axis) {
+            $this->assertSame('is-ticks', $axis['class']);
+            $shown = array_values(array_filter($axis['spans'], fn($s) => $s[1] !== ''));
+            $this->assertSame(['Dec', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov'], array_column($shown, 1));
+            $this->assertSame(['is-shown', 'is-shown is-alt'], array_values(array_unique(array_column($shown, 0))));
+            $this->assertCount(53, $axis['spans'], 'one slot per week: every bar is still there');
+        }
+        // Each bar keeps its own date in its hover text (the labels only changed).
+        $this->assertSame(106, substr_count($html, 'title="Week of '));
+        $this->assertStringContainsString('title="Week of 23 Nov: 1 chapters', $html);
+
+        // 30 days: the dates as before (every fifth day and the last).
+        $daily = $axes($this->asSignedIn($reader)->get('/stats?range=30')->assertOk()->getContent())[0];
+        $this->assertSame('', $daily['class']);
+        $this->assertSame(['29 Oct', '3 Nov', '8 Nov', '13 Nov', '18 Nov', '23 Nov', '27 Nov'], array_values(array_filter(array_column($daily['spans'], 1))));
+    }
 }

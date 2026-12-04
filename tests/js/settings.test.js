@@ -1,7 +1,7 @@
 // The Settings page (resources/js/settings-logic.js): unsaved changes and the section in view — `yarn test:js`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fieldState, snapshot, isDirty, currentSection, isAtBottom } from '../../resources/js/settings-logic.js';
+import { fieldState, snapshot, isDirty, isWatchedField, currentSection, isAtBottom } from '../../resources/js/settings-logic.js';
 
 const text = (value) => ({ type: 'text', value });
 const number = (value) => ({ type: 'number', value });
@@ -48,6 +48,24 @@ test('Select all on boxes that were all ticked changes nothing; on one unticked 
 test('no snapshot is never dirty; a different number of fields is', () => {
     assert.equal(isDirty(undefined, []), false);
     assert.equal(isDirty(['a'], ['a', 'b']), true);
+});
+
+test('a section\'s Test button is not a field: pressing it is never an unsaved change', () => {
+    const testButton = { type: 'button', name: '', id: 'testFlare', textContent: 'Test FlareSolverr' };
+    const url = { type: 'url', name: 'flaresolverr_url', value: 'http://flare.test:8191' };
+    assert.equal(isWatchedField(testButton), false);
+    assert.equal(isWatchedField({ ...testButton, name: 'x' }), false, 'a named button neither');
+    assert.equal(isWatchedField({ type: 'submit', name: 'save' }), false);
+    assert.equal(isWatchedField({ type: 'hidden', name: 'discover_offered[]' }), false);
+    assert.equal(isWatchedField(url), true);
+    assert.equal(isWatchedField(box(true)), false, 'no name: not posted');
+    assert.equal(isWatchedField({ ...box(true), name: 'discover_shown[]' }), true);
+
+    // The form as loaded, then Test pressed (its label says Testing…, it is disabled, then back): still clean.
+    const form = [url, testButton];
+    const loaded = snapshot(form.filter(isWatchedField));
+    Object.assign(testButton, { disabled: true, textContent: 'Testing…' });
+    assert.equal(isDirty(loaded, snapshot(form.filter(isWatchedField))), false);
 });
 
 // Sections 300 px apart down the page; the top bar ends at 56, the line at 72.

@@ -80,20 +80,19 @@
 @elseif($sources === [])
 
 {{-- No discoverable source of this medium (or every one is hidden in Settings): nothing to pick or browse. --}}
-<div class="novels-empty" id="discoverNoSources">
-    @if($allHidden)
-    <span class="novels-empty-title">All {{ $mediumNoun }} sources are hidden.</span>
-    @else
-    <span class="novels-empty-title">No {{ $mediumNoun }} sources are set up.</span>
-    @endif
-    <p class="novels-empty-body">You can still add a {{ $mediumNoun }} by its URL.</p>
-    <div class="novels-empty-actions">
-        @if($allHidden)
-        <a class="btn btn-secondary" href="{{ $chooseSourcesUrl }}" id="discoverChooseSources">Choose sources</a>
-        @endif
-        <a class="btn btn-secondary" href="{{ $manualUrl }}">Add manually</a>
-    </div>
-</div>
+{{-- The one empty state (components/empty): one primary action, "Add manually" as its quiet link when sources can be chosen. --}}
+@if($allHidden)
+<x-empty id="discoverNoSources" icon="compass" :title="'All ' . $mediumNoun . ' sources are hidden.'"
+         :action="['href' => $chooseSourcesUrl, 'label' => 'Choose sources', 'id' => 'discoverChooseSources']"
+         :secondary="['href' => $manualUrl, 'label' => 'Add manually']">
+    You can still add a {{ $mediumNoun }} by its URL.
+</x-empty>
+@else
+<x-empty id="discoverNoSources" icon="compass" :title="'No ' . $mediumNoun . ' sources are set up.'"
+         :action="['href' => $manualUrl, 'label' => 'Add manually']">
+    You can still add a {{ $mediumNoun }} by its URL.
+</x-empty>
+@endif
 @else
 <div class="filter-bar mb-4">
     <select id="discoverSource" class="form-select" aria-label="Source">
@@ -237,7 +236,7 @@
                 showHidden(ctx.hidden);
                 const fresh = lib.freshItems(data.items, ctx.seen);
                 if (fresh.length) {
-                    resultsEl.querySelector('.novels-empty')?.remove();
+                    resultsEl.querySelector('.nv-empty')?.remove();
                     ctx.shown += fresh.length;
                     statusEl.textContent = `${ctx.shown} result${ctx.shown === 1 ? '' : 's'} from ${sourceHost()}`;
                     pendingItems.push(...fresh);
@@ -294,15 +293,12 @@
         showHidden(0);
     }
 
-    // Empty / error state inside the grid (spans every column).
+    // Empty / error state inside the grid (spans every column): the one empty state (components/empty, empty-state.js).
     function showEmpty(title, body) {
-        const li = document.createElement('li');
-        li.className = 'novels-empty';
-        li.innerHTML = '<span class="novels-empty-title"></span><p class="novels-empty-body"></p>'
-            + '<div class="novels-empty-actions"><a class="btn btn-secondary" href="{{ $manualUrl }}">Add manually</a></div>';
-        li.querySelector('.novels-empty-title').textContent = title;
-        li.querySelector('.novels-empty-body').textContent = body;
-        resultsEl.appendChild(li);
+        // (app.js, a module, may still be loading on the very first page view.)
+        const make = window.Novarr && window.Novarr.emptyStateElement;
+        if (!make) { setTimeout(() => showEmpty(title, body), 50); return; }
+        resultsEl.appendChild(make({ title, body, tag: 'li', action: { href: @json($manualUrl), label: 'Add manually' } }));
     }
 
     // A new list (source / tab / search): paging starts over.

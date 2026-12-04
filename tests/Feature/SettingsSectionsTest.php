@@ -95,6 +95,35 @@ class SettingsSectionsTest extends TestCase
         $this->assertStringContainsString('data-settings-test="' . route('settings.test_notification') . '" data-sends="notification_webhook_url"', $form);
     }
 
+    public function test_each_test_button_sits_in_the_section_it_tests(): void
+    {
+        $html = $this->page();
+        $section = function (string $id) use ($html): string {
+            $start = strpos($html, 'id="' . $id . '"');
+            $this->assertNotFalse($start, $id);
+
+            return substr($html, $start, strpos($html, '</fieldset>', $start) - $start);
+        };
+        $tests = [
+            'settings-email-kindle' => ['testEmail', 'settings.test_email', null, 'summary_email'],
+            'settings-scraping' => ['testFlare', 'settings.test_flaresolverr', 'flaresolverr_url', 'flaresolverr_url'],
+            'settings-notifications' => ['testNotify', 'settings.test_notification', 'notification_webhook_url', 'notification_webhook_url'],
+        ];
+        foreach ($tests as $sectionId => [$button, $route, $sends, $field]) {
+            $body = $section($sectionId);
+            // Under the field it tests, with the same route and what it sends.
+            $this->assertGreaterThan(strpos($body, 'id="' . $field . '"'), strpos($body, 'id="' . $button . '"'), $button);
+            $this->assertMatchesRegularExpression('#id="' . $button . '" class="btn btn-secondary" data-settings-test="' . preg_quote(route($route), '#') . '"' . ($sends ? ' +data-sends="' . $sends . '"' : '(?! *data-sends)') . '#', $body);
+            // Not a field: no name, so the save bar never counts it.
+            $this->assertMatchesRegularExpression('#<button type="button" id="' . $button . '"(?![^>]*\bname=)[^>]*aria-describedby="' . $button . 'Help"#', $body);
+            $this->assertStringContainsString('id="' . $button . 'Help"', $body);
+        }
+        // None left in the form's closing actions.
+        $actions = substr($html, strpos($html, '<div class="form-actions">'));
+        $actions = substr($actions, 0, strpos($actions, '</div>'));
+        $this->assertStringNotContainsString('data-settings-test', $actions);
+    }
+
     public function test_the_save_bar_is_hidden_outside_the_form_and_submits_it(): void
     {
         $html = $this->page();

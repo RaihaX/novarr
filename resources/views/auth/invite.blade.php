@@ -55,23 +55,23 @@
                         <label for="invite-name" class="form-label">Your name</label>
                         <input type="text" name="name" id="invite-name" class="form-control @error('name') is-invalid @enderror"
                                value="{{ old('name', $invite->name) }}" maxlength="80" autocomplete="name" required
-                               @error('name') aria-describedby="invite-name-error" @enderror>
-                        @error('name')<div class="invalid-feedback" id="invite-name-error">{{ $message }}</div>@enderror
+                               @invalid('name', 'invite-name')>
+                        <x-field-error field="name" input="invite-name" />
                     </div>
                     <div class="form-row">
                         <label for="invite-username" class="form-label">Sign-in name</label>
                         <input type="text" name="username" id="invite-username" class="form-control @error('username') is-invalid @enderror"
                                value="{{ old('username', $suggested) }}" maxlength="60" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required
-                               aria-describedby="invite-username-help @error('username') invite-username-error @enderror">
-                        @error('username')<div class="invalid-feedback" id="invite-username-error">{{ $message }}</div>@enderror
+                               @invalid('username', 'invite-username', 'invite-username-help')>
+                        <x-field-error field="username" input="invite-username" />
                         <div class="form-text" id="invite-username-help">What you type to sign in. Not case-sensitive. You can also sign in with {{ $invite->email }}.</div>
                     </div>
                     <div class="form-row">
                         <label for="invite-password" class="form-label">Password</label>
                         <input type="password" name="password" id="invite-password" class="form-control @error('password') is-invalid @enderror"
                                autocomplete="new-password" minlength="12" required
-                               aria-describedby="invite-password-help @error('password') invite-password-error @enderror">
-                        @error('password')<div class="invalid-feedback" id="invite-password-error">{{ $message }}</div>@enderror
+                               @invalid('password', 'invite-password', 'invite-password-help')>
+                        <x-field-error field="password" input="invite-password" />
                         <div class="form-text" id="invite-password-help">At least 12 characters, and not your name or email.</div>
                     </div>
                     <div class="form-row">

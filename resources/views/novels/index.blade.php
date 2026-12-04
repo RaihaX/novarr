@@ -334,7 +334,7 @@
         @unless($builtInList)
         <form class="lib-listbar-form" id="libListRename" data-list-rename-form hidden novalidate>
             <label for="libListName" class="visually-hidden">New name for the category</label>
-            <input type="text" id="libListName" class="form-control form-control-sm" maxlength="{{ \App\ReadingList::MAX_NAME }}" autocomplete="off" aria-describedby="libListError">
+            <input type="text" id="libListName" class="form-control form-control-sm" maxlength="{{ \App\ReadingList::MAX_NAME }}" autocomplete="off">
             <button type="submit" class="btn btn-sm btn-primary">Save</button>
             <button type="button" class="btn btn-sm btn-secondary" data-list-rename-cancel>Cancel</button>
         </form>

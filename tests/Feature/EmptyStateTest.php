@@ -121,6 +121,26 @@ class EmptyStateTest extends TestCase
         $this->assertStringContainsString('class="btn btn-primary">Clear filters</a>', $inner);
     }
 
+    public function test_home_want_to_read_and_discover(): void
+    {
+        [$inner, $title] = $this->empty($this->get('/')->assertOk()->getContent(), 'homeWantToReadEmpty');
+        $this->assertSame('Nothing on Want to read yet', $title);
+        $this->assertStringContainsString('Shortlist what to read next: tap <strong>Want to read</strong>', $inner);
+
+        // Discover with no manga source: the shared component, its one action.
+        $this->partialMock(\App\Services\Discover::class, function ($mock) {
+            $mock->shouldReceive('sources')->andReturn(\App\Sources\SourceResolver::discoverable(Novel::MEDIUM_NOVEL));
+        });
+        [$inner, $title] = $this->empty($this->get(route('novels.discover', ['medium' => 'manga']))->assertOk()->getContent(), 'discoverNoSources');
+        $this->assertSame('No manga sources are set up.', $title);
+        $this->assertStringContainsString('class="btn btn-primary">Add manually</a>', $inner);
+
+        // Its results grid paints the same markup (empty-state.js), not its own.
+        $html = $this->get(route('novels.discover', ['medium' => 'novel']))->assertOk()->getContent();
+        $this->assertStringContainsString('window.Novarr && window.Novarr.emptyStateElement', $html);
+        $this->assertStringNotContainsString('novels-empty', $html);
+    }
+
     public function test_lists_painted_in_the_browser_use_the_same_markup(): void
     {
         // The Offline page's list (inline script) and the Requests page's lists (requests.js → empty-state.js).

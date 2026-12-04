@@ -227,8 +227,10 @@ class DiscoverSourcePickerTest extends GoldenTestCase
         $this->assertStringContainsString('All manga sources are hidden.', $html);
         $this->assertStringNotContainsString('No manga sources are set up.', $html);
         $this->assertStringNotContainsString('id="discoverSource"', $html);
-        $this->assertStringContainsString('href="' . e(route('settings.index') . '#discover-sources') . '" id="discoverChooseSources">Choose sources</a>', $html);
-        $this->assertStringContainsString('href="' . e(route('novels.create', ['medium' => 'manga'])) . '">Add manually</a>', $html);
+        $this->assertStringContainsString('href="' . e(route('settings.index') . '#discover-sources') . '" class="btn btn-primary" id="discoverChooseSources">Choose sources</a>', $html);
+        // The one empty state: Choose sources first, Add manually its quiet link.
+        $this->assertStringContainsString('class="nv-empty" id="discoverNoSources"', $html);
+        $this->assertStringContainsString('href="' . e(route('novels.create', ['medium' => 'manga'])) . '" class="nv-empty-link">Add manually</a>', $html);
 
         // Browse has nothing to list (as with no sources at all).
         $this->getJson('/novels/discover/browse?' . http_build_query(['medium' => 'manga', 'type' => 'popular']))

@@ -21,6 +21,7 @@ import { confirmDialog } from './confirm';
 import {
     MAX_NAME, nameError, upsertList, startersFor, buttonLabel, toggleAnnouncement, urlWithoutList, cleanName,
 } from './lists-logic';
+import { showFieldError, clearFieldError } from './field-error';
 
 const toast = (msg, type = 'info') => window.Novarr?.showToast?.(msg, type);
 
@@ -68,6 +69,8 @@ function initListMenu(root) {
 
     const announce = (text) => { status.textContent = ''; requestAnimationFrame(() => { status.textContent = text; }); };
     const showError = (text) => { error.textContent = text || ''; error.hidden = !text; };
+    // The name form's own message: under its field (the form-error style), not the menu's line.
+    const nameProblem = (text) => showFieldError(input, text, { after: form });
 
     function refreshButton() {
         const n = lists.filter((l) => l.in).length;
@@ -152,18 +155,17 @@ function initListMenu(root) {
     /** Create a list and put this series in it; focus its row. */
     async function createAndAdd(rawName, { fromForm }) {
         const message = nameError(rawName, lists);
+        showError('');
+        clearFieldError(input);
         if (message) {
-            showError(message);
-            if (fromForm) input.focus();
+            if (fromForm) { nameProblem(message); input.focus(); } else showError(message);
             return false;
         }
-        showError('');
         const name = cleanName(rawName);
         const created = await call('POST', '/api/v1/lists', { name }, 'Could not create the list');
         if (!created.ok) {
-            showError(created.message);
+            if (fromForm) { nameProblem(created.message); input.focus(); } else showError(created.message);
             announce(created.message);
-            if (fromForm) input.focus();
             return false;
         }
         const list = { id: created.data.list.id, name: created.data.list.name, in: false };
@@ -188,6 +190,7 @@ function initListMenu(root) {
         form.hidden = true;
         newBtn.setAttribute('aria-expanded', 'false');
         showError('');
+        clearFieldError(input);
         if (focus) newBtn.focus();
     }
 
@@ -248,6 +251,8 @@ function initListBar(bar) {
         .map((o) => ({ id: Number(o.value), name: o.dataset.name || o.textContent }));
 
     const showError = (text) => { error.textContent = text || ''; error.hidden = !text; };
+    // The rename form's own message: under its field (the form-error style).
+    const nameProblem = (text) => showFieldError(input, text, { after: form });
 
     function openForm() {
         form.hidden = false;
@@ -261,6 +266,7 @@ function initListBar(bar) {
         form.hidden = true;
         renameBtn.setAttribute('aria-expanded', 'false');
         showError('');
+        clearFieldError(input);
         renameBtn.focus();
     }
 
@@ -274,12 +280,14 @@ function initListBar(bar) {
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
         const message = nameError(input.value, others());
-        if (message) { showError(message); input.focus(); return; }
+        showError('');
+        clearFieldError(input);
+        if (message) { nameProblem(message); input.focus(); return; }
         const submit = form.querySelector('[type="submit"]');
         submit.disabled = true;
         const r = await call('PATCH', `/api/v1/lists/${id}`, { name: cleanName(input.value) }, 'Could not rename the list');
         submit.disabled = false;
-        if (!r.ok) { showError(r.message); input.focus(); return; }
+        if (!r.ok) { nameProblem(r.message); input.focus(); return; }
         const name = r.data.list.name;
         title.textContent = name;
         bar.dataset.listName = name;

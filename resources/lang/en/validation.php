@@ -114,8 +114,93 @@ return [
     | with something more reader friendly such as E-Mail Address instead
     | of "email". This simply helps us make messages a little cleaner.
     |
+    | Novarr: a message names a field the way its form labels it ("The source
+    | page format is invalid."), never by its internal key ("translator_url").
+    | A key whose label differs from form to form ("url") is named where it
+    | is validated instead (the validate() call's attributes).
+    |
     */
 
-    'attributes' => [],
+    'attributes' => [
+
+        // Add and edit a series (novels/create, novels/edit)
+        'translator_url' => 'source page',
+        'novelupdates_url' => 'NovelUpdates page',
+        'chapter_url' => 'chapter address prefix',
+        'alternative_url' => 'alternative chapter address',
+        'no_of_chapters' => 'total chapters',
+        'group_id' => 'source site',
+        'language_id' => 'language',
+        'unique_id' => 'source ID',
+        'origin_language' => 'original language',
+        'series_index' => 'number in series',
+        'image' => 'cover image',
+
+        // Settings (SettingsController::fields(): their labels)
+        'kindle_email' => 'Kindle email',
+        'summary_email' => 'daily summary recipient',
+        'summary_time' => 'daily summary time',
+        'summary_readers' => 'send readers their daily summary',
+        'auto_kindle' => 'auto-send completed novels to Kindle',
+        'flaresolverr_url' => 'FlareSolverr URL',
+        'scrape_min_delay' => 'min delay between chapters',
+        'scrape_max_delay' => 'max delay between chapters',
+        'scrape_adaptive' => 'adaptive download pace',
+        'scrape_fastest_delay' => 'fastest delay',
+        'min_chapter_words' => 'minimum words per chapter',
+        'max_chapters_per_novel_per_run' => 'max chapters per novel per run',
+        'max_run_minutes' => 'max run length',
+        'max_parallel_lanes' => 'sources downloading at once',
+        'novelupdates_match_threshold' => 'NovelUpdates match threshold',
+        'snapshots_enabled' => 'save failure snapshots',
+        'snapshots_keep_per_novel' => 'snapshots kept per novel',
+        'snapshots_days' => 'snapshot retention',
+        'requests_max_pending' => 'pending requests per reader',
+        'notification_webhook_url' => 'notification webhook',
+        'discover_offered' => 'sources when adding',
+        'discover_offered.*' => 'source',
+        'discover_shown' => 'sources when adding',
+        'discover_shown.*' => 'source',
+
+        // Account and sign-in
+        'current_password' => 'current password',
+        'password_confirmation' => 'password again',
+        'send_to_email' => 'send-to address',
+
+        // Downloads settings (downloads/index)
+        'auto_search' => 'search the wanted list by itself',
+        'auto_grab' => 'grab a clear match by itself',
+        'auto_approve' => 'add a downloaded ePub at once',
+        'min_seeders' => 'seeders a torrent needs',
+        'searches_per_day' => 'searches a day',
+        'prefer_protocol' => 'try first',
+
+        // Book review search (books/review)
+        'q_title' => 'title',
+        'q_author' => 'author',
+        'q_isbn' => 'ISBN',
+
+        // Requests (the dialogs and the owner's approve)
+        'release_date' => 'release date',
+
+        // Search boxes, and the fields a page sends for you
+        'q' => 'search',
+        'novel_id' => 'series',
+        'novel_ids' => 'series',
+        'novel_ids.*' => 'series',
+        'audiobook_id' => 'audiobook',
+        'chapter_id' => 'chapter',
+        'anchor_id' => 'chapter',
+        'request_id' => 'request',
+        'search_id' => 'search',
+        'auto_read' => 'mark as read',
+        'position_ms' => 'position',
+        'played_ms' => 'time listened',
+        'recorded_at' => 'time',
+        'max_width' => 'width',
+        'per_page' => 'page size',
+        'device_id' => 'device',
+        'device_name' => 'device name',
+    ],
 
 ];

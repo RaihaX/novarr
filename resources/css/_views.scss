@@ -1413,5 +1413,7 @@ a.stack-row:hover .result-title { color: $link-hover; }
 @include media-breakpoint-down(md) {
     .bar-chart { grid-template-rows: 150px auto; }
     // Phones: every other shown label only, so dates never collide.
-    .bar-chart-x span.is-shown:not(.is-last):nth-child(10n + 6) { visibility: hidden; }
+    .bar-chart-x:not(.is-ticks) span.is-shown:not(.is-last):nth-child(10n + 6) { visibility: hidden; }
+    // A chart labelled by its own ticks (a year's months): every other one.
+    .bar-chart-x.is-ticks span.is-alt { visibility: hidden; }
 }
