@@ -2,6 +2,8 @@
 
 namespace App\Comics;
 
+use App\Support\ArchiveTool;
+use App\Support\ShellArchiveTool;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 
@@ -12,8 +14,8 @@ use Illuminate\Support\Facades\Process;
  *
  *   ZIP  (PK..)       ZipArchive, built in (.cbz)
  *   TAR  (ustar)      PharData, built in (.cbt)
- *   RAR  (Rar!)       unar, else 7z (.cbr)
- *   7z   (7z¼¯)       7z, else unar (.cb7)
+ *   RAR  (Rar!)       unar, else 7z (.cbr)    App\Support\ShellArchiveTool,
+ *   7z   (7z¼¯)       7z, else unar (.cb7)    shared with packed ebook downloads
  *   PDF  (%PDF)       pdftoppm -jpeg -r {pdf_dpi} (150): one JPEG a page
  *
  * Archive entries whose path climbs out ("../", absolute) are never
@@ -26,6 +28,12 @@ class ShellPageExtractor implements PageExtractor
     public const RAR = 'rar';
     public const SEVENZIP = '7z';
     public const PDF = 'pdf';
+
+    /** RAR and 7z go through the shared unar / 7z runner (App\Support\ShellArchiveTool unless one is given). */
+    public function __construct(private ?ArchiveTool $tools = null)
+    {
+        $this->tools ??= new ShellArchiveTool();
+    }
 
     /** The archive kind of a file by its first bytes (then its name), or null. */
     public static function kind(string $file): ?string
@@ -57,7 +65,7 @@ class ShellPageExtractor implements PageExtractor
     {
         $kind = self::kind($file);
         if ($kind === self::RAR || $kind === self::SEVENZIP) {
-            return $this->have($this->unar()) || $this->have($this->sevenZip())
+            return $this->tools->available($kind === self::RAR ? ArchiveTool::RAR : ArchiveTool::SEVENZIP)
                 ? null
                 : 'CBR / CB7 files need unar or 7z on the server (NOVARR_UNAR, NOVARR_7Z).';
         }
@@ -147,27 +155,16 @@ class ShellPageExtractor implements PageExtractor
 
     private function archive(string $file, string $directory, string $kind): void
     {
-        $tools = $kind === self::RAR ? ['unar', '7z'] : ['7z', 'unar'];
-        $tried = false;
-        foreach ($tools as $tool) {
-            $binary = $tool === 'unar' ? $this->unar() : $this->sevenZip();
-            if (!$this->have($binary)) {
-                continue;
-            }
-            $tried = true;
-            // unar: -o where, -D no folder of its own, -f overwrite, -q quiet; 7z: x keeps paths.
-            $command = $tool === 'unar'
-                ? [$binary, '-q', '-f', '-D', '-o', $directory, $file]
-                : [$binary, 'x', '-y', '-bd', '-o' . $directory, $file];
-            $result = Process::timeout($this->timeout())->run($command);
-            if ($result->successful()) {
-                self::dropUnsafe($directory);
-
-                return;
-            }
-            Log::info("Comics: {$tool} could not unpack {$file}: " . trim($result->errorOutput() ?: $result->output()));
+        $result = $this->tools->unpack($file, $kind === self::RAR ? ArchiveTool::RAR : ArchiveTool::SEVENZIP, $directory, $this->timeout());
+        foreach ($result['failures'] as $failure) {
+            Log::info("Comics: {$failure['tool']} could not unpack {$file}: " . $failure['output']);
         }
-        if (!$tried) {
+        if ($result['ok']) {
+            self::dropUnsafe($directory);
+
+            return;
+        }
+        if (!$result['tried']) {
             throw new ComicImportFailed($this->missing($file) ?? 'No tool to unpack it.');
         }
         throw new ComicImportFailed($kind === self::RAR ? 'The CBR (RAR) archive is damaged, incomplete or password-protected.' : 'The CB7 (7z) archive is damaged or incomplete.');
@@ -224,30 +221,7 @@ class ShellPageExtractor implements PageExtractor
 
     private function have(string $binary): bool
     {
-        static $found = [];
-        if (!array_key_exists($binary, $found)) {
-            if (str_contains($binary, '/')) {
-                $found[$binary] = is_executable($binary);
-            } else {
-                try {
-                    $found[$binary] = Process::timeout(10)->run(['sh', '-c', 'command -v ' . escapeshellarg($binary)])->successful();
-                } catch (\Throwable) {
-                    $found[$binary] = false;
-                }
-            }
-        }
-
-        return $found[$binary];
-    }
-
-    private function unar(): string
-    {
-        return (string) config('novarr.comics.unar', 'unar');
-    }
-
-    private function sevenZip(): string
-    {
-        return (string) config('novarr.comics.sevenzip', '7z');
+        return ShellArchiveTool::have($binary);
     }
 
     private function pdftoppm(): string

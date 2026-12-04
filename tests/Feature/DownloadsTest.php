@@ -10,9 +10,12 @@ use App\DownloadBlock;
 use App\DownloadEvent;
 use App\DownloadGrab;
 use App\DownloadWanted;
+use App\Downloads\BookDownloads;
+use App\Downloads\DownloadHistory;
 use App\Downloads\DownloadPoller;
 use App\Downloads\DownloadProfile;
 use App\Downloads\Grabber;
+use App\Downloads\PackedEpub;
 use App\Downloads\Prowlarr;
 use App\Downloads\ReleaseRanking;
 use App\Downloads\WantedList;
@@ -20,6 +23,7 @@ use App\Mail\AdminAlertMail;
 use App\Mail\RequestAvailable;
 use App\Novel;
 use App\NovelRequest;
+use App\Support\ArchiveTool;
 use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
@@ -31,6 +35,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Tests\Support\EpubBuilder;
+use Tests\Support\FakeArchiveTool;
 use Tests\Support\FakeAudioProbe;
 use Tests\Support\UsesAccounts;
 use Tests\TestCase;
@@ -529,6 +534,135 @@ class DownloadsTest extends TestCase
         $this->assertSame($existing->id, $request->novel_id);
         $this->assertSame(['book', $existing->id], [$grab->fresh()->imported_type, $grab->fresh()->imported_id]);
         $this->assertSame(1, Novel::where('medium', Novel::MEDIUM_BOOK)->count());
+    }
+
+    // --- A packed ebook download (App\Downloads\PackedEpub) ----------------------------------
+
+    /** A finished download in the books inbox holding these zips (name => [member => bytes]). */
+    private function packedDownload(string $folder, array $zips): string
+    {
+        File::deleteDirectory(PackedEpub::root());
+        $dir = $this->tmp . '/books-inbox/' . $folder;
+        File::ensureDirectoryExists($dir);
+        foreach ($zips as $name => $members) {
+            $zip = new \ZipArchive();
+            $zip->open("{$dir}/{$name}", \ZipArchive::CREATE);
+            foreach ($members as $member => $bytes) {
+                $zip->addFromString($member, $bytes);
+            }
+            $zip->close();
+        }
+
+        return $dir;
+    }
+
+    private function assertNoWorkFolder(): void
+    {
+        $this->assertSame([], glob(PackedEpub::root() . '/*') ?: [], 'the work folder is removed');
+    }
+
+    public function test_a_packed_download_is_unpacked_and_added_like_a_loose_one(): void
+    {
+        config(['novarr.downloads.auto_approve' => true]);
+        $this->app->instance(ArchiveTool::class, $tool = new FakeArchiveTool());
+        $tool->epub = EpubBuilder::epub3();
+        $tool->epubName = 'aqo1.epub';
+        $request = $this->wantedRequest();
+        $grab = $this->grab(['novel_request_id' => $request->id, 'status' => 'completed', 'completed_path' => 'Ada.Wren-The.Quiet.Orchard.RETAIL.EPUB', 'completed_at' => now()]);
+        $rar = "Rar!\x1A\x07\x00volume";
+        $dir = $this->packedDownload('Ada.Wren-The.Quiet.Orchard.RETAIL.EPUB', [
+            'aqoa.zip' => ['aqo.nfo' => 'nfo', 'aqo.r00' => $rar],
+            'aqob.zip' => ['aqo.nfo' => 'nfo', 'aqo.rar' => $rar],
+            'aqoc.zip' => ['aqo.nfo' => 'nfo', 'aqo.r01' => $rar],
+        ]);
+
+        $this->assertSame(DownloadGrab::STATUS_IMPORTED, app(BookDownloads::class)->import($grab));
+
+        $novel = Novel::where('medium', Novel::MEDIUM_BOOK)->sole();
+        $this->assertSame('The Quiet Orchard', $novel->name);
+        $this->assertSame(NovelRequest::STATUS_APPROVED, $request->fresh()->status, 'a clear match is approved at once, as a loose one is');
+        $this->assertSame(['imported', 'book', $novel->id], [$grab->fresh()->status, $grab->fresh()->imported_type, $grab->fresh()->imported_id]);
+        $this->assertCount(1, $tool->calls);
+        $this->assertSame('Unpacked “aqo1.epub” from 3 zip files, then a RAR archive (aqo.rar).',
+            DownloadEvent::where('event', DownloadEvent::UNPACKED)->where('grab_id', $grab->id)->sole()->message);
+        $this->assertSame('Unpacked', DownloadEvent::where('event', DownloadEvent::UNPACKED)->sole()->label());
+        $this->assertTrue(DownloadEvent::where('event', DownloadEvent::AUTO_APPROVED)->exists());
+        $this->assertNoWorkFolder();
+        $this->assertDirectoryDoesNotExist($dir, 'a usenet download leaves the inbox');
+
+        // The History shows the release as imported, with the unpacked line in its timeline.
+        $this->get(route('downloads.index', ['tab' => 'history']))->assertOk()
+            ->assertSee('Unpacked “aqo1.epub” from 3 zip files, then a RAR archive (aqo.rar).')
+            ->assertSee('data-event="unpacked"', false);
+        $this->assertSame(DownloadHistory::IMPORTED, app(DownloadHistory::class)->page([])->items()[0]->state);
+    }
+
+    public function test_a_packed_epub_waits_in_review_under_the_grabs_title(): void
+    {
+        $request = $this->wantedRequest('The Quiet Orchard', 'Bo Lark');
+        $grab = $this->grab(['novel_request_id' => $request->id, 'status' => 'completed', 'completed_path' => 'Orchard.Zipped', 'completed_at' => now()]);
+        $this->packedDownload('Orchard.Zipped', ['qo.zip' => ['qo1.epub' => file_get_contents(EpubBuilder::epub3()), 'qo.nfo' => 'nfo']]);
+
+        app(BookDownloads::class)->import($grab);
+
+        $request->refresh();
+        $this->assertTrue($request->isPending());
+        $this->assertSame('Ada.Wren-The.Quiet.Orchard.RETAIL.EPUB.epub', $request->upload_meta['original_name'], "the grab's title, not the scene name");
+        $this->assertSame('Unpacked “qo1.epub” from qo.zip.', DownloadEvent::where('event', DownloadEvent::UNPACKED)->sole()->message);
+        $this->assertNoWorkFolder();
+    }
+
+    public function test_a_packed_download_that_cannot_be_unpacked_fails_with_why(): void
+    {
+        $grab = $this->grab(['status' => 'completed', 'completed_path' => 'Only.Text', 'completed_at' => now()]);
+        $dir = $this->packedDownload('Only.Text', ['t.zip' => ['readme.txt' => 'hello']]);
+
+        $this->assertSame(DownloadGrab::STATUS_FAILED, app(BookDownloads::class)->import($grab));
+
+        $this->assertSame('The archives in this download hold no ePub (they have readme.txt).', $grab->fresh()->error);
+        $this->assertFalse(DownloadEvent::where('event', DownloadEvent::UNPACKED)->exists());
+        $this->assertFileExists($dir . '/t.zip', 'the files stay');
+        $this->assertNoWorkFolder();
+    }
+
+    public function test_an_unreadable_packed_epub_fails_and_its_work_folder_goes(): void
+    {
+        $grab = $this->grab(['status' => 'completed', 'completed_path' => 'Broken', 'completed_at' => now()]);
+        $this->packedDownload('Broken', ['b.zip' => ['b.epub' => file_get_contents(EpubBuilder::notAnEpub())]]);
+
+        $this->assertSame(DownloadGrab::STATUS_FAILED, app(BookDownloads::class)->import($grab));
+
+        $this->assertStringStartsWith('The ePub could not be read', (string) $grab->fresh()->error);
+        $this->assertNoWorkFolder();
+    }
+
+    public function test_a_packed_book_already_in_the_library_closes_the_request_and_its_work_folder_goes(): void
+    {
+        $existing = app(BookLibrary::class)->import(EpubBuilder::epub3(), 'orchard.epub', false, false)['novel'];
+        $request = $this->wantedRequest();
+        $grab = $this->grab(['novel_request_id' => $request->id, 'status' => 'completed', 'completed_path' => 'Orchard', 'completed_at' => now()]);
+        $this->packedDownload('Orchard', ['o.zip' => ['o.epub' => file_get_contents(EpubBuilder::epub3())]]);
+
+        app(BookDownloads::class)->import($grab);
+
+        $this->assertSame($existing->id, $request->fresh()->novel_id);
+        $this->assertNoWorkFolder();
+    }
+
+    public function test_a_loose_epub_never_asks_for_a_packed_one(): void
+    {
+        $this->app->instance(PackedEpub::class, new class(new FakeArchiveTool()) extends PackedEpub {
+            public function find(string $path): ?array
+            {
+                throw new \LogicException('PackedEpub was asked');
+            }
+        });
+        $grab = $this->grab(['status' => 'completed', 'completed_path' => 'Orchard', 'completed_at' => now()]);
+        $dir = $this->finishedEpub('Orchard');
+        $this->packedDownload('Orchard', ['o.zip' => ['other.epub' => 'x']]);
+
+        $this->assertSame(DownloadGrab::STATUS_IMPORTED, app(BookDownloads::class)->import($grab));
+        $this->assertDirectoryDoesNotExist($dir);
     }
 
     // --- A finished audiobook --------------------------------------------------------------
