@@ -16,6 +16,8 @@ struct ScrollChapterView<Header: View, Footer: View, Missing: View>: View {
     let theme: ReaderTheme
     let columnWidth: CGFloat
     let margin: CGFloat
+    /// "Clock and progress": a strip at the foot, below the text.
+    let statusLine: Bool
     var onToggleChrome: () -> Void
     var onHighlight: (String) -> Void
     @ViewBuilder var header: () -> Header
@@ -41,6 +43,29 @@ struct ScrollChapterView<Header: View, Footer: View, Missing: View>: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            scroller
+            if statusLine { statusStrip }
+        }
+    }
+
+    /// The status line on the reader's background, under the scrolling text
+    /// (never over it), lined up with the text column as the list is. A tap
+    /// on it shows or hides the controls, as a tap anywhere else here does.
+    private var statusStrip: some View {
+        ScrollStatusStrip(model: model, chapterId: content.id,
+                          hasText: content.downloaded && !content.paragraphs.isEmpty, theme: theme)
+            .frame(maxWidth: columnWidth)
+            .padding(.horizontal, margin)
+            .padding(.top, 4)
+            .padding(.bottom, 10)
+            .frame(maxWidth: .infinity)
+            .background(theme.background)
+            .contentShape(Rectangle())
+            .onTapGesture { onToggleChrome() }
+    }
+
+    private var scroller: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: typography.paragraphGap) {
@@ -261,5 +286,23 @@ struct ParagraphTextView: UIViewRepresentable {
             children.insert(highlight, at: min(1, children.count))
             return UIMenu(children: children)
         }
+    }
+}
+
+/// The scrolled reader's status row as its own view: it is the only thing
+/// that reads the chapter percentage (`shownProgress` changes with every
+/// paragraph scrolled past), so scrolling redraws this row and not the
+/// chapter's text.
+private struct ScrollStatusStrip: View {
+    let model: ReaderModel
+    let chapterId: Int
+    let hasText: Bool
+    let theme: ReaderTheme
+
+    var body: some View {
+        ReaderStatusRow(
+            text: .scrolled(shownProgress: model.shownProgress, hasText: hasText,
+                            span: model.bookSpan(for: chapterId)),
+            theme: theme)
     }
 }

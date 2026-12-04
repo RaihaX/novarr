@@ -22,6 +22,7 @@ struct ReaderView: View {
     @AppStorage(ReaderKeys.mode) private var mode = ReaderMode.scroll
     @AppStorage(ReaderKeys.justify) private var justify = false
     @AppStorage(ReaderKeys.keepScreenOn) private var keepScreenOn = true
+    @AppStorage(ReaderKeys.statusLine) private var statusLine = true
     @AppStorage(AppAppearance.defaultsKey) private var appAppearance = AppAppearance.dark
     /// Scales the chosen size with the system Dynamic Type setting.
     @ScaledMetric(relativeTo: .body) private var dynamicBody: CGFloat = 17
@@ -123,6 +124,10 @@ struct ReaderView: View {
         .onChange(of: keepScreenOn) { _, on in setScreenAwake(on) }
         // Concurrent with loading: never delays opening the chapter.
         .task { await model.checkLatestPosition(app: app) }
+        // The status line's book percentage needs the chapter list.
+        .task(id: statusLine) {
+            if statusLine { await model.loadChapterListIfMissing(app: app) }
+        }
         .onDisappear {
             setScreenAwake(false)
             Task { await model.leave(app: app) }
@@ -159,7 +164,7 @@ struct ReaderView: View {
             if mode == .pages && content.downloaded && !content.paragraphs.isEmpty {
                 PagedChapterView(
                     content: content, model: model, typography: typography, theme: theme,
-                    columnWidth: width.maxWidth, margin: margins.padding,
+                    columnWidth: width.maxWidth, margin: margins.padding, statusLine: statusLine,
                     onToggleChrome: { chromeHidden.toggle() },
                     onTurn: { chromeHidden = true },
                     onLongPress: { index in
@@ -171,7 +176,7 @@ struct ReaderView: View {
             } else {
                 ScrollChapterView(
                     content: content, model: model, typography: typography, theme: theme,
-                    columnWidth: width.maxWidth, margin: margins.padding,
+                    columnWidth: width.maxWidth, margin: margins.padding, statusLine: statusLine,
                     onToggleChrome: { chromeHidden.toggle() },
                     onHighlight: { text in highlightRequest = HighlightRequest(text: text, narrowable: false) },
                     header: { header(content) },
