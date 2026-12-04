@@ -58,7 +58,7 @@ class ValidationStyleTest extends TestCase
             ->put(route('novels.update', $novel->id), ['name' => '', 'translator_url' => 'not a link'])->getContent();
         $this->assertSummary($html, 2, 'name');
         $this->assertFieldError($html, 'name', 'The name field is required.');
-        $this->assertFieldError($html, 'translator_url', 'The translator url format is invalid.', 'translatorUrlHelp');
+        $this->assertFieldError($html, 'translator_url', 'The source page format is invalid.', 'translatorUrlHelp');
         // Said once each: under its field, not also in a list above the form.
         $this->assertSame(1, substr_count($html, 'The name field is required.'));
     }
@@ -79,7 +79,7 @@ class ValidationStyleTest extends TestCase
             ->post(route('settings.update'), ['max_run_minutes' => '500', 'snapshots_days' => '0'])->getContent();
         $this->assertSummary($html, 2, 'max_run_minutes');
         $this->assertFieldError($html, 'max_run_minutes', 'The max run length can be 140 minutes at most.');
-        $this->assertFieldError($html, 'snapshots_days', 'The snapshots days must be at least 1.');
+        $this->assertFieldError($html, 'snapshots_days', 'The snapshot retention must be at least 1.');
         // The old banner is gone: the summary says it once.
         $this->assertStringNotContainsString('Please correct the highlighted fields below.', $html);
     }

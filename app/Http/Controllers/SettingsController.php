@@ -316,6 +316,7 @@ class SettingsController extends Controller
             'scrape_max_delay.gte' => 'The max delay must be greater than or equal to the min delay.',
             'scrape_fastest_delay.min' => 'The fastest delay must be at least ' . \App\Scraping\HostPace::MIN_FASTEST . ' seconds.',
             'max_run_minutes.max' => 'The max run length can be 140 minutes at most.',
+            'summary_time.date_format' => 'The daily summary time must be a time such as 07:30.',
             'novelupdates_match_threshold.min' => 'The match threshold must be between 0.5 and 1.0.',
             'novelupdates_match_threshold.max' => 'The match threshold must be between 0.5 and 1.0.',
         ]);

@@ -386,7 +386,7 @@ class RequestController extends Controller
             'title' => 'nullable|string|max:255',
             'novel_id' => 'nullable|integer|min:1',
             'audiobook_id' => 'nullable|integer|min:1',
-        ]);
+        ], [], ['url' => 'series page']);
         $data = array_filter($data, fn($v) => $v !== null);
         $data['force'] = $http->boolean('force');
 

@@ -32,7 +32,7 @@ class AddNovelController extends Controller
 
     public function store(Request $request, AddSeries $series): JsonResponse
     {
-        $data = $request->validate(static::rules());
+        $data = $request->validate(static::rules(), [], ['url' => 'series page']);
         $title = trim($data['title']);
         $url = trim($data['url']);
         $force = $request->boolean('force');

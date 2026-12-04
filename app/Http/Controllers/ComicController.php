@@ -120,7 +120,7 @@ class ComicController extends Controller
     public function chooseLink(Request $request, ComicMetadata $metadata, ComicVine $comicVine, int $id)
     {
         $novel = ComicLibrary::series()->findOrFail($id);
-        $url = trim((string) $request->validate(['url' => 'required|string|max:500'])['url']);
+        $url = trim((string) $request->validate(['url' => 'required|string|max:500'], [], ['url' => 'Comic Vine series link'])['url']);
         $volumeId = ComicVine::volumeIdFromUrl($url);
         if ($volumeId === null) {
             return redirect()->route('novels.show', $novel->id)->withInput()
