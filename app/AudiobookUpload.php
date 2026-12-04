@@ -22,7 +22,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * the upload's folder, once assembled), audio (false for a cover image).
  *
  * probe: what the files say (title, author, narrator, duration_ms,
- * chapters, cover_path on the public disk, parts, duplicate_of, suggestion).
+ * chapters, cover_path on the public disk, parts, duplicate_of, suggestion);
+ * bundle {folder, ids} when it is one of several books sent as one upload
+ * and split by AudiobookUploads::split() (ids: every book's upload, the
+ * original first).
  */
 class AudiobookUpload extends Model
 {
@@ -116,6 +119,26 @@ class AudiobookUpload extends Model
             self::STATUS_APPROVED => 'success',
             default => 'danger',
         };
+    }
+
+    /**
+     * The books it was sent with (one upload of several books' folders, split
+     * by AudiobookUploads::split()): the folder they came in and every
+     * book's upload id, the original first. Null for an upload of one book.
+     *
+     * @return array{folder: ?string, ids: list<int>}|null
+     */
+    public function bundle(): ?array
+    {
+        $bundle = ((array) ($this->probe ?? []))['bundle'] ?? null;
+        if (!is_array($bundle) || empty($bundle['ids']) || !is_array($bundle['ids'])) {
+            return null;
+        }
+
+        return [
+            'folder' => is_string($bundle['folder'] ?? null) && $bundle['folder'] !== '' ? $bundle['folder'] : null,
+            'ids' => array_values(array_map('intval', $bundle['ids'])),
+        ];
     }
 
     /** The title shown: the files' tags, else what the reader named, else the first file's name. */

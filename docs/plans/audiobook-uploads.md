@@ -122,3 +122,37 @@ Web Novels, Manga and Books:
 3. Deploy, test with a real 1 GB m4b and a folder of MP3s over the public address.
 4. Android 1.15 upload + share.
 5. Part 2: audiobooks on the Storage page (can be done before or alongside 1–3; independent).
+
+## Several books in one upload (2026-12-04)
+
+A reader chose a folder "Licanius Trilogy" holding three books' folders, each with one `.m4b`, and
+it became one upload (one audiobook of 82 hours, 3 parts). Now the server splits it while checking
+(`AudiobookUploads::process()` → `App\Audiobooks\UploadBooks` → `split()`), so every client (web,
+Android, iOS) is covered without a change:
+
+- **The rule** (`UploadBooks::groups()`, pure): the folders every audio file shares are set aside and
+  the files grouped by the first folder after them. Several books only when there are two or more
+  groups, no audio file sits beside the book folders, no group's folder is named like a disc (`CD1`,
+  `Disc 2`, `Part-03`, `Side 1`), and each group's first file's album tag (never the title tag: chapter files carry their own), without a
+  trailing disc note ("(Disc 1)", "- CD 2", ", Part 3", "(1 of 2)"), normalised as
+  `DuplicateSeries::normalize()`, is present and different from every other group's. When in doubt
+  it is one book: discs of one book stay one upload.
+- **The split**: the first book (natural order of the folders) stays in the upload; each other book
+  gets a new upload (same reader, note and chunk size; its own folder `_uploads/{id}/book/`, its
+  audio and the pictures in its folder). Names lose the shared folders, so each starts with its
+  book's folder. Pictures beside the book folders belong to no book and are deleted. The reader's
+  chosen book is cleared (it cannot apply to several): each gets its own suggestion. The limit of
+  open uploads is not applied. Each upload's `probe.bundle` is `{folder, ids}` (the original
+  first); an upload with it is never split again. Each is then finished on its own (title, tags,
+  fingerprint, duplicate check, cover, suggestion, pending, owner alert); one that cannot be
+  finished fails alone.
+- **Crash safety**: the new rows and the original's rewrite are one transaction, before any file
+  moves (rolled back: the upload as it was). The files move afterwards, each only if it is not at
+  its new place yet, the other books first and the original last. `process()` run again on the
+  original picks up from there (a file already in `book/` is hashed there); when the job dies
+  instead, `fail()` on the original also fails the books still `processing` (their files were in
+  its folder): failed with the reason, never left waiting with their files gone.
+- **Telling people**: the API's upload has `bundle: null | {folder, count, ids}` (additive); the web
+  upload page says "Novarr found 3 audiobooks in what you sent", each reviewed on its own; the
+  owner's review names the others ("Uploaded together with 2 other audiobooks from
+  “Licanius Trilogy”:", links to those waiting). Needs you and My requests simply list three.

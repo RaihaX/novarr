@@ -178,3 +178,14 @@ test('the owner\'s own upload waits for their review, with no email promised', (
     assert.equal(doneText({ title: 'Dune', status: 'approved' }), '“Dune” is uploaded: in the library. You’ll get an email when it is in the library.');
     assert.equal(doneText({ title: 'Dune', status: 'failed' }, true), 'Failed');
 });
+
+test('several books sent at once: each is reviewed on its own', () => {
+    const up = { title: 'The Shadow of What Was Lost', status: 'pending', bundle: { folder: 'Licanius Trilogy', count: 3, ids: [7, 8, 9] } };
+    assert.equal(doneText(up), 'Novarr found 3 audiobooks in what you sent. The owner reviews each one on its own, and you’ll get an email as each is in the library.');
+    assert.equal(doneText(up, true), 'Novarr found 3 audiobooks in what you sent. Each has its own review, starting with “The Shadow of What Was Lost”.');
+    // One book (no bundle, or a bundle of one): the usual line.
+    assert.equal(doneText({ ...up, bundle: null }, true), '“The Shadow of What Was Lost” is uploaded: waiting for your review.');
+    assert.equal(doneText({ ...up, bundle: { folder: null, count: 1, ids: [7] } }, true), '“The Shadow of What Was Lost” is uploaded: waiting for your review.');
+    // Failed stays failed.
+    assert.equal(doneText({ ...up, status: 'failed' }), 'Failed');
+});

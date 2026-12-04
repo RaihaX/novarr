@@ -283,9 +283,17 @@ export function statusLabel(status, owner = false) {
 /**
  * The line once the upload is settled. A reader hears by email when it is in
  * the library; the owner is the one who adds it, so gets no such promise.
+ * Several books' folders sent at once become one upload per book on the
+ * server (upload.bundle): the line says so, each is reviewed on its own.
  */
 export function doneText(upload, owner = false) {
     if (upload.status !== 'pending' && upload.status !== 'approved') return statusLabel(upload.status, owner);
+    const count = upload.bundle && upload.bundle.count > 1 ? upload.bundle.count : 0;
+    if (count) {
+        return owner
+            ? `Novarr found ${count} audiobooks in what you sent. Each has its own review, starting with “${upload.title}”.`
+            : `Novarr found ${count} audiobooks in what you sent. The owner reviews each one on its own, and you’ll get an email as each is in the library.`;
+    }
     const line = `“${upload.title}” is uploaded: ${statusLabel(upload.status, owner).toLowerCase()}.`;
     return owner ? line : `${line} You’ll get an email when it is in the library.`;
 }
