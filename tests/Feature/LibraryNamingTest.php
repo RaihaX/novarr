@@ -11,6 +11,7 @@ use App\Books\BookLibrary;
 use App\Books\BookSeries;
 use App\Books\CalibreImport;
 use App\Books\CalibreWeb;
+use App\BookSeriesInfo;
 use App\Novel;
 use App\NovelRequest;
 use App\Services\DuplicateSeries;
@@ -146,6 +147,137 @@ class LibraryNamingTest extends TestCase
         // The parts of one recording stay in the title.
         $half = $this->audiobook('A Court of Thorns and Roses (1 of 2)');
         $this->assertSame([], $naming->apply($half));
+    }
+
+    /** A stored reading order for $name: [position, title] pairs. */
+    private function storedOrder(string $name, array $entries): BookSeriesInfo
+    {
+        return BookSeriesInfo::create([
+            'key' => BookSeriesInfo::keyOf($name), 'name' => $name, 'source' => BookSeriesInfo::SOURCE_HARDCOVER, 'checked_at' => now(),
+            'entries' => array_map(fn(array $e) => ['position' => $e[0], 'title' => $e[1], 'authors' => ['Brandon Sanderson'], 'year' => null, 'cover_url' => null], $entries),
+        ]);
+    }
+
+    public function test_a_title_naming_a_series_the_library_has_joins_it_with_the_lists_number(): void
+    {
+        // The library's Stormlight: a book in it, and its stored reading order.
+        $this->book('The Way of Kings', ['series' => 'The Stormlight Archive', 'series_index' => 1]);
+        $this->storedOrder('The Stormlight Archive', [[1, 'The Way of Kings'], [3, 'Oathbringer'], [3.5, 'Dawnshard'], [4, 'Rhythm of War']]);
+        $naming = app(AudiobookNaming::class);
+
+        // No number in the title, an author Audible does not know: the series is the library's, the number the list's.
+        $long = 'Dawnshard : The Stormlight Archive';
+        $dawnshard = $this->audiobook($long, ['author' => 'GraphicAudio']);
+        $this->assertSame(['title', 'original_title', 'series', 'series_index'], $naming->apply($dawnshard));
+        $dawnshard->refresh();
+        $this->assertSame(['Dawnshard', $long, 'The Stormlight Archive', 3.5], [$dawnshard->title, $dawnshard->original_title, $dawnshard->series, $dawnshard->series_index]);
+        $this->assertSame([], $naming->apply($dawnshard), 'a second run changes nothing');
+
+        // Spelled the library's way (the shelf groups by the name as spelled); not on the list: no number.
+        $novella = $this->audiobook('Edgedancer - Stormlight Archive');
+        $naming->apply($novella);
+        $novella->refresh();
+        $this->assertSame(['Edgedancer', 'The Stormlight Archive', null], [$novella->title, $novella->series, $novella->series_index]);
+
+        // In brackets too, numbered by the list.
+        $bracketed = $this->audiobook('Oathbringer (The Stormlight Archive)');
+        $naming->apply($bracketed);
+        $this->assertSame(['Oathbringer', 'The Stormlight Archive', 3.0], [$bracketed->fresh()->title, $bracketed->fresh()->series, $bracketed->fresh()->series_index]);
+    }
+
+    public function test_a_series_only_another_audiobook_or_a_stored_list_has_is_recognised_too(): void
+    {
+        $this->audiobook('Skyward', ['series' => 'Skyward', 'series_index' => 1]);
+        $this->audiobook('Sunreach', ['series' => 'Skyward Flight', 'series_index' => 1]);
+        $this->storedOrder('The Queen\'s Thief', [[2, 'The Queen of Attolia']]);
+        $naming = app(AudiobookNaming::class);
+
+        // The longest name the title holds: Skyward Flight, not Skyward.
+        $redawn = $this->audiobook('ReDawn: Skyward Flight');
+        $naming->apply($redawn);
+        $this->assertSame(['ReDawn', 'Skyward Flight', null], [$redawn->fresh()->title, $redawn->fresh()->series, $redawn->fresh()->series_index]);
+
+        $queen = $this->audiobook('The Queen of Attolia: Queen\'s Thief', ['author' => 'Megan Whalen Turner']);
+        $naming->apply($queen);
+        $this->assertSame(['The Queen of Attolia', 'The Queen\'s Thief', 2.0], [$queen->fresh()->title, $queen->fresh()->series, $queen->fresh()->series_index]);
+    }
+
+    public function test_a_title_is_left_alone_when_the_library_has_no_such_series_or_it_is_part_of_the_title(): void
+    {
+        $this->book('Dune', ['series' => 'Dune', 'series_index' => 1, 'author' => 'Frank Herbert']);
+        $this->book('The Final Empire', ['series' => 'Mistborn', 'series_index' => 1]);
+        $this->book('Thrawn', ['series' => 'Star Wars: Thrawn', 'series_index' => 1, 'author' => 'Timothy Zahn']);
+        // A web novel's series is no book series.
+        Novel::create(['name' => 'Shadow Slave', 'series' => 'The Nightmare Spell', 'medium' => Novel::MEDIUM_NOVEL, 'translator_url' => 'https://example.test/ss', 'group_id' => 0, 'status' => 0]);
+        $naming = app(AudiobookNaming::class);
+
+        foreach ([
+            'Dawnshard : The Stormlight Archive',   // a series the library does not have
+            'Chapterhouse: Dune',                   // a one-word series after a colon is a title
+            'Mistborn: Secret History',             // a title that begins with its series
+            'Star Wars: Thrawn',                    // the series' own name
+            'The Final Empire',                     // no place for a note
+            'First Shadow: The Nightmare Spell',    // a web novel's series
+        ] as $title) {
+            $audiobook = $this->audiobook($title);
+            $this->assertSame([], $naming->plan($audiobook), $title);
+        }
+
+        // Its own series (Audible's, the tags') is never replaced by the library's.
+        $own = $this->audiobook('The Hero of Ages: Mistborn Saga', ['series' => 'The Cosmere']);
+        $this->assertArrayNotHasKey('series', $naming->plan($own));
+    }
+
+    public function test_a_series_is_taken_from_the_title_only_when_the_library_backs_it_up(): void
+    {
+        // Another author's series that a title happens to end with.
+        $this->book('Tarnished Knight', ['series' => 'The Lost Stars', 'series_index' => 1, 'author' => 'Jack Campbell']);
+        $this->storedOrder('The Lost Stars', [[1, 'Tarnished Knight'], [2, 'Perilous Shield']]);
+        $naming = app(AudiobookNaming::class);
+
+        // Not on its list, not by its author: "Star Wars" of The Lost Stars would be wrong.
+        $stars = $this->audiobook('Star Wars: Lost Stars', ['author' => 'Claudia Gray']);
+        $this->assertSame([], $naming->plan($stars));
+        // Nor with no author at all.
+        $this->assertSame([], $naming->plan($this->audiobook('Star Wars: Lost Stars', ['author' => null])));
+
+        // By the series' author: taken, though the list does not have it.
+        $campbell = $this->audiobook('Imperfect Sword: The Lost Stars', ['author' => 'Jack Campbell']);
+        $this->assertSame(['Imperfect Sword', 'The Lost Stars', null], array_values(array_intersect_key($naming->plan($campbell), array_flip(['title', 'series', 'series_index']))));
+
+        // On the series' list: taken with its number, whoever the files credit.
+        $listed = $this->audiobook('Perilous Shield (Lost Stars)', ['author' => 'GraphicAudio']);
+        $this->assertSame(['Perilous Shield', 'The Lost Stars', 2.0], array_values(array_intersect_key($naming->plan($listed), array_flip(['title', 'series', 'series_index']))));
+
+        // An audiobook whose book is in a series can only be in that one.
+        $book = $this->book('Lost Stars', ['series' => 'Journey to Star Wars', 'series_index' => 1, 'author' => 'Jack Campbell']);
+        $linked = $this->audiobook('Star Wars: The Lost Stars', ['author' => 'Jack Campbell', 'novel_id' => $book->id, 'matched_by' => 'manual', 'matched_at' => now()]);
+        $this->assertSame([], $naming->plan($linked));
+        $own = $this->audiobook('Lost Stars: Journey to Star Wars', ['author' => 'Claudia Gray', 'novel_id' => $book->id, 'matched_by' => 'manual', 'matched_at' => now()]);
+        $this->assertSame(['Lost Stars', 'Journey to Star Wars'], [$naming->plan($own)['title'] ?? null, $naming->plan($own)['series'] ?? null]);
+    }
+
+    public function test_the_shelf_groups_an_audiobook_named_after_its_series_and_library_titles_lists_it(): void
+    {
+        $kings = $this->book('The Way of Kings', ['series' => 'The Stormlight Archive', 'series_index' => 1]);
+        $this->audiobook('The Way of Kings', ['novel_id' => $kings->id, 'matched_by' => 'manual', 'matched_at' => now()]);
+        $this->audiobook('Oathbringer', ['series' => 'The Stormlight Archive', 'series_index' => 3]);
+        $this->storedOrder('The Stormlight Archive', [[3.5, 'Dawnshard']]);
+        $dawnshard = $this->audiobook('Dawnshard : The Stormlight Archive', ['author' => 'GraphicAudio']);
+
+        $grid = $this->get(route('audiobooks.index', ['view' => 'grid']))->assertOk()->getContent();
+        $this->assertStringContainsString('2 audiobooks ·', $grid);
+        $this->assertStringContainsString('audiobooks/' . $dawnshard->id . '"', $grid, 'outside the series before it is named');
+
+        $this->artisan('library:titles --kind=audiobooks')
+            ->expectsOutputToContain('audiobook #' . $dawnshard->id . ': Dawnshard : The Stormlight Archive → Dawnshard · series The Stormlight Archive #3.5')
+            ->assertSuccessful();
+        $this->artisan('library:titles --kind=audiobooks --apply')->assertSuccessful();
+
+        $grid = $this->get(route('audiobooks.index', ['view' => 'grid']))->assertOk()->getContent();
+        $this->assertSame(1, substr_count($grid, 'class="ab-item ab-item-series"'));
+        $this->assertStringContainsString('3 audiobooks ·', $grid);
+        $this->assertStringNotContainsString('audiobooks/' . $dawnshard->id . '"', $grid);
     }
 
     public function test_an_import_is_named_on_arrival_and_still_matched_by_its_raw_title(): void
