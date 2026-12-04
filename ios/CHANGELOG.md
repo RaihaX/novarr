@@ -3,6 +3,10 @@
 Newest first. Each section is `## <MARKETING_VERSION> (<CURRENT_PROJECT_VERSION>)`
 from `project.yml`, then a short list in plain English for readers.
 
+## 2.10 (12)
+
+- Owner: Match to a book says when an audiobook is no longer in the library, instead of asking you to update the server.
+
 ## 2.9 (11)
 
 - Owner: match an audiobook to a book from the app, search by title and author, and ask for the ebook.

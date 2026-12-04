@@ -30,6 +30,8 @@ enum AudiobookMatching {
     static let keepOnItsOwn = "Keep it on its own"
     static let keepFootnote = "It plays with its own title, author and cover."
     static let unsupported = "This Novarr server can't match audiobooks from the app yet. Update the server."
+    static let missing = "This audiobook is no longer in the library."
+    static let missingTitle = "Audiobook removed"
     static let askedDefault = "Asked for the ebook. The audiobook is matched to it when it arrives."
 
     /// "Ebook asked for: “The Way of Shadows”. It is matched when it arrives."
@@ -62,11 +64,17 @@ enum AudiobookMatching {
             .compactMap { $0 }.joined(separator: ", ")
     }
 
-    /// An older server has neither endpoint: 404.
-    static func isUnsupported(_ error: APIError) -> Bool { error.status == 404 }
+    /// The audiobook was removed from the library: 404 `audiobook_missing`.
+    static func isMissing(_ error: APIError) -> Bool {
+        error.status == 404 && error.code == "audiobook_missing"
+    }
+
+    /// An older server has neither endpoint: a 404 that is not a missing audiobook.
+    static func isUnsupported(_ error: APIError) -> Bool { error.status == 404 && !isMissing(error) }
 
     /// The server's own sentence (a 422's `message`), else the app's usual wording.
     static func message(_ error: APIError) -> String {
+        if isMissing(error) { return missing }
         if isUnsupported(error) { return unsupported }
         return error.serverMessage ?? error.errorDescription ?? "Something went wrong."
     }
@@ -185,7 +193,10 @@ final class AudiobookMatchModel {
         } else if AudiobookMatching.isUnsupported(error) {
             phase = .unsupported
         } else {
-            phase = .failed(title: error.failureTitle, message: error.errorDescription ?? "Couldn't search the library.")
+            // A removed audiobook is not an old server: the usual failure, with its own title and sentence.
+            let missing = AudiobookMatching.isMissing(error)
+            phase = .failed(title: missing ? AudiobookMatching.missingTitle : error.failureTitle,
+                            message: missing ? AudiobookMatching.missing : (error.errorDescription ?? "Couldn't search the library."))
         }
     }
 
