@@ -99,7 +99,8 @@
                 <div></div>
                 <div class="bar-chart-x" aria-hidden="true" style="grid-template-columns: repeat({{ $n }}, minmax(0, 1fr));">
                     @foreach($daily as $i => $day)
-                        <span class="{{ ($i % $labelEvery === 0 || $i === $n - 1) ? 'is-shown' : '' }} {{ $i === $n - 1 ? 'is-last' : '' }}">{{ ($i % $labelEvery === 0 || $i === $n - 1) ? $day['label'] : '' }}</span>
+                        @php $shown = \App\Support\StatsMath::showsLabel($i, $n, $labelEvery); @endphp
+                        <span class="{{ $shown ? 'is-shown' : '' }} {{ $i === $n - 1 ? 'is-last' : '' }}">{{ $shown ? $day['label'] : '' }}</span>
                     @endforeach
                 </div>
             </div>

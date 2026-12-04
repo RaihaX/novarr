@@ -3,7 +3,8 @@
        $bars    list of ['label' => x-axis label, 'value' => number, 'title' => hover text]
        $label   aria-label summary
        $tone    '' (amber, reading) | 'is-listen' (cyan) | 'is-pattern' (indigo)
-       $every   show every nth x label (the last always); or give each bar a
+       $every   show every nth x label (the last always, and no other within
+                a step of it: StatsMath::showsLabel); or give each bar a
                 'tick' (a label or null): only those show, and on a phone
                 every other one (a year of weeks: one month name each)
        $height  plot height in px (optional) --}}
@@ -48,7 +49,7 @@
                 @php $tick = $bar['tick']; $alt = $tick !== null && $tickNo++ % 2 === 1; @endphp
                 <span class="{{ $tick !== null ? 'is-shown' : '' }} {{ $alt ? 'is-alt' : '' }}">{{ $tick ?? '' }}</span>
             @else
-                @php $shown = $i % $every === 0 || $i === $n - 1; @endphp
+                @php $shown = \App\Support\StatsMath::showsLabel($i, $n, $every); @endphp
                 <span class="{{ $shown ? 'is-shown' : '' }} {{ $i === $n - 1 ? 'is-last' : '' }}">{{ $shown ? $bar['label'] : '' }}</span>
             @endif
         @endforeach

@@ -68,6 +68,22 @@ final class StatsMath
     }
 
     /**
+     * Whether bar $i of $n shows its x label when every $every-th one is
+     * labelled. The last bar always is; a regular label only when it sits
+     * at least one full step before the last, because the last label is
+     * right-aligned and would touch a nearer one (30 days: 0, 5 … 20, 29).
+     */
+    public static function showsLabel(int $i, int $n, int $every): bool
+    {
+        $every = max(1, $every);
+        if ($i === $n - 1) {
+            return true;
+        }
+
+        return $i % $every === 0 && ($n - 1 - $i) >= $every;
+    }
+
+    /**
      * Integer axis ticks from $max down to 0 on a 1/2/5 × 10^k step, at
      * most $bands bands; the top tick is at least 1.
      *
