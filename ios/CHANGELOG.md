@@ -3,6 +3,10 @@
 Newest first. Each section is `## <MARKETING_VERSION> (<CURRENT_PROJECT_VERSION>)`
 from `project.yml`, then a short list in plain English for readers.
 
+## 2.9 (11)
+
+- Owner: match an audiobook to a book from the app, search by title and author, and ask for the ebook.
+
 ## 2.8 (10)
 
 - Library: status and origin are behind one Filters button that shows how many are on ("Filters · 2"), so the covers start higher. What you chose shows as chips you can tap away.

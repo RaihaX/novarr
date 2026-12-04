@@ -234,9 +234,47 @@ struct RequestFormatsTests {
     @Test func audiobookRequestsAreNotApprovedFromTheApp() {
         #expect(!Requests.approvableInApp(ReaderRequest(id: 1, medium: "audiobook", status: "pending")))
         #expect(!Requests.approvableInApp(ReaderRequest(id: 1, medium: "audiobook", status: "pending", audiobookId: 3)))
-        #expect(Requests.approvableInApp(ReaderRequest(id: 2, medium: "book", status: "pending")))
+        // A book is approved by attaching an ePub, which only the website does.
+        #expect(!Requests.approvableInApp(ReaderRequest(id: 2, medium: "book", status: "pending")))
         #expect(Requests.approvableInApp(ReaderRequest(id: 3, medium: "manga", status: "pending")))
         #expect(Requests.audiobookArrivesNote == "Added when its audiobook arrives: find it from Manage audiobooks on the web.")
+    }
+
+    @Test func bookRequestsOpenOnTheWebsiteInsteadOfAURLBox() throws {
+        let upload = ReaderRequest(id: 4, medium: "book", status: "pending", reviewUrl: "https://novarr.example/books/review/4")
+        let wanted = ReaderRequest(id: 5, medium: "Book", status: "pending", wanted: true,
+                                   reviewUrl: "http://192.168.1.34/books/review/5")
+        let novel = ReaderRequest(id: 6, medium: "novel", status: "pending")
+        let audiobook = ReaderRequest(id: 7, medium: "audiobook", status: "pending",
+                                      reviewUrl: "https://novarr.example/audiobooks/manage?request=7")
+        #expect(Requests.reviewWay(upload) == .uploadOnWebsite)
+        #expect(Requests.reviewWay(wanted) == .wantedBookOnWebsite)
+        #expect(Requests.reviewWay(novel) == .inApp)
+        #expect(Requests.reviewWay(audiobook) == .audiobook)
+        // A book: no URL box or Approve, the button with the server's page.
+        #expect(!Requests.approvableInApp(upload))
+        #expect(Requests.websiteReviewURL(upload)?.absoluteString == "https://novarr.example/books/review/4")
+        #expect(Requests.websiteReviewURL(wanted)?.absoluteString == "http://192.168.1.34/books/review/5")
+        #expect(Requests.reviewNote(upload) == "Uploaded files are checked on the website.")
+        #expect(Requests.reviewNote(wanted) == "Requested books are added from an ePub on the website.")
+        #expect(Requests.openOnWebsite == "Open on the website")
+        // Other kinds are unchanged: a novel keeps its source approve, an audiobook its note alone.
+        #expect(Requests.approvableInApp(novel))
+        #expect(Requests.reviewNote(novel) == nil)
+        #expect(Requests.websiteReviewURL(novel) == nil)
+        #expect(Requests.websiteReviewURL(audiobook) == nil)
+        #expect(Requests.reviewNote(audiobook) == Requests.audiobookArrivesNote)
+        // No page, or not a web address: no button (the note stays).
+        #expect(Requests.websiteReviewURL(ReaderRequest(id: 8, medium: "book", status: "pending")) == nil)
+        #expect(Requests.websiteReviewURL(ReaderRequest(id: 9, medium: "book", status: "pending",
+                                                        reviewUrl: "ftp://novarr.example/x")) == nil)
+        #expect(Requests.websiteReviewURL(ReaderRequest(id: 10, medium: "book", status: "pending",
+                                                        reviewUrl: "/books/review/10")) == nil)
+        // The server's review_url decodes.
+        let decoded = try Fixture.decode(ReaderRequest.self,
+                                         json: #"{"id": 4, "medium": "book", "review_url": "https://novarr.example/books/review/4"}"#)
+        #expect(decoded.reviewUrl == "https://novarr.example/books/review/4")
+        #expect(try Fixture.decode(ReaderRequest.self, json: #"{"id": 4, "review_url": null}"#).reviewUrl == nil)
     }
 
     // MARK: Notifications

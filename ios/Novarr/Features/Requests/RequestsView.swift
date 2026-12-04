@@ -846,8 +846,10 @@ private struct ReviewCard: View {
     var body: some View {
         let busy = model.busy.contains(request.id)
         let online = app.isReachable
-        // An audiobook request is not approved from a source: no shortlist, URL or Approve.
+        // An audiobook or book request is not approved from a source: no shortlist, URL or Approve;
+        // just why, the website page, and Decline.
         let approvable = Requests.approvableInApp(request)
+        let websiteURL = Requests.websiteReviewURL(request)
         let shortlist = approvable ? Requests.shortlist(request.candidates) : []
         let needsURL = approvable && Requests.needsURL(request)
         let selected = Requests.selectedCandidate(request.candidates, chosen: model.choices[request.id])
@@ -925,8 +927,8 @@ private struct ReviewCard: View {
                     Text("The series' page on a source Novarr can add from.").font(.ui(.caption)).foregroundStyle(.secondary)
                 }
             }
-            if !approvable {
-                Text(Requests.audiobookArrivesNote).font(.ui(.footnote)).foregroundStyle(.secondary)
+            if let note = Requests.reviewNote(request) {
+                Text(note).font(.ui(.footnote)).foregroundStyle(.secondary)
             }
             HStack(spacing: 10) {
                 if approvable {
@@ -934,6 +936,13 @@ private struct ReviewCard: View {
                         .buttonStyle(.borderedProminent)
                         .disabled(!online || busy || (needsURL ? url.isEmpty : selected == nil))
                         .accessibilityLabel("Approve \(request.title)")
+                } else if let websiteURL {
+                    // Settled on the website (a book's review page, an audiobook's search): open it there.
+                    Link(destination: websiteURL) {
+                        Label(Requests.openOnWebsite, systemImage: "arrow.up.right.square")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityHint("Opens in the browser")
                 }
                 Button("Decline") { model.openDecline(request) }
                     .buttonStyle(.bordered)

@@ -17,14 +17,20 @@ struct PlayerView: View {
     @State private var sheet: PlayerSheet?
     @State private var confirmRemove = false
     @State private var toast: String?
+    /// Owner only: the audiobook in the "Match to a book" sheet.
+    @State private var matching: AudiobookSummary?
 
     var body: some View {
         let listening = app.listening
         let now = listening.nowPlaying.flatMap { $0.id == audiobookId ? $0 : nil }
         Group {
             if let now {
+                // Owner only: an unmatched audiobook says so near its title, with Match to a book.
+                let summary = now.detail.summary
                 PlayerBody(now: now, listening: listening, prefs: listening.prefs,
-                           download: listening.downloads.state(audiobookId), sheet: $sheet)
+                           download: listening.downloads.state(audiobookId), sheet: $sheet,
+                           matchPrompt: app.isOwner && AudiobookMatching.needsMatch(summary) ? summary.ebookAsked : nil,
+                           openMatch: { matching = summary })
             } else if let error = listening.lastError {
                 LoadFailedView(title: "Couldn't open this audiobook", message: error) {
                     listening.open(audiobookId, play: false)
@@ -51,6 +57,9 @@ struct PlayerView: View {
             }
         }
         .audiobookMarkToast()
+        .audiobookMatchSheet($matching, onMatched: show) {
+            Task { await listening.refreshAudiobook(audiobookId) }
+        }
         .sheet(item: $sheet) { which in
             if let now = listening.nowPlaying, now.id == audiobookId {
                 Group {
@@ -79,6 +88,11 @@ struct PlayerView: View {
                 try? await Task.sleep(for: .seconds(2))
                 listening.play()
             }
+            // `-debugMatchSheet YES` opens "Match to a book" once the audiobook is loaded.
+            if UserDefaults.standard.bool(forKey: "debugMatchSheet") {
+                try? await Task.sleep(for: .seconds(2))
+                if let summary = listening.nowPlaying?.detail.summary, summary.id == audiobookId { matching = summary }
+            }
             #endif
         }
     }
@@ -102,6 +116,10 @@ struct PlayerView: View {
                         NavigationLink(value: NovelRoute(id: novelId, summary: nil)) {
                             Label("Open the book", systemImage: "book")
                         }
+                        Divider()
+                    }
+                    if app.isOwner, AudiobookMatching.canMatch(now.detail.summary) {
+                        Button(AudiobookMatching.screenTitle, systemImage: "link") { matching = now.detail.summary }
                         Divider()
                     }
                     AudiobookMarkButtons(audiobookId: audiobookId, progress: now.detail.summary.progress)
@@ -157,6 +175,9 @@ private struct PlayerBody: View {
     let prefs: ListeningPrefs
     let download: AudiobookDownloadState
     @Binding var sheet: PlayerSheet?
+    /// Owner only: show "Not matched to a book" (false) or "Ebook asked for" (true); nil: nothing.
+    let matchPrompt: Bool?
+    let openMatch: () -> Void
 
     /// While a thumb is dragged the slider shows where it will go; the player moves on release.
     @State private var dragging: (book: Bool, value: Double)?
@@ -212,6 +233,9 @@ private struct PlayerBody: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
+            }
+            if let ebookAsked = matchPrompt {
+                AudiobookMatchPrompt(ebookAsked: ebookAsked, open: openMatch)
             }
             if let current = timeline.chapterAt(position) {
                 Button { sheet = .chapters } label: {

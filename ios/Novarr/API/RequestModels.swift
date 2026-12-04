@@ -501,11 +501,15 @@ struct ReaderRequest: Codable, Hashable, Sendable, Identifiable {
     var releaseDate: String?
     /// Not released yet: the server holds its automatic searching until then.
     var unreleased: Bool
+    /// Owner only: the website page where it is settled (an uploaded book's
+    /// review page, an audiobook request's search); nil otherwise.
+    var reviewUrl: String?
 
     enum CodingKeys: String, CodingKey {
         case id, title, author, coverUrl, description, medium, note, link, status, declineReason, requestedBy
         case novelId, createdAt, decidedAt, availableAt, candidates, candidatesRankedAt, canDecide, canCancel
         case alsoWantedBy, mine, followers, wanted, requestedCategories, audiobookId, releaseDate, unreleased
+        case reviewUrl
     }
 
     init(id: Int, title: String = "", author: String? = nil, coverUrl: URL? = nil, description: String? = nil,
@@ -514,7 +518,7 @@ struct ReaderRequest: Codable, Hashable, Sendable, Identifiable {
          decidedAt: String? = nil, availableAt: String? = nil, candidates: [RequestCandidate] = [],
          candidatesRankedAt: String? = nil, canDecide: Bool = false, canCancel: Bool? = nil, alsoWantedBy: Int = 0,
          mine: String? = nil, followers: [Requester] = [], wanted: Bool = false, requestedCategories: [Int] = [],
-         audiobookId: Int? = nil, releaseDate: String? = nil, unreleased: Bool = false) {
+         audiobookId: Int? = nil, releaseDate: String? = nil, unreleased: Bool = false, reviewUrl: String? = nil) {
         self.id = id
         self.title = title
         self.author = author
@@ -542,6 +546,7 @@ struct ReaderRequest: Codable, Hashable, Sendable, Identifiable {
         self.audiobookId = audiobookId
         self.releaseDate = releaseDate
         self.unreleased = unreleased
+        self.reviewUrl = reviewUrl
     }
 
     init(from decoder: Decoder) throws {
@@ -576,9 +581,12 @@ struct ReaderRequest: Codable, Hashable, Sendable, Identifiable {
         audiobookId = c.lenientInt(.audiobookId)
         releaseDate = c.lenientString(.releaseDate).flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
         unreleased = c.lenientBool(.unreleased) ?? false
+        reviewUrl = c.lenientString(.reviewUrl).flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
     }
 
     var isManga: Bool { medium == Medium.manga }
+    /// A book (an uploaded ePub, or one asked for by title).
+    var isBook: Bool { medium.trimmingCharacters(in: .whitespaces).lowercased() == Medium.book }
     /// A request for a book's audiobook (medium `audiobook`).
     var isAudiobook: Bool { medium.trimmingCharacters(in: .whitespaces).lowercased() == Requests.audiobookMedium }
     /// This account joined someone else's request ("Me too") rather than making it.

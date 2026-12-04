@@ -339,11 +339,7 @@ extension APIClient {
     /// work of it, and from a server before series pages.
     func bookSeries(name: String) async throws -> BookSeriesDetail {
         var request = makeRequest("GET", "series", query: [URLQueryItem(name: "name", value: name)], fresh: true)
-        // A "+" in a query value is left as is, which the server reads as a space.
-        if let url = request.url, url.query?.contains("+") == true,
-           let fixed = URL(string: url.absoluteString.replacingOccurrences(of: "+", with: "%2B")) {
-            request.url = fixed
-        }
+        Self.encodePlus(&request)
         let data = try await perform(detailed: request)
         return try decode(BookSeriesEnvelope.self, from: data).series
     }
@@ -406,6 +402,37 @@ extension APIClient {
     func matchAudiobook(id: Int, novelId: Int?) async throws {
         _ = try await call("POST", "audiobooks/\(id)/match",
                            json: .object(["novel_id": novelId.map { .int($0) } ?? .null]))
+    }
+
+    /// Owner: the library's books an unmatched audiobook may be. `title` nil
+    /// (the first open) sends nothing: the server searches the audiobook's own
+    /// title and author and answers what it searched. Otherwise both are sent,
+    /// an empty `author` meaning "by title alone". An older server answers 404.
+    func audiobookBookMatches(id: Int, title: String?, author: String?) async throws -> BookMatches {
+        var query: [URLQueryItem] = []
+        if let title {
+            query = [URLQueryItem(name: "q", value: title), URLQueryItem(name: "author", value: author ?? "")]
+        }
+        var request = makeRequest("GET", "audiobooks/\(id)/book-matches", query: query, fresh: true)
+        Self.encodePlus(&request)
+        return try decode(BookMatches.self, from: try await perform(detailed: request))
+    }
+
+    /// Owner: asks for an unmatched audiobook's ebook (a book request the
+    /// audiobook is matched to when it arrives): 201 {request, joined, message}.
+    /// 422 (`in_library`, with `novel_id` sometimes) and 404 (older server) throw `.rejected`.
+    func askAudiobookEbook(id: Int, title: String, author: String) async throws -> AskEbookAnswer {
+        try await call("POST", "audiobooks/\(id)/ask-ebook",
+                       json: .object(["title": .string(title), "author": .string(author)]), as: AskEbookAnswer.self)
+    }
+
+    /// A "+" in a query value is left as is by URLComponents, which the server
+    /// reads as a space ("C++" would search "C  "): sent as %2B instead.
+    static func encodePlus(_ request: inout URLRequest) {
+        if let url = request.url, url.query?.contains("+") == true,
+           let fixed = URL(string: url.absoluteString.replacingOccurrences(of: "+", with: "%2B")) {
+            request.url = fixed
+        }
     }
 
     /// Admin: queues a scan of the drop-in folder now.
