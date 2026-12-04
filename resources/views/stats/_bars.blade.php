@@ -3,7 +3,9 @@
        $bars    list of ['label' => x-axis label, 'value' => number, 'title' => hover text]
        $label   aria-label summary
        $tone    '' (amber, reading) | 'is-listen' (cyan) | 'is-pattern' (indigo)
-       $every   show every nth x label (the last always)
+       $every   show every nth x label (the last always); or give each bar a
+                'tick' (a label or null): only those show, and on a phone
+                every other one (a year of weeks: one month name each)
        $height  plot height in px (optional) --}}
 @php
     $values = array_column($bars, 'value');
@@ -13,6 +15,8 @@
     $n = count($bars);
     $maxIdx = $max > 0 ? array_search($max, $values) : null;
     $every = max(1, $every ?? 1);
+    $ticked = $bars !== [] && array_key_exists('tick', $bars[0]);
+    $tickNo = 0;
 @endphp
 <div class="bar-chart stats-bars {{ $tone ?? '' }}" role="img" aria-label="{{ $label }}" style="--ticks: {{ count($ticks) - 1 }};@isset($height) grid-template-rows: {{ $height }}px auto;@endisset">
     <div class="bar-chart-y" aria-hidden="true">
@@ -38,10 +42,15 @@
         </div>
     </div>
     <div></div>
-    <div class="bar-chart-x" aria-hidden="true" style="grid-template-columns: repeat({{ $n }}, minmax(0, 1fr));">
+    <div class="bar-chart-x {{ $ticked ? 'is-ticks' : '' }}" aria-hidden="true" style="grid-template-columns: repeat({{ $n }}, minmax(0, 1fr));">
         @foreach($bars as $i => $bar)
-            @php $shown = $i % $every === 0 || $i === $n - 1; @endphp
-            <span class="{{ $shown ? 'is-shown' : '' }} {{ $i === $n - 1 ? 'is-last' : '' }}">{{ $shown ? $bar['label'] : '' }}</span>
+            @if($ticked)
+                @php $tick = $bar['tick']; $alt = $tick !== null && $tickNo++ % 2 === 1; @endphp
+                <span class="{{ $tick !== null ? 'is-shown' : '' }} {{ $alt ? 'is-alt' : '' }}">{{ $tick ?? '' }}</span>
+            @else
+                @php $shown = $i % $every === 0 || $i === $n - 1; @endphp
+                <span class="{{ $shown ? 'is-shown' : '' }} {{ $i === $n - 1 ? 'is-last' : '' }}">{{ $shown ? $bar['label'] : '' }}</span>
+            @endif
         @endforeach
     </div>
 </div>

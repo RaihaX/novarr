@@ -188,16 +188,25 @@
 @php
     $useWeeks = $range === 365;
     $series = $useWeeks ? $s['weekly'] : $s['daily'];
-    $chapterBars = array_map(fn($p) => [
+    // A year of weeks: a date under every ninth bar collided. Name the month
+    // under its first week instead ("Jan", "Feb"…), as the heatmap does; each
+    // bar keeps its own date in its hover text. (Labels only: the bars are the same.)
+    $monthTick = function (int $i) use ($series, $day): ?string {
+        $start = $series[$i]['start'];
+        $isFirst = $i === 0 ? (int) substr($start, 8, 2) <= 7 : substr($start, 0, 7) !== substr($series[$i - 1]['start'], 0, 7);
+
+        return $isFirst ? $day($start, 'M') : null;
+    };
+    $chapterBars = array_map(fn($p, $i) => [
         'label' => $day($useWeeks ? $p['start'] : $p['date'], 'j M'),
         'value' => $p['chapters'],
         'title' => ($useWeeks ? 'Week of ' . $day($p['start'], 'j M') : $day($p['date'], 'D j M')) . ': ' . $p['chapters'] . ' chapters, ≈' . number_format($p['words']) . ' words',
-    ], $series);
-    $listenBars = array_map(fn($p) => [
+    ] + ($useWeeks ? ['tick' => $monthTick($i)] : []), $series, array_keys($series));
+    $listenBars = array_map(fn($p, $i) => [
         'label' => $day($useWeeks ? $p['start'] : $p['date'], 'j M'),
         'value' => (int) round($p['listening_seconds'] / 60),
         'title' => ($useWeeks ? 'Week of ' . $day($p['start'], 'j M') : $day($p['date'], 'D j M')) . ': ' . StatsMath::duration($p['listening_seconds']) . ' listened',
-    ], $series);
+    ] + ($useWeeks ? ['tick' => $monthTick($i)] : []), $series, array_keys($series));
     $every = max(1, (int) ceil(count($series) / 6));
 @endphp
 <div class="stats-grid mb-4">
