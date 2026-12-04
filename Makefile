@@ -18,7 +18,7 @@
         artisan \
         queue-work queue-restart queue-failed queue-retry queue-clear queue-health \
         maintenance-on maintenance-off storage-link storage-permissions key-generate \
-        release-android release-android-dry announce-android bundle-play
+        release-android release-android-dry announce-android bundle-play release-play play-listing
 
 # POSIX shell: the servers this runs on (Debian, Unraid) have no zsh.
 SHELL := /bin/sh
@@ -441,3 +441,26 @@ bundle-play: ## Build the signed Android App Bundle for Google Play (DRY_RUN=1: 
 		echo "$(GREEN)Built $$version (build $$build) for Google Play: $(ANDROID_PLAY_BUNDLE) ($$(du -h "$(ANDROID_PLAY_BUNDLE)" | awk '{print $$1}'))$(NC)"; \
 		ls -l "$(ANDROID_PLAY_BUNDLE)"; \
 	fi
+
+# Google Play, through the Play Developer API as a service account
+# (scripts/play-publish.py; the key stays outside the repository, see
+# NOVARR_PLAY_KEY there). `release-play` builds the bundle and puts it on a
+# track: PLAY_TRACK (internal by default) as PLAY_STATUS (draft by default;
+# Play takes only a draft until the app's first release has been rolled out
+# in the Play Console, after that pass PLAY_STATUS=completed). The release
+# notes are the version's section of android/CHANGELOG.md. `play-listing`
+# sends android/play/listing (texts and images). DRY_RUN=1 has Play check
+# the change and discards it.
+PLAY_TRACK ?= internal
+PLAY_STATUS ?= draft
+
+release-play: bundle-play ## Build the App Bundle and put it on a Google Play track (PLAY_TRACK, PLAY_STATUS; DRY_RUN=1: checked, not kept)
+	@set -e; \
+	version=$$(sed -n 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' $(ANDROID_GRADLE_FILE) | head -n 1); \
+	build=$$(sed -n 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' $(ANDROID_GRADLE_FILE) | head -n 1); \
+	if [ -n "$(DRY_RUN)" ] && [ ! -f "$(ANDROID_PLAY_BUNDLE)" ]; then echo "$(YELLOW)Dry run: no bundle built, nothing to check with Play.$(NC)"; exit 0; fi; \
+	python3 scripts/play-publish.py release "$(ANDROID_PLAY_BUNDLE)" --track "$(PLAY_TRACK)" --status "$(PLAY_STATUS)" \
+		--changelog "$(ANDROID_CHANGELOG)" --version "$$version" --build "$$build" $(if $(DRY_RUN),--dry-run,)
+
+play-listing: ## Send the Google Play store listing in android/play/listing (DRY_RUN=1: checked, not kept)
+	@python3 scripts/play-publish.py listing $(if $(DRY_RUN),--dry-run,)

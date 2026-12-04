@@ -1,0 +1,19 @@
+Novarr is the reader and audiobook player for a Novarr server: a private library that you, or someone you know, runs at home.
+
+This app has no books of its own and no store. To use it you need the address of a Novarr server and an account on that server. Without one, the app can only show its connect screen.
+
+What you can do
+• Read the books, web novels, comics and manga in your server's library. Choose the font, size, spacing, margins and theme, and read by scrolling or by pages.
+• Listen to the library's audiobooks, with chapters, playback speed, a sleep timer and controls in the car.
+• Download books and audiobooks to read and listen offline.
+• Pick up where you left off. Your place is kept on your server, so you can carry on from another phone, the web reader or an e-reader.
+• Keep favourites, a want-to-read list and your own categories, and highlight passages.
+• Ask the person who runs the server for a book, and see when it arrives.
+• See your own reading and listening stats.
+
+Private by design
+• Your library and your reading history stay on the server you connect to. The makers of the app receive nothing.
+• No ads, no tracking and no in-app purchases.
+
+Who it is for
+Novarr is for people who run their own Novarr server, and for the readers they invite. Accounts are created by the person who runs the server; you cannot sign up from the app.
