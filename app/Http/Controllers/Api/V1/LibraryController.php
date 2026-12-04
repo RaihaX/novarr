@@ -33,9 +33,12 @@ class LibraryController extends Controller
             // can tell "same server, new address" from a different server.
             // Derived from the app key, never the key itself.
             'instance' => substr(hash('sha256', 'novarr-instance|' . (string) config('app.key')), 0, 16),
-            // The published Android APK (null when there is none), so the
-            // sideloaded app can tell a newer build exists.
-            'android' => \App\Support\AndroidApp::release($request),
+            // The published Android APKs (null when there is none), so the
+            // sideloaded app can tell a newer build exists. `android` is the
+            // legacy channel (apps of the old package read it), `android_app`
+            // the current app's (App\Support\AndroidApp).
+            'android' => \App\Support\AndroidApp::metaAndroid($request),
+            'android_app' => \App\Support\AndroidApp::metaAndroidApp($request),
             // Auth contract: clients show sign-in only when required.
             'auth' => [
                 // The public address only serves signed-in accounts: there it

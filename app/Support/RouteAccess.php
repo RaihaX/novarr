@@ -54,9 +54,11 @@ final class RouteAccess
         // "Stop app update emails" in the new Android version email (signed link; throttled)
         'app_updates.unsubscribe',
         'app_updates.unsubscribe.stop',
-        // The Android app download (before or right after accepting an invite) and its "What's new" page
+        // The Android app download (before or right after accepting an invite), its "What's new" page
+        // and the legacy channel's download (apps of the old package update from it)
         'app.android',
         'app.android.whats_new',
+        'app.android.legacy',
         // The PWA's offline fallback page (no reader data on it)
         'offline',
         // Health checks (Docker, monitoring)

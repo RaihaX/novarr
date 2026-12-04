@@ -346,6 +346,14 @@ key-generate: ## Print a new APP_KEY (put it in .env; the image has no .env to w
 # prompt, the download page, the email). The release stops before building
 # when that section is missing or still says "Notes to come".
 #
+# The sidecar also carries "package", the applicationId read from
+# android/app/build.gradle.kts. The server gives old apps (package
+# studio.visns.novarr) meta's `android` and the new app `android_app`, and
+# tells them apart by it. This target publishes to NOVARR_ANDROID_APK_DEST,
+# the main channel; the old package's last build (the bridge) is served from
+# the legacy channel, NOVARR_ANDROID_LEGACY_APK on the server
+# (storage/app/apps/novarr-legacy.apk and its .json).
+#
 # After the copy the server emails the new version to the owner and the
 # readers who use the Android app (php artisan app:announce-android, once
 # per build). NO_ANNOUNCE=1 skips that; `make announce-android` runs it on
@@ -373,9 +381,10 @@ release-android: ## Build the signed Android APK and publish it to the server (D
 	run() { if [ -n "$(DRY_RUN)" ]; then echo "  would run: $$*"; else "$$@"; fi; }; \
 	version=$$(sed -n 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' $(ANDROID_GRADLE_FILE) | head -n 1); \
 	build=$$(sed -n 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' $(ANDROID_GRADLE_FILE) | head -n 1); \
-	if [ -z "$$version" ] || [ -z "$$build" ]; then echo "$(YELLOW)Couldn't read versionName/versionCode from $(ANDROID_GRADLE_FILE)$(NC)"; exit 1; fi; \
-	echo "$(CYAN)Novarr for Android $$version (build $$build)$(NC)"; \
-	sidecar=$$($(NOVARR_PHP) scripts/android-release-json.php "$(ANDROID_CHANGELOG)" "$$version" "$$build") || { echo "$(YELLOW)Not released: write the release notes in $(ANDROID_CHANGELOG) first.$(NC)"; exit 1; }; \
+	package=$$(sed -n 's/^[[:space:]]*applicationId[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' $(ANDROID_GRADLE_FILE) | head -n 1); \
+	if [ -z "$$version" ] || [ -z "$$build" ] || [ -z "$$package" ]; then echo "$(YELLOW)Couldn't read applicationId/versionName/versionCode from $(ANDROID_GRADLE_FILE)$(NC)"; exit 1; fi; \
+	echo "$(CYAN)Novarr for Android $$version (build $$build), package $$package$(NC)"; \
+	sidecar=$$($(NOVARR_PHP) scripts/android-release-json.php --package="$$package" "$(ANDROID_CHANGELOG)" "$$version" "$$build") || { echo "$(YELLOW)Not released: write the release notes in $(ANDROID_CHANGELOG) first.$(NC)"; exit 1; }; \
 	if [ -z "$(DRY_RUN)" ] && [ ! -f "$(NOVARR_ANDROID_SIGNING)" ]; then echo "$(YELLOW)Signing properties not found: $(NOVARR_ANDROID_SIGNING)$(NC)"; exit 1; fi; \
 	run env JAVA_HOME="$(NOVARR_JAVA_HOME)" ANDROID_HOME="$(NOVARR_ANDROID_HOME)" ./android/gradlew -p android :app:assembleRelease -Pnovarr.release="$(NOVARR_ANDROID_SIGNING)"; \
 	if [ -z "$(DRY_RUN)" ]; then \

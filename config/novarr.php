@@ -679,10 +679,19 @@ return [
     /*
     | The Android app readers can install (GET /app/android, public). Put the
     | APK here out of band; an optional sidecar <path>.json next to it may
-    | hold {"version": "1.0", "build": 1}. Missing file = no download offered
+    | hold {"package": "…", "version": "1.0", "build": 1}. Missing file = no download offered
     | (App\Support\AndroidApp).
     */
     'android_apk_path' => env('NOVARR_ANDROID_APK', storage_path('app/apps/novarr.apk')),
+
+    /*
+    | The legacy channel: the last APK of the old package (studio.visns.novarr,
+    | the "bridge" build) for apps of that package still installed, which can
+    | only install an APK of their own package. Served at /app/android/legacy
+    | and under `android` in GET /api/v1/meta, with its own <path>.json
+    | sidecar. Missing file = no legacy channel (App\Support\AndroidApp).
+    */
+    'android_legacy_apk_path' => env('NOVARR_ANDROID_LEGACY_APK', storage_path('app/apps/novarr-legacy.apk')),
 
     /*
     | Random politeness delay (milliseconds, [min, max]) before each chapter
