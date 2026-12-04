@@ -680,7 +680,11 @@ class AudiobookUploadsTest extends TestCase
         $this->assertTrue($removed->trashed());
         $this->assertSame(AudiobookImporter::releasedFingerprint($removed->id, $fingerprint), $removed->fingerprint);
         $this->assertStringStartsWith("readded:{$removed->id}:", $removed->fingerprint);
-        $this->assertLessThanOrEqual(64, strlen($removed->fingerprint));
+        // It fits the column (40 characters: MariaDB refuses more, SQLite does not check) and is no sha1.
+        $this->assertSame(40, AudiobookImporter::FINGERPRINT_LENGTH);
+        $this->assertLessThanOrEqual(40, strlen($removed->fingerprint));
+        $this->assertSame(40, strlen(AudiobookImporter::releasedFingerprint(1234567, $fingerprint)));
+        $this->assertDoesNotMatchRegularExpression('/^[0-9a-f]{40}$/', $removed->fingerprint);
         // Kim picks up where she left off.
         $this->assertSame([$new->id], DB::table('audiobook_progress')->where('user_id', $kim->id)->pluck('audiobook_id')->map(fn($v) => (int) $v)->all());
         $this->assertSame(123000, (int) DB::table('audiobook_progress')->where('user_id', $kim->id)->value('position_ms'));

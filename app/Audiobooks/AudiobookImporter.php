@@ -302,14 +302,18 @@ class AudiobookImporter
         return sha1(implode('|', $pieces));
     }
 
+    /** The width of audiobooks.fingerprint (a sha1): MariaDB refuses a longer value. */
+    public const FINGERPRINT_LENGTH = 40;
+
     /**
      * What a removed audiobook's fingerprint becomes when its files are put
-     * back as a new one ("readded:43:3f2a…", at most 64 characters): never a
-     * real fingerprint (those are 40 hex digits), never another's (the id).
+     * back as a new one: "readded:43:3f2a…", cut to the column's 40
+     * characters. Never a real fingerprint (those are 40 hex digits; this has
+     * colons and letters past f), never another's (the id comes first).
      */
     public static function releasedFingerprint(int $id, string $fingerprint): string
     {
-        return substr('readded:' . $id . ':' . $fingerprint, 0, 64);
+        return substr('readded:' . $id . ':' . $fingerprint, 0, self::FINGERPRINT_LENGTH);
     }
 
     /**
