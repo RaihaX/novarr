@@ -165,7 +165,7 @@ fun AudiobookMatchScreen(nav: NavController, route: AudiobookMatchRoute) {
             val results = match.results
             when {
                 match.failure != null -> item(key = "failed") {
-                    LoadFailed(AudiobookMatch.FAILED_TITLE, match.failure.orEmpty()) { model.search() }
+                    LoadFailed(AudiobookMatch.failedTitle(match.failure), match.failure.orEmpty()) { model.search() }
                 }
                 results == null -> item(key = "loading") { CenteredProgress() }
                 results.books.isEmpty() -> item(key = "empty") {

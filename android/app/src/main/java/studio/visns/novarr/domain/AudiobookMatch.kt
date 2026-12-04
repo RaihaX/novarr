@@ -45,6 +45,10 @@ object AudiobookMatch {
 
     /** A 404 with `code: audiobook_missing` from any audiobook endpoint: the audiobook was removed. */
     const val AUDIOBOOK_MISSING = "This audiobook is no longer in the library."
+    const val MISSING_TITLE = "Audiobook removed"
+
+    /** The failure card's heading: a removed audiobook is not a search that failed. */
+    fun failedTitle(failure: String?): String = if (failure == AUDIOBOOK_MISSING) MISSING_TITLE else FAILED_TITLE
 
     /** The line that replaces "Ask for the ebook" while the ebook is awaited. */
     fun asked(title: String?): String =

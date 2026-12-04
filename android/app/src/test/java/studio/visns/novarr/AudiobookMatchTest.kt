@@ -262,6 +262,8 @@ class AudiobookMatchTest {
         val s = Screen({ gone }, ask = gone, match = gone)
         s.model.search()
         assertEquals(AudiobookMatch.AUDIOBOOK_MISSING, s.model.failure)
+        assertEquals(AudiobookMatch.MISSING_TITLE, AudiobookMatch.failedTitle(s.model.failure))
+        assertEquals(AudiobookMatch.FAILED_TITLE, AudiobookMatch.failedTitle(AudiobookMatch.NEEDS_NEWER_SERVER))
         s.model.keepOnItsOwn()
         assertEquals(AudiobookMatch.AUDIOBOOK_MISSING, s.model.notice)
         assertNull(s.model.done)
