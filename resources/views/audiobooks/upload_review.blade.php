@@ -100,6 +100,17 @@
             @if($upload->note)
                 <p class="book-file-note"><span class="req-row-label">{{ $uploader?->name ? $uploader->name . '’s' : 'Their' }} note:</span> {{ $upload->note }}</p>
             @endif
+            {{-- One of several books sent as one upload (AudiobookUploads::split()): the others still there,
+                 a link to review each one waiting, the rest named with how they ended. --}}
+            @if($bundleOthers->isNotEmpty())
+                <p class="book-file-note" id="uploadBundle">
+                    Uploaded together with {{ $bundleOthers->count() }} other {{ \Illuminate\Support\Str::plural('audiobook', $bundleOthers->count()) }}{{ $bundleFolder ? ' from “' . $bundleFolder . '”' : '' }}:
+                    @foreach($bundleOthers as $other)
+                        @if($other->status === \App\AudiobookUpload::STATUS_PENDING)
+                            <a href="{{ route('audiobooks.uploads.review', $other->id) }}">{{ $other->displayTitle() }}</a>@else{{ $other->displayTitle() }} ({{ strtolower($other->statusLabel(true)) }})@endif{{ $loop->last ? '.' : ',' }}
+                    @endforeach
+                </p>
+            @endif
 
             @if($pending && $audioFiles->isNotEmpty())
                 <div class="abu-sample">

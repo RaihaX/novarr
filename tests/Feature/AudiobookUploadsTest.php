@@ -835,6 +835,309 @@ class AudiobookUploadsTest extends TestCase
         $this->assertSame(AudiobookUpload::STATUS_PENDING, $upload->fresh()->status);
     }
 
+    // --- Several books in one upload (App\Audiobooks\UploadBooks) -----------------------
+
+    private const ECHO = 'Licanius Trilogy/An Echo of Things To Come [B074MJDNFC]/An Echo of Things To Come_ Licanius, Book 2 [B074MJDNFC].m4b';
+    private const LIGHT = 'Licanius Trilogy/The Light of All That Falls [1774241676]/The Light of All That Falls_ Licanius, Book 3 [1774241676].m4b';
+    private const SHADOW = 'Licanius Trilogy/The Shadow of What Was Lost [B00S5AAHLY]/The Shadow of What Was Lost_ Licanius, Book 1 [B00S5AAHLY].m4b';
+
+    /** The reader's folder "Licanius Trilogy": three books' folders, a picture beside them and one in a book's folder. */
+    private function trilogy(): array
+    {
+        $book = fn(string $title, int $hours) => FakeAudioProbe::audioFile($hours * 3600000, ['album' => $title, 'title' => $title, 'artist' => 'James Islington', 'composer' => 'Michael Kramer'], [], false, $title);
+
+        return [
+            self::ECHO => $book('An Echo of Things to Come', 29),
+            self::LIGHT => $book('The Light of All That Falls', 32),
+            'Licanius Trilogy/folder.jpg' => FakeAudioProbe::jpeg(40, 40),
+            self::SHADOW => $book('The Shadow of What Was Lost', 21),
+            'Licanius Trilogy/The Shadow of What Was Lost [B00S5AAHLY]/cover.jpg' => FakeAudioProbe::jpeg(),
+        ];
+    }
+
+    /** The bundle's three uploads, the original first. */
+    private function bundleRows(AudiobookUpload $upload): array
+    {
+        return array_map(fn($id) => AudiobookUpload::findOrFail($id), $upload->fresh()->probe['bundle']['ids']);
+    }
+
+    public function test_a_folder_of_three_books_becomes_three_uploads(): void
+    {
+        $sam = $this->reader();
+        $chosen = $this->book();
+        $shadowBook = $this->book('The Shadow of What Was Lost', 'James Islington');
+        $this->asReaderToken($sam);
+        $contents = $this->trilogy();
+        $created = $this->uploadAll($contents, ['novel_id' => $chosen->id, 'note' => 'All three!']);
+        Log::spy();
+
+        $done = $this->postJson("/api/v1/audiobook-uploads/{$created['id']}/complete")->assertOk();
+        $done->assertJsonPath('status', 'pending')->assertJsonPath('upload.title', 'An Echo of Things to Come');
+
+        $this->assertSame(3, AudiobookUpload::count());
+        [$echo, $light, $shadow] = $rows = $this->bundleRows(AudiobookUpload::findOrFail($created['id']));
+        $ids = [$echo->id, $light->id, $shadow->id];
+        $this->assertSame($created['id'], $echo->id);
+        $done->assertJsonPath('upload.bundle', ['folder' => 'Licanius Trilogy', 'count' => 3, 'ids' => $ids]);
+        Log::shouldHaveReceived('info')->with("Audiobook upload {$echo->id} held 3 books: split into uploads " . implode(', ', $ids))->once();
+
+        $this->assertSame(['An Echo of Things to Come', 'The Light of All That Falls', 'The Shadow of What Was Lost'], array_map(fn($r) => $r->title, $rows));
+        foreach ($rows as $row) {
+            $this->assertSame(AudiobookUpload::STATUS_PENDING, $row->status);
+            $this->assertSame(['folder' => 'Licanius Trilogy', 'ids' => $ids], $row->probe['bundle']);
+            $this->assertSame($sam->id, $row->user_id);
+            $this->assertSame('All three!', $row->note);
+            $this->assertNull($row->novel_id, 'the chosen book cannot apply to three books');
+            $this->assertSame("_uploads/{$row->id}", $row->dir);
+            $this->assertSame(1, $row->probe['parts']);
+            $this->assertSame((int) array_sum(array_column($row->files, 'size')), $row->total_bytes);
+            $this->assertSame($row->total_bytes, $row->received_bytes);
+            $this->assertSame(array_keys($row->files), range(0, count($row->files) - 1));
+            foreach ($row->files as $file) {
+                $this->assertFileExists($row->directory() . '/' . $file['path']);
+                $this->assertTrue($file['done']);
+                $this->assertSame(64, strlen($file['sha256']));
+                $this->assertStringStartsNotWith('Licanius Trilogy/', $file['name']);
+            }
+        }
+        $this->assertSame([29 * 3600000, 32 * 3600000, 21 * 3600000], array_map(fn($r) => $r->probe['duration_ms'], $rows));
+        $this->assertCount(3, array_unique(array_map(fn($r) => $r->fingerprint, $rows)));
+
+        // Each with its own files, named from its book's folder; the picture in a book's folder stays with it.
+        $this->assertSame([substr(self::ECHO, strlen('Licanius Trilogy/'))], array_column($echo->files, 'name'));
+        $this->assertSame([substr(self::LIGHT, strlen('Licanius Trilogy/'))], array_column($light->files, 'name'));
+        $this->assertSame([substr(self::SHADOW, strlen('Licanius Trilogy/')), 'The Shadow of What Was Lost [B00S5AAHLY]/cover.jpg'], array_column($shadow->files, 'name'));
+        $this->assertSame(strlen($contents[self::LIGHT]), $light->total_bytes);
+        $this->assertSame($contents[self::SHADOW], file_get_contents($shadow->directory() . '/' . $shadow->files[0]['path']));
+        $this->assertSame('The Shadow of What Was Lost [B00S5AAHLY]', app(AudiobookUploads::class)->entry($shadow)['name']);
+        // The picture beside the book folders belongs to none of them: gone.
+        foreach ($rows as $row) {
+            $this->assertNotContains('folder.jpg', array_map('basename', array_column($row->files, 'name')));
+            $this->assertSame([], glob($row->directory() . '/book/folder*'));
+        }
+        // Only the original's folder held the chunks; no other folder is left over.
+        $this->assertSame(['book'], array_values(array_diff(scandir($light->directory()), ['.', '..'])));
+        $this->assertSame(['book'], array_values(array_diff(scandir($echo->directory()), ['.', '..'])));
+
+        // Each its own suggestion (by its title and author), the owner told of each.
+        $this->assertSame($shadowBook->id, $shadow->probe['suggested_novel_id']);
+        $this->assertNull($echo->probe['suggested_novel_id']);
+        Mail::assertSent(AdminAlertMail::class, 3);
+        foreach ($rows as $row) {
+            Mail::assertSent(AdminAlertMail::class, fn($m) => str_ends_with((string) $m->url, "/audiobooks/uploads/{$row->id}") && $m->subjectLine === "Audiobook uploaded: {$row->title}");
+        }
+
+        // The reader sees each (the API, My requests); the payload says they came together.
+        $this->getJson("/api/v1/audiobook-uploads/{$light->id}")->assertOk()
+            ->assertJsonPath('upload.bundle', ['folder' => 'Licanius Trilogy', 'count' => 3, 'ids' => $ids])
+            ->assertJsonPath('upload.files.0.name', $light->files[0]['name'])->assertJsonPath('upload.files.0.done', true);
+        $this->enableSignIn();
+        $this->asSignedIn($sam);
+        $this->get('/requests')->assertOk()->assertSee('An Echo of Things to Come')->assertSee('The Light of All That Falls')->assertSee('The Shadow of What Was Lost');
+
+        // The owner: three on Needs you; each review names the others.
+        \App\Support\AuthMode::store(false);
+        $this->asNobody();
+        $this->assertSame(3, \App\Http\Controllers\DownloadController::attentionTotal());
+        $this->get("/audiobooks/uploads/{$light->id}")->assertOk()->assertSee('id="uploadBundle"', false)
+            ->assertSee('Uploaded together with 2 other audiobooks from “Licanius Trilogy”:')
+            ->assertSee('href="' . route('audiobooks.uploads.review', $echo->id) . '"', false)
+            ->assertSee('href="' . route('audiobooks.uploads.review', $shadow->id) . '"', false);
+    }
+
+    public function test_a_single_book_upload_has_no_bundle(): void
+    {
+        $upload = $this->uploadAll([
+            'Mistborn/CD1/01.mp3' => FakeAudioProbe::audioFile(200000, ['album' => 'The Final Empire', 'title' => 'One'], [], false, '1'),
+            'Mistborn/CD2/01.mp3' => FakeAudioProbe::audioFile(300000, ['album' => 'The Final Empire', 'title' => 'Two'], [], false, '2'),
+        ]);
+        $this->postJson("/api/v1/audiobook-uploads/{$upload['id']}/complete")->assertOk()
+            ->assertJsonPath('status', 'pending')->assertJsonPath('upload.bundle', null)
+            ->assertJsonPath('upload.files.0.name', 'Mistborn/CD1/01.mp3');
+
+        $row = AudiobookUpload::sole();
+        $this->assertArrayNotHasKey('bundle', $row->probe);
+        $this->assertNull($row->bundle());
+        $this->assertSame(2, $row->probe['parts']);
+        $this->get("/audiobooks/uploads/{$row->id}")->assertOk()->assertDontSee('id="uploadBundle"', false);
+    }
+
+    public function test_deciding_one_book_of_a_bundle_leaves_the_others_alone(): void
+    {
+        $sam = $this->reader();
+        $upload = $this->pendingUpload($sam, $this->trilogy());
+        [$echo, $light, $shadow] = $this->bundleRows($upload);
+
+        // Approved: one audiobook, the others still waiting with their files.
+        $this->post("/audiobooks/uploads/{$light->id}/approve", ['standalone' => 1])->assertRedirect();
+        $this->assertSame(1, Audiobook::count());
+        $this->assertSame('The Light of All That Falls', Audiobook::sole()->title);
+        $this->assertSame(AudiobookUpload::STATUS_APPROVED, $light->fresh()->status);
+        $this->assertDirectoryDoesNotExist($light->directory());
+        foreach ([$echo, $shadow] as $row) {
+            $this->assertSame(AudiobookUpload::STATUS_PENDING, $row->fresh()->status);
+            $this->assertFileExists($row->directory() . '/' . $row->files[0]['path']);
+        }
+        // The review of another names the approved one with how it ended.
+        $this->get("/audiobooks/uploads/{$echo->id}")->assertOk()
+            ->assertSee('The Light of All That Falls (in the library)')
+            ->assertSee('href="' . route('audiobooks.uploads.review', $shadow->id) . '"', false)
+            ->assertDontSee('href="' . route('audiobooks.uploads.review', $light->id) . '"', false);
+
+        // Declined: its files go, the last one keeps its own.
+        $this->post("/audiobooks/uploads/{$echo->id}/decline", ['reason' => 'Not this one.'])->assertRedirect();
+        $this->assertDirectoryDoesNotExist($echo->directory());
+        $this->assertFileExists($shadow->directory() . '/' . $shadow->files[0]['path']);
+        $this->assertFileExists($shadow->directory() . '/' . $shadow->files[1]['path']);
+
+        // The reader cancels the last: only its own folder goes; one left, nothing listed but the decided ones.
+        $this->asReaderToken($sam);
+        $this->deleteJson("/api/v1/audiobook-uploads/{$shadow->id}")->assertNoContent();
+        $this->assertDirectoryDoesNotExist($shadow->directory());
+        $this->assertSame([AudiobookUpload::STATUS_DECLINED, AudiobookUpload::STATUS_APPROVED], AudiobookUpload::orderBy('id')->pluck('status')->all());
+        $this->assertSame(1, Audiobook::count());
+    }
+
+    public function test_the_readers_limit_of_open_uploads_does_not_stop_a_split(): void
+    {
+        config(['novarr.audiobooks.uploads.max_pending_per_reader' => 1]);
+        $sam = $this->reader();
+        $upload = $this->pendingUpload($sam, $this->trilogy());
+
+        $this->assertSame(3, AudiobookUpload::where('user_id', $sam->id)->where('status', AudiobookUpload::STATUS_PENDING)->count());
+        $this->assertCount(3, $upload->probe['bundle']['ids']);
+    }
+
+    public function test_an_upload_already_split_is_never_split_again(): void
+    {
+        $sam = $this->reader();
+        $uploads = app(AudiobookUploads::class);
+        $contents = [self::ECHO => $this->trilogy()[self::ECHO], self::LIGHT => $this->trilogy()[self::LIGHT]];
+        $upload = $uploads->create($sam, [['name' => self::ECHO, 'size' => strlen($contents[self::ECHO])], ['name' => self::LIGHT, 'size' => strlen($contents[self::LIGHT])]]);
+        foreach (array_values($contents) as $index => $bytes) {
+            $uploads->putChunk($upload->fresh(), $index, 0, $bytes);
+        }
+        // Marked as one book of a bundle already.
+        $upload->forceFill(['probe' => ['bundle' => ['folder' => null, 'ids' => [$upload->id]]]])->save();
+
+        $this->assertSame(AudiobookUpload::STATUS_PENDING, $uploads->complete($upload->fresh()));
+        $this->assertSame(1, AudiobookUpload::count());
+        $this->assertSame(2, $upload->fresh()->probe['parts']);
+        $this->assertSame(['folder' => null, 'ids' => [$upload->id]], $upload->fresh()->probe['bundle']);
+    }
+
+    public function test_a_split_interrupted_before_the_files_moved_is_finished_when_checked_again(): void
+    {
+        $sam = $this->reader();
+        $upload = $this->pendingUpload($sam, $this->trilogy());
+        [$echo, $light, $shadow] = $this->bundleRows($upload);
+        Mail::fake();
+
+        // As if the check stopped right after the split was recorded: every book still processing,
+        // the other books' files still in the original's folder, their own folders not made yet.
+        foreach ([$light, $shadow] as $row) {
+            foreach ($row->files as $file) {
+                rename($row->directory() . '/' . $file['path'], $echo->directory() . '/book/' . $file['disk_name']);
+            }
+            File::deleteDirectory($row->directory());
+        }
+        foreach ([$echo, $light, $shadow] as $row) {
+            $row->forceFill(['status' => AudiobookUpload::STATUS_PROCESSING, 'title' => null, 'fingerprint' => null, 'probe' => ['bundle' => $row->probe['bundle']]])->save();
+        }
+
+        app(AudiobookUploads::class)->process($echo->fresh());
+
+        $this->assertSame(3, AudiobookUpload::count());
+        foreach ([$echo, $light, $shadow] as $row) {
+            $row->refresh();
+            $this->assertSame(AudiobookUpload::STATUS_PENDING, $row->status, $row->error ?? '');
+            $this->assertNotNull($row->fingerprint);
+            foreach ($row->files as $file) {
+                $this->assertFileExists($row->directory() . '/' . $file['path']);
+            }
+        }
+        $this->assertSame(['The Light of All That Falls', 'The Shadow of What Was Lost'], [$light->title, $shadow->title]);
+        Mail::assertSent(AdminAlertMail::class, 3);
+    }
+
+    public function test_a_book_of_a_bundle_that_cannot_be_finished_fails_alone(): void
+    {
+        $sam = $this->reader();
+        // While the split is recorded, the Light's file vanishes from the original's folder.
+        AudiobookUpload::saved(function (AudiobookUpload $row) {
+            $bundle = $row->probe['bundle'] ?? null;
+            if ($bundle !== null && (int) $row->id === (int) $bundle['ids'][1] && $row->status === AudiobookUpload::STATUS_PROCESSING) {
+                @unlink(AudiobookUpload::uploadsRoot() . '/' . $bundle['ids'][0] . '/book/' . $row->files[0]['disk_name']);
+            }
+        });
+        $uploads = app(AudiobookUploads::class);
+        $contents = $this->trilogy();
+        $files = [];
+        foreach ($contents as $name => $bytes) {
+            $files[] = ['name' => $name, 'size' => strlen($bytes)];
+        }
+        $upload = $uploads->create($sam, $files);
+        foreach (array_values($contents) as $index => $bytes) {
+            $uploads->putChunk($upload->fresh(), $index, 0, $bytes);
+        }
+
+        $this->assertSame(AudiobookUpload::STATUS_PENDING, $uploads->complete($upload->fresh()));
+        [$echo, $light, $shadow] = $this->bundleRows($upload);
+        $this->assertSame(AudiobookUpload::STATUS_FAILED, $light->status);
+        $this->assertStringContainsString('cannot move', $light->error);
+        $this->assertDirectoryDoesNotExist($light->directory());
+        $this->assertSame([AudiobookUpload::STATUS_PENDING, AudiobookUpload::STATUS_PENDING], [$echo->status, $shadow->status]);
+        $this->assertFileExists($shadow->directory() . '/' . $shadow->files[0]['path']);
+        Mail::assertSent(AdminAlertMail::class, 2);
+    }
+
+    public function test_a_split_that_cannot_be_recorded_leaves_one_failed_upload(): void
+    {
+        config(['novarr.audiobooks.uploads.inline_mb' => 0]);
+        Bus::fake([ProcessAudiobookUpload::class]);
+        $sam = $this->reader();
+        $this->asReaderToken($sam);
+        $created = $this->uploadAll($this->trilogy());
+        $this->postJson("/api/v1/audiobook-uploads/{$created['id']}/complete")->assertStatus(202);
+
+        // Recording the split fails half way (the new uploads made, the original not yet rewritten).
+        AudiobookUpload::saved(function (AudiobookUpload $row) {
+            if (!empty($row->probe['bundle']) && (int) $row->id === (int) $row->probe['bundle']['ids'][0] && $row->status === AudiobookUpload::STATUS_PROCESSING) {
+                throw new \RuntimeException('the database went away');
+            }
+        });
+        (new ProcessAudiobookUpload($created['id']))->handle(app(AudiobookUploads::class));
+        AudiobookUpload::flushEventListeners();
+
+        // All of it rolled back: one upload, failed with the reason, as before the split; nothing left processing.
+        $row = AudiobookUpload::sole();
+        $this->assertSame(AudiobookUpload::STATUS_FAILED, $row->status);
+        $this->assertStringContainsString('the database went away', $row->error);
+        $this->assertNull($row->bundle());
+        $this->assertCount(5, $row->files);
+        $this->assertDirectoryDoesNotExist($row->directory());
+    }
+
+    public function test_the_job_failing_after_a_split_fails_the_books_still_waiting(): void
+    {
+        $sam = $this->reader();
+        $upload = $this->pendingUpload($sam, $this->trilogy());
+        [$echo, $light, $shadow] = $this->bundleRows($upload);
+        // As if the job died with the original and one other book still processing.
+        $echo->forceFill(['status' => AudiobookUpload::STATUS_PROCESSING])->save();
+        $shadow->forceFill(['status' => AudiobookUpload::STATUS_PROCESSING])->save();
+
+        (new ProcessAudiobookUpload($echo->id))->failed(new \RuntimeException('timed out'));
+
+        $this->assertSame(AudiobookUpload::STATUS_FAILED, $echo->fresh()->status);
+        $this->assertSame(AudiobookUpload::STATUS_FAILED, $shadow->fresh()->status);
+        $this->assertStringContainsString('timed out', $shadow->fresh()->error);
+        $this->assertDirectoryDoesNotExist($shadow->directory());
+        // A book already finished is not touched.
+        $this->assertSame(AudiobookUpload::STATUS_PENDING, $light->fresh()->status);
+        $this->assertFileExists($light->directory() . '/' . $light->files[0]['path']);
+    }
+
     // --- Tidy-up --------------------------------------------------------------------
 
     public function test_the_nightly_tidy_up_deletes_abandoned_and_declined_uploads_never_pending_ones(): void

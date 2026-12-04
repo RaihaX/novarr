@@ -42,7 +42,9 @@ use Illuminate\Support\Facades\Storage;
  *                  fingerprint, the suggested book. Small uploads are
  *                  checked during the call; larger ones (over inline_mb) by
  *                  a queued job (ProcessAudiobookUpload) while the client
- *                  polls (status "processing").
+ *                  polls (status "processing"). A folder of several books'
+ *                  folders (UploadBooks) is split into one upload per book
+ *                  (split(), probe.bundle), each reviewed on its own.
  *   4. pending     the owner is told (AdminAlert: email + webhook) and it
  *                  shows on Downloads → Needs you.
  *   5. approve()   the files are imported by AudiobookImporter (moved, not
@@ -366,7 +368,19 @@ class AudiobookUploads
         return (string) (AudiobookUpload::find($upload->id)?->status ?? AudiobookUpload::STATUS_FAILED);
     }
 
-    /** Check an upload in `processing` (complete() or ProcessAudiobookUpload). Never throws. */
+    /**
+     * Check an upload in `processing` (complete() or ProcessAudiobookUpload). Never throws.
+     *
+     * Every file is hashed, moved to book/ and probed (all must be audio, or
+     * the whole upload fails). Then UploadBooks decides whether it holds one
+     * book or several (a folder of several books' folders): one is finished
+     * here (finish()); several are split into one upload per book (split())
+     * and each is finished on its own (finishBundle()).
+     *
+     * Run again after an interruption (it only runs while `processing`), a
+     * file already moved to book/ is hashed there, and an upload already
+     * split goes straight on to finishing its books (finishBundle()).
+     */
     public function process(AudiobookUpload $upload): void
     {
         $upload->refresh();
@@ -381,8 +395,10 @@ class AudiobookUploads
             // SHA-256 of each file, against the client's when it sent one.
             $damaged = [];
             foreach ($files as $index => $file) {
+                // Its part, or (checked again after an interruption) the file already in book/.
                 $part = "{$dir}/parts/{$index}.part";
-                $sha = @hash_file('sha256', $part);
+                $at = is_file($part) || empty($file['disk_name']) ? $part : "{$dir}/book/{$file['disk_name']}";
+                $sha = @hash_file('sha256', $at);
                 if ($sha === false) {
                     throw new \RuntimeException('cannot read ' . basename((string) $file['name']));
                 }
@@ -408,8 +424,9 @@ class AudiobookUploads
 
             // Into book/ under their clean names; then the markers are no longer needed.
             foreach ($files as $index => $file) {
+                $part = "{$dir}/parts/{$index}.part";
                 $to = "{$dir}/book/{$file['disk_name']}";
-                if (!@rename("{$dir}/parts/{$index}.part", $to)) {
+                if (is_file($part) ? !@rename($part, $to) : !is_file($to)) {
                     throw new \RuntimeException('cannot move ' . basename((string) $file['name']));
                 }
                 $files[$index]['path'] = 'book/' . $file['disk_name'];
@@ -419,21 +436,51 @@ class AudiobookUploads
             @rmdir("{$dir}/parts");
             $upload->forceFill(['files' => $files])->save();
 
-            $entry = $this->entry($upload);
-            $paths = array_map(fn(string $rel) => $rel === '' ? $entry['path'] : $entry['path'] . '/' . $rel, $entry['audio']);
+            // Is it audio? Every file must be (one that is not fails the whole upload).
+            $probed = $this->probeEntry($upload, $this->entry($upload));
+            if ($probed === null) {
+                return;
+            }
 
-            // Is it audio? Every file must be.
-            $probes = [];
-            foreach ($paths as $i => $path) {
-                try {
-                    $probes[$i] = AudiobookLibrary::soundOnly($path, $this->probe->probe($path));
-                } catch (ProbeFailed $e) {
-                    $who = '“' . ($entry['kind'] === 'folder' ? $entry['audio'][$i] : $entry['name']) . '”';
-                    $this->fail($upload, "{$who} is not audio Novarr can play: " . rtrim($e->getMessage(), '.') . '.');
-
-                    return;
+            // Several books' folders: one upload per book (never a second time).
+            if (empty($upload->probe['bundle'])) {
+                $books = UploadBooks::groups($this->rulesInput($upload, $probed));
+                if ($books !== null) {
+                    $this->split($upload, $books);
                 }
             }
+        } catch (\Throwable $e) {
+            Log::error("Audiobook upload {$upload->id}: checking it failed: " . $e->getMessage());
+            $this->fail($upload, 'The server could not check the files (' . $e->getMessage() . '). Try uploading again, or tell the owner.');
+
+            return;
+        }
+
+        if (!empty($upload->probe['bundle'])) {
+            $this->finishBundle($upload, $probed);
+        } else {
+            $this->finish($upload, $probed);
+        }
+    }
+
+    /**
+     * Finish one checked upload (one book, its files in its own book/):
+     * title and tags, chapters, fingerprint, the duplicate check, the cover,
+     * the suggested book; then pending and the owner told. A failure fails
+     * this upload only. Never throws.
+     *
+     * @param  array<string, array>  $probed  probes already made, by disk name (not probed again)
+     */
+    private function finish(AudiobookUpload $upload, array $probed = []): void
+    {
+        try {
+            $entry = $this->entry($upload);
+            $probed = $this->probeEntry($upload, $entry, $probed);
+            if ($probed === null) {
+                return;
+            }
+            $paths = array_map(fn(string $rel) => $rel === '' ? $entry['path'] : $entry['path'] . '/' . $rel, $entry['audio']);
+            $probes = array_map(fn(string $disk) => $probed[$disk], static::entryDiskNames($entry));
 
             $meta = $this->importer->metadata($entry, $probes);
             $chapters = $this->importer->chapters($entry, $probes);
@@ -460,6 +507,10 @@ class AudiobookUploads
                 'duplicate_of' => $duplicate?->id,
                 'suggested_novel_id' => $this->suggest($upload, $meta, $entry),
             ];
+            // One of several books sent together (split()): kept, so it is never split again.
+            if (!empty($upload->probe['bundle'])) {
+                $probe['bundle'] = $upload->probe['bundle'];
+            }
 
             $upload->forceFill([
                 'status' => AudiobookUpload::STATUS_PENDING,
@@ -481,7 +532,241 @@ class AudiobookUploads
         $this->tellOwner($upload->fresh());
     }
 
-    /** It failed (not audio, could not be checked): status failed with the reason, files deleted. */
+    /**
+     * Probe the entry's audio files (playing order), reusing $probed.
+     * One that is not audio fails the upload (null).
+     *
+     * @param  array<string, array>  $probed  by disk name
+     * @return array<string, array>|null  by disk name
+     */
+    private function probeEntry(AudiobookUpload $upload, array $entry, array $probed = []): ?array
+    {
+        $out = [];
+        foreach (static::entryDiskNames($entry) as $i => $disk) {
+            if (isset($probed[$disk])) {
+                $out[$disk] = $probed[$disk];
+                continue;
+            }
+            $path = $entry['audio'][$i] === '' ? $entry['path'] : $entry['path'] . '/' . $entry['audio'][$i];
+            try {
+                $out[$disk] = AudiobookLibrary::soundOnly($path, $this->probe->probe($path));
+            } catch (ProbeFailed $e) {
+                $who = '“' . ($entry['kind'] === 'folder' ? $entry['audio'][$i] : $entry['name']) . '”';
+                $this->fail($upload, "{$who} is not audio Novarr can play: " . rtrim($e->getMessage(), '.') . '.');
+
+                return null;
+            }
+        }
+
+        return $out;
+    }
+
+    /** The disk names of an entry's audio files, in its (playing) order. */
+    private static function entryDiskNames(array $entry): array
+    {
+        return $entry['kind'] === 'file' ? [substr((string) strrchr($entry['path'], '/'), 1)] : $entry['audio'];
+    }
+
+    /**
+     * UploadBooks::groups()'s input: the upload's audio files, by index,
+     * with their names and their album tags.
+     *
+     * @param  array<string, array>  $probed  by disk name
+     */
+    private function rulesInput(AudiobookUpload $upload, array $probed): array
+    {
+        $tag = fn(array $tags, string $key) => is_string($tags[$key] ?? null) ? $tags[$key] : null;
+        $audio = [];
+        foreach ((array) $upload->files as $index => $file) {
+            if (!empty($file['audio'])) {
+                $tags = (array) ($probed[(string) $file['disk_name']]['tags'] ?? []);
+                $audio[$index] = ['name' => (string) $file['name'], 'album' => $tag($tags, 'album')];
+            }
+        }
+
+        return $audio;
+    }
+
+    /**
+     * Several books in one upload (UploadBooks): one upload per book. The
+     * first book (natural order of the folders) stays in this upload; each
+     * other gets a new upload (same reader, note and chunk size; its own
+     * folder), with the pictures that were in its folder. Every name loses
+     * the folders the books shared, so each starts with its book's folder
+     * (entry() names the book after it); pictures beside the book folders
+     * belong to none of them and go. The reader's chosen book cannot apply
+     * to several: it is cleared and each gets its own suggestion. The
+     * reader's limit of open uploads is not applied: they sent one.
+     *
+     * Crash safety: the rows are rewritten and created in one transaction,
+     * each marked with probe.bundle (the bundle's ids, this one first),
+     * before any file moves; the files then move in finishBundle(), each
+     * only when it is not at its new place yet. An interruption before the
+     * commit leaves the upload as it was; after it, process() run again
+     * goes on with finishBundle(), and when the job dies instead its
+     * failed() fails this upload, and fail() fails the books still waiting
+     * on this one's folder (never left in `processing` with their files gone).
+     *
+     * @param  list<array{folder: string, files: list<int>}>  $books
+     */
+    private function split(AudiobookUpload $upload, array $books): void
+    {
+        $files = (array) $upload->files;
+        $prefix = UploadBooks::commonFolder(array_values(array_map(fn($f) => (string) $f['name'], array_filter($files, fn($f) => !empty($f['audio'])))));
+
+        $bookOf = [];
+        foreach ($books as $b => $book) {
+            foreach ($book['files'] as $index) {
+                $bookOf[$index] = $b;
+            }
+        }
+        $own = array_fill(0, count($books), []);
+        $loose = [];
+        foreach ($files as $index => $file) {
+            $name = UploadBooks::withoutFolder((string) $file['name'], $prefix);
+            $b = $bookOf[$index] ?? null;
+            if ($b === null) {
+                // A picture: with the book whose folder it sits in, else with none.
+                foreach ($books as $i => $book) {
+                    if (str_starts_with($name, $book['folder'] . '/')) {
+                        $b = $i;
+                        break;
+                    }
+                }
+            }
+            if ($b === null) {
+                $loose[] = $file;
+                continue;
+            }
+            $own[$b][] = ['name' => $name] + $file;
+        }
+        $segments = explode('/', $prefix);
+        $bundle = ['folder' => $prefix === '' ? null : (string) end($segments)];
+
+        try {
+            $rows = $this->recordSplit($upload, $own, $bundle);
+        } catch (\Throwable $e) {
+            $upload->refresh(); // rolled back: the upload as it was (process() then fails it whole)
+            throw $e;
+        }
+
+        // Pictures beside the book folders: no single book's (after the commit:
+        // before it, the upload still lists them).
+        foreach ($loose as $file) {
+            @unlink($upload->directory() . '/book/' . $file['disk_name']);
+        }
+        $ids = array_map(fn(AudiobookUpload $r) => (int) $r->id, $rows);
+        Log::info("Audiobook upload {$upload->id} held " . count($rows) . ' books: split into uploads ' . implode(', ', $ids));
+    }
+
+    /**
+     * split()'s database half, in one transaction: a new upload per book
+     * after the first (processing, files still in the original's folder),
+     * the original rewritten to its own book, every one marked probe.bundle.
+     *
+     * @param  array<int, list<array>>  $own  each book's files (the first: the original's)
+     * @return list<AudiobookUpload>  the original first
+     */
+    private function recordSplit(AudiobookUpload $upload, array $own, array $bundle): array
+    {
+        $bytes = fn(array $list) => (int) array_sum(array_column($list, 'size'));
+
+        return DB::transaction(function () use ($upload, $own, $bytes, $bundle) {
+            $rows = [$upload];
+            foreach (array_slice($own, 1) as $list) {
+                $row = AudiobookUpload::create([
+                    'user_id' => (int) $upload->user_id,
+                    'novel_id' => null,
+                    'status' => AudiobookUpload::STATUS_PROCESSING,
+                    'note' => $upload->note,
+                    'chunk_size' => (int) $upload->chunk_size,
+                    'total_bytes' => $bytes($list),
+                    'received_bytes' => $bytes($list),
+                    'files' => $list,
+                ]);
+                $row->forceFill(['dir' => AudiobookUpload::UPLOADS_DIR . '/' . $row->id])->save();
+                $rows[] = $row;
+            }
+            $bundle['ids'] = array_map(fn(AudiobookUpload $r) => (int) $r->id, $rows);
+            $upload->forceFill([
+                'novel_id' => null,
+                'files' => $own[0],
+                'total_bytes' => $bytes($own[0]),
+                'received_bytes' => $bytes($own[0]),
+                'probe' => ['bundle' => $bundle],
+            ])->save();
+            foreach (array_slice($rows, 1) as $row) {
+                $row->forceFill(['probe' => ['bundle' => $bundle]])->save();
+            }
+
+            return $rows;
+        });
+    }
+
+    /**
+     * Finish the books of a split upload (split()). For the bundle's first
+     * upload (whose folder holds every book's files until they move): each
+     * other book still `processing` gets its files moved to its own folder
+     * and is finished, then this one is, last, so that while this one is
+     * still `processing` the others may still need it. For another book of
+     * the bundle (process() run on it): its files are gathered from the
+     * first one's folder, then it is finished.
+     *
+     * @param  array<string, array>  $probed  by disk name
+     */
+    private function finishBundle(AudiobookUpload $upload, array $probed): void
+    {
+        $ids = array_values(array_map('intval', (array) ($upload->probe['bundle']['ids'] ?? [])));
+        $first = $ids[0] ?? (int) $upload->id;
+        $from = AudiobookUpload::uploadsRoot() . '/' . $first . '/book';
+
+        if ($first === (int) $upload->id) {
+            foreach (array_slice($ids, 1) as $id) {
+                $row = AudiobookUpload::find($id);
+                if ($row !== null && $row->status === AudiobookUpload::STATUS_PROCESSING && $this->gather($row, $from)) {
+                    $this->finish($row, $probed);
+                }
+            }
+        } elseif (!$this->gather($upload, $from)) {
+            return;
+        }
+        $this->finish($upload->refresh(), $probed);
+    }
+
+    /**
+     * Move a split-off book's files from $from (the first upload's book/)
+     * into its own book/, each unless it is there already. A file in
+     * neither place fails this book (with its files), never silently.
+     */
+    private function gather(AudiobookUpload $row, string $from): bool
+    {
+        try {
+            $book = $row->directory() . '/book';
+            if (!is_dir($book) && !@mkdir($book, 0775, true) && !is_dir($book)) {
+                throw new \RuntimeException('cannot make its folder');
+            }
+            foreach ((array) $row->files as $file) {
+                $to = "{$book}/{$file['disk_name']}";
+                if (!is_file($to) && !@rename("{$from}/{$file['disk_name']}", $to)) {
+                    throw new \RuntimeException('cannot move ' . basename((string) $file['name']));
+                }
+            }
+
+            return true;
+        } catch (\Throwable $e) {
+            Log::error("Audiobook upload {$row->id}: moving its files failed: " . $e->getMessage());
+            $this->fail($row, 'The server could not check the files (' . $e->getMessage() . '). Try uploading again, or tell the owner.');
+
+            return false;
+        }
+    }
+
+    /**
+     * It failed (not audio, could not be checked): status failed with the
+     * reason, files deleted. The first upload of a split (split()) takes
+     * the books still waiting on its folder with it: their files were
+     * there, so they cannot be finished any more.
+     */
     public function fail(AudiobookUpload $upload, string $reason): void
     {
         $this->removeFiles($upload);
@@ -490,6 +775,13 @@ class AudiobookUploads
             'error' => mb_substr($reason, 0, 1000),
         ])->save();
         Log::info("Audiobook upload {$upload->id} failed: {$reason}");
+
+        $ids = array_values(array_map('intval', (array) ($upload->probe['bundle']['ids'] ?? [])));
+        if (($ids[0] ?? null) === (int) $upload->id) {
+            foreach (AudiobookUpload::whereKey(array_slice($ids, 1))->where('status', AudiobookUpload::STATUS_PROCESSING)->get() as $row) {
+                $this->fail($row, $reason);
+            }
+        }
     }
 
     /** The importer's entry (AudiobookInbox::entries() shape) for an upload's assembled files. */

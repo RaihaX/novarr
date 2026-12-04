@@ -99,6 +99,14 @@ class AudiobookUploadController extends Controller
         // the one it has, add this one as another part, or keep one of them.
         $bookAudiobooks = $chosen !== null ? AudiobookLibrary::allForNovel((int) $chosen->id) : collect();
 
+        // Sent together with other books (one upload split into one per book): the others still there, in the bundle's order.
+        $bundle = $upload->bundle();
+        $others = collect();
+        if ($bundle !== null) {
+            $otherIds = array_values(array_diff($bundle['ids'], [(int) $upload->id]));
+            $others = AudiobookUpload::whereKey($otherIds)->get()->sortBy(fn($u) => array_search((int) $u->id, $otherIds, true))->values();
+        }
+
         return view('audiobooks.upload_review', [
             'upload' => $upload,
             'probe' => $probe,
@@ -121,6 +129,8 @@ class AudiobookUploadController extends Controller
                 ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)->values(),
             'imported' => $upload->audiobook_id ? Audiobook::withTrashed()->find($upload->audiobook_id) : null,
             'queueLeft' => AudiobookUpload::where('status', AudiobookUpload::STATUS_PENDING)->count(),
+            'bundleFolder' => $bundle['folder'] ?? null,
+            'bundleOthers' => $others,
         ]);
     }
 

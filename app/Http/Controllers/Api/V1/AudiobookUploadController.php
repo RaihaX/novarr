@@ -191,6 +191,7 @@ class AudiobookUploadController extends Controller
         }
         $novel = $upload->novel_id ? \App\Novel::find($upload->novel_id, ['id', 'name', 'author']) : null;
         $probe = (array) ($upload->probe ?? []);
+        $bundle = $upload->bundle();
 
         return [
             'id' => (int) $upload->id,
@@ -211,6 +212,8 @@ class AudiobookUploadController extends Controller
             'audiobook_id' => $upload->audiobook_id ? (int) $upload->audiobook_id : null,
             'created_at' => $upload->created_at?->toIso8601String(),
             'updated_at' => $upload->updated_at?->toIso8601String(),
+            // Several books sent as one upload, split into one upload per book (this one among them).
+            'bundle' => $bundle === null ? null : ['folder' => $bundle['folder'], 'count' => count($bundle['ids']), 'ids' => $bundle['ids']],
         ];
     }
 
