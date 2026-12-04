@@ -35,6 +35,10 @@ struct RootView: View {
     @State private var incoming: IncomingFiles?
     /// Settings › Home › "Start on", applied once per launch.
     @State private var startApplied = false
+    #if DEBUG
+    /// `-debugRoute matchsheet`: "Match to a book" with a made-up audiobook and answer.
+    @State private var debugMatchSheet = false
+    #endif
 
     /// "Listen" only on servers with audiobooks (meta `audiobooks`).
     private var listenOffered: Bool { app.serverMeta?.audiobooks == true }
@@ -102,6 +106,9 @@ struct RootView: View {
             .task(id: app.serverMeta?.audiobooks) { applyStartOn() }
             #if DEBUG
             .task { openDebugRoute() }
+            .sheet(isPresented: $debugMatchSheet) {
+                AudiobookMatchSheet(audiobook: AudiobookMatchModel.debugAudiobook, debugSample: true) { _ in }
+            }
             #endif
         }
     }
@@ -191,7 +198,7 @@ struct RootView: View {
     }
 
     #if DEBUG
-    /// Debug builds only: `-debugRoute settings|library|listen|requests|stats|categories|wanttoread|highlights|highlights:<novelId>|novel:<id>|reader:<novelId>:<chapterId>|latest:<novelId>:<chapterId>|manga:<novelId>:<chapterId>|folder:<listId>|player:<audiobookId>|downloads|audiobookupload`
+    /// Debug builds only: `-debugRoute settings|library|listen|requests|stats|categories|wanttoread|highlights|highlights:<novelId>|novel:<id>|reader:<novelId>:<chapterId>|latest:<novelId>:<chapterId>|manga:<novelId>:<chapterId>|folder:<listId>|player:<audiobookId>|downloads|audiobookupload|matchsheet`
     /// opens a screen at launch, for simulator screenshots without UI automation.
     private func openDebugRoute() {
         guard let route = UserDefaults.standard.string(forKey: "debugRoute") else { return }
@@ -234,6 +241,9 @@ struct RootView: View {
         case "audiobookupload":
             selection = .library
             libraryPath.append(AudiobookUploadRoute())
+        case "matchsheet":
+            selection = .library
+            debugMatchSheet = true
         case "manga" where parts.count == 2: // the manga reader, with the latest-position check
             selection = .library
             libraryPath.append(NovelRoute(id: parts[0], summary: nil))

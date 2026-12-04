@@ -660,6 +660,12 @@ final class ListeningModel {
         showRemote()
     }
 
+    /// The audiobook again from the server (after the owner matched it to a
+    /// book or asked for its ebook), keeping the place; quiet offline.
+    func refreshAudiobook(_ id: Int) async {
+        await refreshDetail(id, moveToServer: false)
+    }
+
     /// Fresh part URLs (and progress from other devices) from the server; quiet offline.
     private func refreshDetail(_ id: Int, moveToServer: Bool) async {
         guard let client = app?.client, let offline = app?.store,

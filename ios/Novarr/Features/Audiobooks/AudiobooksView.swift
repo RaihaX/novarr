@@ -84,6 +84,9 @@ struct AudiobooksView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var model = AudiobooksModel()
+    /// Owner only: the audiobook in the "Match to a book" sheet, and its confirmation.
+    @State private var matching: AudiobookSummary?
+    @State private var notice: String?
 
     var body: some View {
         @Bindable var model = model
@@ -106,11 +109,11 @@ struct AudiobooksView: View {
                                 LazyHStack(alignment: .top, spacing: 14) {
                                     ForEach(continueItems) { item in
                                         NavigationLink(value: PlayerRoute(id: item.id)) {
-                                            AudiobookTile(item: item)
+                                            AudiobookTile(item: item, notMatched: app.isOwner && AudiobookMatching.needsMatch(item))
                                         }
                                         .buttonStyle(.plain)
                                         .frame(width: wide ? 130 : 108)
-                                        .contextMenu { AudiobookTileMenu(item: item) }
+                                        .contextMenu { AudiobookTileMenu(item: item, match: matchAction(item)) }
                                     }
                                 }
                             }
@@ -139,6 +142,10 @@ struct AudiobooksView: View {
             }
         }
         .audiobookMarkToast()
+        .audiobookMatchSheet($matching, onMatched: { notice = $0 }) {
+            Task { await model.load(app: app) }
+        }
+        .toast($notice)
         .refreshable {
             await model.load(app: app)
             await app.listening.uploads.refresh()
@@ -194,18 +201,26 @@ struct AudiobooksView: View {
 extension AudiobooksView {
     fileprivate func tile(_ item: AudiobookSummary) -> some View {
         NavigationLink(value: PlayerRoute(id: item.id)) {
-            AudiobookTile(item: item)
+            AudiobookTile(item: item, notMatched: app.isOwner && AudiobookMatching.needsMatch(item))
         }
         .buttonStyle(.plain)
-        .contextMenu { AudiobookTileMenu(item: item) }
+        .contextMenu { AudiobookTileMenu(item: item, match: matchAction(item)) }
+    }
+
+    /// Owner only: "Match to a book" in the menu of an audiobook without a book.
+    fileprivate func matchAction(_ item: AudiobookSummary) -> (() -> Void)? {
+        guard app.isOwner, AudiobookMatching.canMatch(item) else { return nil }
+        return { matching = item }
     }
 }
 
 /// A long press on an audiobook: download it (or remove the download), open
-/// its book, or mark it unread / finished.
+/// its book (the owner: match one without a book to a book), or mark it unread / finished.
 private struct AudiobookTileMenu: View {
     @Environment(AppModel.self) private var app
     let item: AudiobookSummary
+    /// Owner only, for an audiobook without a book: opens "Match to a book".
+    var match: (() -> Void)?
 
     var body: some View {
         let downloads = app.listening.downloads
@@ -222,6 +237,9 @@ private struct AudiobookTileMenu: View {
                 Label("Open the book", systemImage: "book")
             }
         }
+        if let match {
+            Button(AudiobookMatching.screenTitle, systemImage: "link", action: match)
+        }
         Divider()
         AudiobookMarkButtons(audiobookId: item.id, progress: item.progress)
     }
@@ -230,6 +248,8 @@ private struct AudiobookTileMenu: View {
 /// A cover with the title, the length or time left, and progress along its bottom.
 struct AudiobookTile: View {
     let item: AudiobookSummary
+    /// Owner only: the audiobook waits for its book ("Not matched" badge).
+    var notMatched = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -246,6 +266,9 @@ struct AudiobookTile: View {
                 .multilineTextAlignment(.leading)
             if let language = item.foreignLanguage {
                 LanguageBadge(name: language)
+            }
+            if notMatched {
+                TextBadge(text: AudiobookMatching.notMatchedBadge)
             }
             if let series = item.seriesLabel {
                 Text(series)

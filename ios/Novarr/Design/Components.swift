@@ -89,6 +89,25 @@ struct LanguageBadge: View {
     }
 }
 
+/// A short label in the same capsule as `LanguageBadge` ("NOT MATCHED",
+/// "HAS AN AUDIOBOOK"); VoiceOver reads the text as written.
+struct TextBadge: View {
+    let text: String
+
+    var body: some View {
+        Text(text.uppercased())
+            .font(.ui(.caption2, .semibold))
+            .tracking(0.6)
+            .lineLimit(1)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .foregroundStyle(.secondary)
+            .background(Color.secondary.opacity(0.14), in: Capsule())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(text)
+    }
+}
+
 /// Small pill shown when a screen is displaying its saved copy.
 struct OfflinePill: View {
     var text = "Offline · showing saved copy"

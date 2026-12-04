@@ -117,15 +117,22 @@ struct AudiobookSummary: Codable, Hashable, Sendable, Identifiable {
     /// the library's language (`foreign_language`); nil when it is, and from
     /// older servers. The ISO `language` code they send says nothing about the badge.
     var foreignLanguage: String?
+    /// `ready`, `unmatched` (the owner has to choose its book), or anything
+    /// newer kept as text; nil from servers that don't send it.
+    var status: String?
+    /// The owner asked for its ebook and it has not arrived yet: the audiobook
+    /// is matched to it when it does. False from servers that don't send it.
+    var ebookAsked: Bool
 
     enum CodingKeys: String, CodingKey {
         case id, novelId, title, author, narrator, coverUrl, durationMs, progress, series, seriesIndex, asin
-        case foreignLanguage
+        case foreignLanguage, status, ebookAsked
     }
 
     init(id: Int, novelId: Int? = nil, title: String = "Untitled", author: String? = nil, narrator: String? = nil,
          coverUrl: URL? = nil, durationMs: Int64 = 0, progress: AudiobookProgress? = nil,
-         series: String? = nil, seriesIndex: String? = nil, asin: String? = nil, foreignLanguage: String? = nil) {
+         series: String? = nil, seriesIndex: String? = nil, asin: String? = nil, foreignLanguage: String? = nil,
+         status: String? = nil, ebookAsked: Bool = false) {
         self.id = id
         self.novelId = novelId
         self.title = title
@@ -138,6 +145,8 @@ struct AudiobookSummary: Codable, Hashable, Sendable, Identifiable {
         self.seriesIndex = seriesIndex
         self.asin = asin
         self.foreignLanguage = foreignLanguage
+        self.status = status
+        self.ebookAsked = ebookAsked
     }
 
     init(from decoder: Decoder) throws {
@@ -146,6 +155,9 @@ struct AudiobookSummary: Codable, Hashable, Sendable, Identifiable {
             throw DecodingError.keyNotFound(CodingKeys.id, .init(codingPath: c.codingPath, debugDescription: "audiobook.id"))
         }
         self.id = id
+        status = c.lenientString(.status).map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+            .flatMap { $0.isEmpty ? nil : $0 }
+        ebookAsked = c.lenientBool(.ebookAsked) ?? false
         novelId = c.lenientInt(.novelId)
         title = c.lenientString(.title).flatMap { $0.isEmpty ? nil : $0 } ?? "Untitled"
         author = c.lenientString(.author)
@@ -444,6 +456,123 @@ struct AudiobookAskAnswer: Decodable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         asked = c.lenientBool(.asked) ?? false
         message = c.lenientString(.message)
+    }
+}
+
+/// Owner: one book of `GET /audiobooks/{id}/book-matches`. Only `id` is required.
+struct BookMatch: Decodable, Hashable, Sendable, Identifiable {
+    var id: Int
+    var title: String
+    var author: String?
+    var series: String?
+    /// Its number in the series (1, 2.5); nil when it has none.
+    var seriesIndex: Double?
+    var coverUrl: URL?
+    /// The book has an audiobook already (this one would be another part of it).
+    var hasAudiobook: Bool
+
+    enum CodingKeys: String, CodingKey { case id, title, author, series, seriesIndex, coverUrl, hasAudiobook }
+
+    init(id: Int, title: String = "Untitled", author: String? = nil, series: String? = nil, seriesIndex: Double? = nil,
+         coverUrl: URL? = nil, hasAudiobook: Bool = false) {
+        self.id = id
+        self.title = title
+        self.author = author
+        self.series = series
+        self.seriesIndex = seriesIndex
+        self.coverUrl = coverUrl
+        self.hasAudiobook = hasAudiobook
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        guard let id = c.lenientInt(.id) else {
+            throw DecodingError.keyNotFound(CodingKeys.id, .init(codingPath: c.codingPath, debugDescription: "book.id"))
+        }
+        self.id = id
+        title = c.lenientString(.title).flatMap { $0.isEmpty ? nil : $0 } ?? "Untitled"
+        author = c.lenientString(.author).flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
+        series = c.lenientString(.series).flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
+        seriesIndex = c.lenientDouble(.seriesIndex).flatMap { $0.isFinite ? $0 : nil }
+        coverUrl = c.lenientURL(.coverUrl)
+        hasAudiobook = c.lenientBool(.hasAudiobook) ?? false
+    }
+
+    /// "Night Angel #1", "Night Angel #2.5", or just the series; nil without one.
+    var seriesLabel: String? { SeriesLabel.make(series: series, index: seriesIndex.map { String($0) }) }
+}
+
+/// The ebook the owner asked for, for an unmatched audiobook, while it has not arrived.
+struct AskedEbook: Decodable, Hashable, Sendable {
+    var requestId: Int?
+    var title: String
+    var author: String?
+
+    enum CodingKeys: String, CodingKey { case requestId, title, author }
+
+    init(requestId: Int? = nil, title: String, author: String? = nil) {
+        self.requestId = requestId
+        self.title = title
+        self.author = author
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        requestId = c.lenientInt(.requestId)
+        title = c.lenientString(.title) ?? ""
+        author = c.lenientString(.author).flatMap { $0.isEmpty ? nil : $0 }
+    }
+}
+
+/// Owner: `GET /audiobooks/{id}/book-matches?q=&author=`: what was searched
+/// (filled from the audiobook when nothing was sent), whether the books match
+/// every word (`exact`) or are only the closest, and the ebook asked for, if any.
+struct BookMatches: Decodable, Hashable, Sendable {
+    var q: String
+    var author: String
+    var exact: Bool
+    var books: [BookMatch]
+    var askedEbook: AskedEbook?
+
+    enum CodingKeys: String, CodingKey { case q, author, exact, books, askedEbook }
+
+    init(q: String = "", author: String = "", exact: Bool = true, books: [BookMatch] = [], askedEbook: AskedEbook? = nil) {
+        self.q = q
+        self.author = author
+        self.exact = exact
+        self.books = books
+        self.askedEbook = askedEbook
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        q = c.lenientString(.q) ?? ""
+        author = c.lenientString(.author) ?? ""
+        exact = c.lenientBool(.exact) ?? true
+        books = c.lossyArray(BookMatch.self, .books)
+        askedEbook = try? c.decodeIfPresent(AskedEbook.self, forKey: .askedEbook)
+    }
+}
+
+/// Owner: `POST /audiobooks/{id}/ask-ebook` → 201 {request, joined, message}.
+struct AskEbookAnswer: Decodable, Sendable {
+    var request: ReaderRequest?
+    var joined: Bool
+    var message: String?
+
+    enum CodingKeys: String, CodingKey { case request, joined, message }
+
+    init(request: ReaderRequest? = nil, joined: Bool = false, message: String? = nil) {
+        self.request = request
+        self.joined = joined
+        self.message = message
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        request = try? c.decodeIfPresent(ReaderRequest.self, forKey: .request)
+        joined = c.lenientBool(.joined) ?? false
+        message = c.lenientString(.message).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
     }
 }
 

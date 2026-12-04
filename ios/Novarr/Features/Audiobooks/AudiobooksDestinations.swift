@@ -18,6 +18,31 @@ extension View {
     }
 }
 
+extension View {
+    /// Owner only: the "Match to a book" sheet for `audiobook` (nil: closed).
+    /// `onMatched` gets the confirmation ("Matched to “…”"); `onClose` runs
+    /// whenever the sheet goes away (matched, asked for the ebook, or
+    /// cancelled), for the screen to load the audiobook again.
+    func audiobookMatchSheet(_ audiobook: Binding<AudiobookSummary?>, onMatched: @escaping (String) -> Void,
+                             onClose: @escaping () -> Void) -> some View {
+        modifier(AudiobookMatchSheetPresenter(audiobook: audiobook, onMatched: onMatched, onClose: onClose))
+    }
+}
+
+private struct AudiobookMatchSheetPresenter: ViewModifier {
+    @Environment(AppModel.self) private var app
+    @Binding var audiobook: AudiobookSummary?
+    let onMatched: (String) -> Void
+    let onClose: () -> Void
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $audiobook, onDismiss: onClose) { item in
+            AudiobookMatchSheet(audiobook: item, onMatched: onMatched)
+                .environment(app)
+        }
+    }
+}
+
 /// The series screen's audiobook controls: Listen (when the book has one),
 /// one Listen row per audiobook when it has several, and, for a book without
 /// one, Upload the audiobook. ("Ask for the audiobook" belongs to the Requests area.)
