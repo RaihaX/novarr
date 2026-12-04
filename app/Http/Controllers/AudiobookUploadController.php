@@ -80,10 +80,10 @@ class AudiobookUploadController extends Controller
         $chosenId = (int) $request->query('novel_id', $suggested?->id ?? 0);
         $chosen = $chosenId > 0 ? Novel::with('file')->find($chosenId) : null;
 
-        // One list to choose from. On top, always in view: the suggestion, and
-        // the chosen book when no search result holds it (so a new search never
-        // hides what "Add to the library" would use). Under the search box: the
-        // results, without the books already on top.
+        // One list to choose from, under the search box. First, always there:
+        // the suggestion, and the chosen book when no search result holds it
+        // (so a new search never hides what "Add to the library" would use).
+        // After them the results, without the books already listed.
         $picks = collect([$suggested, $chosen !== null && !$results->contains('id', $chosen->id) ? $chosen : null])
             ->filter()->unique('id')->values();
         $found = $results->count();

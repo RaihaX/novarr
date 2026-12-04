@@ -142,8 +142,33 @@
             @php
                 $use = fn($book) => route('audiobooks.uploads.review', array_filter([$upload->id, 'novel_id' => $book->id, 'q' => $searched ? $q : null]));
             @endphp
-            @if($picks->isNotEmpty())
-                <ul class="book-review-matches" aria-label="{{ $suggested ? 'Suggested book' : 'Chosen book' }}" id="uploadPicks">
+            {{-- The search first, then ONE list under it: the suggestion (and the chosen book) on top,
+                 the books found after them. One list, so a series reads whole: with the suggestion
+                 set apart above the search box, "book 2" looked missing from the books found. --}}
+            <form method="GET" action="{{ route('audiobooks.uploads.review', $upload->id) }}" class="abu-search" role="search">
+                <label for="uploadBookSearch" class="form-label">Search your library</label>
+                <div class="abu-search-row">
+                    <input type="search" name="q" id="uploadBookSearch" class="form-control" placeholder="Title, author or both" value="{{ $q }}">
+                    {{-- A new search keeps the book already chosen. --}}
+                    @if($chosen && (!$suggested || $chosen->id !== $suggested->id))
+                        <input type="hidden" name="novel_id" value="{{ $chosen->id }}">
+                    @endif
+                    <button type="submit" class="btn btn-secondary"><x-icon name="search" :size="14" /> Search</button>
+                </div>
+                {{-- What is searched: an audiobook is linked to an ebook the library has, not to a catalogue's entry. --}}
+                <span class="form-text" id="uploadSearchScope">Only ebooks in your library are listed: an audiobook is linked to a book you have.</span>
+            </form>
+
+            @if($picks->isEmpty() && !$searched)
+                <p class="form-text mb-0" id="uploadNoBook">
+                    Your library has no ebook with this title and author, so there is no book to link it to yet.
+                    Search in case it is under another name. Otherwise add it standalone: on its page,
+                    “Match to a book” lets you ask Novarr to find the ebook, and links the two when it arrives.
+                </p>
+            @endif
+
+            @if($picks->isNotEmpty() || $searched)
+                <ul class="book-review-matches" aria-label="Books to choose from" id="uploadBooks">
                     @foreach($picks as $p)
                         @include('audiobooks._upload_match', [
                             'book' => $p,
@@ -153,44 +178,30 @@
                             'hasAudiobook' => isset($linked[$p->id]),
                         ])
                     @endforeach
-                </ul>
-            @else
-                <p class="form-text mb-0">No book in the library has this title and author. Search for it, or add it standalone.</p>
-            @endif
-
-            <form method="GET" action="{{ route('audiobooks.uploads.review', $upload->id) }}" class="abu-search" role="search">
-                <label for="uploadBookSearch" class="form-label">{{ $picks->isNotEmpty() ? 'Not the right book? Search the library' : 'Search the library' }}</label>
-                <div class="abu-search-row">
-                    <input type="search" name="q" id="uploadBookSearch" class="form-control" placeholder="Title, author or both" value="{{ $q }}">
-                    {{-- A new search keeps the book already chosen. --}}
-                    @if($chosen && (!$suggested || $chosen->id !== $suggested->id))
-                        <input type="hidden" name="novel_id" value="{{ $chosen->id }}">
+                    @if($searched)
+                        @if($closest)
+                            <li class="book-match-empty" data-search-closest>No book matches every word of “{{ $q }}”. Closest:</li>
+                        @endif
+                        @forelse($results as $r)
+                            @include('audiobooks._upload_match', [
+                                'book' => $r,
+                                'note' => null,
+                                'link' => $use($r),
+                                'isChosen' => $chosen && $chosen->id === $r->id,
+                                'hasAudiobook' => isset($linked[$r->id]),
+                            ])
+                        @empty
+                            <li class="book-match-empty" id="uploadNoResults">
+                                @if($found > 0)
+                                    Nothing else in your library matches “{{ $q }}”.
+                                @else
+                                    No ebook in your library matches “{{ $q }}”. Try fewer words, or the author’s surname.
+                                    If the library does not have the book, add the audiobook standalone: on its page,
+                                    “Match to a book” lets you ask Novarr to find the ebook.
+                                @endif
+                            </li>
+                        @endforelse
                     @endif
-                    <button type="submit" class="btn btn-secondary"><x-icon name="search" :size="14" /> Search</button>
-                </div>
-            </form>
-            @if($searched)
-                @if($closest)
-                    <p class="form-text mb-0" data-search-closest>No book matches every word of “{{ $q }}”. Closest:</p>
-                @endif
-                <ul class="book-review-matches" aria-label="Books found" id="uploadResults">
-                    @forelse($results as $r)
-                        @include('audiobooks._upload_match', [
-                            'book' => $r,
-                            'note' => null,
-                            'link' => $use($r),
-                            'isChosen' => $chosen && $chosen->id === $r->id,
-                            'hasAudiobook' => isset($linked[$r->id]),
-                        ])
-                    @empty
-                        <li class="book-match-empty">
-                            @if($found > 0)
-                                Nothing else matches “{{ $q }}”: only {{ $found === 1 ? 'the book' : 'the books' }} above.
-                            @else
-                                No book found. Try fewer words, or the author’s surname.
-                            @endif
-                        </li>
-                    @endforelse
                 </ul>
             @endif
         </section>

@@ -478,14 +478,35 @@ class AudiobookUploadsTest extends TestCase
         $this->assertStringContainsString('name="novel_id" value="' . $other->id . '"', $page['search']);
         $this->assertStringContainsString('id="approveReplace"', $page['html']);
 
-        // A search that does not find the chosen book keeps it in view, above the results.
+        // One list, under the search box: the suggestion first, then the chosen book, then the
+        // books found (a series reads whole; nothing is set apart above the search).
+        $this->assertSame(1, substr_count($page['html'], '<ul class="book-review-matches"'));
+        $this->assertLessThan(strpos($page['html'], 'id="uploadBooks"'), strpos($page['html'], 'class="abu-search"'));
+        $this->assertLessThan(strpos($page['html'], 'The Well of Ascension</a>'), strpos($page['html'], 'The Final Empire</a>'));
+
+        // A search that does not find the chosen book keeps it in view, before the books found.
         $page = $read("?q=Hero&novel_id={$other->id}");
         $this->assertSame([3, 1], [$page['rows'], $page['chosen']]);
-        $this->assertLessThan(strpos($page['html'], 'id="uploadResults"'), strpos($page['html'], 'data-match-chosen'));
+        $this->assertLessThan(strpos($page['html'], 'The Hero of Ages</a>'), strpos($page['html'], 'data-match-chosen'));
 
-        // A search that finds only the book on top says so; one that finds nothing says that.
-        $this->get($url . '?q=Final+Empire')->assertOk()->assertSee('only the book above')->assertDontSee('No book found');
-        $this->get($url . '?q=zzzz')->assertOk()->assertSee('No book found')->assertDontSee('only the book above');
+        // A search that finds only the books already listed says so; one that finds nothing says
+        // that, and what to do when the library does not have the book.
+        $this->get($url . '?q=Final+Empire')->assertOk()->assertSee('Nothing else in your library matches')->assertDontSee('id="uploadNoBook"', false);
+        $this->get($url . '?q=zzzz')->assertOk()->assertSee('No ebook in your library matches')->assertSee('ask Novarr to find the ebook')
+            ->assertDontSee('Nothing else in your library matches');
+    }
+
+    public function test_the_review_of_an_upload_with_no_book_in_the_library_says_what_is_searched(): void
+    {
+        $sam = $this->reader();
+        $this->book('Elantris');
+        $upload = $this->pendingUpload($sam, ['The Final Empire.m4b' => $this->audio()]);
+
+        // Nothing suggested: why (the library has no such ebook) and what to do, with standalone the main way in.
+        $this->get("/audiobooks/uploads/{$upload->id}")->assertOk()
+            ->assertSee('id="uploadNoBook"', false)->assertSee('Your library has no ebook with this title and author')
+            ->assertSee('Only ebooks in your library are listed')
+            ->assertDontSee('data-match-row', false)->assertDontSee('id="uploadBooks"', false);
     }
 
     public function test_approving_standalone_or_onto_a_book_that_has_one(): void
