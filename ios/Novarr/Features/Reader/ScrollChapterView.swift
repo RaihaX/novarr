@@ -16,6 +16,8 @@ struct ScrollChapterView<Header: View, Footer: View, Missing: View>: View {
     let theme: ReaderTheme
     let columnWidth: CGFloat
     let margin: CGFloat
+    /// "Clock and progress": a strip at the foot, below the text.
+    let statusLine: Bool
     var onToggleChrome: () -> Void
     var onHighlight: (String) -> Void
     @ViewBuilder var header: () -> Header
@@ -41,6 +43,29 @@ struct ScrollChapterView<Header: View, Footer: View, Missing: View>: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            scroller
+            if statusLine { statusStrip }
+        }
+    }
+
+    /// The status line on the reader's background, under the scrolling text
+    /// (never over it), lined up with the text column as the list is.
+    private var statusStrip: some View {
+        ReaderStatusRow(
+            text: .scrolled(shownProgress: model.shownProgress,
+                            hasText: content.downloaded && !content.paragraphs.isEmpty,
+                            span: model.bookSpan(for: content.id)),
+            theme: theme)
+        .frame(maxWidth: columnWidth)
+        .padding(.horizontal, margin)
+        .padding(.top, 4)
+        .padding(.bottom, 10)
+        .frame(maxWidth: .infinity)
+        .background(theme.background)
+    }
+
+    private var scroller: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: typography.paragraphGap) {

@@ -124,6 +124,8 @@ enum ReaderKeys {
     static let mode = "reader.mode"
     static let justify = "reader.justify"
     static let keepScreenOn = "reader.keepScreenOn"
+    /// "Clock and progress" at the foot of the text reader; on by default.
+    static let statusLine = "reader.statusLine"
 }
 
 /// Reader appearance controls, used in the reader's sheet and in Settings.
@@ -137,6 +139,7 @@ struct ReaderSettingsForm: View {
     @AppStorage(ReaderKeys.mode) private var mode = ReaderMode.scroll
     @AppStorage(ReaderKeys.justify) private var justify = false
     @AppStorage(ReaderKeys.keepScreenOn) private var keepScreenOn = true
+    @AppStorage(ReaderKeys.statusLine) private var statusLine = true
 
     var body: some View {
         Section {
@@ -145,6 +148,7 @@ struct ReaderSettingsForm: View {
             }
             .pickerStyle(.segmented)
             Toggle("Keep screen on", isOn: $keepScreenOn)
+            Toggle("Clock and progress", isOn: $statusLine)
         } header: {
             Text("Reading")
         } footer: {

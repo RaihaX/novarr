@@ -130,6 +130,8 @@ struct PagedChapterView<Header: View, Footer: View>: View {
     let theme: ReaderTheme
     let columnWidth: CGFloat
     let margin: CGFloat
+    /// "Clock and progress": the status row replaces the centred page counter.
+    let statusLine: Bool
     var onToggleChrome: () -> Void
     /// A page was turned: the chrome hides so it doesn't cover the text.
     var onTurn: () -> Void
@@ -168,13 +170,25 @@ struct PagedChapterView<Header: View, Footer: View>: View {
                         .transition(.asymmetric(
                             insertion: .opacity.combined(with: .offset(x: forward ? 40 : -40)),
                             removal: .opacity))
-                    Text("\(min(page, measured.pages.count - 1) + 1) / \(measured.pages.count)")
-                        .font(.ui(.caption2).monospacedDigit())
-                        .foregroundStyle(theme.secondaryText.opacity(0.8))
-                        .frame(maxHeight: .infinity, alignment: .bottom)
+                    if statusLine {
+                        // As wide as the text column, so the clock and the book's
+                        // percentage line up with the text's edges.
+                        ReaderStatusRow(
+                            text: .paged(page: page, pageCount: textPages(measured),
+                                         span: model.bookSpan(for: content.id)),
+                            theme: theme)
+                        .frame(width: spec.textWidth)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                         .padding(.bottom, insets.bottom + 14)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+                    } else {
+                        Text("\(min(page, measured.pages.count - 1) + 1) / \(measured.pages.count)")
+                            .font(.ui(.caption2).monospacedDigit())
+                            .foregroundStyle(theme.secondaryText.opacity(0.8))
+                            .frame(maxHeight: .infinity, alignment: .bottom)
+                            .padding(.bottom, insets.bottom + 14)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                 } else {
                     ProgressView().tint(theme.secondaryText)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)

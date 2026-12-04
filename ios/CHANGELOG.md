@@ -3,6 +3,10 @@
 Newest first. Each section is `## <MARKETING_VERSION> (<CURRENT_PROJECT_VERSION>)`
 from `project.yml`, then a short list in plain English for readers.
 
+## 2.12 (14)
+
+- Reading: "Clock and progress" shows the time, where you are in the chapter and how far through the whole book, at the foot of the page. It's on to begin with; switch it in the reading settings.
+
 ## 2.11 (13)
 
 - Reading in pages: a tap anywhere on the left or right side of the screen turns the page, including the margins and the very edge. Before, only a tap on the text itself did.

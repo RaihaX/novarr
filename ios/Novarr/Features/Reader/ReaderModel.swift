@@ -289,6 +289,30 @@ final class ReaderModel {
         await locateChapter(chapterId, app: app)
     }
 
+    /// The status line is on: it needs the chapter list for the book's
+    /// percentage. The list normally comes from the cache the book page
+    /// writes; a reader opened without that cache (from Home, on a fresh
+    /// install) fetches it here, once, as the Chapters sheet would.
+    func loadChapterListIfMissing(app: AppModel) async {
+        await chapters.loadCached(app: app)
+        guard chapters.chapters == nil else { return }
+        await loadChapterList(app: app)
+    }
+
+    @ObservationIgnored private var spanCache: (chapterId: Int, list: [ChapterListItem]?, span: BookProgress.Span?)?
+
+    /// Where chapter `id` sits in the whole book (`BookProgress.span`), for
+    /// the status line; nil without a list or when the chapter isn't in it.
+    /// Worked out again only when the list or the chapter changes, not on
+    /// every page turn or scroll (comparing an unchanged array is a pointer check).
+    func bookSpan(for id: Int) -> BookProgress.Span? {
+        let list = chapters.chapters
+        if let cached = spanCache, cached.chapterId == id, cached.list == list { return cached.span }
+        let span = list.flatMap { BookProgress.span($0, currentId: id) }
+        spanCache = (id, list, span)
+        return span
+    }
+
     /// The chapter on screen is the one asked for and has text to read.
     private var hasLoadedText: Bool {
         guard phase == .loaded, let content else { return false }

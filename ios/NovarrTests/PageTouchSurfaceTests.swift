@@ -34,7 +34,7 @@ struct PageTouchSurfaceTests {
         let view = PagedChapterView(
             content: Self.content(), model: ReaderModel(route: ReaderRoute(novelId: 1, chapterId: 1)),
             typography: ReaderTypography(font: .georgia, size: 18, spacing: .normal, justify: false),
-            theme: .light, columnWidth: 700, margin: ReaderMargins.wide.padding,
+            theme: .light, columnWidth: 700, margin: ReaderMargins.wide.padding, statusLine: true,
             onToggleChrome: {}, onTurn: {}, onLongPress: { _ in },
             header: { Text("Chapter 1") }, footer: { Text("The end") })
             .environment(app)
@@ -66,6 +66,13 @@ struct PageTouchSurfaceTests {
                       CGPoint(x: 195, y: frame.maxY + 30), CGPoint(x: 195, y: 820), CGPoint(x: 195, y: 8)]
         for point in around {
             #expect(window.hitTest(point, with: nil) is PageTouchSurfaceView, "nothing takes a touch at \(point)")
+        }
+        // "Clock and progress" (on by default): the clock at the bottom left of the
+        // text column and the book's percentage at its bottom right take no touch.
+        // (hitTest sees UIKit views only: it shows the surface is under the row, while
+        // the row's `allowsHitTesting(false)` is what keeps SwiftUI taps off it.)
+        for point in [CGPoint(x: frame.minX + 6, y: frame.maxY + 32), CGPoint(x: frame.maxX - 6, y: frame.maxY + 32)] {
+            #expect(window.hitTest(point, with: nil) is PageTouchSurfaceView, "the status row takes a touch at \(point)")
         }
 
         // What a tap there does: the same thirds of the screen as on the text.
