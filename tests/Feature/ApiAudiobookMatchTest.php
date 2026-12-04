@@ -265,6 +265,34 @@ class ApiAudiobookMatchTest extends TestCase
         $this->asToken($owner)->postJson("/api/v1/audiobooks/{$audiobook->id}/ask-ebook")->assertCreated();
     }
 
+    // --- Matched by hand while it waits --------------------------------------------------
+
+    public function test_matching_to_a_book_closes_its_pending_ebook_request(): void
+    {
+        $audiobook = $this->audiobook();
+        $request = NovelRequest::findOrFail($this->ask($audiobook)->assertCreated()->json('request.id'));
+        $book = $this->book('Tales of the Garden', 'Ada Wren');
+
+        $json = $this->postJson("/api/v1/audiobooks/{$audiobook->id}/match", ['novel_id' => $book->id])->assertOk()->json();
+
+        // The answer's shape is as before; ebook_asked reads false by itself.
+        $this->assertSame(['audiobook'], array_keys($json));
+        $this->assertSame((int) $book->id, $json['audiobook']['novel_id']);
+        $this->assertFalse($json['audiobook']['ebook_asked']);
+        $request->refresh();
+        $this->assertSame(NovelRequest::STATUS_APPROVED, $request->status);
+        $this->assertSame((int) $book->id, (int) $request->novel_id);
+        $this->assertNotNull($request->available_at);
+        $this->assertNull($audiobook->fresh()->book_request_id);
+
+        // Left standalone instead: the request stays as it is.
+        $other = $this->audiobook('The Lost Key');
+        $waiting = NovelRequest::findOrFail($this->ask($other)->assertCreated()->json('request.id'));
+        $this->postJson("/api/v1/audiobooks/{$other->id}/match", ['novel_id' => null])->assertOk()->assertJsonPath('audiobook.ebook_asked', true);
+        $this->assertTrue($waiting->fresh()->isPending());
+        $this->assertSame((int) $waiting->id, $other->fresh()->book_request_id);
+    }
+
     // --- status and ebook_asked --------------------------------------------------------
 
     public function test_the_audiobook_json_has_its_status_and_ebook_asked(): void

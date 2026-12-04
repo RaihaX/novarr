@@ -262,14 +262,24 @@ class AudiobookController extends Controller
         ]);
     }
 
-    /** POST /api/v1/audiobooks/{id}/match (admin) — {novel_id: int|null}: link to a book, or standalone. */
-    public function match(Request $request, AudiobookMatcher $matcher, int $id): JsonResponse
+    /**
+     * POST /api/v1/audiobooks/{id}/match (admin) — {novel_id: int|null}: link
+     * to a book, or standalone. Linked to a book, its pending "Ask for the
+     * ebook" request is approved with that book
+     * (Requests::audiobookMatchedByHand(); ebook_asked then reads false).
+     */
+    public function match(Request $request, AudiobookMatcher $matcher, Requests $requests, CurrentReader $reader, int $id): JsonResponse
     {
         $audiobook = static::find($id, false);
         $data = $request->validate(['novel_id' => 'present|nullable|integer|min:1']);
+        $novelId = isset($data['novel_id']) ? (int) $data['novel_id'] : null;
 
-        if (($error = $matcher->match($audiobook, isset($data['novel_id']) ? (int) $data['novel_id'] : null)) !== null) {
+        if (($error = $matcher->match($audiobook, $novelId)) !== null) {
             return response()->json(['message' => $error], 422);
+        }
+        if ($novelId !== null) {
+            // Never fails the match.
+            $requests->audiobookMatchedByHand($audiobook, $reader->user());
         }
         $audiobook = AudiobookPresenter::load($audiobook->fresh());
 

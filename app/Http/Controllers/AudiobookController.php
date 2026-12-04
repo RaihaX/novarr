@@ -455,7 +455,7 @@ class AudiobookController extends Controller
         return "The library has “{$name}” already: if it is this audiobook's book, choose “It’s this one”.";
     }
 
-    public function match(Request $request, AudiobookMatcher $matcher, int $id)
+    public function match(Request $request, AudiobookMatcher $matcher, \App\Services\Requests\Requests $requests, CurrentReader $reader, int $id)
     {
         $audiobook = Audiobook::findOrFail($id);
         $data = $request->validate([
@@ -476,6 +476,8 @@ class AudiobookController extends Controller
         if (($error = $matcher->match($audiobook, $novelId)) !== null) {
             return $back()->with('error', $error);
         }
+        // Linked to a book: its pending "Ask for the ebook" request is closed with it (never fails the match).
+        $closed = $novelId !== null ? $requests->audiobookMatchedByHand($audiobook, $reader->user()) : null;
         $audiobook->refresh()->load('novel');
         $count = $novelId === null ? 0 : count(AudiobookLibrary::novelParts()[$novelId] ?? []);
 
@@ -488,6 +490,6 @@ class AudiobookController extends Controller
             $novelId === null => "“{$audiobook->title}” is a standalone audiobook.",
             $count > 1 => "“{$audiobook->title}” is now one of the {$count} audiobooks of “{$audiobook->novel?->name}”.",
             default => "“{$audiobook->title}” is now the audiobook of “{$audiobook->novel?->name}”.",
-        });
+        } . ($closed !== null ? ' The request for its ebook is closed.' : ''));
     }
 }
