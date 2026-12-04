@@ -514,6 +514,7 @@ Most operational settings are editable from the **Settings** page (stored in `ap
 | `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile keys: the human check on the public address's sign-in and invite forms (see [Publishing on the internet](#publishing-on-the-internet-with-a-cloudflare-tunnel)); either empty = off | — |
 | `NOVARR_PASSWORD_BREACH_CHECK` | `off` stops refusing new passwords found in a data leak (Have I Been Pwned range API; see [Accounts and sign-in](#accounts-and-sign-in)) | on |
 | `NOVARR_AUTH_LOG_DAYS` | Days of sign-in history kept, and of the addresses recorded with reads (Readers); `0` = forever | `180` |
+| `NOVARR_PRIVACY_OPERATOR` / `NOVARR_PRIVACY_CONTACT` | The privacy page (`/privacy`, public; the Android app's store listing links to it): who runs this server, and an email address or `https://` link to reach them; empty = "the person who runs this Novarr server" / "ask the person who invited you" | — |
 | `DB_QUEUE_RETRY_AFTER` / `REDIS_QUEUE_RETRY_AFTER` | Must exceed the 3600 s job timeout | `3700` |
 
 ### DB-backed settings (Settings UI)
