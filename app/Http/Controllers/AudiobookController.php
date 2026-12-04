@@ -154,13 +154,16 @@ class AudiobookController extends Controller
             if ($q === '') {
                 $q = AudiobookMatcher::cleanTitle((string) $searchFor->title);
             }
+            // The Author box: what the owner left in it (also empty: the title alone), else the audiobook's own.
+            $author = $request->has('author') ? trim((string) $request->query('author', '')) : trim((string) $searchFor->author);
             // Full matches, else the closest (exact false: the page says so).
-            $search = AudiobookMatcher::searchBooksDetailed($q);
+            $search = AudiobookMatcher::searchBooksDetailed($q, 20, $author);
             // The ebook asked for it ("Ask for the ebook"), while that request still waits.
             $bound = $searchFor->novel_id === null && $searchFor->book_request_id !== null ? $searchFor->bookRequest : null;
 
             return view('audiobooks.manage', $page + [
                 'q' => $q,
+                'qAuthor' => $author,
                 'results' => $search['books'],
                 'closest' => !$search['exact'] && $search['books']->isNotEmpty(),
                 'askedEbook' => $bound !== null && $bound->isPending() ? $bound : null,
@@ -427,7 +430,8 @@ class AudiobookController extends Controller
         } catch (\App\Services\Requests\RequestRefused $e) {
             $book = $e->errorCode === 'in_library' && !empty($e->extra['novel_id']) ? \App\Novel::find((int) $e->extra['novel_id']) : null;
             if ($book !== null) {
-                return $back(['q' => (string) $book->name])
+                // Its own title and author in the two boxes, so the search shows that book.
+                return $back(['q' => (string) $book->name, 'author' => (string) $book->author])
                     ->with('error', "The library has “{$book->name}” already: if it is this audiobook's book, choose “It’s this one”.");
             }
 

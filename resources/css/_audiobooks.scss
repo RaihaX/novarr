@@ -41,8 +41,18 @@
 .ab-search {
     display: flex;
     gap: $s-2;
-    max-width: 420px;
+    max-width: 640px;
     margin-bottom: $s-5;
+
+    // The match search's Author box: narrower than the title's.
+    .ab-search-author {
+        flex: 0 1 200px;
+    }
+
+    // The button keeps its label on one line beside the two boxes.
+    .btn {
+        white-space: nowrap;
+    }
 }
 
 // ---- Shelf: toolbar, owner's notice, tiles' extras, table --------------------

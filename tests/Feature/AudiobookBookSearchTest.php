@@ -46,6 +46,63 @@ class AudiobookBookSearchTest extends TestCase
         $this->assertTrue($search['books']->first()->relationLoaded('file'));
     }
 
+    /** @return list<string> the names found with the Author box, in order */
+    private function namesBy(string $q, ?string $author): array
+    {
+        return AudiobookMatcher::searchBooksDetailed($q, 20, $author)['books']->pluck('name')->all();
+    }
+
+    public function test_the_author_as_its_own_parameter(): void
+    {
+        $this->book('The Way of Shadows');
+        $this->book('The Black Prism');
+        $this->book('A Dance of Shadows', 'David Dalglish');
+        $this->book('The Way of Kings', 'Brandon Sanderson');
+
+        // The title's words and the author each in their own box.
+        $search = AudiobookMatcher::searchBooksDetailed('The Way of Shadows', 20, 'Brent Weeks');
+        $this->assertTrue($search['exact']);
+        $this->assertSame(['The Way of Shadows'], $search['books']->pluck('name')->all());
+        // The library's own rule (a shared name), the start of a name, a letter off, a second author.
+        $this->assertSame(['The Way of Shadows'], $this->namesBy('way of shadows', 'Weeks, Brent'));
+        $this->assertSame(['The Way of Shadows'], $this->namesBy('way of shadows', 'week'));
+        $this->assertSame(['The Way of Kings'], $this->namesBy('way of kings', 'Sandersen'));
+        $this->assertSame(['The Way of Shadows'], $this->namesBy('way of shadows', 'Brent Weeks/Paul Boehmer'));
+        // No title: every book by the author.
+        $this->assertSame(['The Black Prism', 'The Way of Shadows'], $this->namesBy('', 'Brent Weeks'));
+        // No author: as before.
+        $this->assertSame(['The Way of Shadows'], $this->namesBy('way of shadows', null));
+        $this->assertSame(['The Way of Shadows'], $this->namesBy('way of shadows', '  '));
+    }
+
+    public function test_with_an_author_the_closest_leave_out_other_authors_books_that_share_a_word(): void
+    {
+        $this->book('The Black Prism');
+        $this->book('The Burning White', 'Brent Weeks', 'Lightbringer', 5);
+        $this->book('A Dance of Shadows', 'David Dalglish');
+        $this->book('Hero in the Shadows', 'David Gemmell');
+        $this->book('The Way of Kings', 'Brandon Sanderson');
+        $this->book('Nameless Deeds', null);
+
+        // The title alone: everything with "shadows" or "way" is "closest".
+        $this->assertSame(['A Dance of Shadows', 'Hero in the Shadows', 'The Way of Kings'], $this->names('The Way of Shadows'));
+
+        // With its author: none of those is by Brent Weeks, and none has every word.
+        $search = AudiobookMatcher::searchBooksDetailed('The Way of Shadows', 20, 'Brent Weeks');
+        $this->assertFalse($search['exact']);
+        $this->assertSame([], $search['books']->all());
+
+        // The same title by another author, or by none, is still offered: the library's author may be off.
+        $search = AudiobookMatcher::searchBooksDetailed('A Dance of Shadows', 20, 'D. Dalglisch-Smith');
+        $this->assertFalse($search['exact']);
+        $this->assertSame(['A Dance of Shadows'], $search['books']->pluck('name')->all());
+        $this->assertSame(['Nameless Deeds'], $this->namesBy('Nameless Deeds', 'Brent Weeks'));
+
+        // The author's book under a longer title of the files: half its words, one in the title.
+        $search = AudiobookMatcher::searchBooksDetailed('The Burning White Book Five of Lightbringer', 20, 'Brent Weeks');
+        $this->assertSame(['The Burning White'], $search['books']->pluck('name')->all());
+    }
+
     public function test_apostrophes_prefixes_typos_and_accents(): void
     {
         $this->book('Shadow’s Edge');
