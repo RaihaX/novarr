@@ -4,7 +4,9 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -25,6 +27,7 @@ import studio.visns.novarr.BuildConfig
 import studio.visns.novarr.NovarrApplication
 import studio.visns.novarr.api.AndroidRelease
 import studio.visns.novarr.domain.ApkCheck
+import studio.visns.novarr.domain.AppMove
 import studio.visns.novarr.domain.UpdateEvent
 import studio.visns.novarr.domain.UpdateFailure
 import studio.visns.novarr.domain.UpdateMachine
@@ -46,6 +49,11 @@ import kotlin.coroutines.coroutineContext
  * An install that didn't finish (cancelled in the system dialog, or Google
  * Play Protect's "Harmful app blocked") keeps its checked file, per build, so
  * "Update" retries without downloading again, also after a restart.
+ *
+ * The same machinery installs Novarr's new app ([startSuccessor]), a
+ * different package: its file is checked to be that package, signed like
+ * this app, and its session is not tied to this app's package (see
+ * [installSuccessor]). That install keeps nothing across restarts.
  */
 class AppUpdater(
     private val context: Context,
@@ -72,6 +80,12 @@ class AppUpdater(
     private var job: Job? = null
     private var release: AndroidRelease? = null
 
+    /** Whether the attempt behind [state] installs Novarr's new app rather than updating this one. */
+    private var successor = false
+
+    /** Called (main thread) when the new app's install succeeded: AppMover hands over. */
+    var onSuccessorInstalled: (() -> Unit)? = null
+
     /** The system's "Install this update?" screen, kept so the notice can show it again. */
     private var confirmIntent: Intent? = null
     private var sessionId: Int? = null
@@ -82,6 +96,9 @@ class AppUpdater(
     private var apk: File = apkFor(null)
 
     private fun apkFor(build: Int?): File = File(dir, "novarr-update-${build ?: 0}.apk")
+
+    /** The new app's APK (another package: never named like this app's builds). */
+    private val successorApk: File get() = File(dir, "novarr-new-app.apk")
 
     private fun send(event: UpdateEvent) = _state.update { UpdateMachine.reduce(it, event) }
 
@@ -109,15 +126,28 @@ class AppUpdater(
      * already running. A file kept from this build's unfinished install is
      * checked against meta again and used instead of downloading.
      */
-    fun start(release: AndroidRelease) {
+    fun start(release: AndroidRelease) = begin(release, successor = false)
+
+    /**
+     * "Install the new app": download, check and install Novarr's new app
+     * ([AppMove.NEW_PACKAGE]) from [release] (meta's `android_app`), with the
+     * same progress, failures and permission flow as an update. Nothing about
+     * it is saved (attempted/unfinished builds are this app's own).
+     */
+    fun startSuccessor(release: AndroidRelease) = begin(release, successor = true)
+
+    private fun begin(release: AndroidRelease, successor: Boolean) {
         if (_state.value.busy) return
         this.release = release
+        this.successor = successor
         val build = release.build
-        apk = apkFor(build)
+        apk = if (successor) successorApk else apkFor(build)
         val reuse = apk.isFile
         send(if (reuse) UpdateEvent.Reuse else UpdateEvent.Start)
-        _builds.update { it.copy(current = build, attempted = maxOf(build ?: 0, it.attempted ?: 0).takeIf { n -> n > 0 }) }
-        if (build != null) scope.launch { runCatching { prefs.noteUpdateAttempted(build) } }
+        if (!successor) {
+            _builds.update { it.copy(current = build, attempted = maxOf(build ?: 0, it.attempted ?: 0).takeIf { n -> n > 0 }) }
+            if (build != null) scope.launch { runCatching { prefs.noteUpdateAttempted(build) } }
+        }
         job = scope.launch {
             if (reuse) {
                 if (verified(release)) return@launch afterVerified()
@@ -141,6 +171,8 @@ class AppUpdater(
         withContext(Dispatchers.IO) { runCatching { ApkCheck.verify(apk, release.size, release.sha256) }.getOrDefault(false) }
 
     private suspend fun afterVerified() {
+        // The new app: only that package, signed with this app's key; otherwise it goes like a mismatch.
+        if (successor && !withContext(Dispatchers.IO) { successorArchiveMatches(apk) }) return fail(UpdateFailure.Mismatch)
         send(UpdateEvent.Verified(canInstall()))
         // Otherwise NeedsPermission: [onForeground] continues once Settings allows it.
         if (_state.value == UpdateState.AwaitingConfirmation) installOrFail()
@@ -148,7 +180,7 @@ class AppUpdater(
 
     private suspend fun installOrFail() {
         val reason = try {
-            install()
+            if (successor) installSuccessor() else install()
         } catch (e: IOException) {
             Log.w(TAG, "Update install failed", e)
             UpdateFailure.Storage.takeIf { e.message?.contains("ENOSPC") == true } ?: UpdateFailure.Unfinished
@@ -168,7 +200,7 @@ class AppUpdater(
         send(UpdateEvent.Cancel)
         // A partial download goes; a checked file kept for a retry stays.
         val file = apk
-        val keep = _builds.value.let { it.current != null && it.current == it.unfinished }
+        val keep = !successor && _builds.value.let { it.current != null && it.current == it.unfinished }
         scope.launch(Dispatchers.IO) {
             File(dir, file.name + ".part").delete()
             if (!keep) file.delete()
@@ -244,11 +276,31 @@ class AppUpdater(
      */
     private suspend fun install(): UpdateFailure? = withContext(Dispatchers.IO) {
         if (!apk.isFile) return@withContext UpdateFailure.Unfinished
-        val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            // Ties the session to this app's own package: only an update of Novarr itself.
             setAppPackageName(context.packageName)
             setSize(apk.length())
         }
+        commitSession(params)
+    }
+
+    /**
+     * [install] for Novarr's new app: the same session, but WITHOUT
+     * setAppPackageName, which would restrict the session to this app's own
+     * package. The file was checked to be [AppMove.NEW_PACKAGE] signed with
+     * this app's key ([successorArchiveMatches]).
+     */
+    private suspend fun installSuccessor(): UpdateFailure? = withContext(Dispatchers.IO) {
+        if (!apk.isFile) return@withContext UpdateFailure.Unfinished
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setSize(apk.length())
+        }
+        commitSession(params)
+    }
+
+    /** Writes [apk] into a new session with [params] and commits it; null when committed. */
+    private suspend fun commitSession(params: PackageInstaller.SessionParams): UpdateFailure? {
+        val installer = context.packageManager.packageInstaller
         val id = installer.createSession(params)
         sessionId = id
         installer.openSession(id).use { session ->
@@ -266,8 +318,37 @@ class AppUpdater(
             val pending = PendingIntent.getBroadcast(context, id, intent, flags)
             session.commit(pending.intentSender)
         }
-        null
+        return null
     }
+
+    /**
+     * Whether [file] is Novarr's new app signed with this app's own
+     * certificates (PackageManager reads the archive; any failure: no).
+     */
+    private fun successorArchiveMatches(file: File): Boolean = runCatching {
+        val pm = context.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES else signaturesFlag()
+        @Suppress("DEPRECATION")
+        val archive = pm.getPackageArchiveInfo(file.absolutePath, flags) ?: return@runCatching false
+        @Suppress("DEPRECATION")
+        val own = pm.getPackageInfo(context.packageName, flags)
+        AppMove.archiveMatches(archive.packageName, certificates(archive), certificates(own))
+    }.getOrElse {
+        Log.w(TAG, "Couldn't read the new app's file", it)
+        false
+    }
+
+    @Suppress("DEPRECATION")
+    private fun signaturesFlag(): Int = PackageManager.GET_SIGNATURES
+
+    /** The signing certificates (DER) of [info]: API 28+ the APK's current signers, below its signatures. */
+    private fun certificates(info: PackageInfo): List<ByteArray>? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.apkContentsSigners?.map { it.toByteArray() }
+        } else {
+            @Suppress("DEPRECATION")
+            info.signatures?.map { it.toByteArray() }
+        }
 
     /** From [InstallResultReceiver]. */
     internal fun onInstallStatus(status: Int, confirm: Intent?, message: String?) {
@@ -278,7 +359,8 @@ class AppUpdater(
             send(UpdateEvent.InstallStatus(status))
             return
         }
-        if (status == PackageInstaller.STATUS_SUCCESS && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+        val wasSuccessor = successor
+        if (status == PackageInstaller.STATUS_SUCCESS && !wasSuccessor && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             // This runs in the new version's process (Android stopped the old one to replace it).
             // Android 10+ blocks activity starts from a background receiver (seen on API 35:
             // BAL_BLOCK), so there the user reopens Novarr from the launcher; 8 and 9 allow it.
@@ -292,6 +374,8 @@ class AppUpdater(
         job = null
         val failure = (_state.value as? UpdateState.Failed)?.reason
         settle(failure)
+        // The new app is installed (this app keeps running): hand over to it.
+        if (wasSuccessor && status == PackageInstaller.STATUS_SUCCESS) onSuccessorInstalled?.invoke()
     }
 
     private fun fail(reason: UpdateFailure) {
@@ -305,6 +389,11 @@ class AppUpdater(
     private fun settle(failure: UpdateFailure?) {
         val file = apk
         val build = _builds.value.current
+        if (successor) {
+            // The new app's file: kept (this run only) for a retry of an install that didn't finish.
+            if (failure?.keepsFile != true) scope.launch(Dispatchers.IO) { file.delete() }
+            return
+        }
         if (failure?.keepsFile == true && build != null) {
             _builds.update { it.copy(unfinished = build) }
             scope.launch { runCatching { prefs.setUnfinishedUpdateBuild(build) } }

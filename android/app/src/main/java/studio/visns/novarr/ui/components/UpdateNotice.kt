@@ -56,7 +56,7 @@ fun openDownload(context: Context, url: String) {
 }
 
 /** Android's "Install unknown apps" switch for Novarr. */
-private fun openInstallPermission(context: Context, updater: AppUpdater) {
+internal fun openInstallPermission(context: Context, updater: AppUpdater) {
     try {
         context.startActivity(updater.permissionSettingsIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (_: ActivityNotFoundException) {
@@ -65,7 +65,7 @@ private fun openInstallPermission(context: Context, updater: AppUpdater) {
 }
 
 /** The line under the title for [state]; null in Idle (each place words that itself). */
-private fun statusText(state: UpdateState): String? = when (state) {
+internal fun statusText(state: UpdateState): String? = when (state) {
     UpdateState.Idle -> null
     is UpdateState.Downloading -> state.percent?.let { "Downloading… $it%" } ?: "Downloading…"
     UpdateState.Verifying -> "Checking the download…"
@@ -136,7 +136,7 @@ private fun WhatsNew(release: AndroidRelease, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun DownloadProgress(state: UpdateState, modifier: Modifier = Modifier) {
+internal fun DownloadProgress(state: UpdateState, modifier: Modifier = Modifier) {
     when (state) {
         is UpdateState.Downloading -> {
             val percent = state.percent

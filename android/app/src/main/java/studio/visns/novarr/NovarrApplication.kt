@@ -34,6 +34,8 @@ class NovarrApplication : Application(), SingletonImageLoader.Factory {
                 model.clearNewChapters()
                 // Back from "Install unknown apps": carry on with a waiting update.
                 model.updater.onForeground()
+                // Novarr's new app may have been installed or removed meanwhile.
+                model.mover.refreshInstalled()
             }
 
             override fun onStop(owner: LifecycleOwner) {

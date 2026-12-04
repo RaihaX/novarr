@@ -211,6 +211,7 @@ fun SettingsSectionScreen(nav: NavController, section: SettingsSections.Section)
         totalBytes = (active?.store?.totalSize() ?: 0) + images
     }
     val update by app.availableUpdate.collectAsStateWithLifecycle(null)
+    val successor by app.successor.collectAsStateWithLifecycle(null)
     val context = LocalContext.current
     val notifyUpdates by app.prefs.updateNotifications.collectAsStateWithLifecycle(true)
     val notifyRequests by app.prefs.requestNotifications.collectAsStateWithLifecycle(true)
@@ -426,7 +427,9 @@ fun SettingsSectionScreen(nav: NavController, section: SettingsSections.Section)
                 if (section == SettingsSections.Section.ABOUT) {
                 BrandLockup(28.dp, Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
                 Value("App version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-                update?.let { UpdateRow(it) }
+                // While the server announces Novarr's new app, the move takes the update row's place.
+                if (successor != null) Link("Move to the new Novarr app") { app.mover.requestDialog() }
+                else update?.let { UpdateRow(it) }
                 Value("Server version", meta?.let { it.serverVersion ?: "Unknown" } ?: if (reachable) "…" else "Unavailable offline")
                 meta?.let { Value("API version", "v${it.apiVersion}") }
                 Link("Fonts", trailing = "Geist, Geist Mono, Literata", chevron = true) { showFonts = true }

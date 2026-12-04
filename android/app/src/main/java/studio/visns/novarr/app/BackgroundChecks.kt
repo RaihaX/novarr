@@ -62,7 +62,10 @@ object UpdateCheck : BackgroundCheck {
 
     override suspend fun run(context: Context, model: AppModel, server: String) {
         // Meta is public: this client carries no token.
-        val release = ApiClient(server, model.http).meta().android
+        val meta = ApiClient(server, model.http).meta()
+        // Never about Novarr's new app (not an update of this one), and no update notice while
+        // the server announces it: the move replaces the update prompt (domain.AppMove).
+        val release = meta.android.takeIf { studio.visns.novarr.domain.AppMove.successor(meta) == null }
         val installed = BuildConfig.VERSION_CODE
         if (!AppUpdate.available(release, installed)) {
             // Installed (or the server stepped back): a notice still showing is out of date.

@@ -40,6 +40,13 @@ data class ServerMeta(
     @Serializable(with = ServerAuthOrNull::class) val auth: ServerAuth? = null,
     /** The APK this server publishes; null when none (or the server predates the key). */
     @Serializable(with = AndroidReleaseOrNull::class) val android: AndroidRelease? = null,
+    /**
+     * Another app the server publishes (`android_app`, with its [AndroidRelease.packageName]):
+     * Novarr's new app, which this one hands over to (domain.AppMove). Null when none, malformed,
+     * or the server predates the key.
+     */
+    @Serializable(with = AndroidReleaseOrNull::class)
+    @SerialName("android_app") val androidApp: AndroidRelease? = null,
     /** Reader requests (search, request, the notification feed) are offered; absent on older servers. */
     val requests: Boolean = false,
     /** `GET /updates` (new chapters since a cursor, for the one combined notification); absent on older servers. */
@@ -87,6 +94,8 @@ data class AndroidRelease(
     val size: Long? = null,
     val sha256: String? = null,
     @Serializable(with = StringList::class) val notes: List<String> = emptyList(),
+    /** The APK's applicationId; only `android_app` sends it. */
+    @SerialName("package") val packageName: String? = null,
 )
 
 @Serializable

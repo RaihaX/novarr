@@ -10,6 +10,7 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import studio.visns.novarr.app.Session
+import studio.visns.novarr.ui.components.AppMoveHost
 import studio.visns.novarr.ui.components.LocalApp
 import studio.visns.novarr.ui.connect.ConnectScreen
 import studio.visns.novarr.ui.connect.SignInScreen
@@ -26,4 +27,6 @@ fun Root() {
         // Recreate navigation (and every screen's model) when the server or account changes.
         is Session.Active -> key(s.id) { MainNavigation() }
     }
+    // Novarr's new app: its dialogs and the hand-over, over whichever screen shows.
+    AppMoveHost()
 }

@@ -330,6 +330,13 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
         it.remove(H_SHOW_WANT_TO_READ)
     }
 
+    /** The move to Novarr's new app is done (the new app answered "moved" or "already"); domain.AppMove. */
+    val moveDone: Flow<Boolean> = store.data.map { it[MOVE_DONE] ?: false }
+    suspend fun setMoveDone() = store.edit { it[MOVE_DONE] = true }
+
+    /** Every stored preference by key name (the hand-over to the new app filters them: domain.AppMove.prefsJson). */
+    suspend fun entries(): Map<String, Any?> = snapshot().asMap().mapKeys { it.key.name }
+
     suspend fun string(name: String): String? = snapshot()[stringPreferencesKey(name)]
     suspend fun setString(name: String, value: String) = store.edit { it[stringPreferencesKey(name)] = value }
 
@@ -421,7 +428,8 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
         val UPDATE_NOTIFIED = intPreferencesKey("update.notifiedBuild")
         val UPDATE_ATTEMPTED = intPreferencesKey("update.attemptedBuild")
         val UPDATE_UNFINISHED = intPreferencesKey("update.unfinishedBuild")
-        val NOTIFY_ASKED = booleanPreferencesKey("notifications.permissionAsked")
+        val MOVE_DONE = booleanPreferencesKey(studio.visns.novarr.domain.AppMove.DONE_PREF)
+        val NOTIFY_ASKED =booleanPreferencesKey("notifications.permissionAsked")
         val REQUESTS_NOTIFY = booleanPreferencesKey("requests.notify")
         val NEW_CHAPTERS_NOTIFY = booleanPreferencesKey("newChapters.notify")
         val CHAPTER_UPDATES_STATE = stringPreferencesKey("newChapters.state")

@@ -34,6 +34,7 @@ import studio.visns.novarr.api.DeviceIdentity
 import studio.visns.novarr.api.ServerMeta
 import studio.visns.novarr.api.ServerUrl
 import studio.visns.novarr.api.rethrowIfCancellation
+import studio.visns.novarr.domain.AppMove
 import studio.visns.novarr.domain.AppUpdate
 import studio.visns.novarr.playback.AudiobookDownloads
 import studio.visns.novarr.playback.ListeningModel
@@ -145,6 +146,9 @@ class AppModel(private val context: Context) {
     /** In-app update: downloads the server's APK and hands it to Android's installer. */
     val updater = AppUpdater(context, imageHttp, scope, prefs)
 
+    /** The move to Novarr's new app (domain.AppMove): installed or not, the hand-over. */
+    val mover = AppMover(context, prefs) { active?.account }
+
     /** Settings' "Book cover when asleep": the book being read as an Onyx Boox's sleep image. */
     val sleepCover = SleepCoverPublisher(context, prefs, scope)
 
@@ -248,6 +252,7 @@ class AppModel(private val context: Context) {
 
     init {
         updater.cleanUp()
+        updater.onSuccessorInstalled = { mover.onInstalled() }
         Notifications.ensureChannels(context)
         scope.launch {
             clearInstalledUpdateNotice()
@@ -391,15 +396,21 @@ class AppModel(private val context: Context) {
         scope.launch { refreshMeta() }
     }
 
-    /** The server's APK when it is newer than this app, else null (the Settings row). */
+    /**
+     * The server's APK when it is newer than this app, else null (the Settings row).
+     * Never while the server announces Novarr's new app: the move replaces the update prompt.
+     */
     val availableUpdate: Flow<AndroidRelease?> = _meta.map { meta ->
-        meta?.android?.takeIf { AppUpdate.available(it, BuildConfig.VERSION_CODE) }
+        meta?.takeIf { AppMove.successor(it) == null }?.android?.takeIf { AppUpdate.available(it, BuildConfig.VERSION_CODE) }
     }
 
     /** [availableUpdate] unless its banner was dismissed (Home). */
     val updateBanner: Flow<AndroidRelease?> = combine(_meta, prefs.dismissedUpdateBuild) { meta, dismissed ->
-        meta?.android?.takeIf { AppUpdate.available(it, BuildConfig.VERSION_CODE, dismissed) }
+        meta?.takeIf { AppMove.successor(it) == null }?.android?.takeIf { AppUpdate.available(it, BuildConfig.VERSION_CODE, dismissed) }
     }
+
+    /** Novarr's new app as the server announces it (domain.AppMove.successor); null: none, and nothing changes. */
+    val successor: Flow<AndroidRelease?> = _meta.map { AppMove.successor(it) }
 
     /** Hides the banner for [release]'s build; a newer build brings it back. */
     fun dismissUpdate(release: AndroidRelease) {

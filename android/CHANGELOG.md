@@ -7,6 +7,10 @@ with the APK (the update prompt in the app, the download page and the
 "new version" email show it) and refuses to release while the section is
 missing or still says "Notes to come".
 
+## 1.37 (38)
+
+- Novarr has a new app, and this is the last version of the old one. It installs the new app for you and hands over your sign-in and settings. Books and audiobooks you downloaded need downloading again.
+
 ## 1.36 (37)
 
 - Owner: Match to a book says when an audiobook is no longer in the library, instead of asking you to update the server.
