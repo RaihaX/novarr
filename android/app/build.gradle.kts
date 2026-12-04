@@ -17,7 +17,7 @@ val releaseProps = Properties().apply {
 }
 
 android {
-    namespace = "studio.visns.novarr"
+    namespace = "au.com.atomicinsights.novarr"
     buildToolsVersion = "37.0.0"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
@@ -35,7 +35,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "studio.visns.novarr"
+        applicationId = "au.com.atomicinsights.novarr"
         minSdk = 26
         targetSdk = 36
         versionCode = 37
