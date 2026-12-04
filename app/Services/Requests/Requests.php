@@ -404,10 +404,12 @@ class Requests
      * The audiobook remembers the request (book_request_id): when the
      * request is approved with a book (the download, the owner's upload or
      * "use the library's"), the audiobook is matched to that book
-     * (approve()). Someone else's open request for the same book is joined
-     * as usual (joined: true) and the audiobook waits on it; so does the
-     * caller's own pending one (create() refuses that as already_requested:
-     * here it is what the audiobook should wait on).
+     * (approve()). When the owner matches the audiobook to a book of the
+     * library by hand first, the request is approved with that book
+     * (audiobookMatchedByHand()). Someone else's open request for the same
+     * book is joined as usual (joined: true) and the audiobook waits on it;
+     * so does the caller's own pending one (create() refuses that as
+     * already_requested: here it is what the audiobook should wait on).
      *
      * @return array{request: NovelRequest, joined: bool}
      *
@@ -522,6 +524,44 @@ class Requests
             Audiobook::withTrashed()->where('book_request_id', $request->id)->update(['book_request_id' => null]);
         } catch (\Throwable $e) {
             Log::warning("Request {$request->id}: its audiobooks were not released: " . $e->getMessage());
+        }
+    }
+
+    /**
+     * The owner matched $audiobook to a book of the library by hand (the
+     * match page, web or API) while it still waited on its "Ask for the
+     * ebook" request (createBookForAudiobook()): nobody needs that ePub
+     * any more, so the request is approved with the matched book, as the
+     * owner's "use the library's book" does (approve() with novel_id: made
+     * available, its readers told, the other audiobooks waiting on it
+     * matched and released). Returns that request; null when there was
+     * nothing to close. A request that is gone or no longer pending only
+     * loses this audiobook's binding. Called only after a match to a book
+     * (not standalone, not an automatic match). Never throws: the match
+     * stands whatever happens here.
+     */
+    public function audiobookMatchedByHand(Audiobook $audiobook, User $admin): ?NovelRequest
+    {
+        $requestId = $audiobook->book_request_id;
+        if ($requestId === null || $audiobook->novel_id === null) {
+            return null;
+        }
+
+        try {
+            $request = NovelRequest::find((int) $requestId);
+            if ($request === null || !$request->isPending() || !$request->isUpload()) {
+                // Quietly: releasing it changes nothing else of the audiobook (no save hooks).
+                $audiobook->forceFill(['book_request_id' => null])->saveQuietly();
+
+                return null;
+            }
+
+            return $this->approve($request, $admin, ['novel_id' => (int) $audiobook->novel_id])['request'];
+        } catch (\Throwable $e) {
+            // A RequestRefused included: the request stays as it was.
+            Log::warning("Audiobook {$audiobook->id}: its ebook request {$requestId} was not closed after the match: " . $e->getMessage());
+
+            return null;
         }
     }
 

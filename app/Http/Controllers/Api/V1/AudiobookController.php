@@ -262,14 +262,24 @@ class AudiobookController extends Controller
         ]);
     }
 
-    /** POST /api/v1/audiobooks/{id}/match (admin) — {novel_id: int|null}: link to a book, or standalone. */
-    public function match(Request $request, AudiobookMatcher $matcher, int $id): JsonResponse
+    /**
+     * POST /api/v1/audiobooks/{id}/match (admin) — {novel_id: int|null}: link
+     * to a book, or standalone. Linked to a book, its pending "Ask for the
+     * ebook" request is approved with that book
+     * (Requests::audiobookMatchedByHand(); ebook_asked then reads false).
+     */
+    public function match(Request $request, AudiobookMatcher $matcher, Requests $requests, CurrentReader $reader, int $id): JsonResponse
     {
         $audiobook = static::find($id, false);
         $data = $request->validate(['novel_id' => 'present|nullable|integer|min:1']);
+        $novelId = isset($data['novel_id']) ? (int) $data['novel_id'] : null;
 
-        if (($error = $matcher->match($audiobook, isset($data['novel_id']) ? (int) $data['novel_id'] : null)) !== null) {
+        if (($error = $matcher->match($audiobook, $novelId)) !== null) {
             return response()->json(['message' => $error], 422);
+        }
+        if ($novelId !== null) {
+            // Never fails the match.
+            $requests->audiobookMatchedByHand($audiobook, $reader->user());
         }
         $audiobook = AudiobookPresenter::load($audiobook->fresh());
 
@@ -371,7 +381,16 @@ class AudiobookController extends Controller
         return response()->json(['queued' => true, 'message' => 'A scan of the audiobooks inbox has been queued.'], 202);
     }
 
-    /** The audiobook (not removed) or 404; with its parts and chapters unless $full is false. */
+    /** The code of the API's 404 for an audiobook that is not (or no longer) in the library. */
+    public const MISSING_CODE = 'audiobook_missing';
+
+    /**
+     * The audiobook (not removed) or 404; with its parts and chapters unless
+     * $full is false. On the API the 404 is {message, code: audiobook_missing}:
+     * the apps tell a removed audiobook from a server too old to have the
+     * endpoint (an unknown route's 404 has no code). The website's audiobook
+     * page (AudiobookController::show()) uses this too and keeps its 404 page.
+     */
     public static function find(int $id, bool $full = true): Audiobook
     {
         $query = Audiobook::query()->whereKey($id);
@@ -379,7 +398,11 @@ class AudiobookController extends Controller
             $query->with(['parts', 'chapters', 'novel.file']);
         }
         $audiobook = $query->first();
-        abort_if($audiobook === null, 404, 'That audiobook does not exist.');
+        if ($audiobook === null) {
+            $message = 'That audiobook does not exist.';
+            abort_if(request()->is('api/*'), response()->json(['message' => $message, 'code' => self::MISSING_CODE], 404));
+            abort(404, $message);
+        }
 
         return $audiobook;
     }

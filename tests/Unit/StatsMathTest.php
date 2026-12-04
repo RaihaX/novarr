@@ -21,6 +21,25 @@ class StatsMathTest extends TestCase
         $this->assertSame('2024-03-01', StatsMath::addDays('2024-02-28', 2));
     }
 
+    public function test_x_labels_keep_a_full_step_clear_of_the_last(): void
+    {
+        $shown = fn(int $n, int $every) => array_values(array_filter(range(0, $n - 1), fn($i) => StatsMath::showsLabel($i, $n, $every)));
+
+        // 30 days at every 5th: 25 would touch the right-aligned 29.
+        $this->assertSame([0, 5, 10, 15, 20, 29], $shown(30, 5));
+        // 90 days at every 15th: 75 would touch 89.
+        $this->assertSame([0, 15, 30, 45, 60, 89], $shown(90, 15));
+        // A last bar exactly a step after a regular one keeps both.
+        $this->assertSame([0, 5, 10], $shown(11, 5));
+        // Every label (the weekdays), and a step of 0 counts as 1.
+        $this->assertSame(range(0, 6), $shown(7, 1));
+        $this->assertSame(range(0, 6), $shown(7, 0));
+        $this->assertSame([0], $shown(1, 5));
+        // The hour chart: a step of 6 drops 18; a clearance of 1 keeps it.
+        $this->assertSame([0, 6, 12, 23], $shown(24, 6));
+        $this->assertSame([0, 6, 12, 18, 23], array_values(array_filter(range(0, 23), fn($i) => StatsMath::showsLabel($i, 24, 6, 1))));
+    }
+
     public function test_heatmap_levels(): void
     {
         $this->assertSame(0, StatsMath::level(0, 100));

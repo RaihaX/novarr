@@ -265,7 +265,59 @@ class ApiAudiobookMatchTest extends TestCase
         $this->asToken($owner)->postJson("/api/v1/audiobooks/{$audiobook->id}/ask-ebook")->assertCreated();
     }
 
+    // --- Matched by hand while it waits --------------------------------------------------
+
+    public function test_matching_to_a_book_closes_its_pending_ebook_request(): void
+    {
+        $audiobook = $this->audiobook();
+        $request = NovelRequest::findOrFail($this->ask($audiobook)->assertCreated()->json('request.id'));
+        $book = $this->book('Tales of the Garden', 'Ada Wren');
+
+        $json = $this->postJson("/api/v1/audiobooks/{$audiobook->id}/match", ['novel_id' => $book->id])->assertOk()->json();
+
+        // The answer's shape is as before; ebook_asked reads false by itself.
+        $this->assertSame(['audiobook'], array_keys($json));
+        $this->assertSame((int) $book->id, $json['audiobook']['novel_id']);
+        $this->assertFalse($json['audiobook']['ebook_asked']);
+        $request->refresh();
+        $this->assertSame(NovelRequest::STATUS_APPROVED, $request->status);
+        $this->assertSame((int) $book->id, (int) $request->novel_id);
+        $this->assertNotNull($request->available_at);
+        $this->assertNull($audiobook->fresh()->book_request_id);
+
+        // Left standalone instead: the request stays as it is.
+        $other = $this->audiobook('The Lost Key');
+        $waiting = NovelRequest::findOrFail($this->ask($other)->assertCreated()->json('request.id'));
+        $this->postJson("/api/v1/audiobooks/{$other->id}/match", ['novel_id' => null])->assertOk()->assertJsonPath('audiobook.ebook_asked', true);
+        $this->assertTrue($waiting->fresh()->isPending());
+        $this->assertSame((int) $waiting->id, $other->fresh()->book_request_id);
+    }
+
     // --- status and ebook_asked --------------------------------------------------------
+
+    public function test_a_missing_audiobook_answers_404_with_its_code_on_the_api_only(): void
+    {
+        $gone = ['message' => 'That audiobook does not exist.', 'code' => 'audiobook_missing'];
+
+        $this->getJson('/api/v1/audiobooks/999')->assertNotFound()->assertExactJson($gone);
+        $this->getJson('/api/v1/audiobooks/999/book-matches')->assertNotFound()->assertExactJson($gone);
+        $this->postJson('/api/v1/audiobooks/999/ask-ebook')->assertNotFound()->assertExactJson($gone);
+        $this->postJson('/api/v1/audiobooks/999/match', ['novel_id' => null])->assertNotFound()->assertExactJson($gone);
+        $this->putJson('/api/v1/audiobooks/999/progress', ['position_ms' => 1, 'speed' => 1])->assertNotFound()->assertExactJson($gone);
+
+        // One that was removed (soft-deleted) answers the same.
+        $removed = $this->audiobook('Removed');
+        $removed->delete();
+        $this->getJson("/api/v1/audiobooks/{$removed->id}/book-matches")->assertNotFound()->assertJsonPath('code', 'audiobook_missing');
+
+        // A route the server does not have: a 404 without the code.
+        $this->getJson('/api/v1/audiobooks/999/no-such-endpoint')->assertNotFound()->assertJsonMissingPath('code');
+
+        // The website's audiobook page keeps its own 404 page.
+        $page = $this->get('/audiobooks/999')->assertNotFound();
+        $this->assertStringNotContainsString('audiobook_missing', (string) $page->getContent());
+        $this->assertStringContainsString('<html', (string) $page->getContent());
+    }
 
     public function test_the_audiobook_json_has_its_status_and_ebook_asked(): void
     {

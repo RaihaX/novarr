@@ -338,6 +338,131 @@ class AudiobookAskEbookTest extends TestCase
         $this->get(route('audiobooks.manage', ['for' => $declined->id]))->assertOk()->assertSee('Ask for the ebook');
     }
 
+    // --- Matched by hand while it waits (Requests::audiobookMatchedByHand()) -------------
+
+    private function matchByHand(Audiobook $audiobook, array $form)
+    {
+        return $this->post(route('audiobooks.manage.match', $audiobook->id), $form);
+    }
+
+    public function test_matching_by_hand_closes_its_pending_ebook_request(): void
+    {
+        $audiobook = $this->audiobook();
+        $request = $this->requests()->createBookForAudiobook($this->owner(), $audiobook)['request'];
+        $book = $this->book('Tales of the Garden', 'Ada Wren');
+        $this->assertTrue(DownloadWanted::where('kind', DownloadGrab::KIND_EBOOK)->where('novel_request_id', $request->id)->exists());
+
+        $this->matchByHand($audiobook, ['novel_id' => $book->id])
+            ->assertRedirect(route('audiobooks.manage'))
+            ->assertSessionHas('success', '“The Hidden Garden (Unabridged)” is now the audiobook of “Tales of the Garden”. The request for its ebook is closed.');
+
+        $request->refresh();
+        $this->assertSame(NovelRequest::STATUS_APPROVED, $request->status);
+        $this->assertSame((int) $book->id, (int) $request->novel_id);
+        $this->assertNotNull($request->available_at);
+        $this->assertSame((int) $this->owner()->id, (int) $request->decided_by);
+        $audiobook->refresh();
+        $this->assertSame((int) $book->id, $audiobook->novel_id);
+        $this->assertNull($audiobook->book_request_id);
+        // The ePub is no longer wanted: the next sync (before every search run) drops its row.
+        app(\App\Downloads\WantedList::class)->sync();
+        $this->assertFalse(DownloadWanted::where('kind', DownloadGrab::KIND_EBOOK)->where('novel_request_id', $request->id)->exists());
+    }
+
+    public function test_leaving_it_standalone_keeps_its_request(): void
+    {
+        $audiobook = $this->audiobook();
+        $request = $this->requests()->createBookForAudiobook($this->owner(), $audiobook)['request'];
+
+        $this->matchByHand($audiobook, ['standalone' => 1])
+            ->assertSessionHas('success', '“The Hidden Garden (Unabridged)” is a standalone audiobook.');
+
+        $this->assertTrue($request->fresh()->isPending());
+        $this->assertSame((int) $request->id, $audiobook->fresh()->book_request_id);
+    }
+
+    public function test_a_request_decided_meanwhile_only_loses_the_binding(): void
+    {
+        $book = $this->book('Tales of the Garden', 'Ada Wren');
+        $other = $this->book('Another Book', 'Ada Wren');
+        foreach (['declined' => NovelRequest::STATUS_DECLINED, 'approved' => NovelRequest::STATUS_APPROVED] as $title => $status) {
+            $audiobook = $this->audiobook($title);
+            $request = $this->requests()->createBookForAudiobook($this->owner(), $audiobook)['request'];
+            // Decided without releasing it (as an older server left it).
+            NovelRequest::whereKey($request->id)->update(['status' => $status, 'novel_id' => $status === NovelRequest::STATUS_APPROVED ? $other->id : null]);
+            $before = $request->fresh()->toArray();
+
+            $this->matchByHand($audiobook, ['novel_id' => $book->id])
+                ->assertSessionHas('success', "“{$title}” is now the audiobook of “Tales of the Garden”.");
+
+            $this->assertSame($before, $request->fresh()->toArray(), $title);
+            $this->assertSame((int) $book->id, $audiobook->fresh()->novel_id);
+            $this->assertNull($audiobook->fresh()->book_request_id);
+            $audiobook->forceDelete();
+        }
+        // A request deleted underneath it (no release): the same.
+        $audiobook = $this->audiobook('Gone');
+        $audiobook->forceFill(['book_request_id' => 999999])->saveQuietly();
+        $this->assertNull($this->requests()->audiobookMatchedByHand($audiobook->fresh()->forceFill(['novel_id' => $book->id]), $this->owner()));
+        $this->assertNull($audiobook->fresh()->book_request_id);
+        // Not waiting on anything: nothing to do.
+        $this->assertNull($this->requests()->audiobookMatchedByHand($this->audiobook('Free')->forceFill(['novel_id' => $book->id]), $this->owner()));
+    }
+
+    public function test_another_audiobook_waiting_on_the_same_request_is_released(): void
+    {
+        $audiobook = $this->audiobook();
+        $request = $this->requests()->createBookForAudiobook($this->owner(), $audiobook)['request'];
+        // A second reading of the same book waits on the same request.
+        $second = $this->audiobook('The Hidden Garden, another reading');
+        $second->forceFill(['book_request_id' => $request->id])->saveQuietly();
+        $book = $this->book('The Hidden Garden', 'Ada Wren');
+
+        $this->matchByHand($audiobook, ['novel_id' => $book->id])->assertSessionHas('success');
+
+        $this->assertSame(NovelRequest::STATUS_APPROVED, $request->fresh()->status);
+        $second->refresh();
+        // The book has its audiobook now: as an automatic match, it is left for the owner with that note.
+        $this->assertNull($second->novel_id);
+        $this->assertSame(Audiobook::STATUS_UNMATCHED, $second->status);
+        $this->assertSame(AudiobookMatcher::NOTE_ALREADY_LINKED, $second->match_note);
+        $this->assertNull($second->book_request_id);
+    }
+
+    public function test_a_reader_who_joined_hears_it_is_available(): void
+    {
+        $reader = $this->makeReader();
+        $audiobook = $this->audiobook();
+        $request = $this->requests()->createBookForAudiobook($this->owner(), $audiobook)['request'];
+        \App\NovelRequestFollower::create(['novel_request_id' => $request->id, 'user_id' => $reader->id, 'created_at' => now()]);
+        $book = $this->book('The Hidden Garden', 'Ada Wren');
+
+        $this->matchByHand($audiobook, ['novel_id' => $book->id])->assertSessionHas('success');
+
+        $this->assertSame(NovelRequest::STATUS_AVAILABLE, $request->fresh()->displayStatus());
+        $this->assertTrue($request->fresh()->isFollowedBy((int) $reader->id));
+        foreach ([\App\RequestNotification::KIND_APPROVED, \App\RequestNotification::KIND_AVAILABLE] as $kind) {
+            $this->assertSame(1, \App\RequestNotification::where('user_id', $reader->id)->where('kind', $kind)->where('novel_request_id', $request->id)->count(), $kind);
+        }
+        // The owner asked and decided: not told of the approval, told it is ready (as "use the library's").
+        $this->assertSame(0, \App\RequestNotification::where('user_id', $this->owner()->id)->where('kind', \App\RequestNotification::KIND_APPROVED)->count());
+        $this->assertSame(1, \App\RequestNotification::where('user_id', $this->owner()->id)->where('kind', \App\RequestNotification::KIND_AVAILABLE)->count());
+    }
+
+    public function test_an_approval_that_fails_leaves_the_match_and_answers_success(): void
+    {
+        $audiobook = $this->audiobook();
+        $request = $this->requests()->createBookForAudiobook($this->owner(), $audiobook)['request'];
+        $book = $this->book('The Hidden Garden', 'Ada Wren');
+        $this->partialMock(Requests::class, fn($mock) => $mock->shouldReceive('approve')->andThrow(new RequestRefused(503, 'Busy.', 'busy')));
+
+        $this->matchByHand($audiobook, ['novel_id' => $book->id])
+            ->assertSessionHas('success', '“The Hidden Garden (Unabridged)” is now the audiobook of “The Hidden Garden”.');
+
+        $this->assertSame((int) $book->id, $audiobook->fresh()->novel_id);
+        $this->assertTrue($request->fresh()->isPending());
+    }
+
     // --- A book added: the unmatched audiobooks re-checked -------------------------------
 
     private function import(string $title, string $author): array

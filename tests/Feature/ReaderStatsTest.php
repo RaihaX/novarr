@@ -562,9 +562,27 @@ class ReaderStatsTest extends TestCase
         $this->assertSame(106, substr_count($html, 'title="Week of '));
         $this->assertStringContainsString('title="Week of 23 Nov: 1 chapters', $html);
 
-        // 30 days: the dates as before (every fifth day and the last).
-        $daily = $axes($this->asSignedIn($reader)->get('/stats?range=30')->assertOk()->getContent())[0];
-        $this->assertSame('', $daily['class']);
-        $this->assertSame(['29 Oct', '3 Nov', '8 Nov', '13 Nov', '18 Nov', '23 Nov', '27 Nov'], array_values(array_filter(array_column($daily['spans'], 1))));
+        // 30 days: every fifth day and the last, but not the 25th (23 Nov),
+        // which would touch the right-aligned last label.
+        $thirty = $axes($this->asSignedIn($reader)->get('/stats?range=30')->assertOk()->getContent());
+        foreach (array_slice($thirty, 0, 2) as $daily) {
+            $this->assertSame('', $daily['class']);
+            $this->assertCount(30, $daily['spans']);
+            $this->assertSame(['29 Oct', '3 Nov', '8 Nov', '13 Nov', '18 Nov', '27 Nov'], array_values(array_filter(array_column($daily['spans'], 1))));
+            $this->assertSame([0, 5, 10, 15, 20, 29], array_keys(array_filter(array_column($daily['spans'], 1))));
+            $this->assertSame('is-shown is-last', $daily['spans'][29][0]);
+        }
+        // Hour of day keeps 18 beside 23 (wide columns: clear 1); the weekday chart labels every bar.
+        [$hours, $weekdays] = array_slice($thirty, 2, 2);
+        $this->assertSame(['00', '06', '12', '18', '23'], array_values(array_filter(array_column($hours['spans'], 1), fn($l) => $l !== '')));
+        $this->assertSame(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], array_column($weekdays['spans'], 1));
+
+        // 90 days: every fifteenth day and the last, not the 75th.
+        $ninety = array_slice($axes($this->asSignedIn($reader)->get('/stats?range=90')->assertOk()->getContent()), 0, 2);
+        foreach ($ninety as $daily) {
+            $this->assertCount(90, $daily['spans']);
+            $this->assertSame([0, 15, 30, 45, 60, 89], array_keys(array_filter(array_column($daily['spans'], 1))));
+            $this->assertSame(['30 Aug', '14 Sep', '29 Sep', '14 Oct', '29 Oct', '27 Nov'], array_values(array_filter(array_column($daily['spans'], 1))));
+        }
     }
 }
