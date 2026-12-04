@@ -240,7 +240,7 @@ return [
         'uploads' => [
             'enabled' => (bool) env('NOVARR_AUDIOBOOK_UPLOADS', true),
             'max_file_mb' => (int) env('NOVARR_AUDIOBOOK_UPLOAD_MAX_FILE_MB', 3072),
-            'max_total_mb' => (int) env('NOVARR_AUDIOBOOK_UPLOAD_MAX_TOTAL_MB', 6144),
+            'max_total_mb' => (int) env('NOVARR_AUDIOBOOK_UPLOAD_MAX_TOTAL_MB', 10240),
             'max_files' => (int) env('NOVARR_AUDIOBOOK_UPLOAD_MAX_FILES', 200),
             'max_pending_per_reader' => (int) env('NOVARR_AUDIOBOOK_UPLOAD_MAX_PENDING', 5),
             'chunk_mb' => (int) env('NOVARR_AUDIOBOOK_UPLOAD_CHUNK_MB', 8),

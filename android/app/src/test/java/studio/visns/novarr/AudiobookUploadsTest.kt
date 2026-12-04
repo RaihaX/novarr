@@ -175,7 +175,7 @@ class AudiobookUploadsTest {
         assertEquals(Problem.TOO_LARGE, AudiobookUploads.problem(Picked("a.flac", null, AudiobookUploads.MAX_FILE_BYTES + 1)))
         assertNull(AudiobookUploads.tooMuch(200, AudiobookUploads.MAX_TOTAL_BYTES))
         assertTrue(AudiobookUploads.tooMuch(201, 1)!!.contains("200"))
-        assertTrue(AudiobookUploads.tooMuch(2, AudiobookUploads.MAX_TOTAL_BYTES + 1)!!.contains("6 GB"))
+        assertTrue(AudiobookUploads.tooMuch(2, AudiobookUploads.MAX_TOTAL_BYTES + 1)!!.contains("10 GB"))
     }
 
     @Test

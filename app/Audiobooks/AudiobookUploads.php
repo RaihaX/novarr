@@ -102,7 +102,7 @@ class AudiobookUploads
 
         return [
             'max_file' => (int) (max(1, (int) ($c['max_file_mb'] ?? 3072)) * 1048576),
-            'max_total' => (int) (max(1, (int) ($c['max_total_mb'] ?? 6144)) * 1048576),
+            'max_total' => (int) (max(1, (int) ($c['max_total_mb'] ?? 10240)) * 1048576),
             'max_files' => max(1, (int) ($c['max_files'] ?? 200)),
             'max_pending' => max(1, (int) ($c['max_pending_per_reader'] ?? 5)),
             'min_free' => (int) round(max(0, (float) ($c['min_free_gb'] ?? 5)) * 1073741824),

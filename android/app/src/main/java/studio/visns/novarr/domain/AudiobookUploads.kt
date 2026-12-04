@@ -19,7 +19,7 @@ object AudiobookUploads {
     /** The plan's chunk size; the server's `chunk_size` wins when it sends one. */
     const val DEFAULT_CHUNK_BYTES: Long = 8L * 1024 * 1024
     const val MAX_FILE_BYTES: Long = 3L * 1024 * 1024 * 1024
-    const val MAX_TOTAL_BYTES: Long = 6L * 1024 * 1024 * 1024
+    const val MAX_TOTAL_BYTES: Long = 10L * 1024 * 1024 * 1024
     const val MAX_FILES = 200
     const val NOTE_MAX = 500
     const val PARALLEL_CHUNKS = 3
@@ -71,7 +71,7 @@ object AudiobookUploads {
     /** Null when these sendable files can go together; otherwise why not. */
     fun tooMuch(count: Int, totalBytes: Long): String? = when {
         count > MAX_FILES -> "Up to $MAX_FILES files at once (you picked $count)."
-        totalBytes > MAX_TOTAL_BYTES -> "Up to 6 GB at once. Pick fewer files."
+        totalBytes > MAX_TOTAL_BYTES -> "Up to 10 GB at once. Pick fewer files."
         else -> null
     }
 

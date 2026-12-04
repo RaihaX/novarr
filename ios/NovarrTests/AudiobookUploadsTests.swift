@@ -166,7 +166,7 @@ struct AudiobookUploadsTests {
         #expect(AudiobookUploads.problem(Picked(name: "a.flac", mime: nil, size: AudiobookUploads.maxFileBytes + 1)) == .tooLarge)
         #expect(AudiobookUploads.tooMuch(count: 200, totalBytes: AudiobookUploads.maxTotalBytes) == nil)
         #expect(AudiobookUploads.tooMuch(count: 201, totalBytes: 1)?.contains("200") == true)
-        #expect(AudiobookUploads.tooMuch(count: 2, totalBytes: AudiobookUploads.maxTotalBytes + 1)?.contains("6 GB") == true)
+        #expect(AudiobookUploads.tooMuch(count: 2, totalBytes: AudiobookUploads.maxTotalBytes + 1)?.contains("10 GB") == true)
     }
 
     @Test func uploadNamesKeepTheExtensionAndPartsSortNaturally() {

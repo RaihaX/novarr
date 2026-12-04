@@ -8,7 +8,7 @@ enum AudiobookUploads {
     /// The plan's chunk size; the server's `chunk_size` wins when it sends one.
     static let defaultChunkBytes: Int64 = 8 * 1024 * 1024
     static let maxFileBytes: Int64 = 3 * 1024 * 1024 * 1024
-    static let maxTotalBytes: Int64 = 6 * 1024 * 1024 * 1024
+    static let maxTotalBytes: Int64 = 10 * 1024 * 1024 * 1024
     static let maxFiles = 200
     static let noteMax = 500
     static let parallelChunks = 3
@@ -64,7 +64,7 @@ enum AudiobookUploads {
     /// Nil when these sendable files can go together; otherwise why not.
     static func tooMuch(count: Int, totalBytes: Int64) -> String? {
         if count > maxFiles { return "Up to \(maxFiles) files at once (you picked \(count))." }
-        if totalBytes > maxTotalBytes { return "Up to 6 GB at once. Pick fewer files." }
+        if totalBytes > maxTotalBytes { return "Up to 10 GB at once. Pick fewer files." }
         return nil
     }
 
