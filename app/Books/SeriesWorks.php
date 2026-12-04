@@ -82,7 +82,8 @@ final class SeriesWorks
     /**
      * The works as units, in series order: a book with its audiobooks (its
      * own, and one the library has standalone with the book's title and
-     * author), then each other audiobook on its own. Each unit says what
+     * author, unless the two are numbered differently in the series), then
+     * each other audiobook on its own. Each unit says what
      * it is matched to a catalogue entry by: its titles (a book's name and
      * other names, its audiobooks' titles and the files' titles), authors
      * and number in the series.
@@ -95,6 +96,7 @@ final class SeriesWorks
     {
         $units = [];
         $byBook = [];
+        $own = [];   // per unit: the book's own titles, authors and number, whatever its audiobooks add later
         foreach ($books as $book) {
             $titles = [(string) $book->name];
             foreach ((array) ($book->alternative_titles ?? []) as $alt) {
@@ -108,14 +110,22 @@ final class SeriesWorks
                 'authors' => static::names([$book->author]),
                 'series_index' => BookSeries::index($book->series_index),
             ];
+            $own[] = $units[count($units) - 1];
         }
 
         $loose = [];
         foreach ($audiobooks as $a) {
             $i = $a->novel !== null ? ($byBook[(int) $a->novel_id] ?? null) : null;
             if ($i === null) {
-                // Not through its book: the same title and author as one of the series' books?
-                foreach ($units as $j => $unit) {
+                // Not through its book: the same title and author as one of the series' books? The book's
+                // own titles only: the files' titles of its audiobooks often carry the series' name
+                // ("Legends of the First Empire 1: Age of Myth (1 of 2)"), which every other audiobook
+                // of the series resembles. And never a book with another number in the series.
+                $number = $a->effectiveSeries()['series_index'];
+                foreach ($own as $j => $unit) {
+                    if ($number !== null && $unit['series_index'] !== null && abs($number - $unit['series_index']) > 0.001) {
+                        continue;
+                    }
                     if (static::sameWork(static::audiobookTitles($a), static::names([$a->displayAuthor()]), $unit)) {
                         $i = $j;
                         break;
