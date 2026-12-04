@@ -64,7 +64,8 @@
     .form-control { flex: 1; min-width: 0; }
 }
 
-.cat-sheet-error { margin: 0; color: $danger; font-size: $fs-caption; }
+// Its message (resources/js/field-error.js, the form-error style).
+.cat-sheet-new + .invalid-feedback { margin-top: 0; font-size: $fs-caption; }
 
 .cat-sheet-foot {
     display: flex;

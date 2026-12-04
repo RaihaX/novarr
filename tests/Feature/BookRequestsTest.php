@@ -181,6 +181,33 @@ class BookRequestsTest extends TestCase
         $this->assertTrue($request->fresh()->isWanted());
     }
 
+    public function test_the_request_and_review_pages_show_errors_in_the_form_error_style(): void
+    {
+        $request = $this->requestBook();
+        $wanted = route('books.review', $request->id);
+
+        // The wanted page: the refused file under its box, not in a block above.
+        $html = $this->asSignedIn($this->owner)->from($wanted)->followingRedirects()->post(route('books.review.upload', $request->id), [
+            'epub' => new UploadedFile(EpubBuilder::notAnEpub(), 'bad.epub', 'application/epub+zip', null, true),
+        ])->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('#<input[^>]*id="wantedEpub"[^>]*class="[^"]*is-invalid[^"]*"[^>]*aria-invalid="true" aria-describedby="wantedEpub-error"#', $html);
+        $this->assertMatchesRegularExpression('#<div class="invalid-feedback d-block" id="wantedEpub-error">#', $html);
+        $this->assertDoesNotMatchRegularExpression('#<div class="alert alert-danger" role="alert">\s*<p class="mb-0">#', $html);
+
+        // The review page: two fields wrong, a summary that links to the first and each under its field.
+        $this->asSignedIn($this->owner)->post(route('books.review.upload', $request->id), [
+            'epub' => new UploadedFile(EpubBuilder::epub3(['title' => 'quiet_orchard_scan']), 'scan.epub', 'application/epub+zip', null, true),
+        ])->assertRedirect();
+        $review = route('books.review', [$request->id, 'match' => 0]);
+        $html = $this->asSignedIn($this->owner)->from($review)->followingRedirects()->post(route('books.review.approve', $request->id), [
+            'match' => '0', 'title' => '', 'cover' => 'bogus',
+        ])->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('#form-errors-summary[^>]*>\s*There are 2 problems with this form\.\s*<a href="\#title" class="alert-link">Go to the first</a>#', $html);
+        $this->assertMatchesRegularExpression('#<input[^>]*id="title"[^>]*aria-invalid="true" aria-describedby="title-error"#', $html);
+        $this->assertMatchesRegularExpression('#<fieldset class="book-review-covers" id="reviewCover" aria-invalid="true" aria-describedby="reviewCover-error">#', $html);
+        $this->assertMatchesRegularExpression('#<div class="invalid-feedback d-block" id="reviewCover-error">#', $html);
+    }
+
     public function test_declining_when_it_cannot_be_found(): void
     {
         $request = $this->requestBook();

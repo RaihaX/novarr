@@ -31,11 +31,9 @@
         @endif
     </div>
 
-    @if($errors->any())
-        <div class="alert alert-danger" role="alert">
-            @foreach($errors->all() as $error)<p class="mb-0">{{ $error }}</p>@endforeach
-        </div>
-    @endif
+    {{-- The server's checks, one way on every form: a field's under it, a summary here for several
+         (or for one about no field, such as a refused add). Only the fields the page shows. --}}
+    <x-form-errors :fields="$pending ? ['reason' => 'declineReason'] : []" />
 
     @if(!$pending)
         <div class="alert {{ $upload->status === 'approved' ? 'alert-success' : 'alert-secondary' }}" role="status" id="uploadDecided">
@@ -220,10 +218,11 @@
                 <button type="submit" class="btn {{ $chosen ? 'btn-ghost btn-sm' : 'btn-primary' }}" id="approveStandalone">Add it standalone (no book)</button>
             </form>
 
-            <form method="POST" action="{{ route('audiobooks.uploads.decline', $upload->id) }}" class="abu-decline">
+            <form method="POST" action="{{ route('audiobooks.uploads.decline', $upload->id) }}" class="abu-decline" novalidate>
                 @csrf
                 <label for="declineReason" class="form-label">Decline (the reader sees the reason)</label>
-                <textarea name="reason" id="declineReason" class="form-control mb-2" rows="2" maxlength="500" placeholder="Optional: poor sound, wrong book, incomplete…"></textarea>
+                <textarea name="reason" id="declineReason" class="form-control mb-2 @error('reason') is-invalid @enderror" rows="2" maxlength="500" placeholder="Optional: poor sound, wrong book, incomplete…" @invalid('reason', 'declineReason')></textarea>
+                <x-field-error field="reason" input="declineReason" class="mb-2" />
                 <button type="submit" class="btn btn-danger btn-sm" id="declineBtn">Decline and delete the files</button>
             </form>
         </aside>

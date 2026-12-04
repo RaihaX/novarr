@@ -49,11 +49,12 @@
         @endif
     </div>
 
-    @if($errors->any())
-        <div class="alert alert-danger" role="alert">
-            @foreach($errors->all() as $error)<p class="mb-0">{{ $error }}</p>@endforeach
-        </div>
-    @endif
+    {{-- The server's checks, one way on every form: each field's under it, a summary here for several
+         (or for one about no field, such as a refused add). Only the fields the page shows. --}}
+    <x-form-errors :fields="$pending ? array_merge(
+        ['q_title' => 'reviewQTitle', 'q_author' => 'reviewQAuthor', 'q_isbn' => 'reviewQIsbn'],
+        $fileMissing ? [] : ['title' => 'title', 'author' => 'author', 'genres' => 'genres', 'description' => 'description', 'cover' => 'reviewCover', 'reason' => 'reviewDeclineReason'],
+    ) : []" />
 
     @if(!$pending)
         <div class="alert {{ $status === 'declined' ? 'alert-secondary' : 'alert-success' }}" role="status">
@@ -132,13 +133,17 @@
         <section class="book-review-panel" aria-labelledby="matchesTitle">
             <h2 class="req-section-title" id="matchesTitle">Which book is it?</h2>
             @if($pending)
-                <form method="POST" action="{{ route('books.review.search', $book->id) }}" class="book-review-search" role="search">
+                <form method="POST" action="{{ route('books.review.search', $book->id) }}" class="book-review-search" role="search" novalidate>
                     @csrf
-                    <input type="text" name="q_title" class="form-control" placeholder="Title" aria-label="Title to search for" value="{{ old('q_title', $fileTitle ?: $book->title) }}">
-                    <input type="text" name="q_author" class="form-control" placeholder="Author" aria-label="Author to search for" value="{{ old('q_author', $meta['authors'][0] ?? '') }}">
-                    <input type="text" name="q_isbn" class="form-control" placeholder="ISBN" aria-label="ISBN to search for" value="{{ old('q_isbn') }}" inputmode="numeric">
+                    <input type="text" name="q_title" id="reviewQTitle" class="form-control @error('q_title') is-invalid @enderror" placeholder="Title" aria-label="Title to search for" value="{{ old('q_title', $fileTitle ?: $book->title) }}" @invalid('q_title', 'reviewQTitle')>
+                    <input type="text" name="q_author" id="reviewQAuthor" class="form-control @error('q_author') is-invalid @enderror" placeholder="Author" aria-label="Author to search for" value="{{ old('q_author', $meta['authors'][0] ?? '') }}" @invalid('q_author', 'reviewQAuthor')>
+                    <input type="text" name="q_isbn" id="reviewQIsbn" class="form-control @error('q_isbn') is-invalid @enderror" placeholder="ISBN" aria-label="ISBN to search for" value="{{ old('q_isbn') }}" inputmode="numeric" @invalid('q_isbn', 'reviewQIsbn')>
                     <button type="submit" class="btn btn-secondary">Search</button>
                 </form>
+                {{-- The search boxes share one row: their messages go under it. --}}
+                <x-field-error field="q_title" input="reviewQTitle" />
+                <x-field-error field="q_author" input="reviewQAuthor" />
+                <x-field-error field="q_isbn" input="reviewQIsbn" />
             @endif
 
             <ul class="book-review-matches" aria-label="Matches">
@@ -193,21 +198,25 @@
         @if($pending && !$fileMissing)
             <aside class="book-review-panel book-review-decide" aria-labelledby="detailsTitle">
                 <h2 class="req-section-title" id="detailsTitle">Add it as</h2>
-                <form method="POST" action="{{ route('books.review.approve', $book->id) }}" id="bookApprove">
+                <form method="POST" action="{{ route('books.review.approve', $book->id) }}" id="bookApprove" novalidate>
                     @csrf
                     <input type="hidden" name="match" value="{{ $form['match'] }}">
                     <div class="book-decide-fields">
                         <label class="form-label" for="title">Title <span class="field-required">*</span></label>
-                        <input type="text" name="title" id="title" class="form-control" required maxlength="250" value="{{ old('title', $form['title']) }}">
+                        <input type="text" name="title" id="title" class="form-control @error('title') is-invalid @enderror" required maxlength="250" value="{{ old('title', $form['title']) }}" @invalid('title', 'title')>
+                        <x-field-error field="title" input="title" />
                         <div class="form-text" data-title-series @if(!$form['series']) hidden @endif>Series from the title: <span>{{ $form['series'] }}</span>. It is added with this title.</div>
                         <label class="form-label" for="author">Author</label>
-                        <input type="text" name="author" id="author" class="form-control" maxlength="250" value="{{ old('author', $form['author']) }}">
+                        <input type="text" name="author" id="author" class="form-control @error('author') is-invalid @enderror" maxlength="250" value="{{ old('author', $form['author']) }}" @invalid('author', 'author')>
+                        <x-field-error field="author" input="author" />
                         <label class="form-label" for="genres">Genres <span class="form-text">(comma separated)</span></label>
-                        <input type="text" name="genres" id="genres" class="form-control" maxlength="500" value="{{ old('genres', $form['genres']) }}">
+                        <input type="text" name="genres" id="genres" class="form-control @error('genres') is-invalid @enderror" maxlength="500" value="{{ old('genres', $form['genres']) }}" @invalid('genres', 'genres')>
+                        <x-field-error field="genres" input="genres" />
                         <label class="form-label" for="description">Description</label>
-                        <textarea name="description" id="description" class="form-control" rows="5">{{ old('description', $form['description']) }}</textarea>
+                        <textarea name="description" id="description" class="form-control @error('description') is-invalid @enderror" rows="5" @invalid('description', 'description')>{{ old('description', $form['description']) }}</textarea>
+                        <x-field-error field="description" input="description" />
                     </div>
-                    <fieldset class="book-review-covers">
+                    <fieldset class="book-review-covers" id="reviewCover" @invalid('cover', 'reviewCover')>
                         <legend class="form-label">Cover</legend>
                         <label class="book-cover-choice" data-cover-choice="match" @if(!$chosenCover) hidden @endif>
                             <span class="cover"><img src="{{ $chosenCover }}" alt="" referrerpolicy="no-referrer" data-match-cover></span>
@@ -232,6 +241,7 @@
                             <span class="book-cover-caption"><input type="radio" name="cover" value="none" @checked($coverChoice === 'none' || (!$chosenCover && !$fileCover))> None</span>
                         </label>
                     </fieldset>
+                    <x-field-error field="cover" input="reviewCover" />
                     @if(session('duplicate') || $existing)
                         <label class="form-check">
                             <input type="checkbox" name="force" value="1" class="form-check-input">
@@ -240,12 +250,13 @@
                     @endif
                     <button type="submit" class="btn btn-primary book-decide-add">Add to the library</button>
                 </form>
-                <form method="POST" action="{{ route('books.review.decline', $book->id) }}" class="book-review-decline">
+                <form method="POST" action="{{ route('books.review.decline', $book->id) }}" class="book-review-decline" novalidate>
                     @csrf
                     <div class="book-review-decline-row">
-                        <input type="text" name="reason" class="form-control" maxlength="500" placeholder="Reason (the reader sees it)" aria-label="Reason for declining">
+                        <input type="text" name="reason" id="reviewDeclineReason" class="form-control @error('reason') is-invalid @enderror" maxlength="500" placeholder="Reason (the reader sees it)" aria-label="Reason for declining" @invalid('reason', 'reviewDeclineReason')>
                         <button type="submit" class="btn btn-ghost">Decline</button>
                     </div>
+                    <x-field-error field="reason" input="reviewDeclineReason" />
                 </form>
             </aside>
         @endif

@@ -18,6 +18,7 @@
 import { api, messageOf, networkMessage } from './api';
 import { triState, nextState, membershipDiff, appliedLine, ON, MIXED } from './categories-logic';
 import { nameError } from './lists-logic';
+import { showFieldError, clearFieldError } from './field-error';
 
 const toast = (msg, type = 'info') => window.Novarr?.showToast?.(msg, type);
 
@@ -91,23 +92,24 @@ export function openCategorySheet({ title = 'Set categories', subtitle = '', row
         // New category: made at once, then ticked.
         const add = el('div', 'cat-sheet-new');
         const input = el('input', 'form-control');
+        input.id = 'catSheetNewName';
         input.type = 'text';
         input.maxLength = 40;
         input.placeholder = 'New category';
         input.setAttribute('aria-label', 'New category name');
         const addBtn = el('button', 'btn btn-secondary', 'Add');
         addBtn.type = 'button';
-        const error = el('p', 'cat-sheet-error');
-        error.setAttribute('role', 'alert');
-        error.hidden = true;
         add.append(input, addBtn);
-        form.append(add, error);
+        form.append(add);
+        // Its message in the form-error style, under the name's row.
+        const showError = (text) => showFieldError(input, text, { after: add });
 
         async function createCategory() {
+            clearFieldError(input);
             const problem = nameError(input.value, state);
             if (problem) {
-                error.textContent = problem.replace(/\blists?\b/g, (w) => (w === 'lists' ? 'categories' : 'category'));
-                error.hidden = false;
+                showError(problem.replace(/\blists?\b/g, (w) => (w === 'lists' ? 'categories' : 'category')));
+                input.focus();
                 return;
             }
             addBtn.disabled = true;
@@ -117,15 +119,12 @@ export function openCategorySheet({ title = 'Set categories', subtitle = '', row
                     state.push({ id: Number(r.data.list.id), name: r.data.list.name, kind: null, state: ON });
                     created.push(r.data.list);
                     input.value = '';
-                    error.hidden = true;
                     renderRows();
                 } else {
-                    error.textContent = messageOf(r, 'The category was not made');
-                    error.hidden = false;
+                    showError(messageOf(r, 'The category was not made'));
                 }
             } catch (err) {
-                error.textContent = networkMessage(err, 'The category was not made');
-                error.hidden = false;
+                showError(networkMessage(err, 'The category was not made'));
             } finally {
                 addBtn.disabled = false;
             }

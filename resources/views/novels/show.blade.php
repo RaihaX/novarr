@@ -498,7 +498,7 @@
                 </button>
                 <form class="lists-new-form" id="listsNewForm" data-lists-new-form hidden novalidate>
                     <label for="listsNewName" class="visually-hidden">New category name</label>
-                    <input type="text" id="listsNewName" class="form-control form-control-sm" maxlength="{{ \App\ReadingList::MAX_NAME }}" placeholder="List name" autocomplete="off" aria-describedby="listsError">
+                    <input type="text" id="listsNewName" class="form-control form-control-sm" maxlength="{{ \App\ReadingList::MAX_NAME }}" placeholder="List name" autocomplete="off">
                     <button type="submit" class="btn btn-sm btn-primary">Add</button>
                 </form>
                 <p class="lists-error" id="listsError" data-lists-error role="alert" hidden></p>

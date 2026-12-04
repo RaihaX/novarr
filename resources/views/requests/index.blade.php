@@ -201,12 +201,13 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
+                {{-- An error not about one field (requests-dom.js makeDialog()); a field's sits under it. --}}
+                <div class="alert alert-danger form-errors-summary req-dialog-error" role="alert" tabindex="-1" hidden></div>
                 <p class="req-dialog-subject" id="reqAudiobookSubject"></p>
                 <label class="form-label" for="reqAudiobookFind">Audiobook</label>
                 <input type="search" class="form-control" id="reqAudiobookFind" autocomplete="off" maxlength="200" placeholder="Title or author…" aria-describedby="reqAudiobookHelp">
                 <div class="form-text" id="reqAudiobookHelp">The request is approved with it, and its readers are told they can listen.</div>
                 <ul class="req-cands-list req-lib-matches mt-2" id="reqAudiobookList" role="list" aria-live="polite"></ul>
-                <div class="alert alert-danger req-dialog-error mt-3 mb-0" role="alert" hidden></div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
@@ -224,11 +225,12 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
+                {{-- An error not about one field (requests-dom.js makeDialog()); a field's sits under it. --}}
+                <div class="alert alert-danger form-errors-summary req-dialog-error" role="alert" tabindex="-1" hidden></div>
                 <p class="req-dialog-subject" id="reqDeclineSubject"></p>
                 <label class="form-label" for="reqDeclineReason">Reason <span class="text-muted">(optional, shown to the reader)</span></label>
                 <textarea class="form-control" id="reqDeclineReason" name="reason" rows="3" maxlength="500" aria-describedby="reqDeclineCount"></textarea>
                 <div class="form-text" id="reqDeclineCount">0 / 500</div>
-                <div class="alert alert-danger req-dialog-error mt-3 mb-0" role="alert" hidden></div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
@@ -247,12 +249,13 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
+                {{-- An error not about one field (requests-dom.js makeDialog()); a field's sits under it. --}}
+                <div class="alert alert-danger form-errors-summary req-dialog-error" role="alert" tabindex="-1" hidden></div>
                 <p class="req-dialog-subject" id="reqReleaseSubject"></p>
                 <p class="form-text mt-0" id="reqReleaseNow"></p>
                 <label class="form-label" for="reqReleaseDate">Comes out on</label>
                 <input type="date" class="form-control" id="reqReleaseDate" name="release_date" aria-describedby="reqReleaseHelp">
                 <div class="form-text" id="reqReleaseHelp">Until that day it waits under Coming soon, and Novarr doesn’t search for it or download it.</div>
-                <div class="alert alert-danger req-dialog-error mt-3 mb-0" role="alert" hidden></div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-ghost me-auto" id="reqReleaseAuto" hidden>Use the catalogue’s date</button>

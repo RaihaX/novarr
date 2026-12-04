@@ -5,6 +5,7 @@
  * ./requests-logic.js.
  */
 import { Modal } from 'bootstrap';
+import { showFieldError, clearFieldError, fieldErrorFrom } from './field-error';
 
 /** JSON API call with the session cookie: {ok, status, data, headers}. Throws only on network errors / abort. */
 export async function api(method, url, body, signal) {
@@ -120,14 +121,18 @@ export function bindCounter(textarea, counter, signal) {
 /**
  * A Bootstrap modal with a form (focus trapped inside, Esc / backdrop
  * close, focus back to the opener, as the confirm dialog): open / close,
- * its error line and its busy submit button.
+ * its errors and its busy submit button. Errors in the site's one form-error
+ * style (./field-error.js, as <x-field-error>): a field's under that field;
+ * one that is not about a field (the server refused, no connection) in the
+ * line at the top of the form (.req-dialog-error, as <x-form-errors>).
  */
 export function makeDialog(node, signal) {
     const modal = Modal.getOrCreateInstance(node);
     const form = node.querySelector('form');
-    const error = node.querySelector('.req-dialog-error');
+    const summary = node.querySelector('.req-dialog-error');
     const submit = form.querySelector('[type="submit"]');
     let opener = null;
+    let marked = null;
     node.addEventListener('hidden.bs.modal', () => {
         if (opener && opener.isConnected) opener.focus({ preventScroll: true });
     }, { signal });
@@ -141,14 +146,32 @@ export function makeDialog(node, signal) {
             modal.show();
         },
         close() { modal.hide(); },
-        error(msg, link) {
-            error.textContent = msg || '';
-            if (msg && link) {
+        /** A message (none: clear); under `field` when it is about one, else at the top. */
+        error(msg, link, field = null) {
+            if (marked) { clearFieldError(marked); marked = null; }
+            summary.textContent = '';
+            summary.hidden = true;
+            if (!msg) return;
+            if (field) {
+                showFieldError(field, msg, { link });
+                marked = field;
+                return;
+            }
+            summary.textContent = msg;
+            if (link) {
                 const a = el('a', 'alert-link ms-1', link.label);
                 a.href = link.href;
-                error.append(' ', a);
+                summary.append(' ', a);
             }
-            error.hidden = !msg;
+            summary.hidden = false;
+        },
+        /** A refused answer: a 422 naming a field of the form under it, anything else at the top. */
+        failed(r, fallback, link) {
+            const names = [...form.elements].map((f) => f.name).filter(Boolean);
+            const found = fieldErrorFrom(r && r.data, names);
+            const field = found ? form.querySelector(`[name="${found.name}"]:not([type="hidden"])`) : null;
+            if (found && field && field.id) this.error(found.message, link, field);
+            else this.error(messageOf(r, fallback), link);
         },
         busy(on) {
             submit.disabled = on;
@@ -158,11 +181,6 @@ export function makeDialog(node, signal) {
     };
 }
 
-/**
- * Drop every listener, timer and fetch of a page (its AbortController) when
- * Turbo leaves it; a modal left open would otherwise leave its backdrop
- * over the next page.
- */
 export function teardownOnLeave(root, ac) {
     const teardown = () => {
         ac.abort();

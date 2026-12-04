@@ -32,11 +32,9 @@
         @endif
     </div>
 
-    @if($errors->any())
-        <div class="alert alert-danger" role="alert">
-            @foreach($errors->all() as $error)<p class="mb-0">{{ $error }}</p>@endforeach
-        </div>
-    @endif
+    {{-- The server's checks, one way on every form: each field's under it, a summary here for several
+         (or for one about no field, such as a refused upload). Only the fields the page shows. --}}
+    <x-form-errors :fields="$pending ? ['epub' => 'wantedEpub', 'reason' => 'wantedDeclineReason'] : []" />
 
     @if(!$pending)
         <div class="alert alert-secondary" role="status">
@@ -100,22 +98,24 @@
             <section class="book-review-panel" aria-labelledby="uploadTitle">
                 <h2 class="req-section-title" id="uploadTitle">Upload the ePub</h2>
                 <p class="form-text">Found it? Upload its ePub (from Calibre, a store without DRM…). Next you check the details and cover, with this book as the first match, then add it: {{ $requester?->name ?? 'the reader' }}{{ $followers > 0 ? ' and the others who asked' : '' }} hear it is ready to read.</p>
-                <form method="POST" action="{{ route('books.review.upload', $book->id) }}" enctype="multipart/form-data" class="book-wanted-upload">
+                <form method="POST" action="{{ route('books.review.upload', $book->id) }}" enctype="multipart/form-data" class="book-wanted-upload" novalidate>
                     @csrf
-                    <input type="file" name="epub" accept=".epub,application/epub+zip" class="form-control" required aria-label="The book's ePub file">
+                    <input type="file" name="epub" id="wantedEpub" accept=".epub,application/epub+zip" class="form-control @error('epub') is-invalid @enderror" required aria-label="The book's ePub file" @invalid('epub', 'wantedEpub')>
                     <button type="submit" class="btn btn-primary" data-busy-label="Uploading…">Upload and match</button>
                 </form>
+                <x-field-error field="epub" input="wantedEpub" />
                 <p class="form-text mb-0">Up to {{ $maxMb }} MB.</p>
             </section>
 
             <aside class="book-review-panel book-decide" aria-labelledby="declineTitle">
                 <h2 class="req-section-title" id="declineTitle">Can’t find it?</h2>
-                <form method="POST" action="{{ route('books.review.decline', $book->id) }}" class="book-review-decline">
+                <form method="POST" action="{{ route('books.review.decline', $book->id) }}" class="book-review-decline" novalidate>
                     @csrf
                     <div class="book-review-decline-row">
-                        <input type="text" name="reason" class="form-control" maxlength="500" placeholder="Reason (the reader sees it)" aria-label="Reason for declining" value="Couldn’t find an ePub of this book.">
+                        <input type="text" name="reason" id="wantedDeclineReason" class="form-control @error('reason') is-invalid @enderror" maxlength="500" placeholder="Reason (the reader sees it)" aria-label="Reason for declining" value="Couldn’t find an ePub of this book." @invalid('reason', 'wantedDeclineReason')>
                         <button type="submit" class="btn btn-ghost">Decline</button>
                     </div>
+                    <x-field-error field="reason" input="wantedDeclineReason" />
                 </form>
             </aside>
         </div>

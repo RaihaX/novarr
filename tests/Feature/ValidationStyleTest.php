@@ -94,6 +94,23 @@ class ValidationStyleTest extends TestCase
         $this->assertSame(1, substr_count($html, 'Choose an ePub file to upload.'));
     }
 
+    public function test_readers_page_forms_with_their_own_error_bags(): void
+    {
+        $this->asSignedIn($this->enableSignIn());
+        $users = route('settings.users');
+
+        $html = $this->from($users)->followingRedirects()->post(route('settings.users.store'), ['name' => '', 'username' => '', 'password' => 'short'])->getContent();
+        $this->assertSummary($html, 3, 'add-name');
+        $this->assertFieldError($html, 'add-name', 'Enter a name.');
+        $this->assertFieldError($html, 'add-password', \App\Support\AccountRules::PASSWORD_SHORT);
+        $this->assertStringContainsString('action="' . route('settings.users.store') . '" novalidate>', $html);
+
+        $html = $this->from($users)->followingRedirects()->post(route('settings.users.invites.store'), ['name' => 'Sam', 'email' => 'nope'])->getContent();
+        $this->assertFieldError($html, 'invite-email', \App\Support\AccountRules::EMAIL_FORMAT);
+        // The other forms on the page are not marked.
+        $this->assertStringNotContainsString('id="add-name-error"', $html);
+    }
+
     public function test_the_helper(): void
     {
         $errors = (new ViewErrorBag())->put('default', new MessageBag(['epub.1' => ['Only ePub files (.epub) can be added.'], 'name' => ['Required.']]))

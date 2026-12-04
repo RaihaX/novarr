@@ -68,6 +68,7 @@ import {
     PAGE_TABS, chooseTab, tabBadge, tabUrl,
 } from './requests-logic';
 import { tabKeyTarget } from './page-tabs-logic';
+import { showFieldError, clearFieldError, fieldErrorFrom } from './field-error';
 import { emptyStateElement } from './empty-state';
 import { initFind } from './requests-find';
 
@@ -932,6 +933,8 @@ export function initRequestsPage() {
         };
         find.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(lookup, 250); }, { signal });
         modeRow.addEventListener('change', () => {
+            // A message about the other way's field goes with it.
+            [url, title, find].forEach(clearFieldError);
             const lib = !urlMode.checked;
             urlBox.hidden = lib;
             libBox.hidden = !lib;
@@ -954,10 +957,16 @@ export function initRequestsPage() {
         const choice = chosen();
         errorBox.hidden = true;
         errorBox.innerHTML = '';
+        row.querySelectorAll('.req-free-fields .is-invalid').forEach(clearFieldError);
         if (choice.error) {
+            // About a field (the page to add it from, the series to link): under it.
+            if (choice.focus) {
+                showFieldError(choice.focus, choice.error);
+                choice.focus.focus();
+                return;
+            }
             errorBox.textContent = choice.error;
             errorBox.hidden = false;
-            choice.focus?.focus();
             return;
         }
         btn.disabled = true;
@@ -991,6 +1000,14 @@ export function initRequestsPage() {
                 errorBox.append(wrap);
                 errorBox.hidden = false;
                 anyway.focus({ preventScroll: true });
+                return;
+            }
+            // A 422 about the pasted page or its title: under that field.
+            const found = r.status === 422 ? fieldErrorFrom(r.data, ['url', 'title']) : null;
+            const field = found ? row.querySelector(found.name === 'url' ? `#reqUrl${req.id}` : `#reqUrlTitle${req.id}`) : null;
+            if (field) {
+                showFieldError(field, found.message);
+                field.focus();
                 return;
             }
             errorBox.className = 'alert alert-danger req-row-error';
@@ -1078,7 +1095,7 @@ export function initRequestsPage() {
         try {
             const r = await api('POST', `/api/v1/requests/${req.id}/decline`, reason ? { reason } : {}, signal);
             if (!r.ok) {
-                declineDlg.error(messageOf(r, 'The request was not declined'));
+                declineDlg.failed(r, 'The request was not declined');
                 if (r.data && r.data.code === 'not_pending') loadReview();
                 return;
             }
@@ -1122,7 +1139,7 @@ export function initRequestsPage() {
         if (!req) return;
         const choice = releaseDateBody(action, releaseInput.value);
         if (choice.error) {
-            releaseDlg.error(choice.error);
+            releaseDlg.error(choice.error, null, releaseInput);
             releaseInput.focus();
             return;
         }
@@ -1131,7 +1148,7 @@ export function initRequestsPage() {
         try {
             const r = await api('PUT', `/api/v1/requests/${req.id}/release-date`, choice.body, signal);
             if (!r.ok) {
-                releaseDlg.error(messageOf(r, 'The release date was not saved'));
+                releaseDlg.failed(r, 'The release date was not saved');
                 if ((r.data && r.data.code === 'not_pending') || r.status === 404) loadReview();
                 return;
             }
@@ -1230,7 +1247,7 @@ export function initRequestsPage() {
         if (!req) return;
         const picked = pickerList.querySelector('input:checked');
         if (!picked) {
-            audiobookDlg.error('Choose the audiobook to fulfil it with.');
+            audiobookDlg.error('Choose the audiobook to fulfil it with.', null, $('reqAudiobookFind'));
             return;
         }
         audiobookDlg.busy(true);

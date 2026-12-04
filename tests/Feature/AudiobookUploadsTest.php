@@ -565,6 +565,25 @@ class AudiobookUploadsTest extends TestCase
         Mail::assertSent(AudiobookUploadDeclined::class, fn($m) => $m->hasTo('sam@example.test') && $m->quote === 'The sound is too poor.');
     }
 
+    public function test_the_review_page_shows_errors_in_the_form_error_style(): void
+    {
+        $upload = $this->pendingUpload($this->reader(), ['The Final Empire.m4b' => $this->audio()]);
+        $review = route('audiobooks.uploads.review', $upload->id);
+
+        // A field's: under it, the field marked and pointing at it.
+        $html = $this->from($review)->followingRedirects()
+            ->post("/audiobooks/uploads/{$upload->id}/decline", ['reason' => str_repeat('x', 501)])->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('#<textarea[^>]*id="declineReason"[^>]*class="[^"]*is-invalid[^"]*"[^>]*aria-invalid="true" aria-describedby="declineReason-error"#', $html);
+        $this->assertMatchesRegularExpression('#<div class="invalid-feedback d-block[^"]*" id="declineReason-error">#', $html);
+        $this->assertSame(AudiobookUpload::STATUS_PENDING, $upload->fresh()->status);
+
+        // One about no field: the form-errors summary at the top, not the old block.
+        $html = $this->from($review)->followingRedirects()
+            ->post("/audiobooks/uploads/{$upload->id}/approve", [])->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('#<div class="alert alert-danger form-errors-summary" role="alert" tabindex="-1" autofocus data-form-errors>\s*There is 1 problem with this form\.\s*<br>Choose the book it is the audiobook of, or add it standalone\.#', $html);
+        $this->assertStringNotContainsString('<p class="mb-0">Choose the book', $html);
+    }
+
     public function test_the_sample_streams_with_range_for_the_owner_only(): void
     {
         $sam = $this->reader();

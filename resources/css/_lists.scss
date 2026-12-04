@@ -205,6 +205,9 @@
     color: $danger;
 }
 
+// The name form's message (resources/js/field-error.js, the form-error style), in line with the form.
+.lists-new-form + .invalid-feedback { margin: $s-1 $s-4 0; font-size: $fs-caption; }
+
 // ---- Library: the chosen list ------------------------------------------
 .lib-list { margin: 0; }
 .lib-list .form-select { max-width: 240px; }
@@ -223,6 +226,7 @@
     background: $surface;
 
     .lists-error { margin: 0; flex-basis: 100%; }
+    .invalid-feedback { margin: 0; flex-basis: 100%; font-size: $fs-caption; }
 }
 
 .lib-listbar-head {
