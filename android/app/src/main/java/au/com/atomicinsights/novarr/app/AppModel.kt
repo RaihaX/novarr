@@ -331,6 +331,9 @@ class AppModel(private val context: Context) {
         // Stored exactly as sent; the session uses it normalized, as the launch does.
         val base = ServerUrl.normalize(server) ?: return false
         prefs.importEntries(entries)
+        // The old app's device id came with its settings: this run speaks as that device from here
+        // on (its token, its reading positions), not as the one made at launch.
+        prefs.deviceId()?.takeIf(DeviceIdentity::isValidId)?.let { device = device.copy(id = it) }
         saveServer(server)
         if (credential != null) {
             signedIn(base, credential, credential.user.username)
