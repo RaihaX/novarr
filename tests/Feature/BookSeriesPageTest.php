@@ -502,6 +502,37 @@ class BookSeriesPageTest extends TestCase
         $this->assertNotNull($alone);
     }
 
+    public function test_a_standalone_audiobook_is_not_put_under_another_book_of_its_series(): void
+    {
+        // The files' titles carry the series' name, so they all resemble each other.
+        $name = 'The Legends of the First Empire';
+        $myth = $this->book('Age of Myth', $name, 1, 'Michael J. Sullivan');
+        $own = $this->audiobook('Age of Myth [Dramatized Adaptation]', $myth->id, ['author' => 'Michael J. Sullivan', 'series' => $name, 'series_index' => 1,
+            'original_title' => 'Legends of the First Empire 1: Age of Myth (1 of 2)']);
+        $legend = $this->audiobook('Age of Legend [Dramatized Adaptation]', null, ['author' => 'Michael J. Sullivan', 'series' => $name, 'series_index' => 4,
+            'original_title' => 'The Legends Of The First Empire Age Of Legend']);
+        $unnumbered = $this->audiobook('Age of Death (Dramatized Adaptation)', null, ['author' => 'Michael J. Sullivan', 'series' => $name,
+            'original_title' => 'The Legends Of The First Empire Age Of Death']);
+        // One the library has standalone under the book's own title still joins the book.
+        $twin = $this->audiobook('Age of Myth', null, ['author' => 'Michael J. Sullivan', 'series' => $name, 'series_index' => 1]);
+
+        $works = \App\Books\SeriesWorks::load(BookSeriesInfo::keyOf($name));
+        $units = array_map(fn(array $u) => [$u['novel']?->id, array_map(fn(Audiobook $a) => $a->id, $u['audiobooks'])], \App\Books\SeriesWorks::units($works['books'], $works['audiobooks']));
+
+        $this->assertEqualsCanonicalizing([[$myth->id, [$own->id, $twin->id]], [null, [$legend->id]], [null, [$unnumbered->id]]],
+            array_map(fn(array $u) => [$u[0], collect($u[1])->sort()->values()->all()], $units));
+
+        // On the page each sits on its own row of the reading order.
+        Bus::fake();
+        $order = $this->storedOrder($name, [[1, 'Age of Myth'], [4, 'Age of Legend'], [5, 'Age of Death']]);
+        $order->update(['entries' => array_map(fn(array $e) => ['authors' => ['Michael J. Sullivan']] + $e, $order->entries)]);
+        $rows = [];
+        foreach (\App\Books\SeriesPage::build($name)['entries'] as $entry) {
+            $rows[$entry['title']] = collect($entry['audiobooks'])->map(fn(Audiobook $a) => $a->id)->sort()->values()->all();
+        }
+        $this->assertSame(['Age of Myth' => [$own->id, $twin->id], 'Age of Legend' => [$legend->id], 'Age of Death' => [$unnumbered->id]], $rows);
+    }
+
     public function test_shelf_pages_count_a_series_as_one_item(): void
     {
         for ($i = 1; $i <= 30; $i++) {
