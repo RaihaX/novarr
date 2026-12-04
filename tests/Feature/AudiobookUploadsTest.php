@@ -3,9 +3,14 @@
 namespace Tests\Feature;
 
 use App\Audiobook;
+use App\AudiobookBookmark;
 use App\AudiobookUpload;
+use App\Audiobooks\AudiobookImporter;
 use App\Audiobooks\AudiobookLibrary;
+use App\Audiobooks\AudiobookRemoval;
 use App\Audiobooks\AudiobookUploads;
+use App\Audiobooks\ImportFailed;
+use App\Audiobooks\ListeningTime;
 use App\Jobs\ProcessAudiobookUpload;
 use App\Mail\AdminAlertMail;
 use App\Mail\AudiobookUploadAvailable;
@@ -15,7 +20,9 @@ use App\Support\RouteAccess;
 use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
@@ -478,14 +485,35 @@ class AudiobookUploadsTest extends TestCase
         $this->assertStringContainsString('name="novel_id" value="' . $other->id . '"', $page['search']);
         $this->assertStringContainsString('id="approveReplace"', $page['html']);
 
-        // A search that does not find the chosen book keeps it in view, above the results.
+        // One list, under the search box: the suggestion first, then the chosen book, then the
+        // books found (a series reads whole; nothing is set apart above the search).
+        $this->assertSame(1, substr_count($page['html'], '<ul class="book-review-matches"'));
+        $this->assertLessThan(strpos($page['html'], 'id="uploadBooks"'), strpos($page['html'], 'class="abu-search"'));
+        $this->assertLessThan(strpos($page['html'], 'The Well of Ascension</a>'), strpos($page['html'], 'The Final Empire</a>'));
+
+        // A search that does not find the chosen book keeps it in view, before the books found.
         $page = $read("?q=Hero&novel_id={$other->id}");
         $this->assertSame([3, 1], [$page['rows'], $page['chosen']]);
-        $this->assertLessThan(strpos($page['html'], 'id="uploadResults"'), strpos($page['html'], 'data-match-chosen'));
+        $this->assertLessThan(strpos($page['html'], 'The Hero of Ages</a>'), strpos($page['html'], 'data-match-chosen'));
 
-        // A search that finds only the book on top says so; one that finds nothing says that.
-        $this->get($url . '?q=Final+Empire')->assertOk()->assertSee('only the book above')->assertDontSee('No book found');
-        $this->get($url . '?q=zzzz')->assertOk()->assertSee('No book found')->assertDontSee('only the book above');
+        // A search that finds only the books already listed says so; one that finds nothing says
+        // that, and what to do when the library does not have the book.
+        $this->get($url . '?q=Final+Empire')->assertOk()->assertSee('Nothing else in your library matches')->assertDontSee('id="uploadNoBook"', false);
+        $this->get($url . '?q=zzzz')->assertOk()->assertSee('No ebook in your library matches')->assertSee('ask Novarr to find the ebook')
+            ->assertDontSee('Nothing else in your library matches');
+    }
+
+    public function test_the_review_of_an_upload_with_no_book_in_the_library_says_what_is_searched(): void
+    {
+        $sam = $this->reader();
+        $this->book('Elantris');
+        $upload = $this->pendingUpload($sam, ['The Final Empire.m4b' => $this->audio()]);
+
+        // Nothing suggested: why (the library has no such ebook) and what to do, with standalone the main way in.
+        $this->get("/audiobooks/uploads/{$upload->id}")->assertOk()
+            ->assertSee('id="uploadNoBook"', false)->assertSee('Your library has no ebook with this title and author')
+            ->assertSee('Only ebooks in your library are listed')
+            ->assertDontSee('data-match-row', false)->assertDontSee('id="uploadBooks"', false);
     }
 
     public function test_approving_standalone_or_onto_a_book_that_has_one(): void
@@ -588,6 +616,162 @@ class AudiobookUploadsTest extends TestCase
         $this->assertDirectoryDoesNotExist($upload->directory());
         $this->assertSame(1, Audiobook::count());
         Mail::assertSent(AudiobookUploadAvailable::class, fn($m) => $m->hasTo('sam@example.test'));
+    }
+
+    /** An audiobook imported from $bytes through the inbox, then removed from the library (soft delete, as the owner's "Remove"). */
+    private function removedAudiobook(string $bytes, ?Novel $book = null): Audiobook
+    {
+        file_put_contents(AudiobookLibrary::inbox() . '/The Final Empire.m4b', $bytes);
+        config(['novarr.audiobooks.settle_seconds' => 0]);
+        app(\App\Audiobooks\AudiobookInbox::class)->scan();
+        $audiobook = Audiobook::sole();
+        if ($book !== null) {
+            $audiobook->forceFill(['novel_id' => $book->id])->save();
+        }
+        app(AudiobookRemoval::class)->remove($audiobook);
+
+        return Audiobook::withTrashed()->findOrFail($audiobook->id);
+    }
+
+    public function test_the_same_files_as_a_removed_audiobook_are_put_back_when_approved(): void
+    {
+        $sam = $this->reader();
+        $kim = $this->reader('kim', 'Kim');
+        $old = $this->book('The Wrong Book');
+        $book = $this->book();
+        $bytes = $this->audio();
+        $removed = $this->removedAudiobook($bytes, $old);
+        $fingerprint = $removed->fingerprint;
+        // Kim had started it: her place, a bookmark, an hour of listening.
+        DB::table('audiobook_progress')->insert([
+            'user_id' => $kim->id, 'audiobook_id' => $removed->id, 'position_ms' => 123000, 'speed' => 1, 'device' => 'Pixel', 'updated_at' => now(),
+        ]);
+        AudiobookBookmark::create(['user_id' => $kim->id, 'audiobook_id' => $removed->id, 'position_ms' => 456, 'note' => 'here']);
+        DB::table(ListeningTime::TABLE)->insert([
+            'user_id' => $kim->id, 'audiobook_id' => $removed->id, 'day' => '2026-12-01', 'hour' => 10, 'seconds' => 600, 'audio_seconds' => 600,
+        ]);
+
+        $upload = $this->pendingUpload($sam, ['The Final Empire.m4b' => $bytes]);
+        $this->assertSame($removed->id, $upload->probe['duplicate_of']);
+
+        // The review says so, offers no "use the existing one" and promises nothing untrue.
+        $this->get("/audiobooks/uploads/{$upload->id}")->assertOk()
+            ->assertSee('id="uploadDuplicate"', false)
+            ->assertSee('Removed from the library before')
+            ->assertSee('These are the same files as “' . $removed->title . '”, which was removed from the library on ' . $removed->deleted_at->format('j M Y') . '.')
+            ->assertSee('Adding it puts it back, and anyone who had started it picks up where they left off.')
+            ->assertDontSee('Use the existing one')
+            ->assertDontSee('is told it is in the library')
+            ->assertDontSee(route('audiobooks.show', $removed->id));
+
+        Log::spy();
+        $this->post("/audiobooks/uploads/{$upload->id}/approve", ['novel_id' => $book->id])->assertRedirect()->assertSessionHasNoErrors();
+
+        $upload->refresh();
+        $this->assertSame(AudiobookUpload::STATUS_APPROVED, $upload->status);
+        $new = Audiobook::findOrFail($upload->audiobook_id);
+        $this->assertNotSame($removed->id, $new->id);
+        Log::shouldHaveReceived('info')->with("Removed audiobook #{$removed->id} put back by upload {$upload->id} (#{$new->id})")->once();
+        $this->assertSame($book->id, $new->novel_id);
+        $this->assertSame($fingerprint, $new->fingerprint);
+        $this->assertFileExists($new->directory() . '/part-001.m4b');
+        // The removed one stays removed, its fingerprint let go of.
+        $removed = Audiobook::withTrashed()->findOrFail($removed->id);
+        $this->assertTrue($removed->trashed());
+        $this->assertSame(AudiobookImporter::releasedFingerprint($removed->id, $fingerprint), $removed->fingerprint);
+        $this->assertStringStartsWith("readded:{$removed->id}:", $removed->fingerprint);
+        // It fits the column (40 characters: MariaDB refuses more, SQLite does not check) and is no sha1.
+        $this->assertSame(40, AudiobookImporter::FINGERPRINT_LENGTH);
+        $this->assertLessThanOrEqual(40, strlen($removed->fingerprint));
+        $this->assertSame(40, strlen(AudiobookImporter::releasedFingerprint(1234567, $fingerprint)));
+        $this->assertDoesNotMatchRegularExpression('/^[0-9a-f]{40}$/', $removed->fingerprint);
+        // Kim picks up where she left off.
+        $this->assertSame([$new->id], DB::table('audiobook_progress')->where('user_id', $kim->id)->pluck('audiobook_id')->map(fn($v) => (int) $v)->all());
+        $this->assertSame(123000, (int) DB::table('audiobook_progress')->where('user_id', $kim->id)->value('position_ms'));
+        $this->assertSame([$new->id], AudiobookBookmark::where('user_id', $kim->id)->pluck('audiobook_id')->map(fn($v) => (int) $v)->all());
+        $this->assertSame([$new->id], DB::table(ListeningTime::TABLE)->where('user_id', $kim->id)->pluck('audiobook_id')->map(fn($v) => (int) $v)->all());
+
+        Mail::assertSent(AudiobookUploadAvailable::class, fn($m) => $m->hasTo('sam@example.test')
+            && str_ends_with($m->buttonUrl, "/audiobooks/{$new->id}"));
+    }
+
+    public function test_an_audiobook_replaced_onto_the_wrong_book_can_be_uploaded_again_for_the_right_one(): void
+    {
+        $sam = $this->reader();
+        $wrong = $this->book('The Wrong Book');
+        $right = $this->book();
+        $uploads = app(AudiobookUploads::class);
+        $bytes = $this->audio();
+
+        // A: added to the wrong book.
+        $a = $this->pendingUpload($sam, ['The Final Empire.m4b' => $bytes]);
+        $first = $uploads->approve($a, $this->owner(), $wrong->id);
+        // B (other audio) replaces it there: A's audiobook is removed.
+        $b = $this->pendingUpload($sam, ['The Wrong Book.m4b' => $this->audio(500000, ['title' => 'The Wrong Book'], 'b')]);
+        $uploads->approve($b->fresh(), $this->owner(), $wrong->id, true);
+        $this->assertTrue(Audiobook::withTrashed()->find($first->id)->trashed());
+
+        // C: A's very files, for the right book.
+        $c = $this->pendingUpload($sam, ['The Final Empire.m4b' => $bytes]);
+        $this->assertSame($first->id, $c->probe['duplicate_of']);
+        $this->post("/audiobooks/uploads/{$c->id}/approve", ['novel_id' => $right->id])->assertRedirect()->assertSessionHasNoErrors();
+
+        $put = Audiobook::findOrFail($c->fresh()->audiobook_id);
+        $this->assertSame($right->id, $put->novel_id);
+        $this->assertSame($first->fingerprint, $put->fingerprint);
+        // Upload A's "the audiobook to listen to" follows it too.
+        $this->assertSame($put->id, $a->fresh()->audiobook_id);
+        $this->assertSame(AudiobookUpload::STATUS_APPROVED, $c->fresh()->status);
+    }
+
+    public function test_only_an_approved_upload_puts_a_removed_audiobook_back(): void
+    {
+        $sam = $this->reader();
+        $bytes = $this->audio();
+        $removed = $this->removedAudiobook($bytes);
+        $importer = app(AudiobookImporter::class);
+        $upload = $this->pendingUpload($sam, ['The Final Empire.m4b' => $bytes]);
+        $entry = app(AudiobookUploads::class)->entry($upload);
+
+        // Without the option (the inbox, a grab): refused as before.
+        try {
+            $importer->import($entry, ['copy' => true, 'match' => false]);
+            $this->fail('a removed audiobook came back by itself');
+        } catch (ImportFailed $e) {
+            $this->assertSame("These files were imported before as “{$removed->title}” (#{$removed->id}), which was removed from the library.", $e->getMessage());
+        }
+        $this->assertSame($removed->fingerprint, Audiobook::withTrashed()->find($removed->id)->fingerprint);
+
+        // The import fails after the check (the database refuses the new row): the removed one keeps its fingerprint and its listener.
+        $kim = $this->reader('kim', 'Kim');
+        DB::table('audiobook_progress')->insert(['user_id' => $kim->id, 'audiobook_id' => $removed->id, 'position_ms' => 5, 'speed' => 1, 'updated_at' => now()]);
+        Audiobook::creating(function () {
+            throw new \RuntimeException('database down');
+        });
+        $this->post("/audiobooks/uploads/{$upload->id}/approve", ['standalone' => 1])->assertSessionHasErrors('approve');
+        $this->assertSame(AudiobookUpload::STATUS_PENDING, $upload->fresh()->status);
+        $this->assertSame($removed->fingerprint, Audiobook::withTrashed()->find($removed->id)->fingerprint);
+        $this->assertSame($removed->id, (int) DB::table('audiobook_progress')->where('user_id', $kim->id)->value('audiobook_id'));
+        $this->assertSame(1, Audiobook::withTrashed()->count());
+    }
+
+    public function test_a_live_audiobook_with_the_same_files_is_refused_even_with_the_option(): void
+    {
+        $bytes = $this->audio();
+        file_put_contents(AudiobookLibrary::inbox() . '/The Final Empire.m4b', $bytes);
+        config(['novarr.audiobooks.settle_seconds' => 0]);
+        app(\App\Audiobooks\AudiobookInbox::class)->scan();
+        $live = Audiobook::sole();
+        $upload = $this->pendingUpload($this->reader(), ['The Final Empire.m4b' => $bytes]);
+
+        try {
+            app(AudiobookImporter::class)->import(app(AudiobookUploads::class)->entry($upload), ['copy' => true, 'match' => false, 'readd_removed' => true]);
+            $this->fail('imported twice');
+        } catch (ImportFailed $e) {
+            $this->assertSame("This audiobook is already in the library as “{$live->title}” (#{$live->id}).", $e->getMessage());
+        }
+        $this->post("/audiobooks/uploads/{$upload->id}/approve", ['standalone' => 1])->assertSessionHasErrors('approve');
+        $this->assertSame(1, Audiobook::withTrashed()->count());
     }
 
     public function test_declining_deletes_the_files_and_tells_the_reader_why(): void
