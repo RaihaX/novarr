@@ -334,6 +334,10 @@ class AudiobookController extends Controller
 
         if (!$result['asked']) {
             $message = ['error', 'Audible could not be reached. Try again later.'];
+        } elseif (!$result['matched'] && $result['how'] !== null) {
+            // The book known, the files another recording (AudiobookEnricher's work fill).
+            $message = ['success', "“{$before}” is another recording of a book Audible knows: "
+                . ($result['changed'] === [] ? 'nothing was missing.' : implode(', ', $result['changed']) . ' filled in.')];
         } elseif (!$result['matched']) {
             $message = ['error', "“{$before}” was not found on Audible (title, author and length compared)."
                 . (in_array('cover', $result['changed'], true) ? ' It has a cover from Apple Books now.' : '')];

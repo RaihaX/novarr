@@ -281,9 +281,12 @@ class AudibleCatalogue
         return preg_match('#^https?://#i', $url) ? (preg_replace('#^http://#i', 'https://', $url) ?? $url) : null;
     }
 
-    /** The product's page in the region's store ("https://www.audible.com/pd/B0…"). */
-    public static function storeUrl(string $asin): string
+    /**
+     * The product's page in the region's store ("https://www.audible.com/pd/B0…");
+     * $region: another store's (an audiobook's audible_region; null = the home store).
+     */
+    public static function storeUrl(string $asin, ?string $region = null): string
     {
-        return 'https://' . preg_replace('/^api\./', 'www.', Audible::HOSTS[Audible::region()]) . '/pd/' . $asin;
+        return 'https://' . preg_replace('/^api\./', 'www.', Audible::HOSTS[Audible::storeRegion($region)]) . '/pd/' . $asin;
     }
 }

@@ -23,8 +23,13 @@ use App\Books\Epub;
  *             (runtimeLengthMs, chapters [{title, startOffsetMs, lengthMs}])
  *
  * The store is novarr.audiobooks.audible_region ('us' = audible.com, 'au'
- * = audible.com.au, …). Answers are cached a day; every failure is null
- * (CatalogueHttp).
+ * = audible.com.au, …): the home store. search(), details() and chapters()
+ * take a $region to ask another store instead (null = the home store; the
+ * Audnexus `region` parameter follows it). The other stores the enricher
+ * asks when the home store knows the book but not the files' recording are
+ * novarr.audiobooks.audible_fallback_regions (fallbackRegions(); an
+ * audiobook remembers the store its ASIN came from in audible_region).
+ * Answers are cached a day; every failure is null (CatalogueHttp).
  */
 class Audible
 {
@@ -65,11 +70,53 @@ class Audible
     }
 
     /**
-     * Search products, or null when Audible could not be asked.
+     * The other stores asked for a recording the home store does not have
+     * (novarr.audiobooks.audible_fallback_regions, a list or a comma list):
+     * the known ones ('gb' read as 'uk'), without the home store, each
+     * once, in the order given. Empty = none.
+     *
+     * @return list<string>
+     */
+    public static function fallbackRegions(): array
+    {
+        $regions = config('novarr.audiobooks.audible_fallback_regions', ['uk', 'au']);
+        if (is_string($regions)) {
+            $regions = explode(',', $regions);
+        }
+        $home = static::region();
+        $out = [];
+        foreach ((array) $regions as $region) {
+            $region = static::knownRegion(is_string($region) ? $region : null);
+            if ($region !== null && $region !== $home && !in_array($region, $out, true)) {
+                $out[] = $region;
+            }
+        }
+
+        return $out;
+    }
+
+    /** $region as one of HOSTS' keys ('gb' read as 'uk'), or null: none, or not a store. */
+    public static function knownRegion(?string $region): ?string
+    {
+        $region = strtolower(trim((string) $region));
+        $region = $region === 'gb' ? 'uk' : $region;
+
+        return isset(self::HOSTS[$region]) ? $region : null;
+    }
+
+    /** The store asked: $region when it is one (an audiobook's audible_region), else the home store. */
+    public static function storeRegion(?string $region): string
+    {
+        return static::knownRegion($region) ?? static::region();
+    }
+
+    /**
+     * Search products in $region's store (null = the home store), or null
+     * when Audible could not be asked.
      *
      * @return ?list<array>  products as normalised by product()
      */
-    public function search(string $title, ?string $author = null, int $limit = 10): ?array
+    public function search(string $title, ?string $author = null, int $limit = 10, ?string $region = null): ?array
     {
         $title = trim($title);
         if ($title === '') {
@@ -84,7 +131,7 @@ class Audible
         if ($author !== null && trim($author) !== '') {
             $params['author'] = mb_substr(trim($author), 0, 200);
         }
-        $json = CatalogueHttp::getJson('Audible', 'https://' . self::HOSTS[static::region()] . '/1.0/catalog/products', $params);
+        $json = CatalogueHttp::getJson('Audible', 'https://' . self::HOSTS[static::storeRegion($region)] . '/1.0/catalog/products', $params);
         if ($json === null) {
             return null;
         }
@@ -158,14 +205,15 @@ class Audible
     /**
      * Audnexus' book (a fuller record than the search's: the full-size
      * image, the primary series), normalised like product(); null when it
-     * could not be asked.
+     * could not be asked. $region: the store the ASIN is from (null = the
+     * home store).
      */
-    public function details(string $asin): ?array
+    public function details(string $asin, ?string $region = null): ?array
     {
         if (!static::validAsin($asin)) {
             return null;
         }
-        $json = CatalogueHttp::getJson('Audnexus', self::AUDNEXUS . '/books/' . $asin, ['region' => static::region()]);
+        $json = CatalogueHttp::getJson('Audnexus', self::AUDNEXUS . '/books/' . $asin, ['region' => static::storeRegion($region)]);
         if ($json === null || empty($json['title'])) {
             return null;
         }
@@ -189,16 +237,16 @@ class Audible
     /**
      * Audnexus' chapters: [runtime_ms, chapters [{title, start_ms, end_ms}]]
      * in whole-book positions, or null (no chapters, or it could not be
-     * asked).
+     * asked). $region: the store the ASIN is from (null = the home store).
      *
      * @return ?array{runtime_ms: int, chapters: list<array{title: string, start_ms: int, end_ms: int}>}
      */
-    public function chapters(string $asin): ?array
+    public function chapters(string $asin, ?string $region = null): ?array
     {
         if (!static::validAsin($asin)) {
             return null;
         }
-        $json = CatalogueHttp::getJson('Audnexus', self::AUDNEXUS . '/books/' . $asin . '/chapters', ['region' => static::region()]);
+        $json = CatalogueHttp::getJson('Audnexus', self::AUDNEXUS . '/books/' . $asin . '/chapters', ['region' => static::storeRegion($region)]);
         if ($json === null) {
             return null;
         }

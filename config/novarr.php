@@ -223,6 +223,11 @@ return [
         'sources' => array_values(array_filter(array_map('trim', explode(',', strtolower((string) env('NOVARR_AUDIOBOOK_SOURCES', 'audible,itunes')))))),
         // Audible's store: us, ca, uk, au, de, fr, it, es, in, jp.
         'audible_region' => (string) env('NOVARR_AUDIBLE_REGION', 'us'),
+        // The other Audible stores asked (in this order) when the home store
+        // knows the book but not the files' recording: another narrator or
+        // edition sold only there ("Cytonic" read by Sophie Aldred is in the
+        // UK and AU stores). Comma list of the regions above; empty = off.
+        'audible_fallback_regions' => array_values(array_filter(array_map('trim', explode(',', strtolower((string) env('NOVARR_AUDIBLE_FALLBACK_REGIONS', 'uk,au')))))),
         // Readers upload audiobooks (App\Audiobooks\AudiobookUploads): chunked
         // and resumable, into {path}/_uploads/{upload id}/ (the big drive),
         // then the owner approves them. Every limit is enforced by the server.

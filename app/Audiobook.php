@@ -51,6 +51,8 @@ class Audiobook extends Model
         'asin', 'metadata_source', 'enriched_at', 'chapters_source', 'cover_source', 'series', 'series_index',
         // What the files called it, when the library's naming changed the title (App\Books\TitleNaming).
         'original_title',
+        // The Audible store the ASIN is from ('us', 'uk', …; null = the home store: App\Audiobooks\Audible).
+        'audible_region',
     ];
 
     protected $casts = [

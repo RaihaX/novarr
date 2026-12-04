@@ -360,15 +360,16 @@ class AudiobookMatcher
         $t = str_replace('_', ' ', $title);
         // […] and {…}: release groups, formats, years, "[Dramatized]".
         $t = preg_replace('/\[[^\]]*\]|\{[^}]*\}/u', ' ', $t) ?? $t;
-        // (Unabridged), (Abridged), (Audiobook), (Audio Book), (MP3), (Retail).
-        $t = preg_replace('/\((?:un)?abridged[^)]*\)|\(\s*audio\s*-?\s*book[^)]*\)|\((?:mp3|m4b|aac|retail|audible)[^)]*\)/iu', ' ', $t) ?? $t;
+        // (Unabridged), (Abridged), (Audiobook), (Audio Book), (MP3), (Retail);
+        // German (ungekürzt) / (gekürzt), also written "ue" ("ungekuerzt").
+        $t = preg_replace('/\((?:un)?abridged[^)]*\)|\((?:un)?gek(?:ü|ue|u)rzt[^)]*\)|\(\s*audio\s*-?\s*book[^)]*\)|\((?:mp3|m4b|aac|retail|audible)[^)]*\)/iu', ' ', $t) ?? $t;
         // "…, read by X", "- narrated by X", "(read by X)".
         $t = preg_replace('/[\s,(\-–—:]*\b(?:read|narrated|performed)\s+by\b.*$/iu', '', $t) ?? $t;
         // "- Audiobook", ": An Audiobook …", "Audiobook" as the last word
         // (not "The Audiobook Murders").
         $t = preg_replace('/\s*[,\-–—:]\s*(?:an?\s+)?audio\s*-?\s*book\b.*$|\s+audio\s*-?\s*book\s*$/iu', '', $t) ?? $t;
-        // A bare "Unabridged" left at the end.
-        $t = preg_replace('/[\s,\-–—:]*\b(?:un)?abridged\b\s*$/iu', '', $t) ?? $t;
+        // A bare "Unabridged" (German "ungekürzt") left at the end.
+        $t = preg_replace('/[\s,\-–—:]*\b(?:(?:un)?abridged|(?:un)?gek(?:ü|ue|u)rzt)\b\s*$/iu', '', $t) ?? $t;
         $t = preg_replace('/\s+/u', ' ', $t) ?? $t;
 
         return trim($t, " \t\n\r\0\x0B-–—:,.");
