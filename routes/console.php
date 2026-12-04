@@ -363,6 +363,17 @@ $oneServer(Schedule::command('audiobooks:scan')
     ->withoutOverlapping(60)
     ->runInBackground());
 
+// Audiobooks Audible has not identified (no ASIN) are looked up again
+// (App\Audiobooks\AudiobookEnricher): weekly, since one lookup on arrival is
+// all an audiobook gets otherwise, and Audible may not have answered, or
+// not have had the book yet. A handful of catalogue calls per audiobook.
+$oneServer(Schedule::command('audiobooks:enrich --missing')
+    ->weeklyOn(1, '04:40')
+    ->when(fn() => \App\Audiobooks\AudiobookEnricher::enabled('audible'))
+    ->name('audiobooks_enrich_missing')
+    ->withoutOverlapping(120)
+    ->runInBackground());
+
 // Comics dropped into (or downloaded to) the comics inbox (App\Comics\ComicInbox):
 // every 10 minutes, settled entries are unpacked onto the manga disk and
 // matched to their series ("Scan now" on the Manage comics page runs it too).
