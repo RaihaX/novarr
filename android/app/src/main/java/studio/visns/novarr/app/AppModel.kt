@@ -229,6 +229,14 @@ class AppModel(private val context: Context) {
      */
     val bookSeriesSeeds = mutableMapOf<String, Pair<List<studio.visns.novarr.api.NovelSummary>, List<studio.visns.novarr.api.AudiobookSummary>>>()
 
+    /**
+     * Owner: what the Match to a book screen did to an audiobook (matched,
+     * kept on its own, its ebook asked for), for the screen it closes back
+     * to: the player refreshes that audiobook and shows [AudiobookMatchOutcome.message]
+     * (empty: nothing to say), Listen reloads its list. Cleared by whoever showed it.
+     */
+    val audiobookMatchOutcome = MutableStateFlow<studio.visns.novarr.domain.AudiobookMatchOutcome?>(null)
+
     /** The audiobook player (its ExoPlayer lives in playback.PlaybackService). */
     val listening: ListeningModel = ListeningModel(context, this)
 

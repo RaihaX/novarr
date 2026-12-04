@@ -49,6 +49,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import kotlinx.serialization.Serializable
+import studio.visns.novarr.ui.audiobooks.AudiobookMatchScreen
 import studio.visns.novarr.ui.audiobooks.AudiobookUploadScreen
 import studio.visns.novarr.ui.audiobooks.AudiobookUploadViewModel
 import studio.visns.novarr.ui.audiobooks.AudiobooksScreen
@@ -139,6 +140,9 @@ import studio.visns.novarr.ui.theme.LocalEink
 
 /** "Upload an audiobook": for book [novelId] (0: none chosen, matched later), [title] shown with it. */
 @Serializable data class AudiobookUploadRoute(val novelId: Int = 0, val title: String = "")
+
+/** Owner: "Match to a book" for audiobook [id]; [title], [author] and [durationMs] say which one at the top. */
+@Serializable data class AudiobookMatchRoute(val id: Int, val title: String, val author: String = "", val durationMs: Long = 0)
 
 private data class Tab(val route: Any, val label: String, val icon: ImageVector)
 
@@ -381,6 +385,7 @@ private fun NovarrNavHost(nav: NavHostController) {
             }
             AudiobookUploadScreen(model, onClose = { nav.popBackStack() })
         }
+        composable<AudiobookMatchRoute> { AudiobookMatchScreen(nav, it.toRoute()) }
         composable<RequestsRoute> { RequestsScreen(nav, it.toRoute()) }
         composable<BookSeriesRoute> { BookSeriesScreen(nav, it.toRoute<BookSeriesRoute>().name) }
         composable<ReaderSettingsRoute> { ReaderSettingsScreen(nav) }

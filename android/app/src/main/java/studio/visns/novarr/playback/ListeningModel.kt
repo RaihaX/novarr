@@ -239,6 +239,16 @@ class ListeningModel(private val context: Context, private val app: AppModel) {
         }
     }
 
+    /**
+     * Fetches the loaded audiobook [audiobookId] again without moving it
+     * (owner: after matching it to a book, so its book and "Not matched" row
+     * are current). Nothing when another one is loaded.
+     */
+    fun reloadDetail(audiobookId: Int) {
+        if (_nowPlaying.value?.id != audiobookId) return
+        scope.launch { refreshDetail(audiobookId, moveToServer = false) }
+    }
+
     /** A failure to open an audiobook, for the screen that asked (cleared by the next open). */
     val lastError = MutableStateFlow<String?>(null)
 

@@ -315,7 +315,11 @@ fun LanguageBadge(foreignLanguage: String?, modifier: Modifier = Modifier, onCov
     TextBadge(language, AudiobookLanguage.description(language), modifier, onCover)
 }
 
-/** A short label in a pill, read out as [description]: [OriginBadge] and [LanguageBadge]. */
+/** A short plain label ("Not matched", "Has an audiobook") drawn like [LanguageBadge], read out as written. */
+@Composable
+fun LabelBadge(text: String, modifier: Modifier = Modifier) = TextBadge(text, text, modifier, onCover = false)
+
+/** A short label in a pill, read out as [description]: [OriginBadge], [LanguageBadge] and [LabelBadge]. */
 @Composable
 private fun TextBadge(text: String, description: String, modifier: Modifier, onCover: Boolean) {
     val scheme = MaterialTheme.colorScheme
