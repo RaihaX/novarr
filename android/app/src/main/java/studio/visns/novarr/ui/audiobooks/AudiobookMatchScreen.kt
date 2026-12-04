@@ -169,7 +169,7 @@ fun AudiobookMatchScreen(nav: NavController, route: AudiobookMatchRoute) {
                 }
                 results == null -> item(key = "loading") { CenteredProgress() }
                 results.books.isEmpty() -> item(key = "empty") {
-                    EmptyState(AudiobookMatch.NO_MATCH, AudiobookMatch.NO_MATCH_HINT, Icons.Outlined.Search)
+                    EmptyState(AudiobookMatch.NO_MATCH, AudiobookMatch.noMatchHint(results), Icons.Outlined.Search)
                 }
                 else -> {
                     if (AudiobookMatch.closest(results)) {

@@ -29,6 +29,7 @@ object AudiobookMatch {
     const val CLOSEST = "Closest matches"
     const val NO_MATCH = "No book in the library matches."
     const val NO_MATCH_HINT = "Try another title or author, or ask for the ebook below."
+    const val NO_MATCH_HINT_ASKED = "Try another title or author."
     const val HAS_AUDIOBOOK = "Has an audiobook"
     const val PICK = "It's this one"
     const val ASK = "Ask for the ebook"
@@ -66,6 +67,9 @@ object AudiobookMatch {
     fun about(audiobook: AudiobookSummary): String =
         listOfNotNull(audiobook.authorOrNull ?: NO_AUTHOR, audiobook.durationMs.takeIf { it > 0 }?.let(ListeningSync::length))
             .joinToString(" · ")
+
+    /** The line under "No book in the library matches.": asking is only suggested while the ebook is not asked for yet. */
+    fun noMatchHint(results: BookMatches): String = if (results.askedEbook != null) NO_MATCH_HINT_ASKED else NO_MATCH_HINT
 
     /** "Closest matches" above the books: there are some, and they do not match every word. */
     fun closest(results: BookMatches): Boolean = !results.exact && results.books.isNotEmpty()

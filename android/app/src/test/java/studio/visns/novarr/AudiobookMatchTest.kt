@@ -278,6 +278,7 @@ class AudiobookMatchTest {
         assertFalse(AudiobookMatch.closest(results))
         assertTrue(AudiobookMatch.askIsPrimary(results))
         assertTrue(s.model.canAsk)
+        assertEquals(AudiobookMatch.NO_MATCH_HINT, AudiobookMatch.noMatchHint(results))
     }
 
     @Test
@@ -285,6 +286,8 @@ class AudiobookMatchTest {
         val s = Screen({ 200 to askedJson })
         s.model.search()
         assertEquals("The Black Prism", s.model.results!!.askedEbook?.title)
+        // Already asked for: the empty state no longer suggests asking.
+        assertEquals(AudiobookMatch.NO_MATCH_HINT_ASKED, AudiobookMatch.noMatchHint(s.model.results!!))
     }
 
     @Test
