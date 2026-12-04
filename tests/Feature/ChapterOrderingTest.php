@@ -11,6 +11,7 @@ use App\Services\ChapterNumberResolver;
 use Illuminate\Console\OutputStyle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Tests\TestCase;
@@ -290,5 +291,40 @@ class ChapterOrderingTest extends TestCase
 
         $this->assertSame(4, NovelChapter::where('novel_id', $novel->id)->due()->count());
         $this->assertSame(1, NovelChapter::where('novel_id', $novel->id)->needsReview()->count());
+    }
+
+    /**
+     * A number too big for the `chapter` column (DOUBLE(8,2)) used to fail
+     * the whole insert. Such an entry is now stored unnumbered, the rest of
+     * the TOC goes in, and one warning names the novel, label and value.
+     */
+    public function testOversizedChapterNumberDoesNotFailTheSync(): void
+    {
+        Log::spy();
+        $novel = $this->novel();
+
+        $command = new NovelScraper();
+        $command->setOutput(new OutputStyle(new ArrayInput([]), new BufferedOutput()));
+        $toc = [
+            generateTocChapterInfo('Chapter 3724: Before', self::BASE . 'chapter-3724'),
+            generateTocChapterInfo('Chapter 3725:100 Dao Stones, thanks', self::BASE . 'chapter-3725100-dao-stones-thanks'),
+            generateTocChapterInfo('Chapter 99999999', self::BASE . 'chapter-99999999'),
+            generateTocChapterInfo('Chapter 3726: After', self::BASE . 'chapter-3726'),
+            // A source that numbers its rows itself, with an absurd value.
+            ['label' => 'Episode Two', 'url' => self::BASE . 'episode-two', 'book' => 0, 'chapter' => '2000000'],
+        ];
+        $counts = $command->syncTableOfContents($novel, $toc);
+
+        $this->assertSame(5, $counts['created']);
+        $rows = NovelChapter::where('novel_id', $novel->id)->orderBy('id')->get();
+        $this->assertSame([3724.0, 3725.0, 0.0, 3726.0, 0.0], $rows->pluck('chapter')->map(fn($c) => (float) $c)->all());
+        $this->assertSame([3724.0, 3725.0, null, 3726.0, null], $rows->pluck('number')->all());
+        $this->assertSame([3724.0, 3725.0, null, 3726.0, null], $rows->pluck('sort_key')->all());
+        $this->assertSame('100 Dao Stones, thanks', $rows[1]->title);
+
+        Log::shouldHaveReceived('warning')->withArgs(fn($msg) => str_contains($msg, 'Ordering Novel')
+            && str_contains($msg, '"Chapter 99999999"') && str_contains($msg, '99999999 '))->once();
+        Log::shouldHaveReceived('warning')->withArgs(fn($msg) => str_contains($msg, 'Ordering Novel')
+            && str_contains($msg, '"Episode Two"') && str_contains($msg, '2000000'))->once();
     }
 }

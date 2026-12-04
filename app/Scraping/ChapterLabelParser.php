@@ -71,6 +71,15 @@ final class ChapterLabelParser
             $numStr = $um[1];
         }
 
+        // A number too big for the `chapter` column counts as no number, so
+        // one odd label can't fail a whole TOC insert.
+        $droppedNumber = null;
+        if ($numStr !== null && !ChapterLabel::numberFits((float) $numStr)) {
+            $droppedNumber = (float) $numStr;
+            $numStr = null;
+            $afterNumber = null;
+        }
+
         [$part, $partRule] = ($afterNumber !== null && !str_contains($numStr, '.'))
             ? self::part($parse, $afterNumber, $numStr, $path, $lastSegment)
             : [0, null];
@@ -88,6 +97,7 @@ final class ChapterLabelParser
             title: $title,
             sourceLabel: mb_substr($display, 0, 255),
             sortKey: $sortKey,
+            droppedNumber: $droppedNumber,
         );
     }
 
@@ -283,6 +293,11 @@ final class ChapterLabelParser
     {
         $parse = preg_replace('/[\x{2010}-\x{2015}\x{2212}]/u', '-', $display) ?? $display;
         $parse = str_replace('(', ' (', $parse);
+        // A thousands comma ("1,234") joins its digits; any other dropped
+        // character between two digits ("3725:100", "12/13") becomes a space,
+        // so the two numbers stay apart.
+        $parse = preg_replace('/(?<!\d)(\d{1,3}),(?=\d{3}(?!\d))/', '$1', $parse) ?? $parse;
+        $parse = preg_replace('/(?<=\d)[^A-Za-z0-9 _\.\-\+\&\(\)]+(?=\d)/', ' ', $parse) ?? $parse;
         $parse = preg_replace('/[^A-Za-z0-9 _\.\-\+\&\(\)]/', '', $parse);
 
         return trim(preg_replace('/ +/', ' ', $parse));
@@ -295,6 +310,11 @@ final class ChapterLabelParser
      */
     private static function part(string $parse, string $afterNumber, string $whole, string $path, string $lastSegment): array
     {
+        // "(1/2)" (folded to "(1 2)") leading or ending the text: part 1, so
+        // the halves of one chapter don't share a sort key.
+        if (preg_match('/^\s*\((\d{1,2}) \d{1,2}\)|\((\d{1,2}) \d{1,2}\)\s*$/', $afterNumber, $pm)) {
+            return [(int) ($pm[1] !== '' ? $pm[1] : $pm[2]), 'paren-fraction'];
+        }
         if (preg_match('/^\s*\((\d{1,2})\)/', $afterNumber, $pm)) {
             return [(int) $pm[1], 'paren-lead'];
         }

@@ -213,4 +213,94 @@ class ChapterLabelParserTest extends TestCase
         $disagree = ChapterLabelParser::reconcile(ChapterLabelParser::parse('Chapter 40', self::U . 'c'), 12.2);
         $this->assertSame([12.0, 2, 12.002, false], array_values($disagree));
     }
+
+    /**
+     * A character the fold drops between two digits no longer joins them
+     * ("3725:100" was read as 3725100 and failed the whole TOC insert). A
+     * thousands comma still joins.
+     */
+    #[DataProvider('separatorCases')]
+    public function testSeparatorBetweenDigitsKeepsNumbersApart(string $label, string $url, float $number, int $part, ?string $title, string $kind = ChapterLabel::KIND_CHAPTER): void
+    {
+        $p = ChapterLabelParser::parse($label, $url);
+
+        $this->assertSame($number, $p->number, 'number');
+        $this->assertSame($part, $p->part, 'part');
+        $this->assertSame($title, $p->title, 'title');
+        $this->assertSame($kind, $p->kind, 'kind');
+        $this->assertSame(round($number + $part / 1000, 4), $p->sortKey, 'sortKey');
+        $this->assertSame(0, $p->volume, 'volume');
+        $this->assertNull($p->droppedNumber);
+
+        $legacy = generateTocChapterInfo($label, $url);
+        $this->assertEqualsWithDelta($p->legacyChapter(), (float) $legacy['chapter'], 1e-9, 'legacy chapter');
+    }
+
+    public static function separatorCases(): array
+    {
+        $n = 'https://novelping.com/chapter/alchemy-emperor-of-the-divine-dao/';
+        // "thanks" in the title makes it a note (isNoteLabel()), as before.
+        $u = self::U;
+        return [
+            'colon, joined slug'    => ['Chapter 3725:100 Dao Stones, thanks', $n . 'chapter-3725100-dao-stones-thanks', 3725.0, 0, '100 Dao Stones, thanks', 'notice'],
+            'colon, plain slug'     => ['Chapter 3725:100 Dao Stones, thanks', $n . 'chapter-3725', 3725.0, 0, '100 Dao Stones, thanks', 'notice'],
+            'colon, dashed slug'    => ['Chapter 3725:100 Dao Stones, thanks', $n . 'chapter-3725-100-dao-stones-thanks', 3725.0, 0, '100 Dao Stones, thanks', 'notice'],
+            'time in title'         => ['Chapter 12:30 Midnight', $u . 'chapter-12-30-midnight', 12.0, 0, '30 Midnight'],
+            'colon then space'      => ['Chapter 5: 100 Days', $u . 'chapter-5-100-days', 5.0, 0, '100 Days'],
+            'thousands comma'       => ['Chapter 1,234: Title', $u . 'chapter-1234-title', 1234.0, 0, 'Chapter 1,234: Title'],
+            'slash'                 => ['Chapter 12/13', $u . 'chapter-12-13', 12.0, 0, '/13'],
+            'en dash part'          => ['Chapter 7 – 2', $u . 'chapter-7-2', 7.0, 2, null],
+            'comma not thousands'   => ['Chapter 12,13', $u . 'c', 12.0, 0, '13'],
+        ];
+    }
+
+    /** "(1/2)" halves of one chapter get parts 1 and 2 ('paren-fraction'). */
+    public function testParenFractionIsAPart(): void
+    {
+        $u = self::U . 'c';
+        $first = ChapterLabelParser::parse('Chapter 4: Popularity, skyrocketing! (1/2)', $u);
+        $second = ChapterLabelParser::parse('Chapter 4: Popularity, skyrocketing! (2/2)', $u);
+        $this->assertSame([4.0, 1], [$first->number, $first->part]);
+        $this->assertSame([4.0, 2], [$second->number, $second->part]);
+        $this->assertGreaterThan($first->sortKey, $second->sortKey);
+        $this->assertSame('Popularity, skyrocketing! (1/2)', $first->title);
+
+        $legacyFirst = (float) generateTocChapterInfo('Chapter 4: Popularity, skyrocketing! (1/2)', $u)['chapter'];
+        $legacySecond = (float) generateTocChapterInfo('Chapter 4: Popularity, skyrocketing! (2/2)', $u)['chapter'];
+        $this->assertSame([4.1, 4.2], [$legacyFirst, $legacySecond]);
+
+        $escaped = ChapterLabelParser::parse('Chapter 360: One vs Seven (1\/4)', $u);
+        $this->assertSame([360.0, 1], [$escaped->number, $escaped->part]);
+
+        $lead = ChapterLabelParser::parse('Chapter 12 (10/12) Title', $u);
+        $this->assertSame([12.0, 10], [$lead->number, $lead->part]);
+
+        // Plain paren parts and a four-digit year are as before.
+        $this->assertSame(3, ChapterLabelParser::parse('Chapter 5 (3)', $u)->part);
+        $this->assertSame(12, ChapterLabelParser::parse('Chapter 5 (12)', $u)->part);
+        $year = ChapterLabelParser::parse('Chapter 100: Year (1995)', $u);
+        $this->assertSame([100.0, 0], [$year->number, $year->part]);
+    }
+
+    /** A number too big for the `chapter` column counts as no number. */
+    public function testOversizedNumberIsTreatedAsNoNumber(): void
+    {
+        $p = ChapterLabelParser::parse('Chapter 99999999', self::U . 'chapter-99999999');
+        $this->assertNull($p->number);
+        $this->assertNull($p->sortKey);
+        $this->assertSame(0, $p->part);
+        $this->assertSame(ChapterLabel::KIND_UNKNOWN, $p->kind);
+        $this->assertSame(99999999.0, $p->droppedNumber);
+        $this->assertSame(0.0, $p->legacyChapter());
+        $this->assertSame('0', generateTocChapterInfo('Chapter 99999999', self::U . 'chapter-99999999')['chapter']);
+
+        $this->assertSame(['number' => null, 'part' => 0, 'title' => 'Chapter 99999999', 'source_label' => 'Chapter 99999999', 'sort_key' => null],
+            ChapterLabelParser::columnsFor('Chapter 99999999', self::U . 'c', 0, 0.0));
+
+        // The limit itself: 999999 fits, 1,000,000 does not.
+        $this->assertSame(999999.0, ChapterLabelParser::parse('Chapter 999999', self::U . 'c')->number);
+        $this->assertNull(ChapterLabelParser::parse('Chapter 1000000', self::U . 'c')->number);
+        $this->assertFalse(ChapterLabel::numberFits(-1));
+        $this->assertTrue(ChapterLabel::numberFits(0));
+    }
 }

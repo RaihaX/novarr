@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use Illuminate\Console\Command;
 use App\Novel;
 use App\NovelChapter;
+use App\Scraping\ChapterLabel;
 use App\Scraping\ChapterLabelParser;
 use App\Services\ChapterNumberResolver;
 
@@ -259,6 +260,18 @@ class NovelScraper extends Command
             // Webnovel groups (config novarr.webnovel_unique_id_group_ids, default [6]).
             if (\App\Sources\InstallIds::contains(\App\Sources\InstallIds::webnovelUniqueIdGroupIds(), $novel->group_id)) {
                 $item["unique_id"] = $this->extractUniqueId($item["url"]);
+            }
+
+            // A number too big for the `chapter` column (ChapterLabel::MAX_NUMBER)
+            // would fail the whole insert: the entry goes on as unnumbered.
+            $label = (string) ($item["label"] ?? "");
+            $chapterValue = (float) ($item["chapter"] ?? 0);
+            $dropped = ChapterLabel::numberFits($chapterValue)
+                ? ChapterLabelParser::parse($label, $item["url"] ?? null, intval($item["book"] ?? 0))->droppedNumber
+                : $chapterValue;
+            if ($dropped !== null) {
+                $item["chapter"] = "0";
+                \Log::warning("TOC entry for {$novel->name}: chapter number {$dropped} in \"{$label}\" is too large; treated as unnumbered");
             }
 
             $entries[] = $item;
