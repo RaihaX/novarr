@@ -57,16 +57,20 @@
     @if($pending && $duplicate)
         <section class="book-existing" aria-labelledby="duplicateTitle" id="uploadDuplicate">
             <div class="book-existing-main">
-                <h2 class="book-existing-title" id="duplicateTitle">Already in the library</h2>
-                <p class="mb-2">These are the same files as <a href="{{ route('audiobooks.show', $duplicate->id) }}"><strong>{{ $duplicate->title }}</strong></a>{{ $duplicate->novel ? ' (the audiobook of “' . $duplicate->novel->name . '”)' : '' }}{{ $duplicate->trashed() ? ', which was removed from the library' : '' }}.</p>
-                @unless($duplicate->trashed())
+                @if($duplicate->trashed())
+                    {{-- Removed before: adding it puts it back (AudiobookUploads::approve()); it has no page to link to. --}}
+                    <h2 class="book-existing-title" id="duplicateTitle">Removed from the library before</h2>
+                    <p class="mb-2">These are the same files as “{{ $duplicate->title }}”, which was removed from the library{{ $duplicate->deleted_at ? ' on ' . $duplicate->deleted_at->format('j M Y') : '' }}. Adding it puts it back, and anyone who had started it picks up where they left off.</p>
+                @else
+                    <h2 class="book-existing-title" id="duplicateTitle">Already in the library</h2>
+                    <p class="mb-2">These are the same files as <a href="{{ route('audiobooks.show', $duplicate->id) }}"><strong>{{ $duplicate->title }}</strong></a>{{ $duplicate->novel ? ' (the audiobook of “' . $duplicate->novel->name . '”)' : '' }}.</p>
                     <form method="POST" action="{{ route('audiobooks.uploads.use_existing', $upload->id) }}" class="d-inline">
                         @csrf
                         <input type="hidden" name="audiobook_id" value="{{ $duplicate->id }}">
                         <button type="submit" class="btn btn-primary btn-sm">Use the existing one</button>
                     </form>
-                @endunless
-                <span class="form-text">{{ $uploader?->name ?? 'The reader' }} is told it is in the library, and these files are deleted.</span>
+                    <span class="form-text">{{ $uploader?->name ?? 'The reader' }} is told it is in the library, and these files are deleted.</span>
+                @endif
             </div>
         </section>
     @endif

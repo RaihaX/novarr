@@ -634,6 +634,9 @@ class AudiobookUploads
      * $replace (only when the book has exactly one) removes that one from
      * the library (soft delete, files kept) and this one takes its place.
      * Soft-deleted audiobooks still pointing at the book are left alone.
+     * The same files as an audiobook removed from the library are imported
+     * all the same, the removed one's listeners moved to the new one
+     * (AudiobookImporter's readd_removed); a live one's are refused.
      *
      * @throws UploadRefused  409 book_has_audiobook (neither flag), 422 book_has_audiobooks (replace with several)
      */
@@ -662,13 +665,21 @@ class AudiobookUploads
             $existing = $count === 1 && $replace && !$add ? $live->first() : null;
         }
 
+        // The same files as an audiobook removed from the library: the owner
+        // approving them is the one way it comes back (readd_removed); the
+        // new one takes over its fingerprint and its listeners.
+        $removed = $upload->fingerprint ? Audiobook::onlyTrashed()->where('fingerprint', $upload->fingerprint)->first() : null;
+
         $entry = $this->entry($upload);
         try {
-            $audiobook = $this->importer->import($entry, ['copy' => false, 'match' => false]);
+            $audiobook = $this->importer->import($entry, ['copy' => false, 'match' => false, 'readd_removed' => true]);
         } catch (ImportFailed $e) {
             throw new UploadRefused(422, $e->getMessage(), 'import_failed');
         }
 
+        if ($removed !== null && $audiobook->fingerprint === $removed->fingerprint) {
+            Log::info("Removed audiobook #{$removed->id} put back by upload {$upload->id} (#{$audiobook->id})");
+        }
         if ($existing !== null) {
             $existing->forceFill(['novel_id' => null])->save();
             $existing->delete();

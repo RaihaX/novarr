@@ -17,7 +17,9 @@ use Illuminate\Support\Facades\Storage;
  *  1. every audio file is probed (App\Audiobooks\AudioProbe: length, tags,
  *     embedded chapters); one it cannot read fails the whole entry;
  *  2. the fingerprint (each part's first MB and size) must be new: the same
- *     files dropped in twice fail as "already in the library";
+ *     files dropped in twice fail as "already in the library" (a removed
+ *     one's files come back only through an owner-approved upload:
+ *     readd_removed);
  *  3. the cover: the files' embedded picture, else cover.jpg / folder.jpg …
  *     beside them; stored on the public disk like book covers, with
  *     thumbnails;
@@ -63,6 +65,17 @@ class AudiobookImporter
      *         match     false: no matching at all (step 6 skipped, it stays
      *                   unmatched): the caller links it (an owner-approved
      *                   upload, App\Audiobooks\AudiobookUploads::approve()).
+     *         readd_removed  true: files of an audiobook REMOVED from the
+     *                   library are imported anyway, as a new audiobook that
+     *                   takes over the removed one's fingerprint and what
+     *                   pointed at it (AudiobookRemoval::moveReferences():
+     *                   progress, bookmarks, listening time, requests,
+     *                   uploads); the removed one keeps a released
+     *                   fingerprint and stays removed. Only for an
+     *                   owner-approved upload (AudiobookUploads::approve()):
+     *                   without it such files are refused, so a removed
+     *                   audiobook left in the inbox never comes back by
+     *                   itself. A live audiobook's files are refused either way.
      */
     public function import(array $entry, array $options = []): Audiobook
     {
@@ -94,7 +107,10 @@ class AudiobookImporter
         // 2. Seen before?
         $fingerprint = $this->fingerprint($files);
         $existing = Audiobook::withTrashed()->where('fingerprint', $fingerprint)->first();
-        if ($existing !== null) {
+        // Removed before, and the owner approved these files again: the new
+        // audiobook takes its place in 3–4 (see readd_removed above).
+        $putBack = $existing !== null && $existing->trashed() && (bool) ($options['readd_removed'] ?? false) ? $existing : null;
+        if ($existing !== null && $putBack === null) {
             // Dropped in again because a reader's request for it still looked
             // open: the requests it answers are fulfilled with the one already
             // here before the copy is refused (Requests::audiobookArrived()).
@@ -111,7 +127,13 @@ class AudiobookImporter
         // 3–4. Rows, cover and files.
         $moved = [];
         try {
-            $audiobook = DB::transaction(function () use ($entry, $options, $files, $probes, $fingerprint, $meta, $isFolder, $base, $copy, &$moved) {
+            $audiobook = DB::transaction(function () use ($entry, $options, $files, $probes, $fingerprint, $meta, $isFolder, $base, $copy, $putBack, &$moved) {
+                if ($putBack !== null) {
+                    // The fingerprint is unique: the removed one lets go of it
+                    // first. In this transaction, so a failed import leaves
+                    // it holding its own.
+                    DB::table('audiobooks')->where('id', $putBack->id)->update(['fingerprint' => self::releasedFingerprint((int) $putBack->id, $fingerprint)]);
+                }
                 $audiobook = Audiobook::create([
                     'title' => mb_substr($meta['title'], 0, 255),
                     'author' => $meta['author'] !== null ? mb_substr($meta['author'], 0, 255) : null,
@@ -127,6 +149,10 @@ class AudiobookImporter
                     'added_at' => now(),
                 ]);
                 $audiobook->forceFill(['dir' => (string) $audiobook->id])->save();
+                if ($putBack !== null) {
+                    // Whoever had started the removed one picks up here.
+                    app(AudiobookRemoval::class)->moveReferences((int) $putBack->id, (int) $audiobook->id);
+                }
 
                 $target = $audiobook->directory();
                 if (!is_dir($target) && !@mkdir($target, 0775, true) && !is_dir($target)) {
@@ -274,6 +300,16 @@ class AudiobookImporter
         }
 
         return sha1(implode('|', $pieces));
+    }
+
+    /**
+     * What a removed audiobook's fingerprint becomes when its files are put
+     * back as a new one ("readded:43:3f2a…", at most 64 characters): never a
+     * real fingerprint (those are 40 hex digits), never another's (the id).
+     */
+    public static function releasedFingerprint(int $id, string $fingerprint): string
+    {
+        return substr('readded:' . $id . ':' . $fingerprint, 0, 64);
     }
 
     /**

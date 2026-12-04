@@ -120,9 +120,7 @@ class AudiobookRemoval
         $coverUnused = $cover !== null && !Audiobook::withTrashed()->where('cover_path', $cover)->whereKeyNot($id)->exists();
 
         // Whose stats change: everyone with listening on it.
-        $userIds = DB::table(ListeningProgress::TABLE)->where('audiobook_id', $id)->pluck('user_id')
-            ->merge(DB::table(ListeningTime::TABLE)->where('audiobook_id', $id)->distinct()->pluck('user_id'))
-            ->map(fn($u) => (int) $u)->unique()->values()->all();
+        $userIds = $this->listenerIds($id);
 
         // 2. Every database change at once.
         try {
@@ -181,6 +179,44 @@ class AudiobookRemoval
             . ": {$report['bytes_freed']} bytes freed, {$report['listeners_moved']} listeners moved");
 
         return $report;
+    }
+
+    /**
+     * Everything that points at audiobook $from moved to $to, as a removal
+     * with a kept copy does (see the class comment), without removing
+     * anything: for a removed audiobook whose files the owner approved
+     * again (AudiobookImporter's readd_removed), so whoever had started it
+     * picks up on the new one. Call it inside the transaction that creates
+     * $to; the listeners' stats and the audiobook maps are forgotten once
+     * that commits (nothing, if it rolls back).
+     *
+     * @return array{listeners_moved: int, progress_moved: int, progress_merged: int, bookmarks_moved: int,
+     *               activity_moved: int, activity_merged: int, requests_moved: int, uploads_moved: int}
+     */
+    public function moveReferences(int $from, int $to): array
+    {
+        $report = [
+            'listeners_moved' => 0, 'progress_moved' => 0, 'progress_merged' => 0, 'bookmarks_moved' => 0,
+            'activity_moved' => 0, 'activity_merged' => 0, 'requests_moved' => 0, 'uploads_moved' => 0,
+        ];
+        $userIds = $this->listenerIds($from);
+        $this->moveListening($from, $to, $report);
+        DB::afterCommit(function () use ($userIds) {
+            AudiobookLibrary::forgetNovelMap();
+            foreach ($userIds as $userId) {
+                ReaderStats::forget($userId);
+            }
+        });
+
+        return $report;
+    }
+
+    /** @return list<int> everyone with progress or listening time on audiobook $id */
+    private function listenerIds(int $id): array
+    {
+        return DB::table(ListeningProgress::TABLE)->where('audiobook_id', $id)->pluck('user_id')
+            ->merge(DB::table(ListeningTime::TABLE)->where('audiobook_id', $id)->distinct()->pluck('user_id'))
+            ->map(fn($u) => (int) $u)->unique()->values()->all();
     }
 
     /**
