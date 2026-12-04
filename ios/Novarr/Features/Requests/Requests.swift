@@ -387,14 +387,58 @@ enum Requests {
         return parts.joined(separator: " · ")
     }
 
+    /// How the owner settles a pending request: here, or on a website page
+    /// (android domain/Requests.kt `ReviewWay`).
+    enum ReviewWay: Equatable {
+        /// From a source here (shortlist or series URL), with Approve.
+        case inApp
+        /// An uploaded ePub: matched and added on its review page.
+        case uploadOnWebsite
+        /// A book asked for by title: added by uploading its ePub on the website.
+        case wantedBookOnWebsite
+        /// The server fulfils it when its audiobook is downloaded or dropped
+        /// into the audiobooks inbox (approve without one is 422 `audiobook_inbox`).
+        case audiobook
+    }
+
+    /// A book is approved by attaching an ePub, which only the website does
+    /// (approve without a `novel_id` is 422 `review_upload`).
+    static func reviewWay(_ request: ReaderRequest) -> ReviewWay {
+        if request.isAudiobook { return .audiobook }
+        if request.isBook { return request.wanted ? .wantedBookOnWebsite : .uploadOnWebsite }
+        return .inApp
+    }
+
     /// Whether the owner approves it here, from a source (shortlist or series
-    /// URL). Not an audiobook request: the server fulfils it when its
-    /// audiobook is downloaded or dropped into the audiobooks inbox (approve
-    /// without one is 422 `audiobook_inbox`); the app only declines it.
-    static func approvableInApp(_ request: ReaderRequest) -> Bool { !request.isAudiobook }
+    /// URL): not an audiobook or a book request, which the app only declines.
+    static func approvableInApp(_ request: ReaderRequest) -> Bool { reviewWay(request) == .inApp }
 
     /// What the review card says instead of the approve controls for an audiobook request.
     static let audiobookArrivesNote = "Added when its audiobook arrives: find it from Manage audiobooks on the web."
+    static let uploadReviewNote = "Uploaded files are checked on the website."
+    static let wantedBookReviewNote = "Requested books are added from an ePub on the website."
+    static let openOnWebsite = "Open on the website"
+
+    /// The line that replaces the approve controls on a card `reviewWay` sends elsewhere; nil for `.inApp`.
+    static func reviewNote(_ request: ReaderRequest) -> String? {
+        switch reviewWay(request) {
+        case .inApp: nil
+        case .uploadOnWebsite: uploadReviewNote
+        case .wantedBookOnWebsite: wantedBookReviewNote
+        case .audiobook: audiobookArrivesNote
+        }
+    }
+
+    /// The website page "Open on the website" opens: only for a book request
+    /// (settled there), and only an http(s) address (the server's `review_url`).
+    /// An audiobook request keeps its note alone (Android also links it).
+    static func websiteReviewURL(_ request: ReaderRequest) -> URL? {
+        let way = reviewWay(request)
+        guard way == .uploadOnWebsite || way == .wantedBookOnWebsite, let raw = request.reviewUrl?.trimmingCharacters(in: .whitespaces),
+              let scheme = raw.split(separator: ":").first?.lowercased(), scheme == "http" || scheme == "https",
+              let url = URL(string: raw), url.host() != nil else { return nil }
+        return url
+    }
 
     /// The signed-in account is the admin but this address can't decide (the public address).
     static func decidesElsewhere(isAdmin: Bool, canDecide: Bool) -> Bool { isAdmin && !canDecide }
