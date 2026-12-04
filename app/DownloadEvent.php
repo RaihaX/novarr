@@ -14,6 +14,8 @@ class DownloadEvent extends Model
     public const AUTO_GRABBED = 'auto_grabbed';
     public const COMPLETED = 'completed';
     public const IMPORTED = 'imported';
+    /** A packed download's ePub was unpacked (its note: which file, from what); not an outcome of its own. */
+    public const UNPACKED = 'unpacked';
     public const AUTO_APPROVED = 'auto_approved';
     public const FAILED = 'failed';
     public const BLOCKLISTED = 'blocklisted';
@@ -26,6 +28,7 @@ class DownloadEvent extends Model
         self::AUTO_GRABBED => 'Grabbed automatically',
         self::COMPLETED => 'Download finished',
         self::IMPORTED => 'Imported',
+        self::UNPACKED => 'Unpacked',
         self::AUTO_APPROVED => 'Added automatically',
         self::FAILED => 'Failed',
         self::BLOCKLISTED => 'Blocklisted',

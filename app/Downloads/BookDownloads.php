@@ -24,7 +24,13 @@ use Illuminate\Support\Facades\Log;
  * inbox (novarr.books.download_inbox) into the library or the review queue:
  *
  *   1. the ePub in the download: the entry itself when it is one, else the
- *      largest .epub in its folder (any depth), samples ignored;
+ *      largest .epub in its folder (any depth), samples ignored. None: a
+ *      packed download (scene releases: zips of a split RAR holding the
+ *      ePub) is unpacked by App\Downloads\PackedEpub into a work folder of
+ *      its own (the download is never written to) and its ePub taken the
+ *      same way, under the grab's title as its file name (not the scene's
+ *      "mmcglik1.epub"); the History says what it was unpacked from. The
+ *      work folder is removed however the import ends;
  *   2. for a reader's wanted book (still pending and wanted):
  *        - the library has the book by now (BookLibrary::existing() of the
  *          request, or the file is one the library has): the request is
@@ -56,7 +62,7 @@ class BookDownloads
     /** A finished download not (yet) in the inbox fails after this long (seconds): the inbox paths do not agree. */
     public const MISSING_AFTER = 1800;
 
-    public function __construct(private BookUploads $uploads, private AdminAlert $alert)
+    public function __construct(private BookUploads $uploads, private AdminAlert $alert, private PackedEpub $packed)
     {
     }
 
@@ -76,13 +82,41 @@ class BookDownloads
         }
 
         $epub = self::findEpub($path);
-        if ($epub === null) {
+        if ($epub !== null) {
+            return $this->take($grab, $path, $epub, basename($epub));
+        }
+
+        // No loose ePub: perhaps a packed one.
+        $packed = $this->packed->find($path);
+        if ($packed === null) {
             $has = self::listing($path);
             $grab->fail('There is no ePub in this download' . ($has !== '' ? " (it has {$has})." : '.'));
 
             return DownloadGrab::STATUS_FAILED;
         }
+        // BookUploads parks its own copy of the ePub, so the work folder goes however this ends.
+        try {
+            if ($packed['epub'] === null) {
+                $grab->fail($packed['problem'] ?? 'The archives in this download hold no ePub.');
 
+                return DownloadGrab::STATUS_FAILED;
+            }
+            $note = "Unpacked \u{201C}" . basename($packed['epub']) . "\u{201D} from {$packed['from']}.";
+            Log::info("Downloads: grab {$grab->id}: {$note}");
+            DownloadEvent::log(DownloadEvent::UNPACKED, $grab->title, $note, $grab);
+
+            return $this->take($grab, $path, $packed['epub'], self::packedName($grab, $packed['epub']));
+        } finally {
+            $this->packed->discard($packed['workdir']);
+        }
+    }
+
+    /**
+     * Steps 2 to 4 for the download's ePub ($epub; $fileName is the name the
+     * review page shows, and the title when the ePub has none).
+     */
+    private function take(DownloadGrab $grab, string $path, string $epub, string $fileName): string
+    {
         $request = $grab->novel_request_id ? NovelRequest::find($grab->novel_request_id) : null;
         $wanted = $request !== null && $request->isPending() && $request->isWantedBook();
         $owner = $this->owner($grab);
@@ -92,8 +126,8 @@ class BookDownloads
                 return $this->alreadyInLibrary($grab, $request, $owner, $existing, $path);
             }
             $result = $wanted
-                ? $this->uploads->attach($request, $epub, basename($epub))
-                : $this->uploads->receive($owner, $epub, basename($epub), 'Downloaded: ' . mb_substr($grab->title, 0, 400));
+                ? $this->uploads->attach($request, $epub, $fileName)
+                : $this->uploads->receive($owner, $epub, $fileName, 'Downloaded: ' . mb_substr($grab->title, 0, 400));
         } catch (EpubException $e) {
             $grab->fail('The ePub could not be read: ' . rtrim($e->getMessage(), '.') . '.');
 
@@ -311,8 +345,21 @@ class BookDownloads
         return $best;
     }
 
+    /**
+     * An unpacked ePub's file name: the grab's title (scene names such as
+     * "mmcglik1.epub" say nothing), without the characters a file name
+     * cannot have, at most 150 characters; the ePub's own when nothing is left.
+     */
+    public static function packedName(DownloadGrab $grab, string $epub): string
+    {
+        $name = (string) preg_replace('/[\x00-\x1F\x7F\/\\\\:*?"<>|]+/u', ' ', (string) $grab->title);
+        $name = trim(mb_substr(trim((string) preg_replace('/\s+/u', ' ', $name)), 0, 150), ' .');
+
+        return $name !== '' ? $name . '.epub' : basename($epub);
+    }
+
     /** "a.pdf, b.mobi" (the first few files), to say what the download holds instead. */
-    private static function listing(string $path): string
+    public static function listing(string $path): string
     {
         if (is_file($path)) {
             return basename($path);
