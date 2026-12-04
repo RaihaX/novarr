@@ -30,7 +30,9 @@ use Illuminate\Validation\Rule;
  *       Books also take &genre= (App\Books\BookGenres: "fiction",
  *         "nonfiction" or "fiction:fantasy"…): the lists are then Most read,
  *         Reading now, Top rated and Recent (ids popular, trending, top, new)
- *         of that shelf or genre. An unknown genre is ignored. A book answer
+ *         of that shelf or genre; with a Hardcover token Trending now
+ *         (trending), New & popular (new), Most read and Top rated, in that
+ *         order (`list` omitted = Trending now). An unknown genre is ignored. A book answer
  *         ends with genre (the one shown, or null) and genres: {shelves:
  *         [{id, name, all_name, genres: [{id, name}]}], lists: [{id, name}]}
  *         (the lists a shelf or genre offers). A result off a genre page is

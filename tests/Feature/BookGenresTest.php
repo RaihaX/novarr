@@ -214,8 +214,9 @@ class BookGenresTest extends TestCase
 
         foreach (['fiction', 'nonfiction:science'] as $genre) {
             $response = $this->browse(['genre' => $genre])->assertOk();
-            $this->assertSame(['popular', 'trending', 'top', 'new'], array_column($response->json('lists'), 'id'), $genre);
-            $this->assertSame('popular', $response->json('list'));
+            // With the token, Hardcover's two charts lead (HardcoverChartsTest); the ids are the same four.
+            $this->assertSame(['trending', 'new', 'popular', 'top'], array_column($response->json('lists'), 'id'), $genre);
+            $this->assertSame('trending', $response->json('list'));
             $this->assertSame($genre, $response->json('genre'));
             $this->browse(['genre' => $genre, 'list' => 'classics'])->assertStatus(422);
             $this->browse(['genre' => $genre, 'list' => 'hardcover_trending'])->assertStatus(422);

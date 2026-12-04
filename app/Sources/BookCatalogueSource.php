@@ -5,6 +5,7 @@ namespace App\Sources;
 use App\Books\BookGenres;
 use App\Books\BookLookup;
 use App\Books\Hardcover;
+use App\Books\HardcoverCharts;
 use App\Novel;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -28,8 +29,11 @@ use Illuminate\Support\Facades\Log;
  * (the books most Hardcover readers finished this week) and
  * 'hardcover_popular' (most finished of all time). RequestBrowse caches
  * the pages. With a Fiction / Non-fiction shelf or a genre chosen
- * (App\Books\BookGenres) the shelf shows Open Library's search instead,
- * through genrePage(): most read, reading now, top rated and recent.
+ * (App\Books\BookGenres) the shelf shows that shelf or genre's charts
+ * instead, through genrePage(): Open Library's search (most read, reading
+ * now, top rated and recent), or with a Hardcover token Hardcover's
+ * Trending now and New & popular (App\Books\HardcoverCharts) before Open
+ * Library's Most read and Top rated.
  */
 class BookCatalogueSource extends AbstractSource implements PagedDiscover
 {
@@ -212,12 +216,21 @@ class BookCatalogueSource extends AbstractSource implements PagedDiscover
      * One page of a chart of a Fiction / Non-fiction shelf or one of its
      * genres (App\Books\BookGenres): Open Library's search, sorted by the
      * chart (most read, reading now, top rated; recent is most read within
-     * the last two years). Kept apart from discoverPage() because a genre
-     * is not a search query and the shelf charts are not LISTS: without a
-     * genre nothing here is used. Empty for an unknown genre or chart or a
-     * page out of range; null when Open Library could not be reached.
+     * the last two years). With Hardcover on, 'trending' and 'new' are
+     * Hardcover's Trending now and New & popular instead (App\Books\
+     * HardcoverCharts); when Hardcover cannot answer, Open Library's chart
+     * of the same id is shown, so the shelf never breaks. Kept apart from
+     * discoverPage() because a genre is not a search query and the shelf
+     * charts are not LISTS: without a genre nothing here is used. Empty for
+     * an unknown genre or chart or a page out of range; null when the
+     * catalogue could not be reached.
      *
-     * @return ?array{items: array<int, array>, has_more: bool}
+     * A page of a Hardcover chart says how long RequestBrowse may keep it
+     * (`cache_minutes`): briefly, because the chart's list is cached by
+     * HardcoverCharts (a page is a cheap slice of it), and an Open Library
+     * page shown in its place should give way soon.
+     *
+     * @return ?array{items: array<int, array>, has_more: bool, cache_minutes?: int}
      */
     public function genrePage(string $genre, string $chart, int $page): ?array
     {
@@ -225,7 +238,23 @@ class BookCatalogueSource extends AbstractSource implements PagedDiscover
         if ($search === null || $page < 1 || $page > self::MAX_PAGE) {
             return ['items' => [], 'has_more' => false];
         }
+        $fallback = false;
+        if (HardcoverCharts::offers($chart) && HardcoverCharts::enabled()) {
+            $answer = app(HardcoverCharts::class)->page($genre, $chart, $page, self::PAGE_SIZE);
+            if ($answer !== null) {
+                return $answer + ['cache_minutes' => HardcoverCharts::PAGE_CACHE_MINUTES];
+            }
+            Log::info("Book catalogue: Hardcover {$genre} {$chart} unavailable; showing Open Library's");
+            $fallback = true;
+        }
+        $answer = $this->openLibraryGenrePage($genre, $chart, $page, $search);
 
+        return $answer !== null && $fallback ? $answer + ['cache_minutes' => HardcoverCharts::FALLBACK_MINUTES] : $answer;
+    }
+
+    /** @param array{q: string, sort: string} $search */
+    private function openLibraryGenrePage(string $genre, string $chart, int $page, array $search): ?array
+    {
         try {
             $response = Http::timeout(max(1, (int) config('novarr.books.timeout', 15)))
                 ->acceptJson()

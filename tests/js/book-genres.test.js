@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     BOOK_SHELVES, DEFAULT_CHART, genreParam, readShelfState, validShelfState, shelfStateQuery,
-    chartsFor, fallbackChart, shelfHeading, browseUrl, requestBody,
+    chartsFor, fallbackChart, chartToKeep, shelfHeading, browseUrl, requestBody,
 } from '../../resources/js/requests-logic.js';
 
 // The browse answer's `genres`, trimmed.
@@ -17,12 +17,17 @@ const TAXONOMY = {
         { id: 'top', name: 'Top rated' }, { id: 'new', name: 'Recent' },
     ],
 };
+// The same with a Hardcover token: the same ids, Hardcover's two charts first.
+const HARDCOVER_CHARTS = [
+    { id: 'trending', name: 'Trending now' }, { id: 'new', name: 'New & popular' },
+    { id: 'popular', name: 'Most read' }, { id: 'top', name: 'Top rated' },
+];
 const ALL_BOOKS = [
     { id: 'popular', name: 'Popular this week' }, { id: 'trending', name: 'Trending today' },
     { id: 'classics', name: 'Classics' }, { id: 'hardcover_trending', name: 'Trending on Hardcover' },
 ];
 
-test('the two shelves, and Most read / Popular as the default chart', () => {
+test('the two shelves, and Popular as the default chart before any answer', () => {
     assert.deepEqual(BOOK_SHELVES, ['fiction', 'nonfiction']);
     assert.equal(DEFAULT_CHART, 'popular');
 });
@@ -45,15 +50,34 @@ test('which charts a shelf offers', () => {
     assert.deepEqual(chartsFor('', null, TAXONOMY), []);
 });
 
-test('changing shelf keeps the chart when offered, else falls back to Most read / Popular', () => {
+test('changing shelf keeps the chart when offered, else falls back to the first the server lists', () => {
     const genreCharts = TAXONOMY.lists;
     assert.equal(fallbackChart('trending', genreCharts), 'trending');
-    assert.equal(fallbackChart('top', ALL_BOOKS), 'popular', 'Top rated is not an All books chart');
-    assert.equal(fallbackChart('classics', genreCharts), 'popular');
+    assert.equal(fallbackChart('top', ALL_BOOKS), 'popular', 'Top rated is not an All books chart: its first');
+    assert.equal(fallbackChart('classics', genreCharts), 'popular', 'without Hardcover a genre\'s first is Most read');
     assert.equal(fallbackChart('hardcover_trending', genreCharts), 'popular');
     assert.equal(fallbackChart(null, genreCharts), 'popular');
-    assert.equal(fallbackChart('x', [{ id: 'top' }, { id: 'new' }]), 'top', 'no default: the first');
+    // With Hardcover a genre's first is Trending now, even though Most read is offered.
+    assert.equal(fallbackChart(null, HARDCOVER_CHARTS), 'trending');
+    assert.equal(fallbackChart('classics', HARDCOVER_CHARTS), 'trending');
+    assert.equal(fallbackChart('popular', HARDCOVER_CHARTS), 'popular', 'a chart offered is kept');
+    assert.equal(fallbackChart('x', [{ id: 'top' }, { id: 'new' }]), 'top');
+    assert.equal(fallbackChart('x', [null, { id: 'new' }]), 'new');
     assert.equal(fallbackChart('x', []), null);
+    assert.equal(fallbackChart('x', undefined), null);
+});
+
+test('a chart is carried to another shelf only when the reader chose it', () => {
+    assert.equal(chartToKeep('popular', ALL_BOOKS), '', 'All books opened on Popular: a genre opens on its own first');
+    assert.equal(chartToKeep('trending', HARDCOVER_CHARTS), '', 'a genre opened on Trending now: All books opens on Popular this week');
+    assert.equal(chartToKeep('top', HARDCOVER_CHARTS), 'top');
+    assert.equal(chartToKeep('popular', HARDCOVER_CHARTS), 'popular');
+    assert.equal(chartToKeep('trending', ALL_BOOKS), 'trending', 'Trending today was chosen');
+    assert.equal(chartToKeep('', HARDCOVER_CHARTS), '');
+    assert.equal(chartToKeep('top', []), 'top', 'no lists known yet');
+    // Then fallbackChart picks it, or the new shelf's first.
+    assert.equal(fallbackChart(chartToKeep('popular', ALL_BOOKS) || null, HARDCOVER_CHARTS), 'trending');
+    assert.equal(fallbackChart(chartToKeep('top', HARDCOVER_CHARTS) || null, ALL_BOOKS), 'popular');
 });
 
 test('the shelf state is read from the page URL loosely, and checked against the taxonomy', () => {
@@ -74,6 +98,10 @@ test('the shelf state is written into the page URL, keeping everything else', ()
     assert.equal(shelfStateQuery('?kind=book&shelf=fiction&genre=fantasy', { shelf: '', genre: '', chart: 'classics' }), '?kind=book&chart=classics', 'All books');
     assert.equal(shelfStateQuery('?shelf=fiction', { shelf: '', genre: 'x', chart: '' }), '');
     assert.equal(shelfStateQuery('?tab=find&medium=book', { shelf: 'nonfiction', genre: 'true-crime' }), '?tab=find&medium=book&shelf=nonfiction&genre=true-crime');
+    // The shown shelf's first chart is the default: with Hardcover, Trending now is left out and Most read written.
+    assert.equal(shelfStateQuery('?kind=book', { shelf: 'fiction', genre: 'fantasy', chart: 'trending' }, 'trending'), '?kind=book&shelf=fiction&genre=fantasy');
+    assert.equal(shelfStateQuery('?kind=book', { shelf: 'fiction', genre: 'fantasy', chart: 'popular' }, 'trending'), '?kind=book&shelf=fiction&genre=fantasy&chart=popular');
+    assert.equal(shelfStateQuery('?kind=book&chart=top', { shelf: '', genre: '', chart: 'popular' }, 'popular'), '?kind=book');
     // Round trip.
     const state = { shelf: 'nonfiction', genre: 'true-crime', chart: 'new' };
     assert.deepEqual(readShelfState(shelfStateQuery('?kind=book', state)), state);
@@ -81,6 +109,7 @@ test('the shelf state is written into the page URL, keeping everything else', ()
 
 test('the heading says the shelf or genre and the chart', () => {
     assert.equal(shelfHeading({ shelf: 'fiction', genre: 'fantasy' }, TAXONOMY, 'Most read'), 'Fantasy · Most read');
+    assert.equal(shelfHeading({ shelf: 'fiction', genre: 'fantasy' }, { ...TAXONOMY, lists: HARDCOVER_CHARTS }, 'Trending now'), 'Fantasy · Trending now');
     assert.equal(shelfHeading({ shelf: 'fiction', genre: '' }, TAXONOMY, 'Recent'), 'All fiction · Recent');
     assert.equal(shelfHeading({ shelf: 'nonfiction', genre: 'true-crime' }, TAXONOMY, ''), 'True crime');
     assert.equal(shelfHeading({ shelf: 'fiction', genre: 'gone' }, TAXONOMY, 'Top rated'), 'All fiction · Top rated');

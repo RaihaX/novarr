@@ -39,11 +39,17 @@ use Illuminate\Support\Facades\Log;
  *
  * Books can also be browsed by shelf and genre (App\Books\BookGenres; the
  * optional `genre`, e.g. "fiction" or "fiction:fantasy"): the lists are then
- * the shelf charts (BookGenres::CHARTS), fetched through
- * BookCatalogueSource::genrePage() and cached under their own key. A genre
- * that is unknown, or given for another medium, is ignored: the answer is
- * exactly the one without it. The warm command leaves genre pages to be
- * fetched when first asked for (there are ninety-two of them).
+ * the shelf charts (BookGenres::charts(): with a Hardcover token Trending
+ * now and New & popular from Hardcover first, then Most read and Top rated;
+ * without one Open Library's four), fetched through
+ * BookCatalogueSource::genrePage() and cached under their own key. A page
+ * of a Hardcover chart (or Open Library's shown in its place when Hardcover
+ * failed) is kept only briefly (its `cache_minutes`): the chart's ranked
+ * list is cached by App\Books\HardcoverCharts and rebuilt nightly
+ * (`books:charts`), and the page should follow it. A genre that is
+ * unknown, or given for another medium, is ignored: the answer is exactly
+ * the one without it. The warm command leaves genre pages to be fetched
+ * when first asked for (there are ninety-two of them).
  */
 class RequestBrowse
 {
@@ -157,8 +163,9 @@ class RequestBrowse
 
     /**
      * The lists the shelf offers for a medium, in LISTS order; [] when none.
-     * With a book genre, the shelf charts (BookGenres::CHARTS order) instead:
-     * Classics and the Hardcover charts are only offered for all books.
+     * With a book genre, the shelf charts (BookGenres::charts(): their order
+     * and names depend on whether Hardcover is on) instead: Classics and the
+     * all-books Hardcover lists are only offered for all books.
      *
      * @return array<int, array{id: string, name: string}>
      */
@@ -356,10 +363,19 @@ class RequestBrowse
             ? $cached : null;
     }
 
+    /**
+     * Cache a page for cacheMinutes(), or for less when the source asked
+     * (a page's `cache_minutes`: a Hardcover genre chart, or Open Library's
+     * shown in its place, BookCatalogueSource::genrePage()).
+     */
     private function store(string $cacheKey, array $result): bool
     {
+        $minutes = static::cacheMinutes();
+        if (is_int($result['cache_minutes'] ?? null) && $result['cache_minutes'] > 0) {
+            $minutes = min($minutes, $result['cache_minutes']);
+        }
         try {
-            return Cache::put($cacheKey, $result, now()->addMinutes(static::cacheMinutes()));
+            return Cache::put($cacheKey, $result, now()->addMinutes($minutes));
         } catch (\Throwable $e) {
             Log::warning('Request browse: page not cached: ' . $e->getMessage());
 
@@ -369,15 +385,18 @@ class RequestBrowse
 
     /**
      * Ask the source for one page and group it. Null when the source could
-     * not be reached (answered null or threw).
+     * not be reached (answered null or threw). A page the source wants kept
+     * briefly carries its `cache_minutes` (store()).
      */
     private function fetch(string $medium, Source $source, string $key, string $list, int $page, ?string $genre = null): ?array
     {
+        $cacheMinutes = null;
         try {
             if ($genre !== null && $source instanceof BookCatalogueSource) {
                 $answer = $source->genrePage($genre, $list, $page);
                 $items = is_array($answer['items'] ?? null) ? $answer['items'] : null;
                 $hasMore = (bool) ($answer['has_more'] ?? false);
+                $cacheMinutes = is_int($answer['cache_minutes'] ?? null) ? $answer['cache_minutes'] : null;
             } elseif ($source instanceof PagedDiscover) {
                 $answer = $source->discoverPage($list, null, $page);
                 $items = is_array($answer['items'] ?? null) ? $answer['items'] : null;
@@ -427,6 +446,6 @@ class RequestBrowse
             'has_more' => $hasMore && $page < self::MAX_PAGE,
             'source' => $key,
             'source_name' => $name,
-        ];
+        ] + ($cacheMinutes !== null ? ['cache_minutes' => $cacheMinutes] : []);
     }
 }

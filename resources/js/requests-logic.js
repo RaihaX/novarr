@@ -300,7 +300,11 @@ export function browseLoadingLine(elapsedMs) {
 /** The book shelves besides All books, in switch order. */
 export const BOOK_SHELVES = ['fiction', 'nonfiction'];
 
-/** The chart a reader lands on when the one they had is not offered (Most read / Popular). */
+/**
+ * The first chart when no answer has said otherwise (All books' Popular this
+ * week). A shelf or genre's first chart is the server's to say: Trending now
+ * with Hardcover, Most read without (the taxonomy's `lists`, in order).
+ */
 export const DEFAULT_CHART = 'popular';
 
 /** A genre id from the page's query string: lowercase letters, digits and dashes. */
@@ -339,15 +343,16 @@ export function validShelfState(state, taxonomy) {
 /**
  * The page's query string with the book shelf state written in (and
  * anything else kept): shelf and genre when chosen, the chart when it is
- * not the default; each removed when not.
+ * not the default (`defaultChart`: the first chart the shown shelf lists,
+ * which a reload opens on anyway); each removed when not.
  */
-export function shelfStateQuery(search, { shelf = '', genre = '', chart = '' } = {}) {
+export function shelfStateQuery(search, { shelf = '', genre = '', chart = '' } = {}, defaultChart = DEFAULT_CHART) {
     const q = new URLSearchParams(search || '');
     const set = (name, value) => (value ? q.set(name, value) : q.delete(name));
     const onShelf = BOOK_SHELVES.includes(shelf);
     set('shelf', onShelf ? shelf : '');
     set('genre', onShelf ? genre : '');
-    set('chart', chart && chart !== DEFAULT_CHART ? chart : '');
+    set('chart', chart && chart !== defaultChart ? chart : '');
     const qs = q.toString();
     return qs ? `?${qs}` : '';
 }
@@ -358,12 +363,26 @@ export function chartsFor(shelf, allLists, taxonomy) {
     return Array.isArray(allLists) ? allLists : [];
 }
 
-/** The chart to show from `lists`: the current one when offered, else the default, else the first. */
+/**
+ * The chart to show from `lists`: the current one when offered, else the
+ * first the server lists (its default: Trending now for a genre with
+ * Hardcover, Most read without, Popular this week for All books).
+ */
 export function fallbackChart(current, lists) {
     const ids = (lists || []).map((l) => l && l.id).filter(Boolean);
     if (current && ids.includes(current)) return current;
-    if (ids.includes(DEFAULT_CHART)) return DEFAULT_CHART;
     return ids[0] || null;
+}
+
+/**
+ * The chart to carry to another shelf or genre: the one on screen when the
+ * reader chose it, '' when it is the shown shelf's first (where it opened,
+ * not a choice), so the new shelf opens on its own first chart (All books'
+ * Popular this week → a genre's Trending now, and back).
+ */
+export function chartToKeep(current, lists) {
+    const first = (lists || []).find((l) => l && l.id);
+    return current && (!first || first.id !== current) ? current : '';
 }
 
 function shelfOf(taxonomy, id) {
@@ -372,8 +391,8 @@ function shelfOf(taxonomy, id) {
 }
 
 /**
- * The shelf heading for a book shelf state: "Fantasy · Most read",
- * "All fiction · Recent"; '' for All books (the heading stays "Discover
+ * The shelf heading for a book shelf state: "Fantasy · Trending now",
+ * "All fiction · Most read" (the chart's name as the server lists it); '' for All books (the heading stays "Discover
  * books") or when the taxonomy doesn't know it.
  */
 export function shelfHeading({ shelf = '', genre = '' } = {}, taxonomy, chartName = '') {
