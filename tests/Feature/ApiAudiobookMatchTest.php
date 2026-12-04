@@ -295,6 +295,30 @@ class ApiAudiobookMatchTest extends TestCase
 
     // --- status and ebook_asked --------------------------------------------------------
 
+    public function test_a_missing_audiobook_answers_404_with_its_code_on_the_api_only(): void
+    {
+        $gone = ['message' => 'That audiobook does not exist.', 'code' => 'audiobook_missing'];
+
+        $this->getJson('/api/v1/audiobooks/999')->assertNotFound()->assertExactJson($gone);
+        $this->getJson('/api/v1/audiobooks/999/book-matches')->assertNotFound()->assertExactJson($gone);
+        $this->postJson('/api/v1/audiobooks/999/ask-ebook')->assertNotFound()->assertExactJson($gone);
+        $this->postJson('/api/v1/audiobooks/999/match', ['novel_id' => null])->assertNotFound()->assertExactJson($gone);
+        $this->putJson('/api/v1/audiobooks/999/progress', ['position_ms' => 1, 'speed' => 1])->assertNotFound()->assertExactJson($gone);
+
+        // One that was removed (soft-deleted) answers the same.
+        $removed = $this->audiobook('Removed');
+        $removed->delete();
+        $this->getJson("/api/v1/audiobooks/{$removed->id}/book-matches")->assertNotFound()->assertJsonPath('code', 'audiobook_missing');
+
+        // A route the server does not have: a 404 without the code.
+        $this->getJson('/api/v1/audiobooks/999/no-such-endpoint')->assertNotFound()->assertJsonMissingPath('code');
+
+        // The website's audiobook page keeps its own 404 page.
+        $page = $this->get('/audiobooks/999')->assertNotFound();
+        $this->assertStringNotContainsString('audiobook_missing', (string) $page->getContent());
+        $this->assertStringContainsString('<html', (string) $page->getContent());
+    }
+
     public function test_the_audiobook_json_has_its_status_and_ebook_asked(): void
     {
         $audiobook = $this->audiobook();

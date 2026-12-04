@@ -381,7 +381,16 @@ class AudiobookController extends Controller
         return response()->json(['queued' => true, 'message' => 'A scan of the audiobooks inbox has been queued.'], 202);
     }
 
-    /** The audiobook (not removed) or 404; with its parts and chapters unless $full is false. */
+    /** The code of the API's 404 for an audiobook that is not (or no longer) in the library. */
+    public const MISSING_CODE = 'audiobook_missing';
+
+    /**
+     * The audiobook (not removed) or 404; with its parts and chapters unless
+     * $full is false. On the API the 404 is {message, code: audiobook_missing}:
+     * the apps tell a removed audiobook from a server too old to have the
+     * endpoint (an unknown route's 404 has no code). The website's audiobook
+     * page (AudiobookController::show()) uses this too and keeps its 404 page.
+     */
     public static function find(int $id, bool $full = true): Audiobook
     {
         $query = Audiobook::query()->whereKey($id);
@@ -389,7 +398,11 @@ class AudiobookController extends Controller
             $query->with(['parts', 'chapters', 'novel.file']);
         }
         $audiobook = $query->first();
-        abort_if($audiobook === null, 404, 'That audiobook does not exist.');
+        if ($audiobook === null) {
+            $message = 'That audiobook does not exist.';
+            abort_if(request()->is('api/*'), response()->json(['message' => $message, 'code' => self::MISSING_CODE], 404));
+            abort(404, $message);
+        }
 
         return $audiobook;
     }
