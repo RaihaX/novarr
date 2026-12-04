@@ -14,6 +14,14 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- After moving from the old app (studio.visns.novarr): "Remove the old Novarr app?" asks the
+         system to uninstall it (the system still asks the reader to confirm). -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+
+    <!-- The old app: visible on Android 11+ so the app can tell whether it is still installed. -->
+    <queries>
+        <package android:name="studio.visns.novarr" />
+    </queries>
 
     <!-- allowBackup off: the cache holds per-account data and the token's
          Keystore key never leaves the device, so a restored backup could
@@ -115,6 +123,21 @@
                 <data android:scheme="content" />
                 <data android:scheme="file" />
                 <data android:mimeType="application/epub+zip" />
+            </intent-filter>
+        </activity>
+
+        <!-- Moving in from the old app: its last release starts this (startActivityForResult) with the
+             reader's server, sign-in and settings. Only that app, signed with the same key, is
+             accepted (MoveInActivity checks). No UI and no launcher entry; it opens RootActivity. -->
+        <activity
+            android:name=".MoveInActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="au.com.atomicinsights.novarr.action.MOVE_IN" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
 

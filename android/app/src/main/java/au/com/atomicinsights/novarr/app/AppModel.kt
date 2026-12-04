@@ -7,6 +7,7 @@ import android.os.Build
 import android.provider.Settings
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,6 +35,7 @@ import au.com.atomicinsights.novarr.api.DeviceIdentity
 import au.com.atomicinsights.novarr.api.ServerMeta
 import au.com.atomicinsights.novarr.api.ServerUrl
 import au.com.atomicinsights.novarr.api.rethrowIfCancellation
+import au.com.atomicinsights.novarr.domain.AppMove
 import au.com.atomicinsights.novarr.domain.AppUpdate
 import au.com.atomicinsights.novarr.playback.AudiobookDownloads
 import au.com.atomicinsights.novarr.playback.ListeningModel
@@ -117,6 +119,12 @@ class AppModel(private val context: Context) {
 
     /** A meta request is running, or the launch one is still to come: [refreshMetaIfDue] waits for it. */
     private var metaRefreshing = true
+
+    /** The launch has read the saved server and set the first session: [moveIn] waits for it. */
+    private val started = CompletableDeferred<Unit>()
+
+    /** "Remove the old Novarr app?" was asked in this app start (AppMove.shouldOfferRemoval). */
+    var oldAppRemovalOffered = false
 
     /** Whether the last request reached the server. */
     private val _reachable = MutableStateFlow(true)
@@ -262,6 +270,7 @@ class AppModel(private val context: Context) {
             if (server == null) {
                 metaRefreshing = false
                 _session.value = Session.NoServer
+                started.complete(Unit)
             } else {
                 _requestsOffered.value = prefs.requestsOffered(server) == true
                 _updatesOffered.value = prefs.featureOffered(server, FEATURE_UPDATES) == true
@@ -270,6 +279,7 @@ class AppModel(private val context: Context) {
                 _favouritesOffered.value = prefs.featureOffered(server, FEATURE_FAVOURITES) == true
                 _comicsOffered.value = prefs.featureOffered(server, FEATURE_COMICS) == true
                 configure(server, notice = null)
+                started.complete(Unit)
                 // Learn whether the server now wants a sign-in (it may have turned auth on
                 // since last time) and whether it publishes a newer app.
                 refreshMeta()
@@ -282,11 +292,7 @@ class AppModel(private val context: Context) {
 
     /** Saves a server that ApiClient.meta() already verified. */
     fun connect(server: String, meta: ServerMeta) = scope.launch {
-        // Another server: its new-chapters cursor and pending series start over.
-        if (prefs.serverUrl()?.let(ServerUrl::normalize) != ServerUrl.normalize(server)) chapterUpdates.reset()
-        // A code or link code belongs to the server it was asked from.
-        signInFlow.reset()
-        prefs.setServerUrl(server)
+        saveServer(server)
         prefs.setAuthRequired(server, meta.requiresSignIn)
         _meta.value = meta
         metaFetchedAt = System.currentTimeMillis()
@@ -300,6 +306,39 @@ class AppModel(private val context: Context) {
         noteRequestsOffered(server, meta.requests)
         noteFeaturesOffered(server, meta)
         configure(server, notice = null)
+    }
+
+    /** The first part of [connect] (and of [moveIn]): [server] becomes this app's server. */
+    private suspend fun saveServer(server: String) {
+        // Another server: its new-chapters cursor and pending series start over.
+        if (prefs.serverUrl()?.let(ServerUrl::normalize) != ServerUrl.normalize(server)) chapterUpdates.reset()
+        // A code or link code belongs to the server it was asked from.
+        signInFlow.reset()
+        prefs.setServerUrl(server)
+    }
+
+    /**
+     * Moving in from the old app (MoveInActivity, AppMove.Plan.Move): its
+     * settings ([entries]) first, then its [server] as [connect] saves one,
+     * then its sign-in ([credential]; null: it was not signed in) through the
+     * same ending as every sign-in ([signedIn]). Meta is then fetched as at
+     * launch (sign-in switch, features, a newer app). False when this app
+     * already had a server by then (nothing is taken).
+     */
+    suspend fun moveIn(server: String, credential: Credential?, entries: List<AppMove.PrefEntry>): Boolean {
+        started.await()
+        if (!prefs.serverUrl().isNullOrEmpty()) return false
+        // Stored exactly as sent; the session uses it normalized, as the launch does.
+        val base = ServerUrl.normalize(server) ?: return false
+        prefs.importEntries(entries)
+        saveServer(server)
+        if (credential != null) {
+            signedIn(base, credential, credential.user.username)
+        } else {
+            configure(base, notice = null)
+        }
+        scope.launch { refreshMeta() }
+        return true
     }
 
     private suspend fun configure(server: String, notice: String?) {
@@ -393,12 +432,12 @@ class AppModel(private val context: Context) {
 
     /** The server's APK when it is newer than this app, else null (the Settings row). */
     val availableUpdate: Flow<AndroidRelease?> = _meta.map { meta ->
-        meta?.android?.takeIf { AppUpdate.available(it, BuildConfig.VERSION_CODE) }
+        AppUpdate.ownRelease(meta, BuildConfig.APPLICATION_ID)?.takeIf { AppUpdate.available(it, BuildConfig.VERSION_CODE) }
     }
 
     /** [availableUpdate] unless its banner was dismissed (Home). */
     val updateBanner: Flow<AndroidRelease?> = combine(_meta, prefs.dismissedUpdateBuild) { meta, dismissed ->
-        meta?.android?.takeIf { AppUpdate.available(it, BuildConfig.VERSION_CODE, dismissed) }
+        AppUpdate.ownRelease(meta, BuildConfig.APPLICATION_ID)?.takeIf { AppUpdate.available(it, BuildConfig.VERSION_CODE, dismissed) }
     }
 
     /** Hides the banner for [release]'s build; a newer build brings it back. */
@@ -614,7 +653,11 @@ class AppModel(private val context: Context) {
      */
     private suspend fun completeSignIn(server: String, response: AuthTokenResponse, username: String) {
         if (currentServer != server) return
-        val credential = Credential(response.token, response.user)
+        signedIn(server, Credential(response.token, response.user), username)
+    }
+
+    /** The end of [completeSignIn] (and of [moveIn]): [credential] is saved and the session starts. */
+    private suspend fun signedIn(server: String, credential: Credential, username: String) {
         // If saving fails the token still works until the app quits.
         credentials.save(credential, server)
         prefs.setAuthRequired(server, true)

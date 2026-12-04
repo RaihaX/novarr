@@ -60,6 +60,7 @@ import au.com.atomicinsights.novarr.app.Session
 import au.com.atomicinsights.novarr.domain.Eink
 import au.com.atomicinsights.novarr.domain.EinkMode
 import au.com.atomicinsights.novarr.domain.OwnerWording
+import au.com.atomicinsights.novarr.app.OldApp
 import au.com.atomicinsights.novarr.domain.SettingsSections
 import au.com.atomicinsights.novarr.ui.SettingsSectionRoute
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -233,8 +234,11 @@ fun SettingsSectionScreen(nav: NavController, section: SettingsSections.Section)
         requestNotificationsAllowed = Notifications.canPost(context, Notifications.NotifyChannel.REQUESTS)
         newChaptersAllowed = Notifications.canPost(context, Notifications.NotifyChannel.NEW_CHAPTERS)
     }
+    // Re-read on every return too: the reader may just have removed it.
+    var oldAppInstalled by remember { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) {
         recheckNotifications()
+        oldAppInstalled = OldApp.isInstalled(context)
         onPauseOrDispose {}
     }
     // One permission prompt for every switch.
@@ -427,6 +431,7 @@ fun SettingsSectionScreen(nav: NavController, section: SettingsSections.Section)
                 BrandLockup(28.dp, Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
                 Value("App version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
                 update?.let { UpdateRow(it) }
+                if (oldAppInstalled) Link("Remove the old Novarr app") { OldApp.remove(context) }
                 Value("Server version", meta?.let { it.serverVersion ?: "Unknown" } ?: if (reachable) "…" else "Unavailable offline")
                 meta?.let { Value("API version", "v${it.apiVersion}") }
                 Link("Fonts", trailing = "Geist, Geist Mono, Literata", chevron = true) { showFonts = true }

@@ -62,7 +62,7 @@ object UpdateCheck : BackgroundCheck {
 
     override suspend fun run(context: Context, model: AppModel, server: String) {
         // Meta is public: this client carries no token.
-        val release = ApiClient(server, model.http).meta().android
+        val release = AppUpdate.ownRelease(ApiClient(server, model.http).meta(), BuildConfig.APPLICATION_ID)
         val installed = BuildConfig.VERSION_CODE
         if (!AppUpdate.available(release, installed)) {
             // Installed (or the server stepped back): a notice still showing is out of date.

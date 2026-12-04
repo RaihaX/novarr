@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import au.com.atomicinsights.novarr.api.ServerUrl
+import au.com.atomicinsights.novarr.domain.AppMove
 import au.com.atomicinsights.novarr.domain.EinkMode
 import au.com.atomicinsights.novarr.domain.MangaModeOverride
 import au.com.atomicinsights.novarr.domain.TextReadingMode
@@ -126,6 +127,23 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
 
     suspend fun serverUrl(): String? = snapshot()[SERVER_URL]
     suspend fun setServerUrl(url: String) = store.edit { it[SERVER_URL] = url }
+
+    /**
+     * Settings handed over by the old app (domain.AppMove), each written by its
+     * own key and type in one edit. The server is never among them.
+     */
+    suspend fun importEntries(entries: List<AppMove.PrefEntry>) = store.edit { prefs ->
+        for (entry in entries) {
+            if (entry.key in AppMove.EXCLUDED_KEYS) continue
+            when (entry) {
+                is AppMove.PrefEntry.Text -> prefs[stringPreferencesKey(entry.key)] = entry.value
+                is AppMove.PrefEntry.Flag -> prefs[booleanPreferencesKey(entry.key)] = entry.value
+                is AppMove.PrefEntry.Whole -> prefs[intPreferencesKey(entry.key)] = entry.value
+                is AppMove.PrefEntry.Big -> prefs[longPreferencesKey(entry.key)] = entry.value
+                is AppMove.PrefEntry.Decimal -> prefs[floatPreferencesKey(entry.key)] = entry.value
+            }
+        }
+    }
 
     suspend fun deviceId(): String? = snapshot()[DEVICE_ID]
     suspend fun setDeviceId(id: String) = store.edit { it[DEVICE_ID] = id }

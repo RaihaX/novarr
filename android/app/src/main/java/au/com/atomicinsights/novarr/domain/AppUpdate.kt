@@ -1,13 +1,24 @@
 package au.com.atomicinsights.novarr.domain
 
 import au.com.atomicinsights.novarr.api.AndroidRelease
+import au.com.atomicinsights.novarr.api.ServerMeta
 
 /**
  * The "a newer version is available" rules. The app is sideloaded from the
  * server's /app/android, so the server's meta says which build it publishes
- * (`meta.android.build`) and this compares it with the installed version code.
+ * (`meta.android_app.build`) and this compares it with the installed version code.
  */
 object AppUpdate {
+    /**
+     * This app's release in [meta]: `android_app`, and only when it names this
+     * app's [applicationId] as its package. Missing, null or another package's
+     * release: none (as when the server publishes no APK). `meta.android` is
+     * the old app's and is never used.
+     */
+    fun ownRelease(meta: ServerMeta?, applicationId: String): AndroidRelease? =
+        meta?.androidApp?.takeIf { it.packageName == applicationId }
+
+
     /** Meta is re-fetched at launch and when Settings opens; otherwise not more often than this. */
     const val META_REFRESH_MS = 6 * 60 * 60 * 1000L
 

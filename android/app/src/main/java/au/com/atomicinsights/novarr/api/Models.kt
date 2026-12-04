@@ -38,8 +38,18 @@ data class ServerMeta(
     @SerialName("server_version") val serverVersion: String? = null,
     // A malformed `auth` is treated like a missing one rather than failing meta.
     @Serializable(with = ServerAuthOrNull::class) val auth: ServerAuth? = null,
-    /** The APK this server publishes; null when none (or the server predates the key). */
+    /**
+     * The APK of the old app (studio.visns.novarr) this server publishes; null when none.
+     * Not read by this app: its own release is [androidApp].
+     */
     @Serializable(with = AndroidReleaseOrNull::class) val android: AndroidRelease? = null,
+    /**
+     * The APK of this app (au.com.atomicinsights.novarr) this server publishes; null when
+     * none or the server predates the key. Only a release whose [AndroidRelease.packageName]
+     * is this app's is offered (domain.AppUpdate.ownRelease).
+     */
+    @Serializable(with = AndroidReleaseOrNull::class)
+    @SerialName("android_app") val androidApp: AndroidRelease? = null,
     /** Reader requests (search, request, the notification feed) are offered; absent on older servers. */
     val requests: Boolean = false,
     /** `GET /updates` (new chapters since a cursor, for the one combined notification); absent on older servers. */
@@ -72,7 +82,8 @@ data class ServerMeta(
 }
 
 /**
- * `meta.android`: the sideloadable APK on the server. [build] is compared
+ * `meta.android_app` (and the old app's `meta.android`): a sideloadable APK on the server.
+ * [packageName] (`package`) is the APK's application id; `meta.android` sends none. [build] is compared
  * with this app's version code; [url] is the download page (/app/android).
  * [size] (bytes) and [sha256] (hex) let the app check what it downloads;
  * older servers send neither. [notes] is that version's release notes
@@ -87,6 +98,7 @@ data class AndroidRelease(
     val size: Long? = null,
     val sha256: String? = null,
     @Serializable(with = StringList::class) val notes: List<String> = emptyList(),
+    @SerialName("package") val packageName: String? = null,
 )
 
 @Serializable
