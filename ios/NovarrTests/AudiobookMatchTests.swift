@@ -423,10 +423,11 @@ struct AudiobookMatchTests {
         // The first open: the usual failure, with the missing sentence (not "Update the server").
         let gone = Self.model { _, _ in (404, Self.json(Self.missingJSON)) }
         await gone.start()
-        guard case .failed(_, let message) = gone.phase else {
+        guard case .failed(let title, let message) = gone.phase else {
             Issue.record("expected a failure, got \(gone.phase)")
             return
         }
+        #expect(title == AudiobookMatching.missingTitle)
         #expect(message == AudiobookMatching.missing)
 
         // A search over results.
