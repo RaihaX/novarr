@@ -11,6 +11,15 @@
     // the cards below it that act on their own. One form, one Save: the
     // navigation only jumps (resources/js/settings.js marks the one in view).
     $formGroups = collect($fields)->groupBy('group');
+    // Each Test sits in the section it tests, under that section's fields.
+    $sectionTests = [
+        'Email & Kindle' => ['id' => 'testEmail', 'route' => 'settings.test_email', 'label' => 'Send test email', 'sends' => null,
+            'note' => 'Sends to the saved summary email, so save a new address first.'],
+        'Scraping' => ['id' => 'testFlare', 'route' => 'settings.test_flaresolverr', 'label' => 'Test FlareSolverr', 'sends' => 'flaresolverr_url',
+            'note' => 'Uses the FlareSolverr URL above, saved or not.'],
+        'Notifications' => ['id' => 'testNotify', 'route' => 'settings.test_notification', 'label' => 'Test notification', 'sends' => 'notification_webhook_url',
+            'note' => 'Uses the webhook above, saved or not.'],
+    ];
     $sections = [];
     foreach ($formGroups->keys() as $groupName) {
         $sections['settings-' . \Illuminate\Support\Str::slug($groupName)] = $groupName;
@@ -109,6 +118,14 @@
                                     </div>
                                 @endif
                             @endforeach
+
+                            {{-- The section's Test (resources/js/settings.js): secondary, Save is the one primary. Not a field: the save bar ignores it. --}}
+                            @if($test = $sectionTests[$groupName] ?? null)
+                                <div class="form-row settings-test">
+                                    <button type="button" id="{{ $test['id'] }}" class="btn btn-secondary" data-settings-test="{{ route($test['route']) }}"@if($test['sends']) data-sends="{{ $test['sends'] }}"@endif aria-describedby="{{ $test['id'] }}Help">{{ $test['label'] }}</button>
+                                    <div class="form-text" id="{{ $test['id'] }}Help">{{ $test['note'] }}</div>
+                                </div>
+                            @endif
                         </fieldset>
                     @endforeach
 
@@ -157,10 +174,6 @@
 
                     <div class="form-actions">
                         <button type="submit" class="btn btn-primary">Save settings</button>
-                        {{-- Tests send what the form holds now (resources/js/settings.js): secondary, Save is the one primary. --}}
-                        <button type="button" id="testEmail" class="btn btn-secondary" data-settings-test="{{ route('settings.test_email') }}">Send test email</button>
-                        <button type="button" id="testFlare" class="btn btn-secondary" data-settings-test="{{ route('settings.test_flaresolverr') }}" data-sends="flaresolverr_url">Test FlareSolverr</button>
-                        <button type="button" id="testNotify" class="btn btn-secondary" data-settings-test="{{ route('settings.test_notification') }}" data-sends="notification_webhook_url">Test notification</button>
                         <a href="{{ route('mail_preview.index') }}" class="btn btn-secondary" id="mailPreviews">Preview emails</a>
                     </div>
                 </form>
@@ -169,7 +182,6 @@
 
         <p class="page-note">
             Saved values override the matching <code>.env</code> entries. Leave a field blank to fall back to the <code>.env</code> default.
-            Tests use the FlareSolverr URL currently in the form (save first to test the others).
         </p>
 
         {{-- Apps: the Android APK, once one is published (App\Support\AndroidApp). --}}
