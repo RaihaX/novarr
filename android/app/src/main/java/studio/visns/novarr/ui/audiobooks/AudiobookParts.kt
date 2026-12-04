@@ -4,6 +4,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.semantics.stateDescription
+import studio.visns.novarr.domain.AudiobookMatch
+import studio.visns.novarr.ui.components.LabelBadge
 import studio.visns.novarr.ui.components.LanguageBadge
 import studio.visns.novarr.ui.lists.SelectedMark
 import androidx.compose.foundation.layout.Arrangement
@@ -60,6 +62,8 @@ fun AudiobookTile(
     selected: Boolean = false,
     onLongClick: (() -> Unit)? = null,
     longClickLabel: String = "Select",
+    /** Owner: it has no book yet ([AudiobookMatch.needsMatch]): a "Not matched" label under the title. */
+    notMatched: Boolean = false,
     onClick: () -> Unit,
 ) {
     Column(
@@ -87,6 +91,7 @@ fun AudiobookTile(
         Text(item.title, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
         // Not in the library's language: its language, by name.
         LanguageBadge(item.foreignLanguage)
+        if (notMatched) LabelBadge(AudiobookMatch.NOT_MATCHED)
         item.seriesLabel?.let {
             Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

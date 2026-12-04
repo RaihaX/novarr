@@ -64,6 +64,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -119,6 +120,8 @@ import studio.visns.novarr.domain.SleepTimer
 import studio.visns.novarr.playback.AudiobookDownloadState
 import studio.visns.novarr.playback.NowPlaying
 import studio.visns.novarr.store.ListeningPrefs
+import studio.visns.novarr.domain.AudiobookMatch
+import studio.visns.novarr.ui.AudiobookMatchRoute
 import studio.visns.novarr.ui.NovelRoute
 import studio.visns.novarr.ui.components.CenteredProgress
 import studio.visns.novarr.ui.components.Cover
@@ -152,6 +155,20 @@ fun PlayerScreen(nav: NavController, audiobookId: Int) {
     val askForDownload = rememberNotificationPermissionRequest()
 
     LaunchedEffect(audiobookId) { if (listening.nowPlaying.value?.id != audiobookId) listening.open(audiobookId, play = false) }
+    // Back from Match to a book: this audiobook again (its book, the asked-for line) and the confirmation.
+    val matchOutcome by app.audiobookMatchOutcome.collectAsStateWithLifecycle()
+    var matchNotice by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(matchOutcome) {
+        val outcome = matchOutcome?.takeIf { it.audiobookId == audiobookId } ?: return@LaunchedEffect
+        app.audiobookMatchOutcome.value = null
+        listening.reloadDetail(audiobookId)
+        matchNotice = outcome.message.ifEmpty { null }
+    }
+    LaunchedEffect(matchNotice) {
+        val notice = matchNotice ?: return@LaunchedEffect
+        snackbar.showSnackbar(notice)
+        matchNotice = null
+    }
     val now = nowPlaying?.takeIf { it.id == audiobookId }
     val download by remember(audiobookId) { app.audiobookDownloads.state(audiobookId) }.collectAsStateWithLifecycle(AudiobookDownloadState.None)
     // Big button mode: the whole screen plays / pauses and nothing on it seeks (a reader who cannot look at the phone).
@@ -277,6 +294,10 @@ fun PlayerScreen(nav: NavController, audiobookId: Int) {
                 modifier = Modifier.fillMaxSize().padding(padding),
                 onPlay = ::play,
                 onSheet = { sheet = it },
+                // Owner only: an audiobook with no book offers Match to a book.
+                onMatch = now.detail.summary.takeIf { app.isAdmin && AudiobookMatch.needsMatch(it) }?.let { summary ->
+                    { nav.navigate(AudiobookMatchRoute(summary.id, summary.title, summary.authorOrNull.orEmpty(), summary.durationMs)) }
+                },
             )
             openError != null -> LoadFailed("Couldn't open this audiobook", openError.orEmpty(), Modifier.padding(padding).padding(top = 60.dp)) {
                 listening.open(audiobookId, play = false)
@@ -330,6 +351,8 @@ private fun PlayerBody(
     modifier: Modifier,
     onPlay: () -> Unit,
     onSheet: (PlayerSheet) -> Unit,
+    /** Owner, an audiobook with no book: the "Not matched to a book" row's button. */
+    onMatch: (() -> Unit)? = null,
 ) {
     val listening = LocalApp.current.listening
     val summary = now.detail.summary
@@ -355,6 +378,7 @@ private fun PlayerBody(
         listOfNotNull(summary.authorOrNull, summary.narratorOrNull?.let { "read by $it" }).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 2)
         }
+        onMatch?.let { MatchRow(summary.ebookAsked, it) }
         timeline.chapterAt(position)?.let { chapter ->
             Text(
                 chapter.label,
@@ -450,6 +474,27 @@ private fun PlayerBody(
 }
 
 /** A slider's caption above it: what it moves through. TalkBack hears the slider's own name instead. */
+/**
+ * Owner: "Not matched to a book" and Match to a book under the title; once
+ * the ebook has been asked for, a line saying so and a quieter button.
+ */
+@Composable
+private fun MatchRow(ebookAsked: Boolean, onMatch: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            if (ebookAsked) AudiobookMatch.ASKED_ROW else AudiobookMatch.NOT_MATCHED_ROW,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        if (ebookAsked) {
+            TextButton(onClick = onMatch) { Text(AudiobookMatch.ACTION) }
+        } else {
+            OutlinedButton(onClick = onMatch) { Text(AudiobookMatch.ACTION) }
+        }
+    }
+}
+
 @Composable
 private fun SliderCaption(text: String) {
     Text(

@@ -446,6 +446,30 @@ class ApiClient(
         execute(prepare("POST", "audiobooks/$id/match", body = body))
     }
 
+    /**
+     * Owner: books of the library that audiobook [id] may be. [title] null
+     * (the first call) sends no parameters: the server searches the
+     * audiobook's own title and author and answers with what it searched.
+     * Otherwise both always go, an empty [author] as `author=` (title alone).
+     * 404 (ApiError.Http) from a server that predates it.
+     */
+    suspend fun bookMatches(id: Int, title: String? = null, author: String? = null): BookMatches =
+        get("audiobooks/$id/book-matches", BookMatches.serializer(), query = bookMatchesQuery(title, author), fresh = true)
+
+    /**
+     * Owner: asks for the ebook of audiobook [id] by [title] and [author] (a
+     * wanted book request); the audiobook is matched to it when it arrives.
+     * 201 {request, joined, message}; refused: 422 (ApiError.Http, `code`
+     * `in_library` with the body's `novel_id` when the book is already here).
+     */
+    suspend fun askEbook(id: Int, title: String, author: String): AskEbookAnswer {
+        val body = buildJsonObject {
+            put("title", title.trim())
+            put("author", author.trim())
+        }
+        return decode(AskEbookAnswer.serializer(), execute(prepare("POST", "audiobooks/$id/ask-ebook", body = body)))
+    }
+
     /** Admin: queues a scan of the drop-in folder now. */
     suspend fun scanAudiobooks() {
         execute(prepare("POST", "audiobooks/scan", body = JsonObject(emptyMap())))
@@ -774,6 +798,10 @@ class ApiClient(
             put("recorded_at", recordedAtIso)
             put("played_ms", PlayedTime.toSend(playedMs))
         }
+
+        /** [ApiClient.bookMatches]' query: nothing on the first call ([title] null), else both, trimmed, author kept when empty. */
+        fun bookMatchesQuery(title: String?, author: String?): Map<String, String> =
+            if (title == null) emptyMap() else mapOf("q" to title.trim(), "author" to author.orEmpty().trim())
 
         fun highlightBody(write: WriteKind.CreateHighlight): JsonObject = buildJsonObject {
             put("chapter_id", write.chapterId)

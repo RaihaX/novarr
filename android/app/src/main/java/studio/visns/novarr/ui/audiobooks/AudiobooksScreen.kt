@@ -55,6 +55,8 @@ import studio.visns.novarr.domain.BookSeries
 import studio.visns.novarr.domain.ListeningSync
 import studio.visns.novarr.domain.OwnerWording
 import studio.visns.novarr.store.OfflineStore
+import studio.visns.novarr.domain.AudiobookMatch
+import studio.visns.novarr.ui.AudiobookMatchRoute
 import studio.visns.novarr.ui.AudiobookUploadRoute
 import studio.visns.novarr.ui.BookSeriesRoute
 import studio.visns.novarr.ui.PlayerRoute
@@ -204,6 +206,20 @@ fun AudiobooksScreen(nav: NavController) {
     val continuing = AudiobookMarks.continuing(model.continueItems, marks)
     LaunchedEffect(model.items) { selection.retain(model.items.map { it.id }) }
     LaunchedEffect(listsOffered) { if (listsOffered && !app.lists.loaded.value) app.lists.refresh() }
+    // Back from Match to a book (opened from the selection's menu): the list again, so "Not matched" goes, and the confirmation.
+    val matchOutcome by app.audiobookMatchOutcome.collectAsStateWithLifecycle()
+    var matchNotice by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(matchOutcome) {
+        val outcome = matchOutcome ?: return@LaunchedEffect
+        app.audiobookMatchOutcome.value = null
+        model.load()
+        matchNotice = outcome.message.ifEmpty { null }
+    }
+    LaunchedEffect(matchNotice) {
+        val notice = matchNotice ?: return@LaunchedEffect
+        snackbar.showSnackbar(notice)
+        matchNotice = null
+    }
 
     /** Categories and marks apply to the matched books only; audiobooks without one are skipped, and the reader is told. */
     fun skippedNote(): String? = model.unmatched().takeIf { it > 0 }?.let {
@@ -239,6 +255,13 @@ fun AudiobooksScreen(nav: NavController) {
                     more = buildList {
                         if (offer.unread) add("Mark as unread" to { markListening(AudiobookMark.Unread) })
                         if (offer.finished) add("Mark as finished" to { markListening(AudiobookMark.Finished) })
+                        // Owner, one audiobook with no book selected: match it.
+                        model.chosen().singleOrNull()?.takeIf { app.isAdmin && AudiobookMatch.needsMatch(it) }?.let { one ->
+                            add(AudiobookMatch.ACTION to {
+                                selection.exit()
+                                nav.navigate(AudiobookMatchRoute(one.id, one.title, one.authorOrNull.orEmpty(), one.durationMs))
+                            })
+                        }
                     },
                 )
                 return@Scaffold
@@ -326,7 +349,12 @@ fun AudiobooksScreen(nav: NavController) {
                             when (tile) {
                                 is BookSeries.Tile.Single -> {
                                     val item = tile.item
-                                    AudiobookTile(item, selected = item.id in selection.selection, onLongClick = { longPress(item.id) }) {
+                                    AudiobookTile(
+                                        item,
+                                        selected = item.id in selection.selection,
+                                        onLongClick = { longPress(item.id) },
+                                        notMatched = app.isAdmin && AudiobookMatch.needsMatch(item),
+                                    ) {
                                         if (!selection.tap(item.id)) nav.navigate(PlayerRoute(item.id))
                                     }
                                 }

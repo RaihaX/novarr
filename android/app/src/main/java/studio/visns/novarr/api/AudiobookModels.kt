@@ -67,6 +67,10 @@ data class AudiobookSummary(
      * (only this decides the language badge, never the ISO `language` code).
      */
     @SerialName("foreign_language") @Serializable(with = LooseString::class) val foreignLanguage: String? = null,
+    /** "ready", "unmatched", … (any new one is kept as text); null from a server that predates it. */
+    @Serializable(with = LooseString::class) val status: String? = null,
+    /** Owner: its ebook has been asked for and has not arrived; false from a server that predates it. */
+    @SerialName("ebook_asked") @Serializable(with = LooseFlag::class) val ebookAsked: Boolean = false,
 ) {
     val authorOrNull: String? get() = author?.takeIf { it.isNotBlank() }
 
@@ -246,3 +250,66 @@ object AudiobookDetailSerializer : KSerializer<AudiobookDetail> {
 /** POST /novels/{id}/audiobook/ask: {asked, message}. */
 @kotlinx.serialization.Serializable
 data class AudiobookAskAnswer(val asked: Boolean = false, val message: String? = null)
+
+// Owner: matching an audiobook to a book (`GET audiobooks/{id}/book-matches`, `POST audiobooks/{id}/ask-ebook`).
+
+/** One book of the library offered as the audiobook's match. */
+@Serializable
+data class BookMatch(
+    val id: Int,
+    @Serializable(with = LooseString::class) val title: String? = null,
+    @Serializable(with = LooseString::class) val author: String? = null,
+    @Serializable(with = LooseString::class) val series: String? = null,
+    /** A whole number or a decimal ("1", 1, 1.5), kept as text like [AudiobookSummary.seriesIndex]. */
+    @SerialName("series_index") @Serializable(with = LooseString::class) val seriesIndex: String? = null,
+    @SerialName("cover_url") @Serializable(with = LooseString::class) val coverUrl: String? = null,
+    @SerialName("has_audiobook") @Serializable(with = LooseFlag::class) val hasAudiobook: Boolean = false,
+) {
+    val titleOrUntitled: String get() = title?.takeIf { it.isNotBlank() } ?: "Untitled"
+    val authorOrNull: String? get() = author?.takeIf { it.isNotBlank() }
+
+    /** "Night Angel #1", "Scion #1.5", or just the series; null without one. */
+    val seriesLabel: String? get() = studio.visns.novarr.domain.Requests.seriesLabel(series, seriesIndex)
+}
+
+/** The ebook asked for and not yet arrived: the audiobook is matched to it when it does. */
+@Serializable
+data class AskedEbook(
+    @SerialName("request_id") @Serializable(with = IntOrNull::class) val requestId: Int? = null,
+    @Serializable(with = LooseString::class) val title: String? = null,
+    @Serializable(with = LooseString::class) val author: String? = null,
+)
+object AskedEbookOrNull : OrNullSerializer<AskedEbook>(AskedEbook.serializer())
+object BookMatchList : LossyListSerializer<BookMatch>(BookMatch.serializer())
+
+/**
+ * `GET audiobooks/{id}/book-matches`: what was searched ([q], [author]: filled
+ * in from the audiobook on the first call), the books, whether they match
+ * every word ([exact]; false: only the closest), and the ebook asked for.
+ */
+@Serializable
+data class BookMatches(
+    @Serializable(with = LooseString::class) val q: String? = null,
+    @Serializable(with = LooseString::class) val author: String? = null,
+    @Serializable(with = LooseFlag::class) val exact: Boolean = true,
+    @Serializable(with = BookMatchList::class) val books: List<BookMatch> = emptyList(),
+    @SerialName("asked_ebook") @Serializable(with = AskedEbookOrNull::class) val askedEbook: AskedEbook? = null,
+)
+
+/** The request `ask-ebook` made or joined. */
+@Serializable
+data class AskedEbookRequest(
+    val id: Int,
+    @Serializable(with = LooseString::class) val title: String? = null,
+    @Serializable(with = LooseString::class) val author: String? = null,
+    @Serializable(with = LooseString::class) val status: String? = null,
+)
+object AskedEbookRequestOrNull : OrNullSerializer<AskedEbookRequest>(AskedEbookRequest.serializer())
+
+/** `POST audiobooks/{id}/ask-ebook` 201: {request, joined, message}. */
+@Serializable
+data class AskEbookAnswer(
+    @Serializable(with = AskedEbookRequestOrNull::class) val request: AskedEbookRequest? = null,
+    @Serializable(with = LooseFlag::class) val joined: Boolean = false,
+    @Serializable(with = LooseString::class) val message: String? = null,
+)

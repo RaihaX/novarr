@@ -7,6 +7,10 @@ with the APK (the update prompt in the app, the download page and the
 "new version" email show it) and refuses to release while the section is
 missing or still says "Notes to come".
 
+## 1.35 (36)
+
+- Owner: match an audiobook to a book from the app, search by title and author, and ask for the ebook.
+
 ## 1.34 (35)
 
 - Library: status, origin and sort are behind one Filters button that shows how many are on ("Filters · 2"), so the covers start higher. What you chose shows as chips you can tap away.
