@@ -163,6 +163,9 @@ Route::prefix('v1')
         Route::post('/audiobooks/{id}/bookmarks', [ApiV1\AudiobookController::class, 'storeBookmark'])->whereNumber('id')->name('audiobooks.bookmarks.store');
         Route::delete('/audiobooks/{id}/bookmarks/{bookmarkId}', [ApiV1\AudiobookController::class, 'destroyBookmark'])->whereNumber(['id', 'bookmarkId'])->name('audiobooks.bookmarks.destroy');
         Route::post('/audiobooks/{id}/match', [ApiV1\AudiobookController::class, 'match'])->whereNumber('id')->name('audiobooks.match');
+        // The match page's book search and "Ask for the ebook" (owner).
+        Route::get('/audiobooks/{id}/book-matches', [ApiV1\AudiobookController::class, 'bookMatches'])->whereNumber('id')->name('audiobooks.book_matches');
+        Route::post('/audiobooks/{id}/ask-ebook', [ApiV1\AudiobookController::class, 'askEbook'])->whereNumber('id')->middleware('throttle:novarr-reader-actions')->name('audiobooks.ask_ebook');
 
         // A BOOK series: what the catalogue knows and its reading order, with the
         // library's books and audiobooks (App\Books\SeriesPage, as the web page).

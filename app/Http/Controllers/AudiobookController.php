@@ -432,17 +432,27 @@ class AudiobookController extends Controller
             if ($book !== null) {
                 // Its own title and author in the two boxes, so the search shows that book.
                 return $back(['q' => (string) $book->name, 'author' => (string) $book->author])
-                    ->with('error', "The library has “{$book->name}” already: if it is this audiobook's book, choose “It’s this one”.");
+                    ->with('error', self::inLibraryMessage((string) $book->name));
             }
 
             return $back()->with('error', $e->getMessage());
         }
 
-        $title = $made['request']->title;
+        return $back()->with('success', self::askedEbookMessage((string) $made['request']->title, $made['joined']));
+    }
 
-        return $back()->with('success', $made['joined']
+    /** What "Ask for the ebook" says once asked (the web and the API). */
+    public static function askedEbookMessage(string $title, bool $joined): string
+    {
+        return $joined
             ? "“{$title}” was already asked for. The audiobook is matched to it when it arrives."
-            : "Asked for the ebook of “{$title}”. The audiobook is matched to it when it arrives.");
+            : "Asked for the ebook of “{$title}”. The audiobook is matched to it when it arrives.";
+    }
+
+    /** What "Ask for the ebook" says when the library has that book (the web and the API). */
+    public static function inLibraryMessage(string $name): string
+    {
+        return "The library has “{$name}” already: if it is this audiobook's book, choose “It’s this one”.";
     }
 
     public function match(Request $request, AudiobookMatcher $matcher, int $id)

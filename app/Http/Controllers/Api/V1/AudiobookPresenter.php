@@ -13,8 +13,9 @@ use App\Support\SignedUrls;
 /**
  * JSON shapes of the audiobooks API (the audiobooks contract, v1):
  *
- *   Summary  {id, novel_id, title, author, narrator, cover_url, duration_ms, progress, series, series_index, language, foreign_language}
+ *   Summary  {id, novel_id, title, author, narrator, cover_url, duration_ms, progress, series, series_index, language, foreign_language, status, ebook_asked}
  *   Detail   Summary + {description, year, size_bytes, parts, chapters, bookmarks, series, series_index, asin, language, foreign_language}
+ *            (status and ebook_asked stay where the summary has them)
  *   progress null | {position_ms, finished, updated_at}
  *
  * series / series_index are the effective BOOK series (Audiobook::
@@ -37,17 +38,28 @@ use App\Support\SignedUrls;
 class AudiobookPresenter
 {
     /**
-     * Load what summary() reads (the book and its cover) on these audiobooks.
+     * Load what summary() reads (the book and its cover, and the book
+     * request of those waiting on one) on these audiobooks.
      *
      * @param  \Illuminate\Database\Eloquent\Collection<int, Audiobook>|Audiobook  $audiobooks
      */
     public static function load($audiobooks)
     {
         if ($audiobooks instanceof Audiobook) {
-            return $audiobooks->loadMissing('novel.file');
+            $audiobooks->loadMissing('novel.file');
+            if ($audiobooks->novel_id === null && $audiobooks->book_request_id !== null) {
+                $audiobooks->loadMissing('bookRequest');
+            }
+
+            return $audiobooks;
         }
         // A soft-deleted book reads as none: the audiobook is standalone meanwhile.
         $audiobooks->loadMissing('novel.file');
+        // ebook_asked: one query for those waiting on a book request, none when none is.
+        $waiting = $audiobooks->filter(fn(Audiobook $a) => $a->novel_id === null && $a->book_request_id !== null);
+        if ($waiting->isNotEmpty()) {
+            $waiting->loadMissing('bookRequest');
+        }
 
         return $audiobooks;
     }
@@ -74,6 +86,10 @@ class AudiobookPresenter
             // The language tag to show ("German"; "English" beside one in another
             // language on the same book; else null): foreignLanguage().
             'foreign_language' => static::foreignLanguage($audiobook),
+            // ready | unmatched (Audiobook::STATUS_*).
+            'status' => (string) $audiobook->status,
+            // Without a book and waiting on a pending book request ("Ask for the ebook"): Audiobook::ebookAskedFor().
+            'ebook_asked' => $audiobook->ebookAskedFor(),
         ];
     }
 
