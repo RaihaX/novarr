@@ -592,14 +592,28 @@ class BookLookup
         if (self::similarity((string) ($book['title'] ?? ''), $title) < self::MIN_TITLE_SIMILARITY) {
             return false;
         }
-        $ours = array_map([self::class, 'normalize'], (array) ($book['authors'] ?? []));
-        $theirs = array_map([self::class, 'normalize'], $authors);
-        if ($ours === [] || $theirs === []) {
+        $ours = (array) ($book['authors'] ?? []);
+        if ($ours === [] || $authors === []) {
             return true;
         }
+
+        return self::sameAuthor($ours, $authors);
+    }
+
+    /**
+     * Whether two lists of authors name the same person: true only when
+     * both name someone and one pair agrees, whole or by surname ("Mary
+     * Shelley" / "Mary Wollstonecraft Shelley").
+     *
+     * @param  list<string>  $ours
+     * @param  list<string>  $theirs
+     */
+    public static function sameAuthor(array $ours, array $theirs): bool
+    {
+        $ours = array_map(fn($name) => self::normalize((string) $name), $ours);
+        $theirs = array_map(fn($name) => self::normalize((string) $name), $theirs);
         foreach ($ours as $a) {
             foreach ($theirs as $b) {
-                // "Mary Shelley" / "Mary Wollstonecraft Shelley": the same surname is enough.
                 if ($a === $b || self::surname($a) === self::surname($b)) {
                     return true;
                 }

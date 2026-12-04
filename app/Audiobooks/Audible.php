@@ -49,6 +49,13 @@ class Audible
     /** Largest runtime difference (fraction of the files' length) for a search result to count as the same recording. */
     public const MATCH_TOLERANCE = 0.03;
 
+    /**
+     * Largest runtime difference when nothing but the title and the length
+     * can be compared (no usable author, or a title that only shares its
+     * words): the same recording, not another one of the same book.
+     */
+    public const LOOSE_TOLERANCE = 0.01;
+
     public static function region(): string
     {
         $region = strtolower(trim((string) config('novarr.audiobooks.audible_region', 'us')));
@@ -112,13 +119,16 @@ class Audible
      * The first product (Audible's relevance order) whose title agrees (the
      * title or "title: subtitle"), whose author agrees when both name one,
      * and whose runtime is within MATCH_TOLERANCE of $durationMs when both
-     * are known.
+     * are known. With $runtimeTolerance (AudiobookEnricher, for an
+     * audiobook without a usable author: LOOSE_TOLERANCE) both runtimes
+     * must be known and within that fraction instead.
      *
      * @param  list<array>  $products
      */
-    public static function best(array $products, string $title, ?string $author, ?int $durationMs): ?array
+    public static function best(array $products, string $title, ?string $author, ?int $durationMs, ?float $runtimeTolerance = null): ?array
     {
         $ours = $author !== null && trim($author) !== '' ? array_map('trim', preg_split('/\s*(?:,|&|;| and )\s*/u', $author) ?: []) : [];
+        $known = $durationMs !== null && $durationMs > 0;
         foreach ($products as $p) {
             $titles = array_filter([$p['title'], $p['subtitle'] !== null ? $p['title'] . ': ' . $p['subtitle'] : null]);
             $sameTitle = false;
@@ -130,7 +140,11 @@ class Audible
             if (!$sameTitle) {
                 continue;
             }
-            if ($durationMs !== null && $durationMs > 0 && $p['runtime_ms'] !== null
+            if ($runtimeTolerance !== null) {
+                if (!$known || $p['runtime_ms'] === null || abs($p['runtime_ms'] - $durationMs) > $durationMs * $runtimeTolerance) {
+                    continue;
+                }
+            } elseif ($known && $p['runtime_ms'] !== null
                 && abs($p['runtime_ms'] - $durationMs) > $durationMs * self::MATCH_TOLERANCE) {
                 continue;
             }

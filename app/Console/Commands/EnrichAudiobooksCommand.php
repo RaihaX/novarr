@@ -14,6 +14,10 @@ use Illuminate\Console\Command;
  *
  *   audiobooks:enrich            the ones never looked up (enriched_at null)
  *   audiobooks:enrich --all      every audiobook again
+ *   audiobooks:enrich --missing  the ones Audible has not identified (no
+ *                                ASIN), looked up or not: weekly, so one
+ *                                Audible did not find on arrival is found
+ *                                once it can be
  *   audiobooks:enrich --id=12    one (repeatable)
  *
  * Each is then named the library's way (App\Audiobooks\AudiobookNaming:
@@ -26,6 +30,7 @@ class EnrichAudiobooksCommand extends Command
     protected $signature = 'audiobooks:enrich
         {--id=* : Only these audiobooks}
         {--all : Look up every audiobook again, not only the ones never looked up}
+        {--missing : Look up the ones without an ASIN again (Audible has not identified them)}
         {--limit=200 : At most this many}';
 
     protected $description = 'Fill audiobooks\' ASIN, narrator, description, series, cover and chapter names from Audible (and Apple Books)';
@@ -41,6 +46,8 @@ class EnrichAudiobooksCommand extends Command
         $query = Audiobook::query()->orderBy('id');
         if ($ids !== []) {
             $query->whereIn('id', $ids);
+        } elseif ($this->option('missing') && !$this->option('all')) {
+            $query->where(fn($q) => $q->whereNull('asin')->orWhere('asin', ''));
         } elseif (!$this->option('all')) {
             $query->whereNull('enriched_at');
         }
@@ -49,7 +56,12 @@ class EnrichAudiobooksCommand extends Command
         $counts = ['seen' => 0, 'matched' => 0, 'changed' => 0, 'failed' => 0];
         foreach ($audiobooks as $audiobook) {
             $counts['seen']++;
+            $original = (string) $audiobook->title;
             $result = $enricher->enrich($audiobook);
+            // Audible's title for one found by a repaired title (AudiobookEnricher).
+            if (in_array('title', $result['changed'], true)) {
+                $this->line("#{$audiobook->id} renamed: {$original} → {$audiobook->title}");
+            }
             $before = (string) $audiobook->title;
             $named = $naming->apply($audiobook);
             if ($named !== []) {
