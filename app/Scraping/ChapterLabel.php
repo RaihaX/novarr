@@ -22,6 +22,17 @@ final readonly class ChapterLabel
         'extra', 'notice', 'afterword', 'unknown',
     ];
 
+    /**
+     * Chapter numbers must stay below this. The `chapter` column is
+     * DOUBLE(8,2) (max 999999.99), so a bigger number fails the whole TOC
+     * insert. A parsed number at or past it counts as no number.
+     */
+    public const MAX_NUMBER = 1000000;
+
+    /**
+     * $droppedNumber: a number the label carried that did not fit the
+     * column (see MAX_NUMBER), so `number` is null. The TOC sync logs it.
+     */
     public function __construct(
         public int $volume,
         public ?float $number,
@@ -30,7 +41,14 @@ final readonly class ChapterLabel
         public ?string $title,
         public string $sourceLabel,
         public ?float $sortKey,
+        public ?float $droppedNumber = null,
     ) {
+    }
+
+    /** Does this chapter number fit the `chapter` column (see MAX_NUMBER)? */
+    public static function numberFits(float $number): bool
+    {
+        return $number >= 0 && $number < self::MAX_NUMBER;
     }
 
     /**
