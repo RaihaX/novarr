@@ -84,11 +84,17 @@ struct APIClient: Sendable {
     /// the reader opens regardless and only prompts if this answers in time.
     /// "Jump to latest" was asked for, so it waits longer.
     func latestPosition(novelId: Int, timeout: TimeInterval = 3) async throws -> ReadingPosition? {
+        try await latestPositions(novelId: novelId, timeout: timeout).position
+    }
+
+    /// The latest position and, when that one is this device's, `other`:
+    /// the last one another device stored before (nil on older servers).
+    func latestPositions(novelId: Int, timeout: TimeInterval = 3) async throws -> PositionEnvelope {
         do {
             return try await get("novels/\(novelId)/position", as: PositionEnvelope.self,
-                                 timeout: timeout, fresh: true).position
+                                 timeout: timeout, fresh: true)
         } catch APIError.http(404, _) {
-            return nil
+            return PositionEnvelope()
         }
     }
 
