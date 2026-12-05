@@ -292,14 +292,28 @@ struct JumpToLatestTests {
                 == "Already there. Last read on another device, recently.")
     }
 
-    @Test func heldPositionIsDatedForTheManualCheck() {
+    /// The manual check dates local reading as the prompt does: a position
+    /// held here (behind the banner, or during the check) isn't newer
+    /// reading, so with the banner up and a small move the button still goes
+    /// (and drops the held position, as "Go to latest" does).
+    @Test func heldPositionDoesNotMakeTheJumpSayOwn() {
         let now = Date(timeIntervalSince1970: 1_000)
         var tracker = ProgressTracker()
-        #expect(tracker.moved(30, now: now, holding: true) == .held)
-        #expect(tracker.pendingSince == nil) // the prompt's rule skips held reading
-        #expect(tracker.pendingAt == now)    // the button's counts it
-        tracker.discardPending()
-        #expect(tracker.pendingAt == nil)
+        #expect(tracker.moved(42, now: now, holding: true) == .held)
+        #expect(tracker.pendingSince == nil)
+        let times = tracker.pendingSince.map { [$0] } ?? []
+        let localNewer = LatestPosition.localIsNewer(localWriteTimes: times, ageSeconds: 7200, now: now)
+        #expect(!localNewer)
+        #expect(decide(LatestPositionTests.position(chapter: 20), localNewer: localNewer) == .go)
+        // Same chapter, the banner's place 40%, held here at 42%: still goes.
+        #expect(decide(LatestPositionTests.position(chapter: 10, progress: 50), chapter: 10,
+                       local: tracker.current, localNewer: localNewer) == .go)
+
+        // Reading sent normally (not held) and still unsent is newer: own.
+        var unheld = ProgressTracker()
+        #expect(unheld.moved(42, now: now) == .sendNow)
+        let sentTimes = unheld.pendingSince.map { [$0] } ?? []
+        #expect(LatestPosition.localIsNewer(localWriteTimes: sentTimes, ageSeconds: 7200, now: now))
     }
 }
 
@@ -410,6 +424,44 @@ struct PositionHoldTests {
         // Its late answer changes nothing: no prompt.
         #expect(hold.resolveCheck(round, offered: true, at: 40) == .keep)
         #expect(!hold.offerShown)
+        // It runs again on coming back, once.
+        #expect(hold.checkCutShort)
+        #expect(hold.takeCutShort() == true)
+        #expect(hold.takeCutShort() == false)
+    }
+
+    @Test func onlyAnAutomaticCheckCutShortRunsAgain() {
+        // Nothing running: nothing to run again.
+        var idle = PositionHold()
+        _ = idle.leaving()
+        #expect(idle.takeCutShort() == false)
+
+        // A manual check just ends.
+        var manual = PositionHold()
+        _ = manual.startCheck(chapterId: 10, manual: true)
+        #expect(manual.leaving() == .send)
+        #expect(manual.takeCutShort() == false)
+
+        // A check that answered before leaving isn't cut short.
+        var answered = PositionHold()
+        _ = answered.resolveCheck(answered.startCheck(chapterId: 10), offered: false)
+        _ = answered.leaving()
+        #expect(answered.takeCutShort() == false)
+
+        // A new check clears it (it is running again).
+        var restarted = PositionHold()
+        _ = restarted.startCheck(chapterId: 10)
+        _ = restarted.leaving()
+        _ = restarted.startCheck(chapterId: 10)
+        #expect(!restarted.checkCutShort)
+    }
+
+    @Test func aLookUpIsNeverCheckedAgain() {
+        var hold = PositionHold()
+        hold.startLookup()
+        _ = hold.startCheck(chapterId: 10)
+        #expect(hold.leaving() == .discard)
+        #expect(hold.takeCutShort() == false)
     }
 
     @Test func leavingALookUpDiscards() {

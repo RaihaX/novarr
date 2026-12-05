@@ -49,8 +49,10 @@ enum LatestPosition {
     /// The manual rule: the button was tapped, so an earlier "Stay here" and
     /// the automatic prompt's 5-point gap don't apply. Rules 1, 2 and 5 of
     /// `shouldOffer` still do (whose position it is, newer reading here, and
-    /// whether the chapter can be opened). `localNewer` counts a position
-    /// currently held here too.
+    /// whether the chapter can be opened). `localNewer` is worked out as for
+    /// the prompt: a position held here (behind the prompt, or during this
+    /// check) is not newer reading, so the button goes and drops it, as the
+    /// prompt's "Go to latest" does.
     static func manualDecision(position: ReadingPosition?, deviceID: String, chapterID: Int,
                                localProgress: Int?, localNewer: Bool, canOpen: Bool) -> ManualDecision {
         guard let position else { return .nothingSaved }
@@ -172,6 +174,8 @@ struct PositionHold: Equatable {
         /// The chapter shown when the check started; the offer is only
         /// evaluated while this is still the chapter on screen.
         let chapterId: Int
+        /// Started by "Jump to latest".
+        var manual = false
     }
 
     /// The check waiting for the server's answer, if any.
@@ -185,6 +189,9 @@ struct PositionHold: Equatable {
     private(set) var offerBaseline: Int?
     /// The reader has moved off `offerBaseline` since the prompt appeared.
     private(set) var movedSinceOffer = false
+    /// Leaving ended an automatic check before it answered (a Control Centre
+    /// blip is enough): it runs again on coming back (`takeCutShort`).
+    private(set) var checkCutShort = false
     private var rounds = 0
 
     var isHolding: Bool { lookup || check != nil || offerShown }
@@ -195,10 +202,18 @@ struct PositionHold: Equatable {
     }
 
     /// A check starts (replacing any older one still waiting).
-    mutating func startCheck(chapterId: Int) -> Int {
+    mutating func startCheck(chapterId: Int, manual: Bool = false) -> Int {
         rounds += 1
-        check = Check(round: rounds, chapterId: chapterId)
+        check = Check(round: rounds, chapterId: chapterId, manual: manual)
+        checkCutShort = false
         return rounds
+    }
+
+    /// Back in the foreground: whether a check was cut short by leaving and
+    /// must run again, whatever the time away. Asked once.
+    mutating func takeCutShort() -> Bool {
+        defer { checkCutShort = false }
+        return checkCutShort
     }
 
     func isCurrent(_ round: Int) -> Bool { check?.round == round }
@@ -273,7 +288,10 @@ struct PositionHold: Equatable {
     /// the prompt is up and nothing moved (the place here is the old one the
     /// prompt is about). The prompt itself stays up for when the reader
     /// comes back.
+    /// An automatic check ended this way is remembered (`checkCutShort`);
+    /// a manual one just ends.
     mutating func leaving() -> Release {
+        if let check, !check.manual, !lookup { checkCutShort = true }
         check = nil
         if lookup { return .discard }
         if offerShown { return movedSinceOffer ? .send : .discard }

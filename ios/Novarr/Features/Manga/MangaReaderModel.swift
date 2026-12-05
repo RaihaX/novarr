@@ -319,10 +319,13 @@ final class MangaReaderModel {
         if backgroundedAt == nil { backgroundedAt = Date() }
     }
 
+    /// Back in the foreground: check again after a while away, or at once
+    /// when leaving cut a check short.
     func becameActive(app: AppModel) async {
         let since = backgroundedAt
         backgroundedAt = nil
-        guard LatestPosition.shouldRecheck(backgroundedAt: since, now: Date()) else { return }
+        let cutShort = hold.takeCutShort()
+        guard cutShort || LatestPosition.shouldRecheck(backgroundedAt: since, now: Date()) else { return }
         await runCheck(app: app)
     }
 
@@ -346,7 +349,7 @@ final class MangaReaderModel {
 
     private func runCheck(app: AppModel, manual: Bool = false, retry: Bool = true) async {
         guard let client = app.client else { return }
-        let round = hold.startCheck(chapterId: chapterId)
+        let round = hold.startCheck(chapterId: chapterId, manual: manual)
         fetchedPosition = nil
         positionFetched = false
         checkIsManual = manual
@@ -430,8 +433,9 @@ final class MangaReaderModel {
         var canOpen = true
         if let position {
             var localTimes = await app.unsentWriteTimes(novelId: novelId)
-            // Reading held here (behind a prompt, or during this check) counts too.
-            if let pendingAt = tracker.pendingAt { localTimes.append(pendingAt) }
+            // As for the prompt: positions held here (behind it, or during
+            // this check) don't count, so the jump drops them as "Go to latest" does.
+            if let pendingSince = tracker.pendingSince { localTimes.append(pendingSince) }
             localNewer = LatestPosition.localIsNewer(
                 localWriteTimes: localTimes, ageSeconds: position.ageSeconds, now: Date())
             canOpen = await isOpenable(position, checkedChapter: check.chapterId, app: app)

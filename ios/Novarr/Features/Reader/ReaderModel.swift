@@ -381,11 +381,14 @@ final class ReaderModel {
 
     /// Back in the foreground: after a while away another device may have
     /// read further, so check again for the chapter shown (whatever the route).
+    /// A check that leaving cut short runs again however short the time away.
     func becameActive(app: AppModel) async {
         let since = backgroundedAt
         backgroundedAt = nil
+        let cutShort = hold.takeCutShort()
         // A look-up never asks: checking a passage isn't reading there.
-        guard !hold.lookup, LatestPosition.shouldRecheck(backgroundedAt: since, now: Date()) else { return }
+        guard !hold.lookup,
+              cutShort || LatestPosition.shouldRecheck(backgroundedAt: since, now: Date()) else { return }
         await runCheck(app: app)
     }
 
@@ -416,7 +419,7 @@ final class ReaderModel {
     /// is retried once when the server is reachable again (`retry`).
     private func runCheck(app: AppModel, manual: Bool = false, retry: Bool = true) async {
         guard let client = app.client else { return }
-        let round = hold.startCheck(chapterId: chapterId)
+        let round = hold.startCheck(chapterId: chapterId, manual: manual)
         fetchedPosition = nil
         positionFetched = false
         checkIsManual = manual
@@ -510,8 +513,9 @@ final class ReaderModel {
         var canOpen = true
         if let position {
             var localTimes = await app.unsentWriteTimes(novelId: novelId)
-            // Reading held here (behind a prompt, or during this check) counts too.
-            if let pendingAt = tracker.pendingAt { localTimes.append(pendingAt) }
+            // As for the prompt: positions held here (behind it, or during
+            // this check) don't count, so the jump drops them as "Go to latest" does.
+            if let pendingSince = tracker.pendingSince { localTimes.append(pendingSince) }
             localNewer = LatestPosition.localIsNewer(
                 localWriteTimes: localTimes, ageSeconds: position.ageSeconds, now: Date())
             canOpen = await isOpenable(position, checkedChapter: check.chapterId, app: app)

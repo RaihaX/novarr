@@ -31,9 +31,6 @@ struct ProgressTracker: Equatable {
     private(set) var markedRead = false
     /// When the oldest still-unsent position was taken (not counting held ones).
     private(set) var pendingSince: Date?
-    /// When the unsent position (held or not) was taken; "Jump to latest"
-    /// counts reading held here as newer than the server's position.
-    private(set) var pendingAt: Date?
     private var lastSentAt = Date.distantPast
     private var scheduled = false
 
@@ -45,7 +42,6 @@ struct ProgressTracker: Equatable {
     mutating func reset(read: Bool, progress: Int?) {
         pending = nil
         pendingSince = nil
-        pendingAt = nil
         lastSent = progress
         markedRead = read
         scheduled = false
@@ -57,7 +53,6 @@ struct ProgressTracker: Equatable {
     /// A new position (0–99) while reading.
     mutating func moved(_ progress: Int, now: Date, holding: Bool = false) -> Decision {
         pending = min(max(progress, 0), 99)
-        pendingAt = now
         if holding { return .held }
         if pendingSince == nil { pendingSince = now }
         let elapsed = now.timeIntervalSince(lastSentAt)
@@ -76,7 +71,6 @@ struct ProgressTracker: Equatable {
         guard !holding, let progress = pending else { return nil }
         pending = nil
         pendingSince = nil
-        pendingAt = nil
         guard progress != lastSent else { return nil }
         lastSent = progress
         lastSentAt = now
@@ -88,7 +82,6 @@ struct ProgressTracker: Equatable {
     mutating func reachedEnd(now: Date) -> Bool {
         pending = nil
         pendingSince = nil
-        pendingAt = nil
         scheduled = false
         guard !markedRead else { return false }
         markedRead = true
@@ -101,7 +94,6 @@ struct ProgressTracker: Equatable {
     mutating func discardPending() {
         pending = nil
         pendingSince = nil
-        pendingAt = nil
         scheduled = false
     }
 
