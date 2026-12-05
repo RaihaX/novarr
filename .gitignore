@@ -46,3 +46,6 @@ rr
 /migrate/
 !/migrate/.gitkeep
 CLAUDE.md
+
+# Python bytecode of the scripts
+__pycache__/

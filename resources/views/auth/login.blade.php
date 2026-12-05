@@ -80,5 +80,6 @@
         </div>
     </div>
     <p class="auth-help">No account? Ask the person who runs this Novarr to invite you.</p>
+    <p class="auth-help auth-help-links"><a href="{{ route('privacy') }}" id="privacyLink">Privacy</a></p>
 </div>
 @endsection

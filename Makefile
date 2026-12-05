@@ -18,7 +18,7 @@
         artisan \
         queue-work queue-restart queue-failed queue-retry queue-clear queue-health \
         maintenance-on maintenance-off storage-link storage-permissions key-generate \
-        release-android release-android-dry announce-android
+        release-android release-android-dry announce-android bundle-play release-play play-listing
 
 # POSIX shell: the servers this runs on (Debian, Unraid) have no zsh.
 SHELL := /bin/sh
@@ -64,7 +64,7 @@ help: ## Show this help message
 	@grep -E '^(artisan|queue-[a-z]+|maintenance-on|maintenance-off|storage-link|storage-permissions|key-generate):.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  $(CYAN)%-20s$(NC) %s\n", $$1, $$2}'
 	@echo ""
 	@echo "$(GREEN)Android App:$(NC)"
-	@grep -E '^(release-android|release-android-dry|announce-android):.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  $(CYAN)%-20s$(NC) %s\n", $$1, $$2}'
+	@grep -E '^(release-android|release-android-dry|announce-android|bundle-play):.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  $(CYAN)%-20s$(NC) %s\n", $$1, $$2}'
 	@echo ""
 	@echo "$(YELLOW)Examples:$(NC)"
 	@echo "  make deploy                      # Build the image, start, migrate"
@@ -72,6 +72,7 @@ help: ## Show this help message
 	@echo "  make shell                       # Open app shell"
 	@echo "  make artisan CMD=\"migrate\"       # Run artisan command"
 	@echo "  make release-android-dry         # Show what release-android would build and copy"
+	@echo "  make bundle-play DRY_RUN=1       # Show what bundle-play would build"
 	@echo ""
 	@echo "Tests, linting, composer and yarn run on the host, not in the"
 	@echo "production image (it has no dev dependencies, composer or Node)."
@@ -346,6 +347,14 @@ key-generate: ## Print a new APP_KEY (put it in .env; the image has no .env to w
 # prompt, the download page, the email). The release stops before building
 # when that section is missing or still says "Notes to come".
 #
+# The sidecar also carries "package", the applicationId read from
+# android/app/build.gradle.kts. The server gives old apps (package
+# studio.visns.novarr) meta's `android` and the new app `android_app`, and
+# tells them apart by it. This target publishes to NOVARR_ANDROID_APK_DEST,
+# the main channel; the old package's last build (the bridge) is served from
+# the legacy channel, NOVARR_ANDROID_LEGACY_APK on the server
+# (storage/app/apps/novarr-legacy.apk and its .json).
+#
 # After the copy the server emails the new version to the owner and the
 # readers who use the Android app (php artisan app:announce-android, once
 # per build). NO_ANNOUNCE=1 skips that; `make announce-android` runs it on
@@ -357,8 +366,11 @@ NOVARR_ANDROID_APK_DEST ?= /var/www/novarr/storage/app/apps/novarr.apk
 NOVARR_JAVA_HOME ?= /opt/homebrew/opt/openjdk@17
 NOVARR_ANDROID_HOME ?= /opt/homebrew/share/android-commandlinetools
 ANDROID_GRADLE_FILE := android/app/build.gradle.kts
-ANDROID_RELEASE_APK := android/app/build/outputs/apk/release/app-release.apk
-ANDROID_RELEASE_JSON := android/app/build/outputs/apk/release/novarr.apk.json
+# The "direct" flavor: the APK readers download from their server (it updates itself).
+ANDROID_RELEASE_APK := android/app/build/outputs/apk/direct/release/app-direct-release.apk
+ANDROID_RELEASE_JSON := android/app/build/outputs/apk/direct/release/novarr.apk.json
+# The "play" flavor: the App Bundle for Google Play (no self-updater; Play updates it).
+ANDROID_PLAY_BUNDLE := android/app/build/outputs/bundle/playRelease/app-play-release.aab
 ANDROID_CHANGELOG := android/CHANGELOG.md
 # The Novarr checkout on the server and the user its PHP runs as (the announce step).
 NOVARR_SERVER_APP ?= /var/www/novarr
@@ -373,11 +385,12 @@ release-android: ## Build the signed Android APK and publish it to the server (D
 	run() { if [ -n "$(DRY_RUN)" ]; then echo "  would run: $$*"; else "$$@"; fi; }; \
 	version=$$(sed -n 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' $(ANDROID_GRADLE_FILE) | head -n 1); \
 	build=$$(sed -n 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' $(ANDROID_GRADLE_FILE) | head -n 1); \
-	if [ -z "$$version" ] || [ -z "$$build" ]; then echo "$(YELLOW)Couldn't read versionName/versionCode from $(ANDROID_GRADLE_FILE)$(NC)"; exit 1; fi; \
-	echo "$(CYAN)Novarr for Android $$version (build $$build)$(NC)"; \
-	sidecar=$$($(NOVARR_PHP) scripts/android-release-json.php "$(ANDROID_CHANGELOG)" "$$version" "$$build") || { echo "$(YELLOW)Not released: write the release notes in $(ANDROID_CHANGELOG) first.$(NC)"; exit 1; }; \
+	package=$$(sed -n 's/^[[:space:]]*applicationId[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' $(ANDROID_GRADLE_FILE) | head -n 1); \
+	if [ -z "$$version" ] || [ -z "$$build" ] || [ -z "$$package" ]; then echo "$(YELLOW)Couldn't read applicationId/versionName/versionCode from $(ANDROID_GRADLE_FILE)$(NC)"; exit 1; fi; \
+	echo "$(CYAN)Novarr for Android $$version (build $$build), package $$package$(NC)"; \
+	sidecar=$$($(NOVARR_PHP) scripts/android-release-json.php --package="$$package" "$(ANDROID_CHANGELOG)" "$$version" "$$build") || { echo "$(YELLOW)Not released: write the release notes in $(ANDROID_CHANGELOG) first.$(NC)"; exit 1; }; \
 	if [ -z "$(DRY_RUN)" ] && [ ! -f "$(NOVARR_ANDROID_SIGNING)" ]; then echo "$(YELLOW)Signing properties not found: $(NOVARR_ANDROID_SIGNING)$(NC)"; exit 1; fi; \
-	run env JAVA_HOME="$(NOVARR_JAVA_HOME)" ANDROID_HOME="$(NOVARR_ANDROID_HOME)" ./android/gradlew -p android :app:assembleRelease -Pnovarr.release="$(NOVARR_ANDROID_SIGNING)"; \
+	run env JAVA_HOME="$(NOVARR_JAVA_HOME)" ANDROID_HOME="$(NOVARR_ANDROID_HOME)" ./android/gradlew -p android :app:assembleDirectRelease -Pnovarr.release="$(NOVARR_ANDROID_SIGNING)"; \
 	if [ -z "$(DRY_RUN)" ]; then \
 		[ -f "$(ANDROID_RELEASE_APK)" ] || { echo "$(YELLOW)No signed APK at $(ANDROID_RELEASE_APK): is the signing file complete?$(NC)"; exit 1; }; \
 		printf '%s\n' "$$sidecar" > "$(ANDROID_RELEASE_JSON)"; \
@@ -406,3 +419,48 @@ announce-android: ## Email the published Android version to its readers, once pe
 
 release-android-dry: ## Print what release-android would build and copy, without doing it
 	@$(MAKE) --no-print-directory release-android DRY_RUN=1
+
+# The Google Play build: the same app, version and signing key as
+# release-android, built as an App Bundle without the in-app updater (the
+# "play" flavor). Nothing is uploaded here.
+bundle-play: ## Build the signed Android App Bundle for Google Play (DRY_RUN=1: print only)
+	@set -e; \
+	run() { if [ -n "$(DRY_RUN)" ]; then echo "  would run: $$*"; else "$$@"; fi; }; \
+	version=$$(sed -n 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' $(ANDROID_GRADLE_FILE) | head -n 1); \
+	build=$$(sed -n 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' $(ANDROID_GRADLE_FILE) | head -n 1); \
+	package=$$(sed -n 's/^[[:space:]]*applicationId[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' $(ANDROID_GRADLE_FILE) | head -n 1); \
+	if [ -z "$$version" ] || [ -z "$$build" ] || [ -z "$$package" ]; then echo "$(YELLOW)Couldn't read applicationId/versionName/versionCode from $(ANDROID_GRADLE_FILE)$(NC)"; exit 1; fi; \
+	echo "$(CYAN)Novarr for Google Play $$version (build $$build), package $$package$(NC)"; \
+	if [ -z "$(DRY_RUN)" ] && [ ! -f "$(NOVARR_ANDROID_SIGNING)" ]; then echo "$(YELLOW)Signing properties not found: $(NOVARR_ANDROID_SIGNING)$(NC)"; exit 1; fi; \
+	run env JAVA_HOME="$(NOVARR_JAVA_HOME)" ANDROID_HOME="$(NOVARR_ANDROID_HOME)" ./android/gradlew -p android :app:bundlePlayRelease -Pnovarr.release="$(NOVARR_ANDROID_SIGNING)"; \
+	if [ -n "$(DRY_RUN)" ]; then \
+		echo "  would write $(ANDROID_PLAY_BUNDLE)"; \
+		echo "$(YELLOW)Dry run: nothing was built.$(NC)"; \
+	else \
+		[ -f "$(ANDROID_PLAY_BUNDLE)" ] || { echo "$(YELLOW)No App Bundle at $(ANDROID_PLAY_BUNDLE): is the signing file complete?$(NC)"; exit 1; }; \
+		echo "$(GREEN)Built $$version (build $$build) for Google Play: $(ANDROID_PLAY_BUNDLE) ($$(du -h "$(ANDROID_PLAY_BUNDLE)" | awk '{print $$1}'))$(NC)"; \
+		ls -l "$(ANDROID_PLAY_BUNDLE)"; \
+	fi
+
+# Google Play, through the Play Developer API as a service account
+# (scripts/play-publish.py; the key stays outside the repository, see
+# NOVARR_PLAY_KEY there). `release-play` builds the bundle and puts it on a
+# track: PLAY_TRACK (internal by default) as PLAY_STATUS (draft by default;
+# Play takes only a draft until the app's first release has been rolled out
+# in the Play Console, after that pass PLAY_STATUS=completed). The release
+# notes are the version's section of android/CHANGELOG.md. `play-listing`
+# sends android/play/listing (texts and images). DRY_RUN=1 has Play check
+# the change and discards it.
+PLAY_TRACK ?= internal
+PLAY_STATUS ?= draft
+
+release-play: bundle-play ## Build the App Bundle and put it on a Google Play track (PLAY_TRACK, PLAY_STATUS; DRY_RUN=1: checked, not kept)
+	@set -e; \
+	version=$$(sed -n 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' $(ANDROID_GRADLE_FILE) | head -n 1); \
+	build=$$(sed -n 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' $(ANDROID_GRADLE_FILE) | head -n 1); \
+	if [ -n "$(DRY_RUN)" ] && [ ! -f "$(ANDROID_PLAY_BUNDLE)" ]; then echo "$(YELLOW)Dry run: no bundle built, nothing to check with Play.$(NC)"; exit 0; fi; \
+	python3 scripts/play-publish.py release "$(ANDROID_PLAY_BUNDLE)" --track "$(PLAY_TRACK)" --status "$(PLAY_STATUS)" \
+		--changelog "$(ANDROID_CHANGELOG)" --version "$$version" --build "$$build" $(if $(DRY_RUN),--dry-run,)
+
+play-listing: ## Send the Google Play store listing in android/play/listing (DRY_RUN=1: checked, not kept)
+	@python3 scripts/play-publish.py listing $(if $(DRY_RUN),--dry-run,)

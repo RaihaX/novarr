@@ -591,6 +591,28 @@ return [
         return !in_array($value, ['off', 'false', '0', 'no'], true);
     })(),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Privacy page
+    |--------------------------------------------------------------------------
+    |
+    | /privacy (App\Http\Controllers\PrivacyController): what this server
+    | keeps about the people who use it, public (the Android app's store
+    | listing links to it). The person who runs the server holds the data,
+    | so the page names them and how to reach them:
+    |
+    | operator  who runs this server, e.g. a name (NOVARR_PRIVACY_OPERATOR).
+    |           Empty = "the person who runs this Novarr server".
+    | contact   an email address (shown as a mailto: link) or an http(s)
+    |           URL (shown as a link) (NOVARR_PRIVACY_CONTACT). Empty = the
+    |           page tells readers to ask the person who invited them.
+    |
+    */
+    'privacy' => [
+        'operator' => (static fn($v) => is_string($v) && trim($v) !== '' ? trim($v) : null)(env('NOVARR_PRIVACY_OPERATOR')),
+        'contact' => (static fn($v) => is_string($v) && trim($v) !== '' ? trim($v) : null)(env('NOVARR_PRIVACY_CONTACT')),
+    ],
+
     'flaresolverr_url' => env('FLARESOLVERR_URL', 'http://192.168.1.41:8191/v1'),
     // Verify TLS certificates on every scraper request (App\Scraping\Fetcher).
     // Only turn off for a source with a broken certificate chain.
@@ -679,10 +701,19 @@ return [
     /*
     | The Android app readers can install (GET /app/android, public). Put the
     | APK here out of band; an optional sidecar <path>.json next to it may
-    | hold {"version": "1.0", "build": 1}. Missing file = no download offered
+    | hold {"package": "…", "version": "1.0", "build": 1}. Missing file = no download offered
     | (App\Support\AndroidApp).
     */
     'android_apk_path' => env('NOVARR_ANDROID_APK', storage_path('app/apps/novarr.apk')),
+
+    /*
+    | The legacy channel: the last APK of the old package (studio.visns.novarr,
+    | the "bridge" build) for apps of that package still installed, which can
+    | only install an APK of their own package. Served at /app/android/legacy
+    | and under `android` in GET /api/v1/meta, with its own <path>.json
+    | sidecar. Missing file = no legacy channel (App\Support\AndroidApp).
+    */
+    'android_legacy_apk_path' => env('NOVARR_ANDROID_LEGACY_APK', storage_path('app/apps/novarr-legacy.apk')),
 
     /*
     | Random politeness delay (milliseconds, [min, max]) before each chapter

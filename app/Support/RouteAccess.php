@@ -14,7 +14,7 @@ use Illuminate\Routing\Route;
  *            daily summary's signed "Stop these emails" link and the app
  *            update email's "Stop app update emails" link, health
  *            checks, discovery, the KOReader plugin's self-update, the
- *            Android app download, the offline shell)
+ *            Android app download, the privacy page, the offline shell)
  *   reader — any signed-in account
  *   admin  — the owner only. DEFAULT: a route that is not listed below is
  *            admin-only (default-deny), so a new route is never accidentally
@@ -54,9 +54,13 @@ final class RouteAccess
         // "Stop app update emails" in the new Android version email (signed link; throttled)
         'app_updates.unsubscribe',
         'app_updates.unsubscribe.stop',
-        // The Android app download (before or right after accepting an invite) and its "What's new" page
+        // The Android app download (before or right after accepting an invite), its "What's new" page
+        // and the legacy channel's download (apps of the old package update from it)
         'app.android',
         'app.android.whats_new',
+        'app.android.legacy',
+        // The privacy page (what this server keeps; the Android app's store listing links here)
+        'privacy',
         // The PWA's offline fallback page (no reader data on it)
         'offline',
         // Health checks (Docker, monitoring)

@@ -470,6 +470,37 @@ body.is-guest main { min-height: calc(100vh - #{$navbar-height}); }
     li + li { margin-top: $s-2; }
 }
 
+// The privacy page (/privacy): a readable column of text in the sign-in card.
+.auth-card.privacy-card {
+    max-width: 680px;
+
+    .card-body {
+        padding: $s-5;
+        @media (min-width: 576px) { padding: $s-7; }
+    }
+}
+
+.privacy-text {
+    line-height: 1.6;
+
+    section { margin-top: $s-6; scroll-margin-top: $s-8; }
+    h2 { font-size: 1.0625rem; margin-bottom: $s-3; }
+    h3 { font-size: 0.9375rem; margin: $s-4 0 $s-2; }
+    p, ul { margin-bottom: $s-3; }
+    ul { padding-left: 1.25rem; }
+    li + li { margin-top: $s-1; }
+    a { overflow-wrap: anywhere; }
+}
+
+// The sign-in page's small footer links (Privacy), under "No account?".
+.auth-help.auth-help-links { margin-top: $s-2; }
+
+.privacy-updated {
+    margin-top: $s-6;
+    color: $text-muted;
+    font-size: $fs-caption;
+}
+
 .auth-lead {
     margin-bottom: $s-6;
     color: $text-muted;

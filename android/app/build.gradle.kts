@@ -17,7 +17,7 @@ val releaseProps = Properties().apply {
 }
 
 android {
-    namespace = "studio.visns.novarr"
+    namespace = "au.com.atomicinsights.novarr"
     buildToolsVersion = "37.0.0"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
@@ -35,12 +35,27 @@ android {
     }
 
     defaultConfig {
-        applicationId = "studio.visns.novarr"
+        applicationId = "au.com.atomicinsights.novarr"
         minSdk = 26
         targetSdk = 36
-        versionCode = 37
-        versionName = "1.36"
+        versionCode = 39
+        versionName = "1.38"
         buildConfigField("String", "DEFAULT_SERVER", "\"" + (releaseProps.getProperty("defaultServer") ?: "") + "\"")
+    }
+
+    // Two ways out, one applicationId and version: "direct" is the APK readers download from their
+    // server and updates itself in-app; "play" is the App Bundle for Google Play, which updates it
+    // (no self-updater and no REQUEST_INSTALL_PACKAGES, which is in src/direct's manifest only).
+    flavorDimensions += "channel"
+    productFlavors {
+        create("direct") {
+            dimension = "channel"
+            buildConfigField("boolean", "SELF_UPDATE", "true")
+        }
+        create("play") {
+            dimension = "channel"
+            buildConfigField("boolean", "SELF_UPDATE", "false")
+        }
     }
 
     buildTypes {
