@@ -3,6 +3,12 @@
 Newest first. Each section is `## <MARKETING_VERSION> (<CURRENT_PROJECT_VERSION>)`
 from `project.yml`, then a short list in plain English for readers.
 
+## 2.13 (15)
+
+- Reading: a "Jump to latest" button at the top of the reader takes you to where you last read the book, on any device, without waiting for the "read on another device" banner. It says so when you're already there.
+- Your place is no longer lost when you keep reading past the "read on another device" banner, or lock the phone with it still showing. Reading on past it counts as "Stay here".
+- Progress that couldn't be sent is tried again sooner, and sent as you lock the phone or switch apps instead of the next time you open Novarr.
+
 ## 2.12 (14)
 
 - Reading: "Clock and progress" shows the time, where you are in the chapter and how far through the whole book, at the foot of the page. It's on to begin with; switch it in the reading settings.

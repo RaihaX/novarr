@@ -518,15 +518,17 @@ final class AppModel {
         return await queue.items.filter { $0.novelId == novelId }
     }
 
-    func flushWrites() async {
-        guard let queue, let client else { return }
+    /// Sends the queued writes; nil when there was nothing to send (or no session).
+    @discardableResult
+    func flushWrites() async -> WriteQueue.FlushOutcome? {
+        guard let queue, let client else { return nil }
         guard await queue.count > 0 else {
             if self.queue === queue { pendingWrites = 0 }
-            return
+            return nil
         }
         let outcome = await queue.flush(using: client)
         // The session may have ended (401) while this flush ran.
-        guard self.queue === queue else { return }
+        guard self.queue === queue else { return outcome }
         pendingWrites = await queue.count
         switch outcome {
         case .drained(let sent, _) where sent > 0:
@@ -534,11 +536,90 @@ final class AppModel {
             readStateRevision += 1
         case .stalled:
             isReachable = false
+            retryUnsentWrites()
         case .unauthenticated:
             // The client already reported it; the writes stay queued on disk.
             break
         default:
             break
+        }
+        return outcome
+    }
+
+    /// On the way out (inside `withBackgroundTime`): sends what is queued,
+    /// waiting out a flush already running (it may be one without
+    /// background time of its own) rather than returning while it is on the wire.
+    func flushBeforeSuspension() async {
+        for _ in 0..<40 { // 20 s at most, inside the ~30 s iOS allows
+            guard await flushWrites() == .busy else { return }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+    }
+
+    /// Runs `work` with a little background time, so a write queued on the
+    /// way out (locking the phone, switching apps) is POSTed before iOS
+    /// suspends the app instead of waiting for it to be opened again. The
+    /// task always ends: when `work` is done, or when the time runs out.
+    func withBackgroundTime(_ name: String, _ work: @escaping @MainActor () async -> Void) {
+        let time = BackgroundTime(name)
+        Task { @MainActor in
+            await work()
+            time.end()
+        }
+    }
+
+    // MARK: Retrying unsent writes
+
+    /// Foreground only: the retry loop runs while this is true.
+    @ObservationIgnored private var isActive = true
+    @ObservationIgnored private var retryTask: Task<Void, Never>?
+    /// The wait between retries (its own, so tests that speed up `sleep`
+    /// for sign-in polling never spin this loop).
+    @ObservationIgnored var retrySleep: @Sendable (TimeInterval) async throws -> Void = { seconds in
+        try await Task.sleep(for: .seconds(seconds))
+    }
+
+    /// The wait before retry `attempt` (0 for the first) after a stalled
+    /// flush: 5 s, doubling, at most 60 s.
+    nonisolated static func writeRetryDelay(attempt: Int) -> TimeInterval {
+        let first: TimeInterval = 5, longest: TimeInterval = 60
+        guard attempt > 0 else { return first }
+        return min(longest, first * pow(2, Double(min(attempt, 8))))
+    }
+
+    /// The scene went to (or left) the foreground. Leaving stops the retries;
+    /// coming back flushes (NovarrApp), which starts them again if still stalled.
+    func setActive(_ active: Bool) {
+        isActive = active
+        if !active {
+            retryTask?.cancel()
+            retryTask = nil
+        }
+    }
+
+    /// A flush stalled (timeout, 5xx, offline): try again with backoff while
+    /// the app is in the foreground, until the queue is empty. Without it a
+    /// stalled write waited for the next write, the app coming back to the
+    /// foreground, or a network change.
+    private func retryUnsentWrites() {
+        guard isActive, retryTask == nil else { return }
+        retryTask = Task { [weak self] in
+            var attempt = 0
+            // Cancelled when the app leaves the foreground (`setActive`),
+            // which also clears `retryTask`.
+            while !Task.isCancelled {
+                guard let pause = self?.retrySleep else { return }
+                do { try await pause(Self.writeRetryDelay(attempt: attempt)) } catch { return }
+                guard let self, !Task.isCancelled, self.isActive else { return }
+                switch await self.flushWrites() {
+                case .stalled: attempt += 1
+                case .busy: continue // another flush is on it; look again after the same wait
+                default:
+                    // Sent, nothing left, or signed out: nothing to retry.
+                    if !Task.isCancelled { self.retryTask = nil }
+                    return
+                }
+            }
         }
     }
 
