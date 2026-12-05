@@ -69,13 +69,106 @@ object LatestPosition {
 
     /** "Chapter 124: The Gate · 40% was read on Kindle 2 hours ago. Go there?" */
     fun message(position: ReadingPosition, unit: MediumUnit = MediumUnit.CHAPTER): String {
-        val chapter = position.chapterLabel?.takeIf { it.isNotBlank() }
+        val percent = position.progress?.takeIf { it in 1..99 }?.let { " · $it%" }.orEmpty()
+        return "${chapterLabel(position, unit)}$percent was read on ${deviceName(position)} ${timeAgo(position)}. Go there?"
+    }
+
+    private fun chapterLabel(position: ReadingPosition, unit: MediumUnit): String =
+        position.chapterLabel?.takeIf { it.isNotBlank() }
             ?: position.chapterNumber?.takeIf { it.isNotBlank() }?.let { "${unit.capitalised} $it" }
             ?: "Another ${unit.singular}"
-        val percent = position.progress?.takeIf { it in 1..99 }?.let { " · $it%" }.orEmpty()
-        val device = position.deviceName?.takeIf { it.isNotBlank() } ?: "another device"
-        val whenText = position.ageSeconds?.let(::relativeTime) ?: "recently"
-        return "$chapter$percent was read on $device $whenText. Go there?"
+
+    private fun deviceName(position: ReadingPosition): String =
+        position.deviceName?.takeIf { it.isNotBlank() } ?: "another device"
+
+    private fun timeAgo(position: ReadingPosition): String =
+        position.ageSeconds?.let(::relativeTime) ?: "recently"
+
+    // Reading on behind the prompt
+
+    /**
+     * Reading on with the prompt still showing is an implicit "Stay here":
+     * once the position on screen is [MINIMUM_PROGRESS_GAP] points or more
+     * from where it was when the prompt appeared ([shownAtOffer]), the prompt
+     * goes and the held position is sent. No decline is stored: the user
+     * didn't turn that position down, they just kept reading.
+     */
+    fun readOnPastOffer(shownAtOffer: Int?, current: Int): Boolean =
+        shownAtOffer != null && abs(current - shownAtOffer) >= MINIMUM_PROGRESS_GAP
+
+    /**
+     * Leaving the reader (or the app) with the prompt still showing: the held
+     * position [pending] is real reading done here, so it is sent unless the
+     * reader never moved from where the prompt found it ([shownAtOffer]).
+     * Only an untouched prompt leaves the other device's position alone.
+     */
+    fun sendHeldOnLeave(shownAtOffer: Int?, pending: Int?): Boolean =
+        pending != null && pending != shownAtOffer
+
+    // "Jump to latest" (the reader's button)
+
+    /** What the reader's "Jump to latest" button does with the server's answer. */
+    enum class ManualJump {
+        /** Go there: another chapter, or this one more than [SAME_PLACE_GAP] point away. */
+        GO,
+
+        /** Nobody has a position for the series yet. */
+        NONE,
+
+        /** The newest position is this device's, or reading done here has yet to reach the server. */
+        OWN,
+
+        /** Same chapter, at most [SAME_PLACE_GAP] point away (or no percentage). */
+        SAME,
+
+        /** The chapter is neither downloaded on the server nor stored here. */
+        UNAVAILABLE,
+
+        /** No answer: offline, an error or too slow. */
+        UNREACHABLE,
+    }
+
+    /** Positions this close in the same chapter are "already there" for the button. */
+    const val SAME_PLACE_GAP = 1
+
+    /**
+     * The button's rule. Unlike [shouldOffer] the user asked, so an earlier
+     * "Stay here" and the prompt's [MINIMUM_PROGRESS_GAP] don't apply; the
+     * other checks are the same. Never [ManualJump.UNREACHABLE]: that is the
+     * request failing, known before there is a position to decide on.
+     */
+    fun manualDecision(
+        position: ReadingPosition?,
+        deviceId: String,
+        chapterId: Int,
+        localProgress: Int?,
+        localNewer: Boolean,
+        canOpen: Boolean,
+    ): ManualJump {
+        position ?: return ManualJump.NONE
+        if (position.deviceId == deviceId || localNewer) return ManualJump.OWN
+        if (position.chapterId == chapterId) {
+            // Same chapter without a percentage means "here", as for the prompt.
+            val theirs = position.progress ?: return ManualJump.SAME
+            if (abs(theirs - (localProgress ?: 0)) <= SAME_PLACE_GAP) return ManualJump.SAME
+        }
+        return if (canOpen) ManualJump.GO else ManualJump.UNAVAILABLE
+    }
+
+    /** What the reader says after "Jump to latest" ([position]: the server's answer, when there was one). */
+    fun manualMessage(outcome: ManualJump, position: ReadingPosition?, unit: MediumUnit = MediumUnit.CHAPTER): String {
+        if (outcome == ManualJump.UNREACHABLE) return "Couldn't reach the server to check."
+        if (position == null || outcome == ManualJump.NONE) return "No saved place for this book yet."
+        return when (outcome) {
+            ManualJump.GO -> {
+                val percent = position.progress?.let { " · $it%" }.orEmpty()
+                "Moved to ${chapterLabel(position, unit)}$percent, from ${deviceName(position)}, ${timeAgo(position)}."
+            }
+            ManualJump.OWN -> "You're already at the latest place."
+            ManualJump.SAME -> "Already there. Last read on ${deviceName(position)}, ${timeAgo(position)}."
+            ManualJump.UNAVAILABLE -> "The latest place is in ${chapterLabel(position, unit)}, which isn't downloaded yet."
+            ManualJump.NONE, ManualJump.UNREACHABLE -> error("handled above")
+        }
     }
 
     /** "just now", "5 minutes ago", "yesterday", "3 weeks ago"... */

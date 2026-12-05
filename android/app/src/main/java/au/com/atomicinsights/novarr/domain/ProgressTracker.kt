@@ -124,6 +124,17 @@ class ProgressTracker(private val intervalMs: Long = DEFAULT_INTERVAL_MS, privat
         pendingHeld = false
     }
 
+    /**
+     * The held position, to write now while the hold stays (leaving the
+     * reader with the prompt still open, after reading on behind it). Null
+     * when there is nothing new, as [takePending].
+     */
+    fun takeHeld(): Int? {
+        val wasHolding = holding
+        holding = false
+        return takePending().also { holding = wasHolding }
+    }
+
     /** Drops the unsent position (held or not), e.g. after "Go to latest". */
     fun discardPending() {
         pending = null
