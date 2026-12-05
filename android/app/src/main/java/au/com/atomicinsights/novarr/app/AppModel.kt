@@ -870,8 +870,16 @@ class AppModel(private val context: Context) {
 
     suspend fun declinedLatestPosition(novelId: Int): Long? = active?.let { prefs.declinedAt(declineScope(it), novelId) }
 
+    /**
+     * Remembers [at] as answered for the series. Never moves back: "Jump to
+     * latest" can go to another device's older place, and storing that time
+     * would make the prompt ask again about newer positions already answered.
+     */
     suspend fun declineLatestPosition(at: Long, novelId: Int) {
-        active?.let { prefs.decline(declineScope(it), novelId, at) }
+        val session = active ?: return
+        val scope = declineScope(session)
+        val known = prefs.declinedAt(scope, novelId)
+        if (known == null || at > known) prefs.decline(scope, novelId, at)
     }
 
     // Library changes and checks
