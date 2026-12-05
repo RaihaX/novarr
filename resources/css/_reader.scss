@@ -297,6 +297,12 @@ body.reader-theme-light {
     gap: 6px;
 }
 
+// "Jump to latest" (text and manga readers): dimmed while it asks the server.
+.reader-ctl-latest:disabled {
+    opacity: 0.6;
+    pointer-events: none;
+}
+
 // --- Aa popover: head, tabs, panes, footer ---------------------------------
 .reader-sheet-grip { display: none; }
 

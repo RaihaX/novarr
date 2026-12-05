@@ -88,6 +88,12 @@
                         title="Chapter list" aria-label="Chapter list">
                     <x-icon name="list" :size="14" :stroke="1.75" /><span class="reader-ctl-text">Contents</span>
                 </button>
+                {{-- Go to the newest place this reader has on any device, on
+                     demand (reader/latest.js). --}}
+                <button type="button" id="readerLatestBtn" class="reader-ctl reader-ctl-icon reader-ctl-latest"
+                        title="Jump to latest — the newest place you read on any device" aria-label="Jump to latest">
+                    <x-icon name="crosshair" :size="14" :stroke="1.75" /><span class="reader-ctl-text">Jump to latest</span>
+                </button>
                 <button type="button" id="focusBtn" class="reader-ctl reader-ctl-icon"
                         title="Focus mode (hide chrome — tap the page to peek)"
                         aria-label="Focus mode" aria-pressed="false">

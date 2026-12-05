@@ -115,7 +115,7 @@ class A11yTest extends TestCase
         [, $chapters] = $this->novelWithChapters();
         $html = $this->get(route('chapters.show', $chapters[1]->id))->assertOk()->getContent();
 
-        foreach (['readerSettingsBtn', 'playbackBtn', 'tocBtn', 'focusBtn', 'ttsStop'] as $id) {
+        foreach (['readerSettingsBtn', 'playbackBtn', 'tocBtn', 'readerLatestBtn', 'focusBtn', 'ttsStop'] as $id) {
             $this->assertMatchesRegularExpression('/id="' . $id . '"[^>]*aria-label="[^"]+"|aria-label="[^"]+"[^>]*id="' . $id . '"/', $html, $id);
         }
         $this->assertStringContainsString('aria-label="Close chapter list"', $html);

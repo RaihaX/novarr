@@ -178,6 +178,8 @@ class MangaReaderApiTest extends TestCase
         $this->assertStringContainsString('data-mode-url="' . route('novels.reading_mode', $this->manga->id) . '"', $html);
         $this->assertStringContainsString('data-novel-url="' . route('novels.show', $this->manga->id) . '"', $html);
         $this->assertStringContainsString('<noscript>', $html);
+        // "Jump to latest" in the top bar (manga-reader/index.js).
+        $this->assertMatchesRegularExpression('/id="mrLatest"[^>]*aria-label="Jump to latest"/', $html);
         $this->assertStringContainsString(e(route('chapters.page', ['id' => $c->id, 'page' => 2])), $html);
         $this->assertNull($this->readAtOf($c));
 

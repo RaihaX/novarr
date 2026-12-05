@@ -55,6 +55,10 @@ export function createProgress({ chapterId, url, stored, read, count, signal, st
     let timer = null;
     let lastPage = null;
     let movedBack = false;
+    // "Jump to latest" holds the page percents while it asks the server and
+    // until it has moved (reader/latest-check.js). The finished-chapter
+    // mark (markRead) is not held: it is reading, sent as it happens.
+    let holds = 0;
 
     function send(body, onPageHide = false) {
         if (signal.aborted) return;
@@ -82,7 +86,7 @@ export function createProgress({ chapterId, url, stored, read, count, signal, st
     function flush(onPageHide = false) {
         clearTimeout(timer);
         timer = null;
-        if (pending === null) return;
+        if (pending === null || holds > 0) return;
         const pct = pending;
         pending = null;
         serverPct = pct;
@@ -115,6 +119,28 @@ export function createProgress({ chapterId, url, stored, read, count, signal, st
         timer = setTimeout(() => flush(), SAVE_DELAY_MS);
     }
 
+    /**
+     * Hold the page percents (a pending one is kept, not sent). Returns the
+     * release: `resume` sends what is pending in the usual delay; without
+     * it the pending percent is dropped (the reader has moved since, and
+     * the move's own page will be saved). Holds nest.
+     */
+    function hold() {
+        holds += 1;
+        clearTimeout(timer);
+        timer = null;
+        let released = false;
+        return function release(resume = true) {
+            if (released) return;
+            released = true;
+            holds -= 1;
+            if (holds > 0 || signal.aborted) return;
+            if (!resume) pending = null;
+            clearTimeout(timer);
+            timer = pending !== null ? setTimeout(() => flush(), SAVE_DELAY_MS) : null;
+        };
+    }
+
     function saveLocal(page, pct) {
         try { storage?.setItem(localKey(chapterId), JSON.stringify({ page, pct })); } catch (e) { /* storage blocked */ }
         if (!lookup) onWrite();
@@ -141,10 +167,12 @@ export function createProgress({ chapterId, url, stored, read, count, signal, st
         pageShown,
         markRead,
         flush,
+        hold,
         get movedBack() { return movedBack; },
         /** Let the next pages save below the server's percent (as after moving back). */
         allowLower() { movedBack = true; },
         get serverPct() { return serverPct; },
-        cancel() { clearTimeout(timer); timer = null; },
+        /** Drop the percent waiting to be sent (the reader has gone somewhere else). */
+        cancel() { clearTimeout(timer); timer = null; pending = null; },
     };
 }

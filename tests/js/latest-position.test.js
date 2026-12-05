@@ -12,7 +12,8 @@ import {
     shouldOffer, relativeTime, promptText, positionLabel, chapterIdFromUrl,
     markLocalWrite, localWriteAge, lastWriteKey, declinedKey, rememberAnswered, readDeclined,
     markInReaderNav, consumeInReaderNav, markAccepted, consumeAccepted, planLatest,
-    isLookupChapter,
+    isLookupChapter, manualDecision, manualMessage, withChapterUrl, markNotice, consumeNotice,
+    CHECK_FAILED_MESSAGE,
 } from '../../resources/js/reader/latest-position.js';
 import { createProgress } from '../../resources/js/manga-reader/progress.js';
 
@@ -362,4 +363,82 @@ test('manga: "Go to latest" percent → page (0 → first, 100 → last)', async
     assert.equal(pageForLatest(99, 10), 10);
     assert.equal(pageForLatest(100, 10), 10);
     assert.equal(pageForLatest(50, 0), 1);
+});
+
+// ---- "Jump to latest": manualDecision() and its messages ----
+
+test('manual: no position → none', () => {
+    assert.equal(manualDecision({ position: null, deviceId: ME, chapterId: 120 }), 'none');
+    assert.equal(manualDecision({ position: P({ chapter_id: null }), deviceId: ME, chapterId: 120 }), 'none');
+    assert.equal(manualDecision(), 'none');
+});
+
+test('manual: the newest position is this device’s → own', () => {
+    assert.equal(manualDecision(base({ position: P({ device_id: ME }) })), 'own');
+});
+
+test('manual: this browser read more recently than the position → own', () => {
+    // Theirs is 2 h old (+ 1 min since it was fetched); ours 10 min.
+    assert.equal(manualDecision(base({ localWriteAgeMs: 10 * 60_000, elapsedMs: 60_000 })), 'own');
+    // Ours older than theirs: go.
+    assert.equal(manualDecision(base({ localWriteAgeMs: 3 * 3600_000 })), 'go');
+});
+
+test('manual: same chapter within a point → same; 3 points apart → go', () => {
+    const here = { position: P({ chapter_id: 120, progress: 40 }), deviceId: ME, chapterId: 120 };
+    assert.equal(manualDecision({ ...here, localProgress: 40 }), 'same');
+    assert.equal(manualDecision({ ...here, localProgress: 41 }), 'same');
+    assert.equal(manualDecision({ ...here, localProgress: 39 }), 'same');
+    assert.equal(manualDecision({ ...here, localProgress: 43 }), 'go');
+    assert.equal(manualDecision({ ...here, localProgress: 37 }), 'go');
+    // Chapter ids compared as strings; no local progress = 0.
+    assert.equal(manualDecision({ ...here, chapterId: '120', position: P({ chapter_id: 120, progress: 1 }) }), 'same');
+});
+
+test('manual: an earlier "Stay here" does not stop it', () => {
+    const s = storage();
+    rememberAnswered(s, 7, P());
+    assert.equal(readDeclined(s, 7), P().at);
+    // manualDecision takes no declined `at`: asking now is the answer.
+    assert.equal(manualDecision(base({ declinedAt: P().at })), 'go');
+});
+
+test('manual: target chapter not downloaded → unavailable', () => {
+    assert.equal(manualDecision(base({ position: P({ downloaded: false }) })), 'unavailable');
+});
+
+test('manual: another chapter → go (also from an unnamed device)', () => {
+    assert.equal(manualDecision(base()), 'go');
+    assert.equal(manualDecision(base({ position: P({ device_id: null, device_name: null }) })), 'go');
+});
+
+test('manual: messages', () => {
+    const pos = P();
+    assert.equal(manualMessage('go', pos), 'Moved to Chapter 124: The Gate · 40%, from Kindle, 2 hours ago.');
+    assert.equal(manualMessage('go', P({ progress: null, device_name: null }), 30), 'Moved to Chapter 124: The Gate, from another device, just now.');
+    assert.equal(manualMessage('go', P({ progress: 0, chapter_label: null })), 'Moved to Chapter 124 · 0%, from Kindle, 2 hours ago.');
+    assert.equal(manualMessage('own', pos), "You're already at the latest place.");
+    assert.equal(manualMessage('same', pos, 300), 'Already there. Last read on Kindle, 5 minutes ago.');
+    assert.equal(manualMessage('none', null), 'No saved place for this book yet.');
+    assert.equal(manualMessage('unavailable', pos), "The latest place is in Chapter 124: The Gate, which isn't downloaded yet.");
+    assert.equal(manualMessage('error', null), "Couldn't reach the server to check.");
+    assert.equal(CHECK_FAILED_MESSAGE, "Couldn't reach the server to check.");
+});
+
+test('the API position gains the web reader URL of its chapter', () => {
+    assert.equal(withChapterUrl(P({ url: undefined })).url, '/chapters/124');
+    assert.equal(withChapterUrl(P({ url: '/x' })).url, '/x');
+    assert.equal(withChapterUrl(null), null);
+});
+
+test('a "Jump to latest" notice waits for its chapter, once', () => {
+    const s = storage();
+    markNotice(s, 124, 'Moved there.', 1000);
+    assert.equal(consumeNotice(s, 99, 1000), null, 'another chapter: dropped');
+    markNotice(s, 124, 'Moved there.', 1000);
+    assert.equal(consumeNotice(s, '124', 2000), 'Moved there.');
+    assert.equal(consumeNotice(s, 124, 2000), null, 'one use');
+    markNotice(s, 124, 'Old.', 0);
+    assert.equal(consumeNotice(s, 124, 10 * 60_000), null, 'stale');
+    assert.equal(consumeNotice(blocked, 124), null);
 });

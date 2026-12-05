@@ -58,7 +58,12 @@ export function initProgress(ctx) {
     }
 
     let lastSynced = { id: null, pct: -1 };
+    // While "Jump to latest" asks the server, and until it has moved there,
+    // this tab sends no position of its own (latest-check.js): the answer
+    // would be this tab's own place, or the go would be overtaken by it.
+    let syncHolds = 0;
     function syncProgress(id, pct, onPageHide = false) {
+        if (syncHolds > 0) return;
         // Only ever report for this visit's own chapters, and only while this
         // page is the one on screen — a stale handler or timer from a page
         // we've left must not send progress for the wrong chapter.
@@ -110,13 +115,35 @@ export function initProgress(ctx) {
             if (!isLookupChapter(state, cur.id)) noteWrite();
         }, 250);
 
-        if (!syncTimer) {
-            syncTimer = setTimeout(() => {
-                syncTimer = null;
-                syncProgress(sections[ctx.currentIdx].id, currentProgressPct());
-            }, 10000);
-        }
+        scheduleSync();
     }
+
+    function scheduleSync() {
+        if (syncTimer || signal.aborted) return;
+        syncTimer = setTimeout(() => {
+            syncTimer = null;
+            syncProgress(sections[ctx.currentIdx].id, currentProgressPct());
+        }, 10000);
+    }
+
+    /**
+     * Hold this tab's position writes (the pending 10 s one is dropped).
+     * Returns the release; `resume` schedules the usual write again, so a
+     * place skipped while held is still sent. Holds nest.
+     */
+    function holdSync() {
+        syncHolds += 1;
+        clearTimeout(syncTimer);
+        syncTimer = null;
+        let released = false;
+        return function release(resume = true) {
+            if (released) return;
+            released = true;
+            syncHolds -= 1;
+            if (syncHolds === 0 && resume) scheduleSync();
+        };
+    }
+    ctx.holdSync = holdSync;
 
     // rAF-throttled: at most one progress update per frame (handoff §Interactions).
     let rafPending = false;
@@ -171,10 +198,10 @@ export function initProgress(ctx) {
         if (document.visibilityState === 'hidden') syncProgress(sections[ctx.currentIdx].id, currentProgressPct(), true);
     }, { signal });
 
-    // Scroll the opened chapter (sections[0]) to a percentage: the bottom of
-    // the viewport at pct% of the chapter, as currentProgressPct() measures.
-    function scrollToProgress(pct) {
-        const s = sections[0];
+    // Scroll a chapter on the page (default: the opened one, sections[0]) to
+    // a percentage: the bottom of the viewport at pct% of the chapter, as
+    // currentProgressPct() measures.
+    function scrollToProgress(pct, s = sections[0]) {
         window.scrollTo(0, Math.max(0, sectionTop(s) + (pct / 100) * sectionHeight(s) - window.innerHeight));
     }
     ctx.scrollToProgress = scrollToProgress;
