@@ -170,6 +170,25 @@ class ApiClientTest {
     fun missingPositionEndpointMeansNoPosition() = runTest {
         val server = FakeServer { 404 to "{}" }
         assertNull(ApiClient("http://host", server.client, device, "t").latestPosition(3))
+        val both = ApiClient("http://host", server.client, device, "t").latestPositions(3)
+        assertNull(both.position)
+        assertNull(both.other)
+    }
+
+    @Test
+    fun latestPositionsHandBackTheOtherDevicesPosition() = runTest {
+        val server = FakeServer {
+            200 to """{"position":{"chapter_id":100,"progress":30,"device_id":"a_me"},
+                "other":{"chapter_id":124,"progress":40,"device_id":"k_1","ahead":true}}"""
+        }
+        val client = ApiClient("http://host", server.client, device, "t")
+        val both = client.latestPositions(3, timeoutSeconds = 8)
+        assertEquals("novels/3/position", server.requests.last().url.encodedPath.substringAfter("/api/v1/"))
+        assertEquals(100, both.position?.chapterId)
+        assertEquals(124, both.other?.chapterId)
+        assertTrue(both.other!!.ahead)
+        // The prompt's call still gives just the latest position.
+        assertEquals(100, client.latestPosition(3)?.chapterId)
     }
 
     @Test

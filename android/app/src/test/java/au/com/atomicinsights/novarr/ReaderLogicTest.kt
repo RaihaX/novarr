@@ -355,16 +355,75 @@ class ManualJumpTest {
         downloaded: Boolean? = true,
     ) = ReadingPosition(chapter, "Chapter 124: The Gate", "124", progress, downloaded, device, "Kindle", at, 7200)
 
+    /** The outcome only (the cases where the latest position is the target). */
     private fun decide(
         p: ReadingPosition?,
         chapter: Int = 100,
         local: Int? = null,
         newer: Boolean = false,
         canOpen: Boolean = true,
-    ) = LatestPosition.manualDecision(p, me, chapter, local, newer, canOpen)
+    ) = LatestPosition.manualDecision(p, null, me, chapter, local, newer, canOpen, otherCanOpen = false).outcome
+
+    /** This device holds the latest position (chapter 100 at 30%); [other] is another device's from before. */
+    private fun ownLatest(other: ReadingPosition?, local: Int? = 30, otherCanOpen: Boolean = true, newer: Boolean = false) =
+        LatestPosition.manualDecision(
+            position(chapter = 100, progress = 30, device = me), other, me, 100, local, newer,
+            canOpen = true, otherCanOpen = otherCanOpen,
+        )
+
+    private fun otherPosition(chapter: Int = 124, progress: Int? = 40, ahead: Boolean = true, downloaded: Boolean? = true) =
+        position(chapter = chapter, progress = progress, downloaded = downloaded).copy(ahead = ahead)
 
     @Test
-    fun noPositionSavedYet() = assertEquals(ManualJump.NONE, decide(null))
+    fun noPositionSavedYet() {
+        assertEquals(LatestPosition.ManualAnswer(ManualJump.NONE, null), LatestPosition.manualDecision(null, otherPosition(), me, 100, null, false, true, true))
+    }
+
+    @Test
+    fun anotherDevicesLatestIsTheTarget() {
+        val p = position()
+        assertEquals(LatestPosition.ManualAnswer(ManualJump.GO, p), LatestPosition.manualDecision(p, null, me, 100, null, false, true, false))
+    }
+
+    @Test
+    fun ownLatestWithOtherAheadInAnotherChapterGoesThere() {
+        val other = otherPosition(chapter = 124, ahead = true)
+        assertEquals(LatestPosition.ManualAnswer(ManualJump.GO, other), ownLatest(other))
+        // The same when unsent reading here is what makes this device newer.
+        assertEquals(LatestPosition.ManualAnswer(ManualJump.GO, other), ownLatest(other, newer = true))
+    }
+
+    @Test
+    fun ownLatestWithOtherNotAheadIsOwn() =
+        assertEquals(ManualJump.OWN, ownLatest(otherPosition(chapter = 90, ahead = false)).outcome)
+
+    @Test
+    fun ownLatestWithOtherFurtherInThisChapterGoes() {
+        val other = otherPosition(chapter = 100, progress = 40, ahead = true)
+        assertEquals(LatestPosition.ManualAnswer(ManualJump.GO, other), ownLatest(other, local = 30))
+    }
+
+    @Test
+    fun ownLatestWithOtherCloseOrBehindInThisChapterIsOwn() {
+        assertEquals(ManualJump.OWN, ownLatest(otherPosition(chapter = 100, progress = 31), local = 30).outcome)
+        assertEquals(ManualJump.OWN, ownLatest(otherPosition(chapter = 100, progress = 20, ahead = false), local = 30).outcome)
+        assertEquals(ManualJump.OWN, ownLatest(otherPosition(chapter = 100, progress = null), local = 30).outcome)
+    }
+
+    @Test
+    fun ownLatestWithOtherAheadThatCannotBeOpened() {
+        val other = otherPosition(chapter = 124, ahead = true, downloaded = false)
+        assertEquals(LatestPosition.ManualAnswer(ManualJump.UNAVAILABLE, other), ownLatest(other, otherCanOpen = false))
+    }
+
+    @Test
+    fun ownLatestWithoutOther() = assertEquals(ManualJump.OWN, ownLatest(null).outcome)
+
+    @Test
+    fun anotherDevicesLatestWithNewerReadingHereStaysOwn() {
+        val answer = LatestPosition.manualDecision(position(), otherPosition(), me, 100, 30, localNewer = true, canOpen = true, otherCanOpen = true)
+        assertEquals(ManualJump.OWN, answer.outcome)
+    }
 
     @Test
     fun ownDeviceOrNewerReadingHereIsOwn() {

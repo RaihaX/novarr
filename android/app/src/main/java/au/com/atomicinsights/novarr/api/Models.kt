@@ -410,11 +410,20 @@ data class ReadingPosition(
     val at: String? = null,
     /** Seconds since `at` by the server's clock: compare against this, not wall clocks. */
     @SerialName("age_seconds") val ageSeconds: Int? = null,
+    /** On [PositionEnvelope.other] only: it is further on in the series than `position`. */
+    val ahead: Boolean = false,
 )
 
+/**
+ * [position]: the series' latest position. [other]: only when [position] is
+ * the asking device's own, the last position another device stored before
+ * this one took over (so "Jump to latest" can still go there); null on
+ * older servers.
+ */
 @Serializable
 data class PositionEnvelope(
     @Serializable(with = ReadingPositionOrNull::class) val position: ReadingPosition? = null,
+    @Serializable(with = ReadingPositionOrNull::class) val other: ReadingPosition? = null,
 )
 
 @Serializable
