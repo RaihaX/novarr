@@ -201,6 +201,27 @@ class DecodingTest {
     }
 
     @Test
+    fun positionWithOtherDevicesBefore() {
+        // An older server: no "other" at all.
+        assertNull(NovarrJson.decodeFromString(PositionEnvelope.serializer(), """{"position":null}""").other)
+        val envelope = NovarrJson.decodeFromString(
+            PositionEnvelope.serializer(),
+            """{"position":{"chapter_id":100,"progress":30,"device_id":"a_me","at":"2026-12-05T01:00:00+00:00","age_seconds":60},
+               "other":{"chapter_id":124,"chapter_label":"Chapter 124","chapter_number":"124","progress":40,"downloaded":true,
+               "device_id":"k_8f3a","device_name":"Kindle","at":"2026-12-04T22:00:00+00:00","age_seconds":10800,"ahead":true}}""",
+        )
+        assertEquals("a_me", envelope.position?.deviceId)
+        assertFalse(envelope.position!!.ahead)
+        val other = envelope.other!!
+        assertEquals(124, other.chapterId)
+        assertEquals("Kindle", other.deviceName)
+        assertTrue(other.ahead)
+        // "ahead" missing means not ahead.
+        val bare = NovarrJson.decodeFromString(PositionEnvelope.serializer(), """{"position":null,"other":{"chapter_id":5}}""")
+        assertFalse(bare.other!!.ahead)
+    }
+
+    @Test
     fun fallbackLabels() {
         assertEquals("Chapter 12", chapterFallbackLabel(12.0))
         assertEquals("Chapter 12.5", chapterFallbackLabel(12.5))

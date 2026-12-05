@@ -131,28 +131,53 @@ object LatestPosition {
     /** Positions this close in the same chapter are "already there" for the button. */
     const val SAME_PLACE_GAP = 1
 
+    /** The button's answer: what to do, and the position it is about (what to go to, or name). */
+    data class ManualAnswer(val outcome: ManualJump, val target: ReadingPosition?)
+
     /**
      * The button's rule. Unlike [shouldOffer] the user asked, so an earlier
      * "Stay here" and the prompt's [MINIMUM_PROGRESS_GAP] don't apply; the
      * other checks are the same. Never [ManualJump.UNREACHABLE]: that is the
      * request failing, known before there is a position to decide on.
+     *
+     * The server keeps one position per reader, so a single page turn here
+     * makes [position] this device's own, though another device may have read
+     * further. [other] (the server's last position from another device
+     * before this one took over; null on older servers) is the target then,
+     * but only when it really is further on: later in this chapter by more
+     * than [SAME_PLACE_GAP] point, or in another chapter the server marks
+     * `ahead`. [canOpen] and [otherCanOpen]: whether each one's chapter can
+     * be opened (downloaded on the server or stored here).
      */
     fun manualDecision(
         position: ReadingPosition?,
+        other: ReadingPosition?,
         deviceId: String,
         chapterId: Int,
         localProgress: Int?,
         localNewer: Boolean,
         canOpen: Boolean,
-    ): ManualJump {
-        position ?: return ManualJump.NONE
-        if (position.deviceId == deviceId || localNewer) return ManualJump.OWN
-        if (position.chapterId == chapterId) {
-            // Same chapter without a percentage means "here", as for the prompt.
-            val theirs = position.progress ?: return ManualJump.SAME
-            if (abs(theirs - (localProgress ?: 0)) <= SAME_PLACE_GAP) return ManualJump.SAME
+        otherCanOpen: Boolean,
+    ): ManualAnswer {
+        position ?: return ManualAnswer(ManualJump.NONE, null)
+        val own = position.deviceId == deviceId
+        if (!own && !localNewer) {
+            if (position.chapterId == chapterId) {
+                // Same chapter without a percentage means "here", as for the prompt.
+                val theirs = position.progress ?: return ManualAnswer(ManualJump.SAME, position)
+                if (abs(theirs - (localProgress ?: 0)) <= SAME_PLACE_GAP) return ManualAnswer(ManualJump.SAME, position)
+            }
+            return ManualAnswer(if (canOpen) ManualJump.GO else ManualJump.UNAVAILABLE, position)
         }
-        return if (canOpen) ManualJump.GO else ManualJump.UNAVAILABLE
+        // Another device's latest, with newer reading here still unsent: this device is ahead.
+        if (!own || other == null) return ManualAnswer(ManualJump.OWN, position)
+        if (other.chapterId == chapterId) {
+            val theirs = other.progress ?: return ManualAnswer(ManualJump.OWN, position)
+            return if (theirs - (localProgress ?: 0) > SAME_PLACE_GAP) ManualAnswer(ManualJump.GO, other)
+            else ManualAnswer(ManualJump.OWN, position)
+        }
+        if (!other.ahead) return ManualAnswer(ManualJump.OWN, position)
+        return ManualAnswer(if (otherCanOpen) ManualJump.GO else ManualJump.UNAVAILABLE, other)
     }
 
     /** What the reader says after "Jump to latest" ([position]: the server's answer, when there was one). */

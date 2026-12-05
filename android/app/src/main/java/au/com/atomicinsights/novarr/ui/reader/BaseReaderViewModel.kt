@@ -167,6 +167,9 @@ abstract class BaseReaderViewModel(
 
     /** The server's answer, waiting for the chapter to be on screen (evaluated once). */
     private var fetchedPosition: ReadingPosition? = null
+
+    /** With a manual check's answer: another device's position from before this one took over (PositionEnvelope.other). */
+    private var fetchedOther: ReadingPosition? = null
     private var checkJob: Job? = null
 
     /** Bumped whenever a check ends, so a late answer from an older one is ignored. */
@@ -561,10 +564,11 @@ abstract class BaseReaderViewModel(
         checkChapterId = chapterId
         checkManual = manual
         fetchedPosition = null
+        fetchedOther = null
         tracker.hold()
         checkJob = viewModelScope.launch {
             val answer = withTimeoutOrNull(if (manual) MANUAL_CHECK_MS else AUTOMATIC_CHECK_MS) {
-                runCatching { client.latestPosition(novelId, timeoutSeconds = if (manual) MANUAL_CHECK_MS / 1000 else 3L) }
+                runCatching { client.latestPositions(novelId, timeoutSeconds = if (manual) MANUAL_CHECK_MS / 1000 else 3L) }
             }
             if (generation != checkGeneration) return@launch
             if (answer == null || answer.isFailure) {
@@ -572,7 +576,8 @@ abstract class BaseReaderViewModel(
                 if (manual) notify(LatestPosition.ManualJump.UNREACHABLE, null) else if (!retry) retryCheckWhenReachable()
                 return@launch
             }
-            val position = answer.getOrNull()
+            val envelope = answer.getOrNull()
+            val position = envelope?.position
             if (position == null) {
                 // Nobody has read the series anywhere yet.
                 finishCheck()
@@ -580,6 +585,8 @@ abstract class BaseReaderViewModel(
                 return@launch
             }
             fetchedPosition = position
+            // Only the button looks at it; the prompt keeps to the latest position.
+            fetchedOther = envelope.other.takeIf { manual }
             evaluateLatestOffer()
         }
     }
@@ -613,34 +620,38 @@ abstract class BaseReaderViewModel(
         if (chapterId != target) return finishCheck()
         // Not on screen yet: [loaded] calls again.
         if (phase != ReaderPhase.Loaded || shownChapterId != target) return
+        val other = fetchedOther
         fetchedPosition = null
+        fetchedOther = null
         val generation = checkGeneration
 
         val localTimes = app.unsentWriteTimes(novelId) + listOfNotNull(tracker.unheldPendingSince)
         val localNewer = LatestPosition.localIsNewer(localTimes, position.ageSeconds, System.currentTimeMillis())
-        var canOpen = position.chapterId == target || position.downloaded == true
-        if (!canOpen) canOpen = app.active?.store?.hasChapter(position.chapterId, novelId) == true
+        val canOpen = canOpen(position, target)
         if (checkManual) {
+            val otherCanOpen = other != null && canOpen(other, target)
             if (generation != checkGeneration) return
-            val decision = LatestPosition.manualDecision(
-                position, app.device.id, target,
+            val answer = LatestPosition.manualDecision(
+                position, other, app.device.id, target,
                 localProgress = tracker.current,
                 localNewer = localNewer,
                 canOpen = canOpen,
+                otherCanOpen = otherCanOpen,
             )
-            if (decision == LatestPosition.ManualJump.GO) {
+            val goal = answer.target
+            if (answer.outcome == LatestPosition.ManualJump.GO && goal != null) {
                 // Dropped before the check ends, so ending it doesn't send the place being left.
                 tracker.discardPending()
                 finishCheck()
-                goTo(position)
+                goTo(goal)
                 // Answered: the prompt doesn't ask about this position later.
-                LatestPosition.parseInstant(position.at)?.let { at ->
+                LatestPosition.parseInstant(goal.at)?.let { at ->
                     app.scope.launch { app.declineLatestPosition(at, novelId) }
                 }
             } else {
                 finishCheck()
             }
-            notify(decision, position)
+            notify(answer.outcome, goal)
             return
         }
         val declinedAt = app.declinedLatestPosition(novelId)
@@ -661,12 +672,18 @@ abstract class BaseReaderViewModel(
         finishCheck()
     }
 
+    /** Whether [position]'s chapter can be opened: the one on screen, downloaded on the server, or stored here. */
+    private suspend fun canOpen(position: ReadingPosition, shown: Int): Boolean =
+        position.chapterId == shown || position.downloaded == true ||
+            app.active?.store?.hasChapter(position.chapterId, novelId) == true
+
     /** The running check is resolved: the hold ends unless its prompt is now waiting for an answer. */
     private fun finishCheck() {
         checkGeneration++
         checkChapterId = null
         checkManual = false
         fetchedPosition = null
+        fetchedOther = null
         checkJob = null
         releaseHoldIfIdle()
     }
