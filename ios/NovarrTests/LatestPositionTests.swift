@@ -208,6 +208,111 @@ struct LatestPositionTests {
     }
 }
 
+@Suite("Jump to latest")
+struct JumpToLatestTests {
+    static let me = LatestPositionTests.me
+
+    private func decide(_ position: ReadingPosition?, chapter: Int = 10, local: Int? = nil,
+                        localNewer: Bool = false, canOpen: Bool = true) -> LatestPosition.ManualDecision {
+        LatestPosition.manualDecision(position: position, deviceID: Self.me, chapterID: chapter,
+                                      localProgress: local, localNewer: localNewer, canOpen: canOpen)
+    }
+
+    @Test func noPositionSaved() {
+        #expect(decide(nil) == .nothingSaved)
+    }
+
+    @Test func ownDeviceOrNewerReadingHere() {
+        #expect(decide(LatestPositionTests.position(device: Self.me)) == .own)
+        #expect(decide(LatestPositionTests.position(), localNewer: true) == .own)
+    }
+
+    @Test func otherChapterGoes() {
+        #expect(decide(LatestPositionTests.position(chapter: 20)) == .go)
+        #expect(decide(LatestPositionTests.position(chapter: 20, progress: nil)) == .go)
+        // An unknown device's position is still somewhere to go.
+        #expect(decide(LatestPositionTests.position(chapter: 20, device: nil)) == .go)
+    }
+
+    @Test(arguments: [
+        // (their progress, my progress, decision)
+        (40 as Int?, 40 as Int?, LatestPosition.ManualDecision.same),
+        (40, 41, .same),
+        (40, 39, .same),
+        (40, 43, .go),   // under the prompt's 5 points: the button still goes
+        (40, 37, .go),
+        (40, 42, .go),
+        (nil, 70, LatestPosition.ManualDecision.same), // same chapter, no percentage: already here
+        (1, nil, .same),  // both at the top
+    ])
+    func sameChapter(theirs: Int?, mine: Int?, expected: LatestPosition.ManualDecision) {
+        #expect(decide(LatestPositionTests.position(chapter: 10, progress: theirs), chapter: 10, local: mine) == expected)
+    }
+
+    @Test func anEarlierStayHereDoesNotStopIt() {
+        let position = LatestPositionTests.position()
+        // The prompt won't offer a declined position…
+        #expect(!LatestPosition.shouldOffer(position: position, deviceID: Self.me, chapterID: 10,
+                                            localProgress: nil, localNewer: false,
+                                            declinedAt: LatestPositionTests.at, canOpen: true))
+        // …but the button takes no decline at all, so it goes.
+        #expect(decide(position) == .go)
+    }
+
+    @Test func cannotOpenTheChapterHere() {
+        #expect(decide(LatestPositionTests.position(chapter: 20), canOpen: false) == .unavailable)
+        // The chapter on screen can always be scrolled to.
+        #expect(decide(LatestPositionTests.position(chapter: 10, progress: 80), chapter: 10, local: 20,
+                       canOpen: false) == .go)
+    }
+
+    // MARK: Messages
+
+    @Test func messages() {
+        let position = LatestPositionTests.position()
+        #expect(LatestPosition.manualMessage(.go, position: position)
+                == "Moved to Chapter 21: The Gate · 40%, from Kindle, 2 hours ago.")
+        #expect(LatestPosition.manualMessage(.go, position: LatestPositionTests.position(progress: nil))
+                == "Moved to Chapter 21: The Gate, from Kindle, 2 hours ago.")
+        #expect(LatestPosition.manualMessage(.own, position: position) == "You're already at the latest place.")
+        #expect(LatestPosition.manualMessage(.same, position: position)
+                == "Already there. Last read on Kindle, 2 hours ago.")
+        #expect(LatestPosition.manualMessage(.nothingSaved, position: nil) == "No saved place for this book yet.")
+        #expect(LatestPosition.manualMessage(.unavailable, position: position)
+                == "The latest place is in Chapter 21: The Gate, which isn't downloaded yet.")
+        #expect(LatestPosition.manualMessage(nil, position: nil) == "Couldn't reach the server to check.")
+    }
+
+    @Test func messagesWithASparsePosition() {
+        let sparse = ReadingPosition(chapterId: 5, chapterNumber: "124", progress: 0, ageSeconds: 30)
+        #expect(LatestPosition.manualMessage(.go, position: sparse)
+                == "Moved to Chapter 124 · 0%, from another device, just now.")
+        let bare = ReadingPosition(chapterId: 5)
+        #expect(LatestPosition.manualMessage(.same, position: bare)
+                == "Already there. Last read on another device, recently.")
+    }
+
+    @Test func heldPositionIsDatedForTheManualCheck() {
+        let now = Date(timeIntervalSince1970: 1_000)
+        var tracker = ProgressTracker()
+        #expect(tracker.moved(30, now: now, holding: true) == .held)
+        #expect(tracker.pendingSince == nil) // the prompt's rule skips held reading
+        #expect(tracker.pendingAt == now)    // the button's counts it
+        tracker.discardPending()
+        #expect(tracker.pendingAt == nil)
+    }
+}
+
+@Suite("Unsent write retries")
+struct WriteRetryTests {
+    @Test func backoffDoublesFromFiveSecondsToAMinute() {
+        let delays = (0..<8).map(AppModel.writeRetryDelay(attempt:))
+        #expect(delays == [5, 10, 20, 40, 60, 60, 60, 60])
+        #expect(AppModel.writeRetryDelay(attempt: 1_000) == 60)
+        #expect(AppModel.writeRetryDelay(attempt: -1) == 5)
+    }
+}
+
 @Suite("Latest position hold")
 struct PositionHoldTests {
     @Test func checkWithoutOfferSendsTheHeldPosition() {
@@ -216,7 +321,6 @@ struct PositionHoldTests {
         let round = hold.startCheck(chapterId: 10)
         #expect(hold.isHolding)
         #expect(hold.check?.chapterId == 10)
-        #expect(hold.leaving() == .keep) // a waiting check decides when it ends
         #expect(hold.resolveCheck(round, offered: false) == .send)
         #expect(!hold.isHolding)
     }
@@ -235,12 +339,92 @@ struct PositionHoldTests {
         #expect(!go.isHolding)
     }
 
-    @Test func leavingWithAnUnansweredOfferDiscards() {
+    /// A prompt that appeared with the reader at `progress`.
+    private func offered(at progress: Int? = 40) -> PositionHold {
         var hold = PositionHold()
-        _ = hold.resolveCheck(hold.startCheck(chapterId: 10), offered: true)
+        _ = hold.resolveCheck(hold.startCheck(chapterId: 10), offered: true, at: progress)
+        return hold
+    }
+
+    @Test func readingOnFivePointsIsAnImplicitStay() {
+        var hold = offered(at: 40)
+        #expect(hold.readerMoved(to: 43) == false)
+        #expect(hold.offerShown && hold.isHolding) // a little: still asking
+        #expect(hold.readerMoved(to: 45) == true)
+        #expect(!hold.offerShown)
+        #expect(!hold.isHolding) // released: the position goes out as usual
+        #expect(hold.readerMoved(to: 60) == false) // nothing left to close
+
+        // Back up the page counts the same.
+        var back = offered(at: 40)
+        #expect(back.readerMoved(to: 35) == true)
+        #expect(!back.isHolding)
+    }
+
+    @Test func implicitStayWhileANewCheckWaitsKeepsHolding() {
+        var hold = offered(at: 40)
+        let round = hold.startCheck(chapterId: 10)
+        #expect(hold.readerMoved(to: 50) == true)
+        #expect(!hold.offerShown)
+        #expect(hold.isHolding) // the new check still decides
+        #expect(hold.resolveCheck(round, offered: false) == .send)
+    }
+
+    @Test func movedALittleThenLeftSends() {
+        var hold = offered(at: 40)
+        #expect(hold.readerMoved(to: 41) == false)
+        #expect(hold.leaving() == .send)
+        #expect(hold.offerShown) // the prompt is still up when the reader comes back
+    }
+
+    @Test func nothingMovedThenLeftDiscards() {
+        var untouched = offered(at: 40)
+        #expect(untouched.leaving() == .discard)
+        #expect(untouched.offerShown)
+
+        // A position reported at the very place the prompt appeared isn't a move.
+        var same = offered(at: 40)
+        #expect(same.readerMoved(to: 40) == false)
+        #expect(same.leaving() == .discard)
+
+        var none = PositionHold()
+        #expect(none.leaving() == .send)
+    }
+
+    @Test func firstPositionSetsAnUnknownBaseline() {
+        // The prompt appeared before the reader knew where it was: the
+        // first position reported is where it was, not a move.
+        var hold = offered(at: nil)
+        #expect(hold.readerMoved(to: 70) == false)
+        #expect(hold.offerBaseline == 70)
         #expect(hold.leaving() == .discard)
-        #expect(hold.isHolding) // the prompt is still up when the reader comes back
-        #expect(PositionHold().leaving() == .send)
+        #expect(hold.readerMoved(to: 75) == true)
+    }
+
+    @Test func leavingDuringACheckEndsItAndSends() {
+        var hold = PositionHold()
+        let round = hold.startCheck(chapterId: 10)
+        #expect(hold.leaving() == .send)
+        #expect(hold.check == nil)
+        #expect(!hold.isHolding)
+        // Its late answer changes nothing: no prompt.
+        #expect(hold.resolveCheck(round, offered: true, at: 40) == .keep)
+        #expect(!hold.offerShown)
+    }
+
+    @Test func leavingALookUpDiscards() {
+        var hold = PositionHold()
+        hold.startLookup()
+        #expect(hold.leaving() == .discard)
+        #expect(hold.isHolding)
+    }
+
+    @Test func answeringResetsTheMoveBaseline() {
+        var hold = offered(at: 40)
+        _ = hold.readerMoved(to: 42)
+        _ = hold.stay()
+        #expect(hold.offerBaseline == nil)
+        #expect(!hold.movedSinceOffer)
     }
 
     @Test func movingOnIsAnImplicitStayAndEndsTheCheck() {

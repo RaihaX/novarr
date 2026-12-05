@@ -25,6 +25,8 @@ final class MangaReaderModel {
     private(set) var latestOffer: ReaderModel.LatestOffer?
     /// Asks the view to show a page (restore, "Go to latest", a mode change).
     private(set) var scrollRequest: ReaderModel.ScrollRequest?
+    /// A brief note over the reader (what "Jump to latest" did).
+    private(set) var note: ReaderNote?
     /// The book's chapters (the Chapters sheet), as the text reader keeps them.
     let chapters: ReaderChapterList
     /// Chapters, or issues for a comic (from the saved series).
@@ -37,7 +39,13 @@ final class MangaReaderModel {
     @ObservationIgnored private var firstCheckStarted = false
     @ObservationIgnored private var fetchedPosition: ReadingPosition?
     @ObservationIgnored private var positionFetched = false
-    @ObservationIgnored private var hold = PositionHold()
+    /// The current check was started by "Jump to latest".
+    @ObservationIgnored private var checkIsManual = false
+    /// An automatic check failed or timed out: run it once more when the
+    /// server is reachable again (`serverReachable`).
+    @ObservationIgnored private var recheckWhenReachable = false
+    /// Observed: "Jump to latest" is disabled while a check runs.
+    private var hold = PositionHold()
     @ObservationIgnored private var backgroundedAt: Date?
     @ObservationIgnored private var forcedProgress: (chapterId: Int, progress: Int)?
     @ObservationIgnored private var server: URL?
@@ -50,6 +58,12 @@ final class MangaReaderModel {
     }
 
     var pageCount: Int { pages?.pages.count ?? 0 }
+
+    /// A latest-position check is waiting for the server (automatic or manual).
+    var isCheckingLatest: Bool { hold.check != nil }
+
+    /// Where the reader is, 0–100, as the text reader's `shownProgress`.
+    private var shownProgress: Int { MangaProgress.progress(page: currentPage, count: pageCount) }
 
     /// The series' own mode, from the server.
     var seriesMode: MangaReadingMode { MangaReadingMode(raw: pages?.readingMode) }
@@ -201,8 +215,13 @@ final class MangaReaderModel {
             reachedEnd(app: app)
             return
         }
-        switch tracker.moved(MangaProgress.progress(page: index, count: pageCount), now: Date(),
-                             holding: hold.isHolding) {
+        let progress = MangaProgress.progress(page: index, count: pageCount)
+        // Reading on behind the prompt is an implicit "Stay here" (no decline
+        // stored): it closes, and this position goes out as usual below.
+        if hold.offerShown, hold.readerMoved(to: progress) {
+            latestOffer = nil
+        }
+        switch tracker.moved(progress, now: Date(), holding: hold.isHolding) {
         case .sendNow:
             sendTask?.cancel()
             sendTask = Task { await sendPending(app: app) }
@@ -246,12 +265,16 @@ final class MangaReaderModel {
         }
     }
 
-    /// Sends any unsent position; call when leaving the chapter or the app.
+    /// Sends any unsent position (queue and local copy); call when leaving
+    /// the chapter or the app. A check still waiting ends without a prompt;
+    /// with a prompt up, the position goes out only if the reader moved
+    /// since it appeared (`PositionHold.leaving`).
     func leave(app: AppModel) async {
         sendTask?.cancel()
         sendTask = nil
         switch hold.leaving() {
-        case .send: await sendPending(app: app)
+        // The prompt may still be up (and holding): leaving sends regardless.
+        case .send: await sendPending(app: app, force: true)
         case .discard: discardPending()
         case .keep: break
         }
@@ -276,8 +299,9 @@ final class MangaReaderModel {
         tracker.discardPending()
     }
 
-    private func sendPending(app: AppModel) async {
-        guard let progress = tracker.takePending(now: Date(), holding: hold.isHolding) else { return }
+    /// `force`: leaving says it goes out even though the prompt still holds.
+    private func sendPending(app: AppModel, force: Bool = false) async {
+        guard let progress = tracker.takePending(now: Date(), holding: !force && hold.isHolding) else { return }
         let id = chapterId
         await app.store?.updateChapterState(id: id, novelId: novelId, progress: progress, read: nil)
         await app.record(.progress(chapterId: id, progress: progress, read: false), novelId: novelId)
@@ -302,26 +326,72 @@ final class MangaReaderModel {
         await runCheck(app: app)
     }
 
-    private func runCheck(app: AppModel) async {
+    /// The server answers again: an automatic check that failed or timed
+    /// out runs once more, as in the text reader.
+    func serverReachable(app: AppModel) async {
+        guard recheckWhenReachable, hold.check == nil else { return }
+        recheckWhenReachable = false
+        await runCheck(app: app, retry: false)
+    }
+
+    /// "Jump to latest", as in the text reader (`ReaderModel.jumpToLatest`).
+    func jumpToLatest(app: AppModel) async {
+        guard hold.check == nil else { return }
+        guard app.client != nil else {
+            show(LatestPosition.manualMessage(nil, position: nil))
+            return
+        }
+        await runCheck(app: app, manual: true)
+    }
+
+    private func runCheck(app: AppModel, manual: Bool = false, retry: Bool = true) async {
         guard let client = app.client else { return }
         let round = hold.startCheck(chapterId: chapterId)
         fetchedPosition = nil
         positionFetched = false
+        checkIsManual = manual
+        let wait = manual ? ReaderModel.manualCheckTimeout : ReaderModel.checkTimeout
         let timeout = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(ReaderModel.checkTimeout))
+            try? await Task.sleep(for: .seconds(wait))
             guard !Task.isCancelled, let self, self.hold.isCurrent(round), !self.positionFetched else { return }
-            self.endCheck(round, offered: false, app: app)
+            self.checkFailed(round, manual: manual, retry: retry, app: app)
         }
-        let position = try? await client.latestPosition(novelId: novelId)
+        let position: ReadingPosition?
+        var failed = false
+        do {
+            position = try await client.latestPosition(novelId: novelId, timeout: wait - 0.5)
+        } catch {
+            position = nil
+            failed = true
+            app.noteFailure(APIError.from(error))
+        }
         timeout.cancel()
         guard hold.isCurrent(round), !positionFetched else { return }
+        if failed {
+            checkFailed(round, manual: manual, retry: retry, app: app)
+            return
+        }
         fetchedPosition = position
         positionFetched = true
         await evaluateLatestOffer(app: app)
     }
 
+    private func checkFailed(_ round: Int, manual: Bool, retry: Bool, app: AppModel) {
+        guard hold.isCurrent(round) else { return }
+        endCheck(round, offered: false, app: app)
+        if manual {
+            show(LatestPosition.manualMessage(nil, position: nil))
+        } else if retry {
+            recheckWhenReachable = true
+        }
+    }
+
     private func evaluateLatestOffer(app: AppModel) async {
         guard let check = hold.check, positionFetched else { return }
+        if checkIsManual {
+            await evaluateManualJump(check, app: app)
+            return
+        }
         let round = check.round
         let failed = if case .failed = phase { true } else { false }
         guard let position = fetchedPosition, chapterId == check.chapterId, !failed else {
@@ -334,10 +404,7 @@ final class MangaReaderModel {
         if let pendingSince = tracker.pendingSince { localTimes.append(pendingSince) }
         let localNewer = LatestPosition.localIsNewer(
             localWriteTimes: localTimes, ageSeconds: position.ageSeconds, now: Date())
-        var canOpen = position.chapterId == check.chapterId || position.downloaded == true
-        if !canOpen {
-            canOpen = await app.store?.hasChapter(id: position.chapterId, novelId: novelId) ?? false
-        }
+        let canOpen = await isOpenable(position, checkedChapter: check.chapterId, app: app)
         guard hold.isCurrent(round) else { return }
         guard chapterId == check.chapterId else {
             endCheck(round, offered: false, app: app)
@@ -345,7 +412,7 @@ final class MangaReaderModel {
         }
         let offered = LatestPosition.shouldOffer(
             position: position, deviceID: app.device.id, chapterID: check.chapterId,
-            localProgress: tracker.current ?? pages?.chapter.progress, localNewer: localNewer,
+            localProgress: currentProgress, localNewer: localNewer,
             declinedAt: app.declinedLatestPosition(novelId: novelId), canOpen: canOpen)
         if offered {
             latestOffer = ReaderModel.LatestOffer(position: position, message: LatestPosition.message(for: position))
@@ -353,16 +420,65 @@ final class MangaReaderModel {
         endCheck(round, offered: offered, app: app)
     }
 
+    /// "Jump to latest" with the server's answer in: go, or say why not.
+    private func evaluateManualJump(_ check: PositionHold.Check, app: AppModel) async {
+        let round = check.round
+        // Wait for a chapter still loading (a failed one has nothing to wait for).
+        if phase == .loading || phase == .idle { return }
+        let position = fetchedPosition
+        var localNewer = false
+        var canOpen = true
+        if let position {
+            var localTimes = await app.unsentWriteTimes(novelId: novelId)
+            // Reading held here (behind a prompt, or during this check) counts too.
+            if let pendingAt = tracker.pendingAt { localTimes.append(pendingAt) }
+            localNewer = LatestPosition.localIsNewer(
+                localWriteTimes: localTimes, ageSeconds: position.ageSeconds, now: Date())
+            canOpen = await isOpenable(position, checkedChapter: check.chapterId, app: app)
+        }
+        guard hold.isCurrent(round) else { return }
+        let decision = LatestPosition.manualDecision(
+            position: position, deviceID: app.device.id, chapterID: chapterId,
+            localProgress: currentProgress, localNewer: localNewer, canOpen: canOpen)
+        show(LatestPosition.manualMessage(decision, position: position))
+        guard decision == .go, let position else {
+            endCheck(round, offered: false, app: app)
+            return
+        }
+        // The check ends here without sending: `go(to:)` drops the position here.
+        _ = hold.resolveCheck(round, offered: false)
+        // Answered: the automatic prompt won't ask about this position again.
+        if let at = position.at { app.declineLatestPosition(at: at, novelId: novelId) }
+        await go(to: position, app: app)
+    }
+
+    /// The chapter the check was for, one the server has, or one saved here.
+    private func isOpenable(_ position: ReadingPosition, checkedChapter: Int, app: AppModel) async -> Bool {
+        if position.chapterId == checkedChapter || position.downloaded == true { return true }
+        return await app.store?.hasChapter(id: position.chapterId, novelId: novelId) ?? false
+    }
+
     private func endCheck(_ round: Int, offered: Bool, app: AppModel) {
-        apply(hold.resolveCheck(round, offered: offered), app: app)
+        // Where the reader is as a prompt appears: reading on is measured from here.
+        apply(hold.resolveCheck(round, offered: offered, at: shownProgress), app: app)
+    }
+
+    /// This device's position in the open chapter, 0–100.
+    private var currentProgress: Int? {
+        tracker.current ?? pages?.chapter.progress
     }
 
     /// "Go to latest": the other device's chapter at its page.
     func acceptLatestOffer(app: AppModel) async {
         guard let offer = latestOffer else { return }
+        await go(to: offer.position, app: app)
+    }
+
+    /// Goes to another device's position: the prompt's "Go to latest" and
+    /// "Jump to latest" both end here.
+    private func go(to target: ReadingPosition, app: AppModel) async {
         latestOffer = nil
         apply(hold.goToLatest(), app: app)
-        let target = offer.position
         if target.chapterId == chapterId {
             guard let progress = target.progress else { return }
             scrollRequest = ReaderModel.ScrollRequest(index: MangaProgress.page(progress: progress, count: pageCount) ?? 0)
@@ -380,5 +496,14 @@ final class MangaReaderModel {
             app.declineLatestPosition(at: at, novelId: novelId)
         }
         apply(hold.stay(), app: app)
+    }
+
+    private func show(_ text: String) {
+        note = ReaderNote(text: text)
+    }
+
+    /// The note's time is up (a newer one stays).
+    func dismissNote(_ shown: ReaderNote) {
+        if note == shown { note = nil }
     }
 }

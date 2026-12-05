@@ -28,6 +28,67 @@ enum LatestPosition {
         return canOpen
     }
 
+    /// What "Jump to latest" does with the server's answer.
+    enum ManualDecision: Equatable {
+        /// Go there (no banner, no confirmation).
+        case go
+        /// Nobody has a saved place for this series yet. (Not `none`, which
+        /// `ManualDecision?` would read as nil: "couldn't reach the server".)
+        case nothingSaved
+        /// The latest place is this device's, or this device has read since.
+        case own
+        /// The reader is already there (same chapter, within 1 point).
+        case same
+        /// The latest place is in a chapter that can't be opened here.
+        case unavailable
+    }
+
+    /// Same-chapter positions this close (in percent points) count as "already there".
+    static let manualSameGap = 1
+
+    /// The manual rule: the button was tapped, so an earlier "Stay here" and
+    /// the automatic prompt's 5-point gap don't apply. Rules 1, 2 and 5 of
+    /// `shouldOffer` still do (whose position it is, newer reading here, and
+    /// whether the chapter can be opened). `localNewer` counts a position
+    /// currently held here too.
+    static func manualDecision(position: ReadingPosition?, deviceID: String, chapterID: Int,
+                               localProgress: Int?, localNewer: Bool, canOpen: Bool) -> ManualDecision {
+        guard let position else { return .nothingSaved }
+        if position.deviceId == deviceID || localNewer { return .own }
+        if position.chapterId == chapterID {
+            // Same chapter without a percentage means "here", as in `shouldOffer`.
+            guard let theirs = position.progress,
+                  abs(theirs - (localProgress ?? 0)) > manualSameGap else { return .same }
+            return .go
+        }
+        return canOpen ? .go : .unavailable
+    }
+
+    /// The note "Jump to latest" leaves in the reader; nil `decision` means
+    /// the server couldn't be asked (offline, an error, or no answer in time).
+    static func manualMessage(_ decision: ManualDecision?, position: ReadingPosition?) -> String {
+        guard let decision else { return "Couldn't reach the server to check." }
+        let device = position?.deviceName ?? "another device"
+        let when = position?.ageSeconds.map(relativeTime) ?? "recently"
+        let chapter = position.map(chapterName) ?? "another chapter"
+        switch decision {
+        case .go:
+            let percent = position?.progress.map { " · \($0)%" } ?? ""
+            return "Moved to \(chapter)\(percent), from \(device), \(when)."
+        case .own: return "You're already at the latest place."
+        case .same: return "Already there. Last read on \(device), \(when)."
+        case .nothingSaved: return "No saved place for this book yet."
+        case .unavailable: return "The latest place is in \(chapter), which isn't downloaded yet."
+        }
+    }
+
+    /// "Chapter 124: The Gate", else "Chapter 124", else "Another chapter".
+    static func chapterName(for position: ReadingPosition) -> String {
+        position.chapterLabel
+            ?? position.chapterNumber.map { "Chapter \($0)" }
+            ?? "Another chapter"
+    }
+
     /// Rule 2: any local read-state write for the series recorded fewer than
     /// `ageSeconds` ago is newer than the server's position. Only differences
     /// against this device's clock are used.
@@ -38,9 +99,7 @@ enum LatestPosition {
 
     /// "Chapter 124: The Gate · 40% was read on Kindle 2 hours ago. Go there?"
     static func message(for position: ReadingPosition) -> String {
-        let chapter = position.chapterLabel
-            ?? position.chapterNumber.map { "Chapter \($0)" }
-            ?? "Another chapter"
+        let chapter = chapterName(for: position)
         let percent = position.progress.flatMap { (1...99).contains($0) ? " · \($0)%" : nil } ?? ""
         let device = position.deviceName ?? "another device"
         let when = position.ageSeconds.map(relativeTime) ?? "recently"
@@ -121,6 +180,11 @@ struct PositionHold: Equatable {
     private(set) var offerShown = false
     /// The chapter on screen was opened as a look-up.
     private(set) var lookup = false
+    /// Where the reader was (0–100) when the prompt appeared; nil until known
+    /// (then the first position tracked after it sets it).
+    private(set) var offerBaseline: Int?
+    /// The reader has moved off `offerBaseline` since the prompt appeared.
+    private(set) var movedSinceOffer = false
     private var rounds = 0
 
     var isHolding: Bool { lookup || check != nil || offerShown }
@@ -141,48 +205,85 @@ struct PositionHold: Equatable {
 
     /// The check ended: answer evaluated, request failed, or timed out.
     /// A stale round (superseded or already ended) changes nothing.
-    mutating func resolveCheck(_ round: Int, offered: Bool) -> Release {
+    /// `progress` is where the reader is as an offer appears: reading on
+    /// from there is measured against it (`readerMoved`).
+    mutating func resolveCheck(_ round: Int, offered: Bool, at progress: Int? = nil) -> Release {
         guard isCurrent(round) else { return .keep }
         check = nil
-        if offered { offerShown = true }
+        if offered {
+            offerShown = true
+            offerBaseline = progress
+            movedSinceOffer = false
+        }
         return isHolding ? .keep : .send
     }
 
     /// "Go to latest": the position here is dropped.
     mutating func goToLatest() -> Release {
-        offerShown = false
+        closeOffer()
         return .discard
     }
 
     /// "Stay here": the position here goes out.
     mutating func stay() -> Release {
-        offerShown = false
+        closeOffer()
         return isHolding ? .keep : .send
     }
 
     /// Reaching the end of the chapter dismisses the prompt (the read mark
     /// itself is written regardless of the hold).
     mutating func dismissOffer() -> Release {
-        offerShown = false
+        closeOffer()
         return isHolding ? .keep : .send
+    }
+
+    /// A position tracked while the prompt is up. Reading on (at least the
+    /// prompt's 5 points from where the reader was when it appeared) is an
+    /// implicit "Stay here": the prompt closes, no decline is stored, and the
+    /// position goes out once nothing else holds it. True when that happened.
+    /// Only positions the reader reports count (the restored scroll position
+    /// isn't reported), so laying the chapter out is never taken for reading.
+    mutating func readerMoved(to progress: Int) -> Bool {
+        guard offerShown else { return false }
+        guard let base = offerBaseline else {
+            offerBaseline = progress
+            return false
+        }
+        if progress != base { movedSinceOffer = true }
+        guard abs(progress - base) >= LatestPosition.minimumProgressGap else { return false }
+        closeOffer()
+        return true
     }
 
     /// Moving to another chapter: an implicit "stay", and the check (made
     /// for the chapter being left) no longer applies. Leaving a look-up
     /// drops its position; the next chapter is read as usual.
     mutating func moveOn() -> Release {
-        offerShown = false
+        closeOffer()
         check = nil
         defer { lookup = false }
         return lookup ? .discard : .send
     }
 
-    /// Leaving the reader (backgrounded or closed). An unanswered prompt
-    /// must not be overwritten by the position here, nor a look-up send
-    /// one; a check still waiting decides when it ends.
-    func leaving() -> Release {
-        if offerShown || lookup { return .discard }
-        return check == nil ? .send : .keep
+    /// Leaving the reader (locked, backgrounded, another app, or closed).
+    /// The app may never come back, so nothing stays in memory only: a
+    /// check still waiting ends without an offer, and the position goes out,
+    /// even with the prompt still up when the reader has moved since it
+    /// appeared (that is real reading). Dropped only for a look-up, or when
+    /// the prompt is up and nothing moved (the place here is the old one the
+    /// prompt is about). The prompt itself stays up for when the reader
+    /// comes back.
+    mutating func leaving() -> Release {
+        check = nil
+        if lookup { return .discard }
+        if offerShown { return movedSinceOffer ? .send : .discard }
+        return .send
+    }
+
+    private mutating func closeOffer() {
+        offerShown = false
+        offerBaseline = nil
+        movedSinceOffer = false
     }
 }
 

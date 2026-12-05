@@ -82,10 +82,30 @@ struct MangaReaderView: View {
             case .background:
                 UIApplication.shared.isIdleTimerDisabled = false
                 model.enteredBackground()
-                Task { await model.leave(app: app) }
+                leaveWithBackgroundTime()
             default:
-                Task { await model.leave(app: app) }
+                leaveWithBackgroundTime()
             }
+        }
+        // An automatic check that failed or timed out gets one more go.
+        .onChange(of: app.isReachable) { _, reachable in
+            if reachable { Task { await model.serverReachable(app: app) } }
+        }
+        .overlay(alignment: .top) {
+            if let note = model.note {
+                ReaderNoteView(note: note) { model.dismissNote($0) }
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: model.note)
+    }
+
+    /// Locking the phone or switching apps: the page is queued and sent
+    /// with a little background time, as in the text reader.
+    private func leaveWithBackgroundTime() {
+        app.withBackgroundTime("Send reading position") { [model, app] in
+            await model.leave(app: app)
+            await app.flushBeforeSuspension()
         }
     }
 
@@ -233,6 +253,16 @@ struct MangaReaderView: View {
                     Label(model.unit.titlePlural, systemImage: "list.bullet")
                 }
             }
+        }
+        // As in the text reader: asks now, for when the prompt didn't come.
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                Task { await model.jumpToLatest(app: app) }
+            } label: {
+                Label("Jump to latest", systemImage: "arrow.triangle.2.circlepath")
+            }
+            .disabled(model.isCheckingLatest)
+            .accessibilityHint("Goes to where this series was last read, on any device.")
         }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {

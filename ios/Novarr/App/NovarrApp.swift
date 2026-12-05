@@ -26,7 +26,15 @@ struct NovarrApp: App {
                 .onChange(of: appearance) { _, value in AppAppearance.applyToWindows(value.interfaceStyle) }
         }
         .onChange(of: scenePhase) { _, phase in
+            // Unsent writes retry with backoff only in the foreground.
+            app.setActive(phase == .active)
             if phase == .active { Task { await app.flushWrites() } }
+            // On the way out, with a little background time: what is queued
+            // (the reader's last position among it) reaches the server now,
+            // not when the app is next opened.
+            if phase == .background {
+                app.withBackgroundTime("Send reading progress") { await app.flushBeforeSuspension() }
+            }
             // Listening: the position is saved on the way out; unsent ones and uploads go on return.
             if phase == .active { app.listening.becameActive() }
             if phase == .background { app.listening.saveNow() }

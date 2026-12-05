@@ -145,11 +145,22 @@ struct ReaderView: View {
             case .background:
                 setScreenAwake(false)
                 model.enteredBackground()
-                Task { await model.leave(app: app) }
+                leaveWithBackgroundTime()
             default:
-                Task { await model.leave(app: app) }
+                leaveWithBackgroundTime()
             }
         }
+        // An automatic check that failed or timed out gets one more go.
+        .onChange(of: app.isReachable) { _, reachable in
+            if reachable { Task { await model.serverReachable(app: app) } }
+        }
+        .overlay(alignment: .top) {
+            if let note = model.note {
+                ReaderNoteView(note: note) { model.dismissNote($0) }
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: model.note)
     }
 
     // MARK: Reading surface
@@ -355,6 +366,17 @@ struct ReaderView: View {
                 .accessibilityHint("Shows the chapter list")
             }
         }
+        // Asks now, for when the automatic prompt didn't come (kept on
+        // screen, a slow answer, an earlier "Stay here"). Up here: the bottom bar is full.
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                Task { await model.jumpToLatest(app: app) }
+            } label: {
+                Label("Jump to latest", systemImage: "arrow.triangle.2.circlepath")
+            }
+            .disabled(model.isCheckingLatest)
+            .accessibilityHint("Goes to where this book was last read, on any device.")
+        }
         ToolbarItemGroup(placement: .bottomBar) {
             Button {
                 if let prev = model.content?.prev { Task { await model.go(to: prev, app: app) } }
@@ -415,6 +437,16 @@ extension ReaderView {
         let percent = "\(model.shownProgress) percent through the chapter"
         guard let position = model.chapterPosition else { return percent }
         return "Chapter \(position.number) of \(position.count), \(percent)"
+    }
+
+    /// Locking the phone or switching apps: the position is queued and
+    /// sent with a little background time, so it reaches the server before
+    /// iOS suspends the app.
+    private func leaveWithBackgroundTime() {
+        app.withBackgroundTime("Send reading position") { [model, app] in
+            await model.leave(app: app)
+            await app.flushBeforeSuspension()
+        }
     }
 
     /// The idle timer is app-wide: it is turned off only while the reader
