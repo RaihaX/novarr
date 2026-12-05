@@ -438,6 +438,7 @@ fun TextReaderScreen(nav: NavController, route: ReaderRoute) {
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { model.stopped() }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { model.started() }
     LaunchedEffect(checkRevisions[model.novelId]) { if (checkRevisions[model.novelId] != null) model.refreshNext() }
+    ReaderNoticeToast(model)
     // A page chapter (manga or a comic) opened here: the page reader takes this screen's place.
     LaunchedEffect(model.pagedChapterId) {
         val id = model.pagedChapterId ?: return@LaunchedEffect
@@ -474,6 +475,7 @@ fun TextReaderScreen(nav: NavController, route: ReaderRoute) {
                 model.content?.novelName.orEmpty(),
                 colors,
                 showingCache = model.showingCache,
+                actions = { JumpToLatestButton(colors, model::jumpToLatest) },
                 onChapters = openChapters,
             ) { nav.popBackStack() }
         }

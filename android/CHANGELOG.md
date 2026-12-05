@@ -7,6 +7,12 @@ with the APK (the update prompt in the app, the download page and the
 "new version" email show it) and refuses to release while the section is
 missing or still says "Notes to come".
 
+## 1.39 (40)
+
+- Reading: a "Jump to latest" button in the reader's top bar takes you to the newest place you have reached on any of your devices, whenever you like.
+- Your place is no longer lost when you keep reading past the "read on another device" note at the bottom of the reader.
+- Progress that couldn't be sent while the server was out of reach is tried again sooner.
+
 ## 1.38 (39)
 
 - Novarr is now a new app. Coming from the old one you stay signed in and keep your settings; books and audiobooks you downloaded need downloading again.

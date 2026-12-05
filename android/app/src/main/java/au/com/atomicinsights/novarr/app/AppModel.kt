@@ -14,6 +14,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -41,6 +43,7 @@ import au.com.atomicinsights.novarr.playback.AudiobookDownloads
 import au.com.atomicinsights.novarr.playback.ListeningModel
 import au.com.atomicinsights.novarr.domain.RequestFeed
 import au.com.atomicinsights.novarr.domain.Requests
+import au.com.atomicinsights.novarr.domain.WriteRetry
 import au.com.atomicinsights.novarr.store.AppPrefs
 import au.com.atomicinsights.novarr.store.Credential
 import au.com.atomicinsights.novarr.store.CredentialStore
@@ -129,6 +132,15 @@ class AppModel(private val context: Context) {
     /** Whether the last request reached the server. */
     private val _reachable = MutableStateFlow(true)
     val isReachable: StateFlow<Boolean> = _reachable.asStateFlow()
+
+    /**
+     * Bumped each time a request is known to have reached the server
+     * ([noteSuccess], writes sent), so a screen whose own request failed
+     * can try once more when the server answers again, even when
+     * [isReachable] never went false.
+     */
+    private val _serverAnswered = MutableStateFlow(0)
+    val serverAnswered: StateFlow<Int> = _serverAnswered.asStateFlow()
 
     private val _pending = MutableStateFlow(0)
     val pendingWrites: StateFlow<Int> = _pending.asStateFlow()
@@ -765,10 +777,17 @@ class AppModel(private val context: Context) {
         scope.launch { flushWrites() }
     }
 
+    /** The last flush stopped on a retryable failure with writes left: [retryStalledWrites] keeps trying. */
+    @Volatile private var writesStalled = false
+
+    /** The foreground retry of a stalled queue, while one is waiting or running. */
+    private var writeRetry: Job? = null
+
     suspend fun flushWrites() {
         val session = active ?: return
         if (session.queue.count() == 0) {
             _pending.value = 0
+            writesStalled = false
             return
         }
         val outcome = session.queue.flush { kind, age -> session.client.send(kind, age) }
@@ -783,13 +802,48 @@ class AppModel(private val context: Context) {
         }
         if (sent > 0) _queueRevision.update { it + 1 }
         when (outcome) {
-            is WriteQueue.FlushOutcome.Drained -> if (outcome.sent > 0) {
-                _reachable.value = true
-                _revision.update { it + 1 }
+            is WriteQueue.FlushOutcome.Drained -> {
+                writesStalled = false
+                if (outcome.sent > 0) {
+                    _reachable.value = true
+                    _serverAnswered.update { it + 1 }
+                    _revision.update { it + 1 }
+                }
             }
-            is WriteQueue.FlushOutcome.Stalled -> _reachable.value = false
+            is WriteQueue.FlushOutcome.Stalled -> {
+                _reachable.value = false
+                writesStalled = true
+                retryStalledWrites()
+            }
             // The client already reported it; the writes stay queued on disk.
-            else -> Unit
+            is WriteQueue.FlushOutcome.Unauthenticated -> writesStalled = false
+            // Another flush is running: its outcome decides.
+            WriteQueue.FlushOutcome.Busy -> Unit
+        }
+    }
+
+    /**
+     * A stalled flush is tried again with backoff (WriteRetry: 5 s doubling
+     * to 60 s), since with the network up and the server unreachable nothing
+     * else would send the queue until the next write, network change or
+     * return to the app. Only in the foreground (going back to the
+     * background stops it; coming back flushes and, still stalled, starts it
+     * again), and only until a flush goes through or the queue is empty.
+     */
+    private fun retryStalledWrites() {
+        if (writeRetry?.isActive == true) return
+        writeRetry = scope.launch {
+            var attempt = 0
+            while (writesStalled) {
+                delay(WriteRetry.delayMs(attempt++))
+                if (!inForeground()) break
+                if ((active?.queue?.count() ?: 0) == 0) {
+                    writesStalled = false
+                    break
+                }
+                // A Stalled outcome here finds this job running and leaves it to carry on.
+                flushWrites()
+            }
         }
     }
 
@@ -834,6 +888,7 @@ class AppModel(private val context: Context) {
     fun noteSuccess() {
         val wasUnreachable = !_reachable.value
         _reachable.value = true
+        _serverAnswered.update { it + 1 }
         if (wasUnreachable && _pending.value > 0) scope.launch { flushWrites() }
     }
 

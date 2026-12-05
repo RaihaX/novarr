@@ -8,7 +8,10 @@ import org.junit.Test
 import au.com.atomicinsights.novarr.api.BulkReadRequest
 import au.com.atomicinsights.novarr.api.ReadingPosition
 import au.com.atomicinsights.novarr.domain.LatestPosition
+import au.com.atomicinsights.novarr.domain.LatestPosition.ManualJump
+import au.com.atomicinsights.novarr.domain.MediumUnit
 import au.com.atomicinsights.novarr.domain.ProgressTracker
+import au.com.atomicinsights.novarr.domain.WriteRetry
 import au.com.atomicinsights.novarr.domain.ProgressTracker.Decision
 import au.com.atomicinsights.novarr.domain.ReadingMode
 import au.com.atomicinsights.novarr.store.PendingWrite
@@ -146,6 +149,19 @@ class ProgressTrackerTest {
     }
 
     @Test
+    fun theHeldPositionCanBeTakenWhileTheHoldStays() {
+        tracker.reset(read = false, progress = 10)
+        tracker.hold()
+        tracker.moved(12)
+        assertEquals(12, tracker.takeHeld())
+        assertTrue(tracker.holding)
+        // Nothing new since: nothing to take, and later positions are still held.
+        assertNull(tracker.takeHeld())
+        assertEquals(Decision.Held, tracker.moved(14))
+        assertNull(tracker.takePending())
+    }
+
+    @Test
     fun theReadMarkIsWrittenWhileHolding() {
         tracker.reset(read = false, progress = 10)
         tracker.hold()
@@ -261,6 +277,154 @@ class LatestPositionTest {
         assertNull(LatestPosition.itemIndex(50, 1))
         assertEquals(49, LatestPosition.itemIndex(100, 50))
         assertEquals(5, LatestPosition.itemIndex(50, 11))
+    }
+}
+
+/**
+ * Reading on behind the "read on another device" prompt: the reader's rules
+ * (BaseReaderViewModel.moved / leave) played through the tracker and the
+ * pure decisions. Leaving with the prompt open used to drop the held
+ * position whatever had been read; now only an untouched prompt does.
+ */
+class ReadingBehindThePromptTest {
+    private var now = 100_000L
+    private val tracker = ProgressTracker(4_000) { now }
+
+    /** The chapter restored at item [restoreIndex] of [count], a check holding, then the prompt up. */
+    private fun promptShownAfterRestore(restoreIndex: Int, count: Int, saved: Int?): Int {
+        tracker.reset(read = false, progress = saved)
+        tracker.hold()
+        return ProgressTracker.progressFor(restoreIndex, count)
+    }
+
+    @Test
+    fun readingOnFivePointsIsAnImplicitStayThatSendsThePosition() {
+        val shownAt = promptShownAfterRestore(restoreIndex = 20, count = 101, saved = 20)
+        tracker.moved(22)
+        assertFalse(LatestPosition.readOnPastOffer(shownAt, 22))
+        tracker.moved(25)
+        assertTrue(LatestPosition.readOnPastOffer(shownAt, 25))
+        // The prompt goes and the hold ends (no decline is stored): the position is sent.
+        tracker.release()
+        assertEquals(25, tracker.takePending())
+        // Going back counts as well as going on.
+        assertTrue(LatestPosition.readOnPastOffer(40, 35))
+        assertFalse(LatestPosition.readOnPastOffer(null, 35))
+    }
+
+    @Test
+    fun movedALittleThenLeftSendsTheHeldPosition() {
+        val shownAt = promptShownAfterRestore(restoreIndex = 20, count = 101, saved = 20)
+        tracker.moved(22)
+        assertTrue(LatestPosition.sendHeldOnLeave(shownAt, tracker.pending))
+        assertEquals(22, tracker.takeHeld())
+    }
+
+    @Test
+    fun nothingMovedThenLeftDiscards() {
+        val shownAt = promptShownAfterRestore(restoreIndex = 20, count = 101, saved = 20)
+        assertFalse(LatestPosition.sendHeldOnLeave(shownAt, tracker.pending))
+        // Moved away and back to the same place: nothing to tell the server either.
+        tracker.moved(24)
+        tracker.moved(20)
+        assertFalse(LatestPosition.sendHeldOnLeave(shownAt, tracker.pending))
+        tracker.discardPending()
+        tracker.release()
+        assertNull(tracker.takePending())
+    }
+
+    @Test
+    fun theRestoredPageIsNotAMove() {
+        // A 12-page chapter saved at 37%: the restore lands on page 4, which reports 36.
+        val restore = LatestPosition.itemIndex(37, 12)!!
+        val shownAt = promptShownAfterRestore(restore, 12, saved = 37)
+        val reported = ProgressTracker.progressFor(restore, 12)
+        tracker.moved(reported)
+        assertFalse(LatestPosition.readOnPastOffer(shownAt, reported))
+        assertFalse(LatestPosition.sendHeldOnLeave(shownAt, tracker.pending))
+    }
+}
+
+class ManualJumpTest {
+    private val me = "a_ME0000000"
+    private fun position(
+        chapter: Int = 124,
+        progress: Int? = 40,
+        device: String? = "k_kindle01",
+        at: String? = "2026-11-18T02:10:00+00:00",
+        downloaded: Boolean? = true,
+    ) = ReadingPosition(chapter, "Chapter 124: The Gate", "124", progress, downloaded, device, "Kindle", at, 7200)
+
+    private fun decide(
+        p: ReadingPosition?,
+        chapter: Int = 100,
+        local: Int? = null,
+        newer: Boolean = false,
+        canOpen: Boolean = true,
+    ) = LatestPosition.manualDecision(p, me, chapter, local, newer, canOpen)
+
+    @Test
+    fun noPositionSavedYet() = assertEquals(ManualJump.NONE, decide(null))
+
+    @Test
+    fun ownDeviceOrNewerReadingHereIsOwn() {
+        assertEquals(ManualJump.OWN, decide(position(device = me)))
+        assertEquals(ManualJump.OWN, decide(position(), newer = true))
+    }
+
+    @Test
+    fun samePlaceWithinOnePoint() {
+        assertEquals(ManualJump.SAME, decide(position(chapter = 100, progress = 40), chapter = 100, local = 41))
+        assertEquals(ManualJump.SAME, decide(position(chapter = 100, progress = 40), chapter = 100, local = 40))
+        assertEquals(ManualJump.SAME, decide(position(chapter = 100, progress = 0), chapter = 100, local = null))
+        // Same chapter without a percentage means "here".
+        assertEquals(ManualJump.SAME, decide(position(chapter = 100, progress = null), chapter = 100, local = 70))
+    }
+
+    @Test
+    fun sameChapterThreePointsApartGoesThoughThePromptWouldNot() {
+        assertEquals(ManualJump.GO, decide(position(chapter = 100, progress = 40), chapter = 100, local = 37))
+        assertFalse(LatestPosition.shouldOffer(position(chapter = 100, progress = 40), me, 100, 37, false, null, true))
+    }
+
+    @Test
+    fun anEarlierStayHereDoesNotApply() {
+        val declined = LatestPosition.parseInstant("2026-11-18T02:10:00+00:00")!!
+        assertFalse(LatestPosition.shouldOffer(position(), me, 100, null, false, declined, true))
+        assertEquals(ManualJump.GO, decide(position()))
+    }
+
+    @Test
+    fun aChapterThatCannotBeOpened() = assertEquals(ManualJump.UNAVAILABLE, decide(position(downloaded = false), canOpen = false))
+
+    @Test
+    fun anotherChapterGoes() = assertEquals(ManualJump.GO, decide(position(chapter = 124), chapter = 100, local = 90))
+
+    @Test
+    fun messages() {
+        val p = position()
+        assertEquals("Moved to Chapter 124: The Gate · 40%, from Kindle, 2 hours ago.", LatestPosition.manualMessage(ManualJump.GO, p))
+        assertEquals("Moved to Chapter 124: The Gate, from Kindle, 2 hours ago.", LatestPosition.manualMessage(ManualJump.GO, position(progress = null)))
+        assertEquals("You're already at the latest place.", LatestPosition.manualMessage(ManualJump.OWN, p))
+        assertEquals("Already there. Last read on Kindle, 2 hours ago.", LatestPosition.manualMessage(ManualJump.SAME, p))
+        assertEquals("No saved place for this book yet.", LatestPosition.manualMessage(ManualJump.NONE, null))
+        assertEquals(
+            "The latest place is in Chapter 124: The Gate, which isn't downloaded yet.",
+            LatestPosition.manualMessage(ManualJump.UNAVAILABLE, p),
+        )
+        assertEquals("Couldn't reach the server to check.", LatestPosition.manualMessage(ManualJump.UNREACHABLE, null))
+        // Without a label, name or age: the same fallbacks as the prompt; a comic says "Issue".
+        val bare = ReadingPosition(5, null, "6", progress = 12)
+        assertEquals("Moved to Issue 6 · 12%, from another device, recently.", LatestPosition.manualMessage(ManualJump.GO, bare, MediumUnit.ISSUE))
+    }
+}
+
+class WriteRetryTest {
+    @Test
+    fun fiveSecondsDoublingToAMinute() {
+        assertEquals(listOf(5_000L, 10_000L, 20_000L, 40_000L, 60_000L, 60_000L), (0..5).map(WriteRetry::delayMs))
+        assertEquals(60_000L, WriteRetry.delayMs(1_000))
+        assertEquals(5_000L, WriteRetry.delayMs(-1))
     }
 }
 

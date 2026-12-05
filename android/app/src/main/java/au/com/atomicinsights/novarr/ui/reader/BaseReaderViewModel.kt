@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import java.util.UUID
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -26,6 +27,9 @@ import au.com.atomicinsights.novarr.store.WriteKind
 
 /** The prompt to jump to where another device read more recently. */
 data class LatestOffer(val position: ReadingPosition, val message: String)
+
+/** A short message for the reader to show once (a Toast). The token makes repeats distinct. */
+data class ReaderNotice(val text: String, val token: String = UUID.randomUUID().toString())
 
 /**
  * Asks the screen to scroll to an item (paragraph or page). The token makes repeats distinct.
@@ -56,7 +60,16 @@ sealed interface ReaderPhase {
  * tracked but not sent ([ProgressTracker.hold]), so a stale position here
  * can't replace the newer one from another device before the user chose.
  * Every way out of a check goes through [finishCheck] (or [abandonCheck]),
- * and every answer to the prompt through [releaseHoldIfIdle].
+ * and every answer to the prompt through [releaseHoldIfIdle]. Reading on
+ * behind the prompt is real reading and is never thrown away: moving
+ * [LatestPosition.MINIMUM_PROGRESS_GAP] points from where the prompt found
+ * the reader answers it as "Stay here" (without remembering a decline), and
+ * leaving with the prompt still up sends the held position if it moved at
+ * all ([LatestPosition.readOnPastOffer], [LatestPosition.sendHeldOnLeave]).
+ *
+ * "Jump to latest" ([jumpToLatest]) is the same check asked for by hand:
+ * the same hold, with its own rule ([LatestPosition.manualDecision]) and a
+ * message instead of the prompt.
  *
  * A look-up ([lookup]: opened at a highlight) is not reading there: the
  * chapter it opened on uses the same hold for as long as it is shown, so no
@@ -90,6 +103,14 @@ abstract class BaseReaderViewModel(
         protected set
     var latestOffer by mutableStateOf<LatestOffer?>(null)
         private set
+
+    /** A message to show once ("Jump to latest"'s answer); the screen calls [noticeShown]. */
+    var notice by mutableStateOf<ReaderNotice?>(null)
+        private set
+
+    fun noticeShown(shown: ReaderNotice) {
+        if (notice?.token == shown.token) notice = null
+    }
 
     /** Where to put the reader once content is laid out (restore, or "Go to latest" in this chapter). */
     var scrollRequest by mutableStateOf<ScrollRequest?>(null)
@@ -190,6 +211,9 @@ abstract class BaseReaderViewModel(
      */
     protected suspend fun loaded(read: Boolean, progress: Int?, restoreIndex: Int?, toEnd: Boolean = false, restoreOffset: Int? = null) {
         tracker.reset(read, progress)
+        // Where the restore puts the reader, as the position its first report will give
+        // (a restored page is reported once tracking starts): not a move.
+        shownProgress = ProgressTracker.progressFor(restoreIndex ?: 0, itemCount)
         scrollRequest = restoreIndex?.let { ScrollRequest(it, toEnd, restoreOffset) }
         phase = ReaderPhase.Loaded
         // Once per opening, and not for a look-up (it isn't reading there).
@@ -250,7 +274,9 @@ abstract class BaseReaderViewModel(
     /** The top visible item changed (paragraph or page index). */
     fun moved(index: Int) {
         if (!tracking || itemCount == 0 || !hasContent || atEnd) return
-        when (val decision = tracker.moved(ProgressTracker.progressFor(index, itemCount))) {
+        val progress = ProgressTracker.progressFor(index, itemCount)
+        shownProgress = progress
+        when (val decision = tracker.moved(progress)) {
             ProgressTracker.Decision.SendNow -> {
                 sendJob?.cancel()
                 sendPending()
@@ -264,7 +290,21 @@ abstract class BaseReaderViewModel(
             }
             ProgressTracker.Decision.AlreadyScheduled, ProgressTracker.Decision.Held -> Unit
         }
+        // Reading on past the prompt answers it: "Stay here", without remembering a decline.
+        if (latestOffer != null && LatestPosition.readOnPastOffer(offerShownAt, progress)) {
+            latestOffer = null
+            releaseHoldIfIdle()
+        }
     }
+
+    /**
+     * The position on screen as last reported (0–99), or where the restore
+     * puts a freshly loaded chapter; null before the first chapter loads.
+     */
+    private var shownProgress: Int? = null
+
+    /** [shownProgress] when the prompt appeared: how far the reader has read on behind it. */
+    private var offerShownAt: Int? = null
 
     /** The end of the chapter came into view or left it. */
     fun endVisible(visible: Boolean) {
@@ -298,27 +338,43 @@ abstract class BaseReaderViewModel(
 
     /**
      * Sends any unsent position; call when leaving the chapter or the app.
-     * With a prompt still unanswered the held position is dropped instead:
-     * an unanswered prompt must not overwrite the other device.
+     * A check still running ends here (no prompt came of it), so the held
+     * position goes out as normal. With a prompt still unanswered, the held
+     * position is sent only if the reader moved since the prompt appeared
+     * (reading done here); an untouched prompt must not overwrite the other
+     * device, so then it is dropped. The prompt and its hold stay for when
+     * the reader comes back to the app.
      */
     fun leave() {
         sendJob?.cancel()
-        if (latestOffer != null) tracker.discardPending() else sendPending()
+        abandonCheck()
+        when {
+            latestOffer == null -> sendPending()
+            LatestPosition.sendHeldOnLeave(offerShownAt, tracker.pending) ->
+                tracker.takeHeld()?.let { write(WriteKind.Progress(chapterId, it, false)) }
+            else -> tracker.discardPending()
+        }
     }
+
+    /** A check was ended by the app going to the background: it runs again on the return. */
+    private var checkCutShort = false
 
     /** The screen went to the background (ON_STOP). */
     fun stopped() {
         stoppedAt = System.currentTimeMillis()
+        if (checkChapterId != null && !checkManual) checkCutShort = true
         leave()
     }
 
-    /** The screen is back in the foreground (ON_START): after a while away, ask again. */
+    /** The screen is back in the foreground (ON_START): after a while away (or a check cut short), ask again. */
     fun started() {
         val since = stoppedAt
         stoppedAt = null
+        val cutShort = checkCutShort
+        checkCutShort = false
         // A look-up asks for no position (it isn't reading there).
         if (lookingUp) return
-        if (LatestPosition.recheckOnReturn(since, System.currentTimeMillis())) startCheck()
+        if (cutShort || LatestPosition.recheckOnReturn(since, System.currentTimeMillis())) startCheck()
     }
 
     private fun sendPending() {
@@ -447,6 +503,14 @@ abstract class BaseReaderViewModel(
          */
         const val KEY_CHAPTER = "reader.currentChapterId"
         const val KEY_LOOKUP_ENDED = "reader.lookupEnded"
+
+        /**
+         * How long a check waits for the server. Automatic: short, the reader
+         * is open and the prompt only helps if it comes at once. By hand: the
+         * reader is waiting for this answer, and Wi-Fi may still be waking.
+         */
+        const val AUTOMATIC_CHECK_MS = 3_500L
+        const val MANUAL_CHECK_MS = 8_000L
     }
 
     // Latest position
@@ -462,26 +526,80 @@ abstract class BaseReaderViewModel(
     }
 
     /**
-     * Starts a check for the chapter being shown, holding writes until it is
-     * resolved. Any failure or slow answer (3.5 s) simply means no prompt.
+     * "Jump to latest" (the top bar's button): asks the server now and goes
+     * straight there, or says why not ([LatestPosition.manualDecision]). From
+     * any route into the reader, a look-up included. A tap while a check is
+     * running is ignored (that check's answer comes soon enough).
      */
-    private fun startCheck() {
-        if (checkChapterId != null || lookingUp) return // one is already running, or a look-up
-        val client = app.active?.client ?: return
+    fun jumpToLatest() {
+        if (checkChapterId != null) return
+        startCheck(manual = true)
+    }
+
+    /** The running check was asked for by hand ([jumpToLatest]). */
+    private var checkManual = false
+
+    /** An automatic check that failed is waiting for the server to answer again ([retryCheckWhenReachable]). */
+    private var checkRetry: Job? = null
+
+    /**
+     * Starts a check for the chapter being shown, holding writes until it is
+     * resolved. Automatic: any failure or slow answer (3.5 s) means no
+     * prompt, and the check is tried once more when the server is next heard
+     * from (unless this was that retry). [manual]: a longer wait (8 s), and
+     * every outcome ends in a message.
+     */
+    private fun startCheck(manual: Boolean = false, retry: Boolean = false) {
+        if (checkChapterId != null) return // one is already running
+        if (lookingUp && !manual) return // a look-up asks for no position by itself
+        val client = app.active?.client ?: run {
+            if (manual) notify(LatestPosition.ManualJump.UNREACHABLE, null)
+            return
+        }
+        if (!retry) checkRetry?.cancel()
         val generation = ++checkGeneration
         checkChapterId = chapterId
+        checkManual = manual
         fetchedPosition = null
         tracker.hold()
         checkJob = viewModelScope.launch {
-            val position = withTimeoutOrNull(3_500) { runCatching { client.latestPosition(novelId) }.getOrNull() }
+            val answer = withTimeoutOrNull(if (manual) MANUAL_CHECK_MS else AUTOMATIC_CHECK_MS) {
+                runCatching { client.latestPosition(novelId, timeoutSeconds = if (manual) MANUAL_CHECK_MS / 1000 else 3L) }
+            }
             if (generation != checkGeneration) return@launch
-            if (position == null) {
+            if (answer == null || answer.isFailure) {
                 finishCheck()
+                if (manual) notify(LatestPosition.ManualJump.UNREACHABLE, null) else if (!retry) retryCheckWhenReachable()
+                return@launch
+            }
+            val position = answer.getOrNull()
+            if (position == null) {
+                // Nobody has read the series anywhere yet.
+                finishCheck()
+                if (manual) notify(LatestPosition.ManualJump.NONE, null)
                 return@launch
             }
             fetchedPosition = position
             evaluateLatestOffer()
         }
+    }
+
+    /**
+     * The automatic check failed or timed out (often Wi-Fi still waking):
+     * once the server is next heard from, by any request, it runs again,
+     * under the same rules as ever. Once per failed check.
+     */
+    private fun retryCheckWhenReachable() {
+        val seen = app.serverAnswered.value
+        checkRetry?.cancel()
+        checkRetry = viewModelScope.launch {
+            app.serverAnswered.first { it != seen }
+            startCheck(retry = true)
+        }
+    }
+
+    private fun notify(outcome: LatestPosition.ManualJump, position: ReadingPosition?) {
+        notice = ReaderNotice(LatestPosition.manualMessage(outcome, position, unit))
     }
 
     /**
@@ -502,6 +620,29 @@ abstract class BaseReaderViewModel(
         val localNewer = LatestPosition.localIsNewer(localTimes, position.ageSeconds, System.currentTimeMillis())
         var canOpen = position.chapterId == target || position.downloaded == true
         if (!canOpen) canOpen = app.active?.store?.hasChapter(position.chapterId, novelId) == true
+        if (checkManual) {
+            if (generation != checkGeneration) return
+            val decision = LatestPosition.manualDecision(
+                position, app.device.id, target,
+                localProgress = tracker.current,
+                localNewer = localNewer,
+                canOpen = canOpen,
+            )
+            if (decision == LatestPosition.ManualJump.GO) {
+                // Dropped before the check ends, so ending it doesn't send the place being left.
+                tracker.discardPending()
+                finishCheck()
+                goTo(position)
+                // Answered: the prompt doesn't ask about this position later.
+                LatestPosition.parseInstant(position.at)?.let { at ->
+                    app.scope.launch { app.declineLatestPosition(at, novelId) }
+                }
+            } else {
+                finishCheck()
+            }
+            notify(decision, position)
+            return
+        }
         val declinedAt = app.declinedLatestPosition(novelId)
         // The check was abandoned while we waited (it has been settled already).
         if (generation != checkGeneration) return
@@ -515,6 +656,7 @@ abstract class BaseReaderViewModel(
             )
         ) {
             latestOffer = LatestOffer(position, LatestPosition.message(position, unit))
+            offerShownAt = shownProgress
         }
         finishCheck()
     }
@@ -523,6 +665,7 @@ abstract class BaseReaderViewModel(
     private fun finishCheck() {
         checkGeneration++
         checkChapterId = null
+        checkManual = false
         fetchedPosition = null
         checkJob = null
         releaseHoldIfIdle()
@@ -546,10 +689,19 @@ abstract class BaseReaderViewModel(
     /** "Go to latest": the other device's chapter at its position; the held position here is dropped. */
     fun acceptLatest() {
         val offer = latestOffer ?: return
+        goTo(offer.position)
+    }
+
+    /**
+     * Moves to [target] (the prompt's "Go to latest", and "Jump to latest"):
+     * its chapter at its position, dropping the held position here. Going
+     * there is reading there, so a look-up ends.
+     */
+    private fun goTo(target: ReadingPosition) {
         latestOffer = null
         tracker.discardPending()
+        endLookup()
         releaseHoldIfIdle()
-        val target = offer.position
         if (target.chapterId == chapterId) {
             val progress = target.progress ?: return
             scrollRequest = ScrollRequest(LatestPosition.itemIndex(progress, itemCount) ?: 0)

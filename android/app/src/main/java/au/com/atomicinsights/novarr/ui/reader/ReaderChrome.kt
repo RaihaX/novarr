@@ -1,6 +1,7 @@
 package au.com.atomicinsights.novarr.ui.reader
 
 import android.app.Activity
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -157,6 +160,30 @@ fun LatestPositionBanner(message: String, colors: ReaderColors, onGo: () -> Unit
                 }
             }
         }
+    }
+}
+
+/**
+ * The top bar's "Jump to latest": the same sync icon as the prompt, for
+ * when the prompt didn't come (or was turned down). A plain icon button, so
+ * nothing animates on e-ink beyond the press itself.
+ */
+@Composable
+fun JumpToLatestButton(colors: ReaderColors, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(Icons.Outlined.Sync, contentDescription = "Jump to latest", tint = colors.text)
+    }
+}
+
+/** Shows the reader's [BaseReaderViewModel.notice] once, as a Toast (as the reader's other confirmations). */
+@Composable
+fun ReaderNoticeToast(model: BaseReaderViewModel) {
+    val context = LocalContext.current
+    val notice = model.notice
+    LaunchedEffect(notice?.token) {
+        notice ?: return@LaunchedEffect
+        Toast.makeText(context, notice.text, Toast.LENGTH_LONG).show()
+        model.noticeShown(notice)
     }
 }
 
