@@ -14,14 +14,16 @@ import { initToc } from '../reader/toc.js';
 import {
     FIT_LABELS, MODE_LABELS, normaliseMode, nextMode, nextFit, defaultFit,
     resumePage, keyAction, pageToSlider, sliderToPage, pageLabel, percentToPage,
-    nextSide, pageStepState,
+    nextSide, pageStepState, pageToPercent,
 } from './logic.js';
 import { getDevice } from '../device.js';
+import { api } from '../api.js';
 import {
     planLatest, consumeAccepted, consumeInReaderNav, markInReaderNav, markAccepted,
-    rememberAnswered, markLocalWrite, promptText,
+    rememberAnswered, markLocalWrite, promptText, markNotice, consumeNotice,
 } from '../reader/latest-position.js';
 import { showLatestPrompt } from '../reader/latest-prompt.js';
+import { createLatestCheck, fetchLatestPosition } from '../reader/latest-check.js';
 import { createProgress, readLocalPosition, isMangaLookup } from './progress.js';
 import { createPagedView } from './paged.js';
 import { createVerticalView } from './vertical.js';
@@ -506,12 +508,44 @@ export function mount(root) {
         // Chrome starts visible; the first page turn hides it.
         setChromeHidden(false);
 
-        if (plan.offer) offerLatest(position, positionAt, plan.sameChapter);
+        if (plan.offer) offerLatest(position, positionAt);
     }
 
-    function offerLatest(position, positionAt, sameChapter) {
+    function notify(text, type = 'info') {
+        window.Novarr?.showToast?.(text, type);
+        announce.textContent = text;
+    }
+
+    // The one way to another device's place, for the bar's "Go to latest"
+    // and for "Jump to latest". Remembers the position as answered (the bar
+    // does not ask about it again). This chapter: show that page (the page
+    // then saves itself, from the new place). Another chapter: open it at
+    // that percent; this page writes no page percent of its own on the way
+    // out (its hold is never released: the teardown flush is skipped).
+    function goToPosition(position, { notice = null } = {}) {
+        rememberAnswered(storage, novelId, position);
+        const pct = Math.max(0, Math.min(100, Number(position.progress) || 0));
+        if (String(position.chapter_id) === String(chapterId) && view) {
+            // A percent still waiting from the old page is not sent.
+            progress?.cancel();
+            progress?.allowLower();
+            view.show(pageForLatest(pct, count), { user: true });
+            if (notice) notify(notice, 'success');
+            return;
+        }
+        progress?.hold();
+        markAccepted(session, position);
+        if (notice) markNotice(session, position.chapter_id, notice);
+        visit(position.url);
+    }
+
+    let bar = null;
+    const barOpen = () => !!bar?.el?.isConnected;
+    function offerLatest(position, positionAt) {
+        if (barOpen()) return;
+        const sameChapter = String(position.chapter_id) === String(chapterId);
         const ageNow = (Number(position.age_seconds) || 0) + (Date.now() - positionAt) / 1000;
-        showLatestPrompt({
+        bar = showLatestPrompt({
             host: root,
             text: promptText(position, ageNow),
             signal,
@@ -523,19 +557,38 @@ export function mount(root) {
                 // short of the other device's (higher) percent.
                 if (sameChapter) progress?.allowLower();
             },
-            onGo: () => {
-                rememberAnswered(storage, novelId, position);
-                const pct = Math.max(0, Math.min(100, Number(position.progress) || 0));
-                if (sameChapter) {
-                    progress?.allowLower();
-                    view?.show(pageForLatest(pct, count), { user: true });
-                    return;
-                }
-                markAccepted(session, position);
-                visit(position.url);
-            },
+            onGo: () => goToPosition(position),
         });
     }
+
+    // ---- "Jump to latest", and the automatic check again on coming back ----
+    const latestBtn = $('mrLatest');
+    const latestCheck = createLatestCheck({
+        novelId,
+        storage,
+        signal,
+        deviceId: () => getDevice()?.id ?? null,
+        current: () => ({
+            chapterId,
+            progress: view && count > 0 ? pageToPercent(view.current(), count) : null,
+        }),
+        hold: () => progress?.hold() ?? (() => {}),
+        goTo: (position, opts) => {
+            bar?.close();
+            goToPosition(position, opts);
+        },
+        offer: (position) => offerLatest(position, Date.now()),
+        barOpen,
+        notify,
+        fetchPosition: (opts) => fetchLatestPosition(api, novelId, opts),
+        online: () => navigator.onLine !== false,
+        button: latestBtn,
+    });
+    latestBtn?.addEventListener('click', () => latestCheck.checkLatestNow({ manual: true }), { signal });
+    latestCheck.watch(document, window);
+    // "Jump to latest" brought us here from another chapter.
+    const latestNotice = consumeNotice(session, chapterId);
+    if (latestNotice) notify(latestNotice, 'success');
 
     async function load() {
         showStatus((box) => {

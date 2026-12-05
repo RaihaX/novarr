@@ -106,6 +106,7 @@ final class RouteAccess
         'chapters.toggle_read',
         'chapters.read_through',
         'chapters.progress',
+        'chapters.read',
         'chapters.bulk_read',
         // ePub download, OPDS
         'novels.download_epub',

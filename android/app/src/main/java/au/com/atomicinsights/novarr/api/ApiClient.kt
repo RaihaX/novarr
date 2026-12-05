@@ -94,11 +94,20 @@ class ApiClient(
      * Where the series was last read, on any device; null when nobody has read
      * it yet or the server predates the endpoint (404). Short timeout: the
      * reader opens regardless and only prompts if this answers in time.
+     * [timeoutSeconds]: longer when the reader asked ("Jump to latest").
      */
-    suspend fun latestPosition(novelId: Int): ReadingPosition? = try {
-        get("novels/$novelId/position", PositionEnvelope.serializer(), timeout = 3, fresh = true).position
+    suspend fun latestPosition(novelId: Int, timeoutSeconds: Long = 3): ReadingPosition? =
+        latestPositions(novelId, timeoutSeconds).position
+
+    /**
+     * The same answer whole: the latest position and, when that is this
+     * device's own, the other device's before it ("Jump to latest"). Both
+     * null when nobody has read the series or the server predates the endpoint.
+     */
+    suspend fun latestPositions(novelId: Int, timeoutSeconds: Long = 3): PositionEnvelope = try {
+        get("novels/$novelId/position", PositionEnvelope.serializer(), timeout = timeoutSeconds, fresh = true)
     } catch (e: ApiError.Http) {
-        if (e.status == 404) null else throw e
+        if (e.status == 404) PositionEnvelope() else throw e
     }
 
     // Writes

@@ -18,6 +18,8 @@ export const declinedKey = (novelId) => 'reader_declined_pos_' + novelId;
 export const NAV_KEY = 'novarr_reader_nav';
 /** sessionStorage: "Go to latest" to another chapter — the position to open at. */
 export const ACCEPT_KEY = 'novarr_latest_accept';
+/** sessionStorage: "Jump to latest" to another chapter — the message to show there. */
+export const NOTICE_KEY = 'novarr_latest_notice';
 /** An in-reader navigation marker older than this is ignored. */
 const MARKER_TTL_MS = 5 * 60 * 1000;
 
@@ -64,6 +66,101 @@ export function shouldOffer({
     const theirs = num(position.progress) ?? 0;
     const mine = num(localProgress) ?? 0;
     return Math.abs(theirs - mine) >= SAME_CHAPTER_POINTS;
+}
+
+/** "Jump to latest": the same chapter within this many points is already there. */
+export const MANUAL_SAME_POINTS = 1;
+
+/**
+ * "Jump to latest" (asked for, not offered): where to go, from the
+ * server's `position` (the series' latest) and `other` (the place another
+ * device left, sent only when `position` is this device's; it carries
+ * `ahead`: further on in the series). Returns { decision, target }:
+ * `target` is the position the message names and a go goes to (null for
+ * 'none' / 'own'). Decisions:
+ *  - 'none': no saved position for the series;
+ *  - 'go' / 'same' / 'unavailable' for another device's latest position,
+ *    when this browser has no newer reading of its own (shouldOffer's rule
+ *    2): same = the chapter being read here within MANUAL_SAME_POINTS,
+ *    unavailable = its chapter is not downloaded;
+ *  - otherwise (the latest is this browser's, or it read more recently)
+ *    `other`: in the chapter being read here, go only when it is more than
+ *    MANUAL_SAME_POINTS further in; in another chapter, go when it is
+ *    ahead (unavailable when not downloaded); else (or no `other`) 'own'.
+ * Unlike shouldOffer() it ignores an earlier "Stay here" (the reader is
+ * asking now) and the 5-point gap, and a position from an unnamed device is
+ * still somewhere to go. `localProgress` is where the reader is now in
+ * `chapterId` (none = 0).
+ */
+export function manualDecision({
+    position,
+    other = null,
+    deviceId,
+    chapterId,
+    localProgress = null,
+    localWriteAgeMs = null,
+    elapsedMs = 0,
+} = {}) {
+    const none = { decision: 'none', target: null };
+    const own = { decision: 'own', target: null };
+    if (!position || typeof position !== 'object') return none;
+    if (position.chapter_id === null || position.chapter_id === undefined) return none;
+    const here = (p) => String(p.chapter_id) === String(chapterId);
+    const mine = num(localProgress) ?? 0;
+
+    // The latest is this browser's own, or this browser read after it.
+    let ours = !!(position.device_id && deviceId && position.device_id === deviceId);
+    const writeAge = num(localWriteAgeMs);
+    if (!ours && writeAge !== null) {
+        const positionAgeMs = Math.max(0, num(position.age_seconds) ?? 0) * 1000 + Math.max(0, num(elapsedMs) ?? 0);
+        ours = writeAge < positionAgeMs;
+    }
+
+    if (!ours) {
+        if (here(position)) {
+            const theirs = num(position.progress) ?? 0;
+            return { decision: Math.abs(theirs - mine) <= MANUAL_SAME_POINTS ? 'same' : 'go', target: position };
+        }
+        return { decision: position.downloaded === false ? 'unavailable' : 'go', target: position };
+    }
+
+    // Ours: the place another device left, when it is further on.
+    if (!other || typeof other !== 'object' || other.chapter_id === null || other.chapter_id === undefined) return own;
+    if (here(other)) {
+        const theirs = num(other.progress);
+        return theirs !== null && theirs - mine > MANUAL_SAME_POINTS ? { decision: 'go', target: other } : own;
+    }
+    if (other.ahead !== true) return own;
+    return { decision: other.downloaded === false ? 'unavailable' : 'go', target: other };
+}
+
+/** The message after a check failed (offline, an error, no answer in time). */
+export const CHECK_FAILED_MESSAGE = "Couldn't reach the server to check.";
+
+/**
+ * The toast / screen-reader message for a "Jump to latest" `decision`
+ * (manualDecision(), or 'error'). `ageSeconds` is the position's age now.
+ */
+export function manualMessage(decision, position, ageSeconds = position?.age_seconds) {
+    const device = position?.device_name ? String(position.device_name) : 'another device';
+    switch (decision) {
+        case 'go': {
+            const pct = num(position?.progress);
+            const where = positionLabel(position) + (pct !== null ? ` · ${Math.round(pct)}%` : '');
+            return `Moved to ${where}, from ${device}, ${relativeTime(ageSeconds)}.`;
+        }
+        case 'own': return "You're already at the latest place.";
+        case 'same': return `Already there. Last read on ${device}, ${relativeTime(ageSeconds)}.`;
+        case 'none': return 'No saved place for this book yet.';
+        case 'unavailable': return `The latest place is in ${positionLabel(position)}, which isn't downloaded yet.`;
+        default: return CHECK_FAILED_MESSAGE;
+    }
+}
+
+/** The web reader's URL of a position's chapter (the API's position has none). */
+export function withChapterUrl(position) {
+    if (!position || position.url || position.chapter_id === null || position.chapter_id === undefined) return position;
+    return { ...position, url: '/chapters/' + encodeURIComponent(String(position.chapter_id)) };
 }
 
 /** "just now", "5 minutes ago", "2 hours ago", "yesterday", "3 days ago"… */
@@ -186,6 +283,28 @@ export function consumeAccepted(session, chapterId, now = Date.now()) {
         const v = JSON.parse(raw);
         if (String(v?.id) !== String(chapterId) || !(now - Number(v.t) >= 0 && now - Number(v.t) < MARKER_TTL_MS)) return null;
         return Math.max(0, Math.min(100, num(v.progress) ?? 0));
+    } catch (e) {
+        return null;
+    }
+}
+
+/**
+ * "Jump to latest" to another chapter: the message to show once that
+ * chapter has opened (this page, and its toast, are gone by then).
+ */
+export function markNotice(session, chapterId, text, now = Date.now()) {
+    set(session, NOTICE_KEY, JSON.stringify({ id: chapterId, text: String(text), t: now }));
+}
+
+/** The message left by markNotice() for this chapter, or null. Reads and clears it (one use). */
+export function consumeNotice(session, chapterId, now = Date.now()) {
+    const raw = get(session, NOTICE_KEY);
+    if (raw === null) return null;
+    remove(session, NOTICE_KEY);
+    try {
+        const v = JSON.parse(raw);
+        if (String(v?.id) !== String(chapterId) || !(now - Number(v.t) >= 0 && now - Number(v.t) < MARKER_TTL_MS)) return null;
+        return typeof v.text === 'string' ? v.text : null;
     } catch (e) {
         return null;
     }

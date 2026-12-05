@@ -229,6 +229,7 @@ fun MangaReaderScreen(nav: NavController, route: ReaderRoute) {
 
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { model.stopped() }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { model.started() }
+    ReaderNoticeToast(model)
     // Always awake, except on e-ink, where the reader setting decides (the panel holds the page anyway).
     ReaderSystemBars(hidden = chromeHidden, darkSurface = colors.isDark, keepScreenOn = if (eink) settings.keepScreenOn else true)
 
@@ -260,7 +261,10 @@ fun MangaReaderScreen(nav: NavController, route: ReaderRoute) {
                 modeLabel(model),
                 colors,
                 model.showingCache,
-                actions = { ModeMenu(model, colors) },
+                actions = {
+                    JumpToLatestButton(colors, model::jumpToLatest)
+                    ModeMenu(model, colors)
+                },
                 onChapters = openChapters,
             ) { nav.popBackStack() }
         }

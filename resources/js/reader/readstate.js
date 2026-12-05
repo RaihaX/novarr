@@ -20,7 +20,11 @@ export function readThroughMessage(n) {
 
 export function initReadState(ctx) {
     const { state, sections } = ctx;
-    const BULK_READ_URL = state.bulkReadUrl;
+    // One chapter's read state, set (not toggled): a mark read here is a
+    // real read (bulk = 0, so it counts as a reading day), still marked by
+    // hand (manual: not where Continue resumes until read in) — the bulk
+    // endpoint would store it as a bulk mark, which is no activity.
+    const setReadUrl = (id) => `/chapters/${id}/read`;
     const readToggle = document.getElementById('readToggle');
 
     // queuedFetch parks the write in IndexedDB if we're offline and replays it
@@ -28,9 +32,10 @@ export function initReadState(ctx) {
     // the plain-fetch fallback only matters if app.js failed to load.
     function readFetch(url, body) {
         // A progress-endpoint write (the automatic read mark) is "reading here" for
-        // the latest-position prompt; bulk marking is not (see the contract).
-        // A look-up chapter's mark (`lookup`, see continuous.js) is not.
-        if (/\/progress$/.test(url) && !body?.lookup) {
+        // the latest-position prompt, and so is a single mark read (the server
+        // records it as this device's latest place); bulk marking is not (see
+        // the contract). A look-up chapter's mark (`lookup`, see continuous.js) is not.
+        if ((/\/progress$/.test(url) && !body?.lookup) || (/\/read$/.test(url) && body?.read === true)) {
             try { markLocalWrite(localStorage, state.novelId); } catch (e) { /* storage blocked */ }
         }
         if (window.Novarr?.queuedFetch) {
@@ -119,14 +124,14 @@ export function initReadState(ctx) {
     });
 
     // ---- Manual read/unread toggle (the footer's, and each end bar's) ----
-    // Uses the idempotent bulk-read endpoint (set, not toggle) so a queued
-    // replay applies the exact state we intended regardless of ordering.
+    // Sets the state (not toggle-read) so a queued replay applies the exact
+    // state we intended regardless of ordering.
     async function toggleRead(btn) {
         btn.disabled = true;
         const id = btn.dataset.id;
         const desired = btn.dataset.read !== '1';
         try {
-            const data = await readFetch(BULK_READ_URL, { ids: [id], read: desired });
+            const data = await readFetch(setReadUrl(id), { read: desired });
             if (data.success) {
                 setSectionRead(id, desired);
                 if (!desired) ctx.skipAutoMark?.(Number(id));
@@ -153,7 +158,7 @@ export function initReadState(ctx) {
             const url = cta.href;
             cta.classList.add('is-busy');
             try {
-                await readFetch(BULK_READ_URL, { ids: [cur.id], read: true });
+                await readFetch(setReadUrl(cur.id), { read: true });
                 setSectionRead(cur.id, true);
             } catch (err) {
                 // Go on anyway: the mark is lost (queuedFetch keeps it only offline).
@@ -169,7 +174,7 @@ export function initReadState(ctx) {
             const cur = sections[ctx.currentIdx];
             stay.disabled = true;
             try {
-                const data = await readFetch(BULK_READ_URL, { ids: [cur.id], read: true });
+                const data = await readFetch(setReadUrl(cur.id), { read: true });
                 if (data.success) {
                     setSectionRead(cur.id, true);
                     window.Novarr.showToast(

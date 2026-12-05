@@ -226,7 +226,8 @@ class NovelChapterController extends Controller
 
     /**
      * Set (not toggle) a chapter's read state — the native app's explicit
-     * mark. Same side effects as toggleRead().
+     * mark, and the web reader's single "Mark read" buttons (a real read,
+     * unlike bulkRead()). Same side effects as toggleRead().
      */
     public function setRead(Request $request, $id)
     {
@@ -272,8 +273,9 @@ class NovelChapterController extends Controller
      */
     public function progress(Request $request, $id)
     {
-        // `read` marks the chapter read now (the web reader's automatic mark,
-        // once its own rule holds). Progress is then optional.
+        // `read` marks the chapter read, dated when it was recorded (the web
+        // reader's automatic mark, once its own rule holds). Progress is
+        // then optional.
         // `auto_read: false` (the web reader's position writes): a position
         // at the end does not mark the chapter read by itself. Absent (the
         // apps), a finished position still marks it (ReadState::recordProgress).
@@ -380,10 +382,14 @@ class NovelChapterController extends Controller
         $recordedAt = $this->recordedAt($request);
 
         $scope = $data['scope'] ?? 'ids';
-        // Every selected chapter is set, already-read ones included (their
-        // date becomes now), as this endpoint always has.
+        // A read mark only marks the chapters not read yet: one already read
+        // keeps its date, flags and device stamp, so a real read stays
+        // reading activity (a bulk row is not; App\Services\ReaderStats) and
+        // "Mark all read" after reading today does not erase today's reads.
+        // Marking unread clears every selected chapter.
+        $read = (bool) $data['read'];
         $client = ReadingClient::from($request);
-        $mark = fn($query) => $this->readState->markMany($query, (bool) $data['read'], $recordedAt, client: $client);
+        $mark = fn($query) => $this->readState->markMany($query, $read, $recordedAt, onlyUnread: $read, client: $client);
 
         if ($scope === 'ids') {
             return response()->json(['success' => true, 'count' => $mark(NovelChapter::whereIn('id', $data['ids']))]);

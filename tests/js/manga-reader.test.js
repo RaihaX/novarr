@@ -292,6 +292,42 @@ test('progress: a re-read of a finished chapter never lowers it; vertical holds 
     restoreGlobals();
 });
 
+test('progress: "Jump to latest" holds the page percents; a cancel drops the old one', () => {
+    const sent = fakeGlobals();
+    const signal = new AbortController().signal;
+    const p = createProgress({ chapterId: 5, url: '/p', stored: null, read: false, count: 10, signal, storage: storage() });
+    const release = p.hold();
+    p.pageShown(3);
+    p.flush();               // a pagehide / hidden tab while held
+    assert.deepEqual(sent, [], 'nothing of its own while held');
+    release();
+    p.flush();
+    assert.deepEqual(sent.at(-1).body, { progress: 30 }, 'the held percent is still sent after');
+
+    // Nested holds: only the last release resumes.
+    const outer = p.hold();
+    const inner = p.hold();
+    p.pageShown(5);
+    inner();
+    p.flush();
+    assert.equal(sent.length, 1);
+    outer();
+    p.flush();
+    assert.deepEqual(sent.at(-1).body, { progress: 50 });
+
+    // Going to another place in this chapter: the old page's percent is dropped.
+    p.pageShown(7);
+    p.cancel();
+    p.flush();
+    assert.equal(sent.length, 2);
+
+    // The finished-chapter mark is reading: not held.
+    p.hold();
+    p.pageShown(10);
+    assert.deepEqual(sent.at(-1).body, { progress: 100, read: true });
+    restoreGlobals();
+});
+
 test('progress: nothing is sent after the visit ended', () => {
     const sent = fakeGlobals();
     const ac = new AbortController();

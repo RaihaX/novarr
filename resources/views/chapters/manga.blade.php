@@ -58,7 +58,7 @@
         <span>Loading pages…</span>
     </div>
 
-    {{-- Top bar: back to the novel, the chapter, chapter list, theme. --}}
+    {{-- Top bar: back to the novel, the chapter, "Jump to latest", theme, chapter list. --}}
     <div class="mr-chrome mr-top" id="mrTop">
         <a href="{{ route('novels.show', $chapter->novel_id) }}" class="mr-back" aria-label="Back to {{ $novelName }}">
             <x-icon name="chevron-left" :size="16" :stroke="1.75" />
@@ -66,6 +66,12 @@
         </a>
         <span class="mr-title" id="mrChapterLabel">{{ $chapterTitle }}</span>
         <div class="mr-top-actions">
+            {{-- Go to the newest place this reader has on any device, on
+                 demand (manga-reader/index.js). --}}
+            <button type="button" class="reader-ctl reader-ctl-icon reader-ctl-latest" id="mrLatest"
+                    title="Jump to latest — the newest place you read on any device" aria-label="Jump to latest">
+                <x-icon name="crosshair" :size="14" :stroke="1.75" /><span class="reader-ctl-text">Jump to latest</span>
+            </button>
             <button type="button" class="reader-ctl reader-ctl-icon" id="mrTheme" aria-label="Reading theme">
                 <x-icon name="sun-moon" :size="14" :stroke="1.75" /><span class="reader-ctl-text" id="mrThemeLabel">Dark</span>
             </button>

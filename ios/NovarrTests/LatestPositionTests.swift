@@ -167,6 +167,38 @@ struct LatestPositionTests {
         #expect(position.ageSeconds == 7200)
     }
 
+    @Test func decodesOther() throws {
+        let json = #"""
+        {"position":{"chapter_id":9,"progress":30,"device_id":"i_me","age_seconds":5},
+         "other":{"chapter_id":12,"chapter_label":"Chapter 13","chapter_number":"13","progress":60,
+          "downloaded":true,"device_id":"k_8f3a","device_name":"Kindle",
+          "at":"2026-11-18T02:10:00+00:00","age_seconds":7200,"ahead":true}}
+        """#
+        let envelope = try Fixture.decode(PositionEnvelope.self, json: json)
+        #expect(envelope.position?.chapterId == 9)
+        #expect(envelope.position?.ahead == false)
+        let other = try #require(envelope.other)
+        #expect(other.chapterId == 12)
+        #expect(other.progress == 60)
+        #expect(other.deviceName == "Kindle")
+        #expect(other.ageSeconds == 7200)
+        #expect(other.ahead)
+    }
+
+    @Test func otherIsOptional() throws {
+        // An older server: no `other` at all.
+        #expect(try Fixture.decode(PositionEnvelope.self, json: #"{"position":{"chapter_id":1}}"#).other == nil)
+        #expect(try Fixture.decode(PositionEnvelope.self, json: #"{"position":null,"other":null}"#).other == nil)
+        // `ahead` missing reads as false.
+        let noAhead = try Fixture.decode(PositionEnvelope.self, json: #"{"position":null,"other":{"chapter_id":3}}"#)
+        #expect(noAhead.other?.ahead == false)
+        // A malformed `other` is ignored; the position still decodes.
+        let broken = try Fixture.decode(PositionEnvelope.self,
+                                        json: #"{"position":{"chapter_id":1},"other":{"progress":3}}"#)
+        #expect(broken.position?.chapterId == 1)
+        #expect(broken.other == nil)
+    }
+
     @Test func decodesSparsePosition() throws {
         let json = #"""
         {"position":{"chapter_id":9,"chapter_label":null,"chapter_number":7,"progress":null,
@@ -197,6 +229,23 @@ struct LatestPositionTests {
         #expect(position?.deviceId == "w_x")
     }
 
+    @Test func fetchesPositionAndOther() async throws {
+        let client = StubURLProtocol.client { request, _ in
+            #expect(request.url?.path == "/api/v1/novels/4/position")
+            #expect(request.timeoutInterval == 7.5)
+            return (200, Data(#"{"position":{"chapter_id":1,"device_id":"i_me"},"other":{"chapter_id":2,"ahead":true}}"#.utf8))
+        }
+        let answer = try await client.latestPositions(novelId: 4, timeout: 7.5)
+        #expect(answer.position?.chapterId == 1)
+        #expect(answer.other?.chapterId == 2)
+        #expect(answer.other?.ahead == true)
+    }
+
+    @Test func olderServerWithout404MeansNoPositions() async throws {
+        let client = StubURLProtocol.client { _, _ in (404, Data(#"{"message":"Not Found"}"#.utf8)) }
+        #expect(try await client.latestPositions(novelId: 4) == PositionEnvelope())
+    }
+
     @Test func olderServerWithout404MeansNoPosition() async throws {
         let client = StubURLProtocol.client { _, _ in (404, Data(#"{"message":"Not Found"}"#.utf8)) }
         #expect(try await client.latestPosition(novelId: 4) == nil)
@@ -208,6 +257,203 @@ struct LatestPositionTests {
     }
 }
 
+@Suite("Jump to latest")
+struct JumpToLatestTests {
+    static let me = LatestPositionTests.me
+
+    private func decide(_ position: ReadingPosition?, chapter: Int = 10, local: Int? = nil,
+                        localNewer: Bool = false, canOpen: Bool = true) -> LatestPosition.ManualDecision {
+        outcome(position, chapter: chapter, local: local, localNewer: localNewer, canOpen: canOpen).decision
+    }
+
+    private func outcome(_ position: ReadingPosition?, other: ReadingPosition? = nil, chapter: Int = 10,
+                         local: Int? = nil, localNewer: Bool = false, canOpen: Bool = true,
+                         canOpenOther: Bool = true) -> LatestPosition.ManualOutcome {
+        LatestPosition.manualDecision(position: position, other: other, deviceID: Self.me, chapterID: chapter,
+                                      localProgress: local, localNewer: localNewer,
+                                      canOpen: canOpen, canOpenOther: canOpenOther)
+    }
+
+    // MARK: The latest is this device's: `other`
+
+    /// This device's latest, in chapter 10 at 30% (a page turned at the old place).
+    static let mine = LatestPositionTests.position(chapter: 10, progress: 30, device: me, age: 20)
+
+    /// Another device's place before this one took over.
+    static func other(chapter: Int = 20, progress: Int? = 60, ahead: Bool = true) -> ReadingPosition {
+        ReadingPosition(chapterId: chapter, chapterLabel: "Chapter 21: The Gate", chapterNumber: "21",
+                        progress: progress, downloaded: true, deviceId: "k_kindle123", deviceName: "Kindle",
+                        at: LatestPositionTests.at, ageSeconds: 3_600, ahead: ahead)
+    }
+
+    @Test func ownLatestWithOtherAheadInAnotherChapterGoesThere() {
+        let other = Self.other()
+        let result = outcome(Self.mine, other: other, local: 30)
+        #expect(result == LatestPosition.ManualOutcome(decision: .go, target: other))
+        #expect(LatestPosition.manualMessage(result.decision, position: result.target)
+                == "Moved to Chapter 21: The Gate · 60%, from Kindle, 1 hour ago.")
+        // Unsent reading here doesn't change it: the latest is still this device's.
+        #expect(outcome(Self.mine, other: other, local: 30, localNewer: true).decision == .go)
+    }
+
+    @Test func ownLatestWithOtherNotAheadIsOwn() {
+        #expect(outcome(Self.mine, other: Self.other(ahead: false), local: 30)
+                == LatestPosition.ManualOutcome(decision: .own))
+    }
+
+    @Test func ownLatestWithOtherFurtherInThisChapterGoes() {
+        let other = Self.other(chapter: 10, progress: 40, ahead: true)
+        #expect(outcome(Self.mine, other: other, local: 30) == LatestPosition.ManualOutcome(decision: .go, target: other))
+        // In this chapter the progress decides, whatever `ahead` says.
+        #expect(outcome(Self.mine, other: Self.other(chapter: 10, progress: 40, ahead: false), local: 30).decision == .go)
+    }
+
+    @Test(arguments: [
+        (31 as Int?, 30 as Int?), // within 1 point
+        (30, 30),
+        (20, 30),                 // behind
+        (nil, 30),                // no percentage
+        (1, nil),                 // both at the top
+    ])
+    func ownLatestWithOtherCloseOrBehindInThisChapterIsOwn(theirs: Int?, mine: Int?) {
+        #expect(outcome(Self.mine, other: Self.other(chapter: 10, progress: theirs), local: mine).decision == .own)
+    }
+
+    @Test func ownLatestWithOtherAheadThatCannotOpen() {
+        let other = Self.other()
+        let result = outcome(Self.mine, other: other, local: 30, canOpenOther: false)
+        #expect(result == LatestPosition.ManualOutcome(decision: .unavailable, target: other))
+        #expect(LatestPosition.manualMessage(result.decision, position: result.target)
+                == "The latest place is in Chapter 21: The Gate, which isn't downloaded yet.")
+    }
+
+    @Test func ownLatestWithoutOtherIsOwn() {
+        // An older server sends no `other`.
+        #expect(outcome(Self.mine, local: 30) == LatestPosition.ManualOutcome(decision: .own))
+    }
+
+    @Test func anotherDevicesLatestWithUnsentReadingHereStaysOwn() {
+        // `other` isn't consulted then (the server only sends it for this device's own latest).
+        #expect(outcome(LatestPositionTests.position(), other: Self.other(), localNewer: true).decision == .own)
+    }
+
+    @Test func anotherDevicesLatestIsTheTarget() {
+        let position = LatestPositionTests.position()
+        #expect(outcome(position, other: Self.other(chapter: 30))
+                == LatestPosition.ManualOutcome(decision: .go, target: position))
+        #expect(outcome(position, canOpen: false).target == position)
+        #expect(outcome(nil) == LatestPosition.ManualOutcome(decision: .nothingSaved))
+    }
+
+    @Test func noPositionSaved() {
+        #expect(decide(nil) == .nothingSaved)
+    }
+
+    @Test func ownDeviceOrNewerReadingHere() {
+        #expect(decide(LatestPositionTests.position(device: Self.me)) == .own)
+        #expect(decide(LatestPositionTests.position(), localNewer: true) == .own)
+    }
+
+    @Test func otherChapterGoes() {
+        #expect(decide(LatestPositionTests.position(chapter: 20)) == .go)
+        #expect(decide(LatestPositionTests.position(chapter: 20, progress: nil)) == .go)
+        // An unknown device's position is still somewhere to go.
+        #expect(decide(LatestPositionTests.position(chapter: 20, device: nil)) == .go)
+    }
+
+    @Test(arguments: [
+        // (their progress, my progress, decision)
+        (40 as Int?, 40 as Int?, LatestPosition.ManualDecision.same),
+        (40, 41, .same),
+        (40, 39, .same),
+        (40, 43, .go),   // under the prompt's 5 points: the button still goes
+        (40, 37, .go),
+        (40, 42, .go),
+        (nil, 70, LatestPosition.ManualDecision.same), // same chapter, no percentage: already here
+        (1, nil, .same),  // both at the top
+    ])
+    func sameChapter(theirs: Int?, mine: Int?, expected: LatestPosition.ManualDecision) {
+        #expect(decide(LatestPositionTests.position(chapter: 10, progress: theirs), chapter: 10, local: mine) == expected)
+    }
+
+    @Test func anEarlierStayHereDoesNotStopIt() {
+        let position = LatestPositionTests.position()
+        // The prompt won't offer a declined position…
+        #expect(!LatestPosition.shouldOffer(position: position, deviceID: Self.me, chapterID: 10,
+                                            localProgress: nil, localNewer: false,
+                                            declinedAt: LatestPositionTests.at, canOpen: true))
+        // …but the button takes no decline at all, so it goes.
+        #expect(decide(position) == .go)
+    }
+
+    @Test func cannotOpenTheChapterHere() {
+        #expect(decide(LatestPositionTests.position(chapter: 20), canOpen: false) == .unavailable)
+        // The chapter on screen can always be scrolled to.
+        #expect(decide(LatestPositionTests.position(chapter: 10, progress: 80), chapter: 10, local: 20,
+                       canOpen: false) == .go)
+    }
+
+    // MARK: Messages
+
+    @Test func messages() {
+        let position = LatestPositionTests.position()
+        #expect(LatestPosition.manualMessage(.go, position: position)
+                == "Moved to Chapter 21: The Gate · 40%, from Kindle, 2 hours ago.")
+        #expect(LatestPosition.manualMessage(.go, position: LatestPositionTests.position(progress: nil))
+                == "Moved to Chapter 21: The Gate, from Kindle, 2 hours ago.")
+        #expect(LatestPosition.manualMessage(.own, position: position) == "You're already at the latest place.")
+        #expect(LatestPosition.manualMessage(.same, position: position)
+                == "Already there. Last read on Kindle, 2 hours ago.")
+        #expect(LatestPosition.manualMessage(.nothingSaved, position: nil) == "No saved place for this book yet.")
+        #expect(LatestPosition.manualMessage(.unavailable, position: position)
+                == "The latest place is in Chapter 21: The Gate, which isn't downloaded yet.")
+        #expect(LatestPosition.manualMessage(nil, position: nil) == "Couldn't reach the server to check.")
+    }
+
+    @Test func messagesWithASparsePosition() {
+        let sparse = ReadingPosition(chapterId: 5, chapterNumber: "124", progress: 0, ageSeconds: 30)
+        #expect(LatestPosition.manualMessage(.go, position: sparse)
+                == "Moved to Chapter 124 · 0%, from another device, just now.")
+        let bare = ReadingPosition(chapterId: 5)
+        #expect(LatestPosition.manualMessage(.same, position: bare)
+                == "Already there. Last read on another device, recently.")
+    }
+
+    /// The manual check dates local reading as the prompt does: a position
+    /// held here (behind the banner, or during the check) isn't newer
+    /// reading, so with the banner up and a small move the button still goes
+    /// (and drops the held position, as "Go to latest" does).
+    @Test func heldPositionDoesNotMakeTheJumpSayOwn() {
+        let now = Date(timeIntervalSince1970: 1_000)
+        var tracker = ProgressTracker()
+        #expect(tracker.moved(42, now: now, holding: true) == .held)
+        #expect(tracker.pendingSince == nil)
+        let times = tracker.pendingSince.map { [$0] } ?? []
+        let localNewer = LatestPosition.localIsNewer(localWriteTimes: times, ageSeconds: 7200, now: now)
+        #expect(!localNewer)
+        #expect(decide(LatestPositionTests.position(chapter: 20), localNewer: localNewer) == .go)
+        // Same chapter, the banner's place 40%, held here at 42%: still goes.
+        #expect(decide(LatestPositionTests.position(chapter: 10, progress: 50), chapter: 10,
+                       local: tracker.current, localNewer: localNewer) == .go)
+
+        // Reading sent normally (not held) and still unsent is newer: own.
+        var unheld = ProgressTracker()
+        #expect(unheld.moved(42, now: now) == .sendNow)
+        let sentTimes = unheld.pendingSince.map { [$0] } ?? []
+        #expect(LatestPosition.localIsNewer(localWriteTimes: sentTimes, ageSeconds: 7200, now: now))
+    }
+}
+
+@Suite("Unsent write retries")
+struct WriteRetryTests {
+    @Test func backoffDoublesFromFiveSecondsToAMinute() {
+        let delays = (0..<8).map(AppModel.writeRetryDelay(attempt:))
+        #expect(delays == [5, 10, 20, 40, 60, 60, 60, 60])
+        #expect(AppModel.writeRetryDelay(attempt: 1_000) == 60)
+        #expect(AppModel.writeRetryDelay(attempt: -1) == 5)
+    }
+}
+
 @Suite("Latest position hold")
 struct PositionHoldTests {
     @Test func checkWithoutOfferSendsTheHeldPosition() {
@@ -216,7 +462,6 @@ struct PositionHoldTests {
         let round = hold.startCheck(chapterId: 10)
         #expect(hold.isHolding)
         #expect(hold.check?.chapterId == 10)
-        #expect(hold.leaving() == .keep) // a waiting check decides when it ends
         #expect(hold.resolveCheck(round, offered: false) == .send)
         #expect(!hold.isHolding)
     }
@@ -235,12 +480,130 @@ struct PositionHoldTests {
         #expect(!go.isHolding)
     }
 
-    @Test func leavingWithAnUnansweredOfferDiscards() {
+    /// A prompt that appeared with the reader at `progress`.
+    private func offered(at progress: Int? = 40) -> PositionHold {
         var hold = PositionHold()
-        _ = hold.resolveCheck(hold.startCheck(chapterId: 10), offered: true)
+        _ = hold.resolveCheck(hold.startCheck(chapterId: 10), offered: true, at: progress)
+        return hold
+    }
+
+    @Test func readingOnFivePointsIsAnImplicitStay() {
+        var hold = offered(at: 40)
+        #expect(hold.readerMoved(to: 43) == false)
+        #expect(hold.offerShown && hold.isHolding) // a little: still asking
+        #expect(hold.readerMoved(to: 45) == true)
+        #expect(!hold.offerShown)
+        #expect(!hold.isHolding) // released: the position goes out as usual
+        #expect(hold.readerMoved(to: 60) == false) // nothing left to close
+
+        // Back up the page counts the same.
+        var back = offered(at: 40)
+        #expect(back.readerMoved(to: 35) == true)
+        #expect(!back.isHolding)
+    }
+
+    @Test func implicitStayWhileANewCheckWaitsKeepsHolding() {
+        var hold = offered(at: 40)
+        let round = hold.startCheck(chapterId: 10)
+        #expect(hold.readerMoved(to: 50) == true)
+        #expect(!hold.offerShown)
+        #expect(hold.isHolding) // the new check still decides
+        #expect(hold.resolveCheck(round, offered: false) == .send)
+    }
+
+    @Test func movedALittleThenLeftSends() {
+        var hold = offered(at: 40)
+        #expect(hold.readerMoved(to: 41) == false)
+        #expect(hold.leaving() == .send)
+        #expect(hold.offerShown) // the prompt is still up when the reader comes back
+    }
+
+    @Test func nothingMovedThenLeftDiscards() {
+        var untouched = offered(at: 40)
+        #expect(untouched.leaving() == .discard)
+        #expect(untouched.offerShown)
+
+        // A position reported at the very place the prompt appeared isn't a move.
+        var same = offered(at: 40)
+        #expect(same.readerMoved(to: 40) == false)
+        #expect(same.leaving() == .discard)
+
+        var none = PositionHold()
+        #expect(none.leaving() == .send)
+    }
+
+    @Test func firstPositionSetsAnUnknownBaseline() {
+        // The prompt appeared before the reader knew where it was: the
+        // first position reported is where it was, not a move.
+        var hold = offered(at: nil)
+        #expect(hold.readerMoved(to: 70) == false)
+        #expect(hold.offerBaseline == 70)
         #expect(hold.leaving() == .discard)
-        #expect(hold.isHolding) // the prompt is still up when the reader comes back
-        #expect(PositionHold().leaving() == .send)
+        #expect(hold.readerMoved(to: 75) == true)
+    }
+
+    @Test func leavingDuringACheckEndsItAndSends() {
+        var hold = PositionHold()
+        let round = hold.startCheck(chapterId: 10)
+        #expect(hold.leaving() == .send)
+        #expect(hold.check == nil)
+        #expect(!hold.isHolding)
+        // Its late answer changes nothing: no prompt.
+        #expect(hold.resolveCheck(round, offered: true, at: 40) == .keep)
+        #expect(!hold.offerShown)
+        // It runs again on coming back, once.
+        #expect(hold.checkCutShort)
+        #expect(hold.takeCutShort() == true)
+        #expect(hold.takeCutShort() == false)
+    }
+
+    @Test func onlyAnAutomaticCheckCutShortRunsAgain() {
+        // Nothing running: nothing to run again.
+        var idle = PositionHold()
+        _ = idle.leaving()
+        #expect(idle.takeCutShort() == false)
+
+        // A manual check just ends.
+        var manual = PositionHold()
+        _ = manual.startCheck(chapterId: 10, manual: true)
+        #expect(manual.leaving() == .send)
+        #expect(manual.takeCutShort() == false)
+
+        // A check that answered before leaving isn't cut short.
+        var answered = PositionHold()
+        _ = answered.resolveCheck(answered.startCheck(chapterId: 10), offered: false)
+        _ = answered.leaving()
+        #expect(answered.takeCutShort() == false)
+
+        // A new check clears it (it is running again).
+        var restarted = PositionHold()
+        _ = restarted.startCheck(chapterId: 10)
+        _ = restarted.leaving()
+        _ = restarted.startCheck(chapterId: 10)
+        #expect(!restarted.checkCutShort)
+    }
+
+    @Test func aLookUpIsNeverCheckedAgain() {
+        var hold = PositionHold()
+        hold.startLookup()
+        _ = hold.startCheck(chapterId: 10)
+        #expect(hold.leaving() == .discard)
+        #expect(hold.takeCutShort() == false)
+    }
+
+    @Test func leavingALookUpDiscards() {
+        var hold = PositionHold()
+        hold.startLookup()
+        #expect(hold.leaving() == .discard)
+        #expect(hold.isHolding)
+    }
+
+    @Test func answeringResetsTheMoveBaseline() {
+        var hold = offered(at: 40)
+        _ = hold.readerMoved(to: 42)
+        _ = hold.stay()
+        #expect(hold.offerBaseline == nil)
+        #expect(!hold.movedSinceOffer)
     }
 
     @Test func movingOnIsAnImplicitStayAndEndsTheCheck() {

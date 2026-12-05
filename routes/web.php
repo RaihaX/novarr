@@ -155,6 +155,11 @@ Route::get('/chapters/{id}', [NovelChapterController::class, 'show'])->name('cha
 Route::post('/chapters/{id}/toggle-read', [NovelChapterController::class, 'toggleRead'])->name('chapters.toggle_read');
 Route::post('/chapters/{id}/read-through', [NovelChapterController::class, 'readThrough'])->name('chapters.read_through');
 Route::post('/chapters/{id}/progress', [NovelChapterController::class, 'progress'])->name('chapters.progress');
+// Set (not toggle) one chapter's read state: the web reader's single "Mark
+// read" buttons, a real read (not bulk), the same endpoint as the apps'
+// /api/v1/chapters/{id}/read but CSRF-exempt like its siblings, so a mark
+// replayed from the offline queue is not refused for a rotated token.
+Route::post('/chapters/{id}/read', [NovelChapterController::class, 'setRead'])->whereNumber('id')->name('chapters.read');
 Route::post('/chapters/bulk-read', [NovelChapterController::class, 'bulkRead'])->name('chapters.bulk_read');
 
 // Manga reader (App\Http\Controllers\MangaController). Page images skip the

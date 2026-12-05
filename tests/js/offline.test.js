@@ -202,6 +202,32 @@ test('a read mark is queued again after an unread for that chapter', async () =>
     assert.deepEqual(queue().map((i) => i.body.read), [true, false, true]);
 });
 
+test('the reader\'s single set-read mark: not queued twice, queued again after an unread', async () => {
+    await seed([]);
+    navigator.onLine = false;
+    await offline.queuedFetch('/chapters/5/read', { body: { read: true } });
+    await offline.queuedFetch('/chapters/5/read', { body: { read: true } });
+    // A scroll position in between does not change the read state.
+    await offline.queuedFetch('/chapters/5/progress', { body: { progress: 50 } });
+    await offline.queuedFetch('/chapters/5/read', { body: { read: true } });
+    await offline.queuedFetch('/chapters/5/read', { body: { read: false } });
+    await offline.queuedFetch('/chapters/5/read', { body: { read: true } });
+    assert.deepEqual(queue().map((i) => [i.url, i.body.read ?? null]), [
+        ['/chapters/5/read', true],
+        ['/chapters/5/progress', null],
+        ['/chapters/5/read', false],
+        ['/chapters/5/read', true],
+    ]);
+});
+
+test('a replayed set-read mark carries `age` (the server dates the read then)', async (t) => {
+    const now = Date.parse('2026-12-05T00:30:00Z');
+    t.mock.method(Date, 'now', () => now);
+    await seed([{ url: '/chapters/5/read', body: { read: true }, ts: now - 90 * 60_000 }]);
+    assert.equal(await offline.flushQueue(), 1);
+    assert.deepEqual(sent, [{ url: '/chapters/5/read', body: { read: true, age: 90 * 60_000 } }]);
+});
+
 test('every replayed read-state write carries `age`, ms since it was queued', async (t) => {
     const now = Date.parse('2026-11-14T12:00:00Z');
     t.mock.method(Date, 'now', () => now);

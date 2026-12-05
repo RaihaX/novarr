@@ -36,6 +36,8 @@ final class ReaderModel {
     private(set) var latestOffer: LatestOffer?
     /// Asks the view to scroll within the current chapter (Go to latest, same chapter).
     private(set) var scrollRequest: ScrollRequest?
+    /// A brief note over the reader (what "Jump to latest" did).
+    private(set) var note: ReaderNote?
 
     /// The progress-write rules (throttling, the read mark once).
     @ObservationIgnored private var tracker = ProgressTracker()
@@ -51,9 +53,17 @@ final class ReaderModel {
     @ObservationIgnored private var firstCheckStarted = false
     /// The current check's answer, once in (`positionFetched`); may be nil.
     @ObservationIgnored private var fetchedPosition: ReadingPosition?
+    /// The answer's `other` (another device's place before this one took over), for "Jump to latest".
+    @ObservationIgnored private var fetchedOther: ReadingPosition?
     @ObservationIgnored private var positionFetched = false
+    /// The current check was started by "Jump to latest".
+    @ObservationIgnored private var checkIsManual = false
+    /// An automatic check failed or timed out: run it once more when the
+    /// server is reachable again (`serverReachable`).
+    @ObservationIgnored private var recheckWhenReachable = false
     /// Scroll positions wait here while a check or its prompt is open.
-    @ObservationIgnored private var hold = PositionHold()
+    /// Observed: "Jump to latest" is disabled while a check runs.
+    private var hold = PositionHold()
     @ObservationIgnored private var backgroundedAt: Date?
     /// "Go to latest" into another chapter: restore here, ignoring local progress.
     @ObservationIgnored private var forcedProgress: (chapterId: Int, progress: Int)?
@@ -97,6 +107,8 @@ final class ReaderModel {
     static let progressInterval: TimeInterval = ProgressTracker.defaultInterval
     /// Longest wait for the server's latest position before giving up on the prompt.
     static let checkTimeout: TimeInterval = 3.5
+    /// "Jump to latest" was asked for, so it can wait longer for the answer.
+    static let manualCheckTimeout: TimeInterval = 8
 
     init(route: ReaderRoute) {
         novelId = route.novelId
@@ -113,6 +125,9 @@ final class ReaderModel {
 
     /// The chapter was opened at a highlight and nothing about the position is sent.
     var isLookup: Bool { hold.lookup }
+
+    /// A latest-position check is waiting for the server (automatic or manual).
+    var isCheckingLatest: Bool { hold.check != nil }
 
     /// Paragraph the scroll view should show at the top when it appears; nil means the header.
     var restoreParagraph: Int? {
@@ -368,32 +383,89 @@ final class ReaderModel {
 
     /// Back in the foreground: after a while away another device may have
     /// read further, so check again for the chapter shown (whatever the route).
+    /// A check that leaving cut short runs again however short the time away.
     func becameActive(app: AppModel) async {
         let since = backgroundedAt
         backgroundedAt = nil
+        let cutShort = hold.takeCutShort()
         // A look-up never asks: checking a passage isn't reading there.
-        guard !hold.lookup, LatestPosition.shouldRecheck(backgroundedAt: since, now: Date()) else { return }
+        guard !hold.lookup,
+              cutShort || LatestPosition.shouldRecheck(backgroundedAt: since, now: Date()) else { return }
         await runCheck(app: app)
     }
 
-    /// Holds scroll writes from now until the check ends: answered and
-    /// evaluated, failed, or given up on after `checkTimeout`.
-    private func runCheck(app: AppModel) async {
-        guard let client = app.client else { return }
-        let round = hold.startCheck(chapterId: chapterId)
-        fetchedPosition = nil
-        positionFetched = false
-        let timeout = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(Self.checkTimeout))
-            guard !Task.isCancelled, let self, self.hold.isCurrent(round), !self.positionFetched else { return }
-            self.endCheck(round, offered: false, app: app)
+    /// The server answers again: an automatic check that failed or timed
+    /// out runs once more (still under the prompt's usual rules). A reader
+    /// kept on screen (keep-screen-on) never goes through the background,
+    /// so this is its only second chance.
+    func serverReachable(app: AppModel) async {
+        guard recheckWhenReachable, !hold.lookup, hold.check == nil else { return }
+        recheckWhenReachable = false
+        await runCheck(app: app, retry: false)
+    }
+
+    /// "Jump to latest": asks the server now and goes there without a
+    /// prompt, or says why not (`note`). Taps while a check runs are ignored.
+    func jumpToLatest(app: AppModel) async {
+        guard hold.check == nil else { return }
+        guard app.client != nil else {
+            show(LatestPosition.manualMessage(nil, position: nil))
+            return
         }
-        let position = try? await client.latestPosition(novelId: novelId)
+        await runCheck(app: app, manual: true)
+    }
+
+    /// Holds scroll writes from now until the check ends: answered and
+    /// evaluated, failed, or given up on after `checkTimeout`
+    /// (`manualCheckTimeout` for "Jump to latest"). A failed automatic check
+    /// is retried once when the server is reachable again (`retry`).
+    private func runCheck(app: AppModel, manual: Bool = false, retry: Bool = true) async {
+        guard let client = app.client else { return }
+        let round = hold.startCheck(chapterId: chapterId, manual: manual)
+        fetchedPosition = nil
+        fetchedOther = nil
+        positionFetched = false
+        checkIsManual = manual
+        let wait = manual ? Self.manualCheckTimeout : Self.checkTimeout
+        let timeout = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled, let self, self.hold.isCurrent(round), !self.positionFetched else { return }
+            self.checkFailed(round, manual: manual, retry: retry, app: app)
+        }
+        let answer: PositionEnvelope?
+        var failed = false
+        do {
+            // The request gives up just before the reader does, so a slow
+            // server reads as unreachable rather than as no answer.
+            answer = try await client.latestPositions(novelId: novelId, timeout: wait - 0.5)
+        } catch {
+            answer = nil
+            failed = true
+            app.noteFailure(APIError.from(error))
+        }
         timeout.cancel()
         guard hold.isCurrent(round), !positionFetched else { return } // timed out or superseded
-        fetchedPosition = position
+        if failed {
+            checkFailed(round, manual: manual, retry: retry, app: app)
+            return
+        }
+        // The prompt uses `position` only; `other` is for the manual jump.
+        fetchedPosition = answer?.position
+        fetchedOther = answer?.other
         positionFetched = true
         await evaluateLatestOffer(app: app)
+    }
+
+    /// No answer (offline, an error, or too slow): no prompt; the manual
+    /// jump says so, and an automatic check is retried once later.
+    private func checkFailed(_ round: Int, manual: Bool, retry: Bool, app: AppModel) {
+        guard hold.isCurrent(round) else { return }
+        endCheck(round, offered: false, app: app)
+        if manual {
+            show(LatestPosition.manualMessage(nil, position: nil))
+        } else if retry {
+            recheckWhenReachable = true
+        }
     }
 
     /// Decides once both the chapter and the server's answer are in, then
@@ -401,6 +473,10 @@ final class ReaderModel {
     /// still loading; `load` calls back here when it's done.
     private func evaluateLatestOffer(app: AppModel) async {
         guard let check = hold.check, positionFetched else { return }
+        if checkIsManual {
+            await evaluateManualJump(check, app: app)
+            return
+        }
         let round = check.round
         let failed = if case .failed = phase { true } else { false }
         guard let position = fetchedPosition, chapterId == check.chapterId, !failed else {
@@ -414,10 +490,7 @@ final class ReaderModel {
         if let pendingSince = tracker.pendingSince { localTimes.append(pendingSince) }
         let localNewer = LatestPosition.localIsNewer(
             localWriteTimes: localTimes, ageSeconds: position.ageSeconds, now: Date())
-        var canOpen = position.chapterId == check.chapterId || position.downloaded == true
-        if !canOpen {
-            canOpen = await app.store?.hasChapter(id: position.chapterId, novelId: novelId) ?? false
-        }
+        let canOpen = await isOpenable(position, checkedChapter: check.chapterId, app: app)
         // Ended meanwhile (the user turned the page, or a newer check started).
         guard hold.isCurrent(round) else { return }
         guard chapterId == check.chapterId else {
@@ -435,8 +508,57 @@ final class ReaderModel {
         endCheck(round, offered: offered, app: app)
     }
 
+    /// "Jump to latest" with the server's answer in: go, or say why not.
+    private func evaluateManualJump(_ check: PositionHold.Check, app: AppModel) async {
+        let round = check.round
+        // Wait for a chapter still loading (a failed one has nothing to wait for).
+        if phase == .loading || phase == .idle { return }
+        let position = fetchedPosition, other = fetchedOther
+        var localNewer = false
+        var canOpen = true
+        var canOpenOther = false
+        if let position {
+            var localTimes = await app.unsentWriteTimes(novelId: novelId)
+            // As for the prompt: positions held here (behind it, or during
+            // this check) don't count, so the jump drops them as "Go to latest" does.
+            if let pendingSince = tracker.pendingSince { localTimes.append(pendingSince) }
+            localNewer = LatestPosition.localIsNewer(
+                localWriteTimes: localTimes, ageSeconds: position.ageSeconds, now: Date())
+            canOpen = await isOpenable(position, checkedChapter: check.chapterId, app: app)
+        }
+        if let other { canOpenOther = await isOpenable(other, checkedChapter: check.chapterId, app: app) }
+        guard hold.isCurrent(round) else { return } // the reader left or moved on meanwhile
+        let outcome = LatestPosition.manualDecision(
+            position: position, other: other, deviceID: app.device.id, chapterID: chapterId,
+            localProgress: currentProgress, localNewer: localNewer,
+            canOpen: canOpen, canOpenOther: canOpenOther)
+        show(LatestPosition.manualMessage(outcome.decision, position: outcome.target))
+        guard outcome.decision == .go, let target = outcome.target else {
+            endCheck(round, offered: false, app: app)
+            return
+        }
+        // The check ends here without sending: `go(to:)` drops the position here.
+        _ = hold.resolveCheck(round, offered: false)
+        // Answered: the automatic prompt won't ask about this position (or
+        // an older one) again. Never moved back: `other` can be older than
+        // a place answered before.
+        if let at = target.at, app.declinedLatestPosition(novelId: novelId).map({ $0 < at }) ?? true {
+            app.declineLatestPosition(at: at, novelId: novelId)
+        }
+        await go(to: target, app: app)
+    }
+
+    /// Whether `position` can be opened here: the chapter the check was for,
+    /// one the server has downloaded, or one saved on this device (what the
+    /// prompt checks before offering, and "Jump to latest" before going).
+    private func isOpenable(_ position: ReadingPosition, checkedChapter: Int, app: AppModel) async -> Bool {
+        if position.chapterId == checkedChapter || position.downloaded == true { return true }
+        return await app.store?.hasChapter(id: position.chapterId, novelId: novelId) ?? false
+    }
+
     private func endCheck(_ round: Int, offered: Bool, app: AppModel) {
-        apply(hold.resolveCheck(round, offered: offered), app: app)
+        // Where the reader is as a prompt appears: reading on is measured from here.
+        apply(hold.resolveCheck(round, offered: offered, at: shownProgress), app: app)
     }
 
     /// This device's position in the open chapter, 0–100.
@@ -447,10 +569,15 @@ final class ReaderModel {
     /// "Go to latest": the other device's chapter at its position.
     func acceptLatestOffer(app: AppModel) async {
         guard let offer = latestOffer else { return }
+        await go(to: offer.position, app: app)
+    }
+
+    /// Goes to another device's position: the prompt's "Go to latest" and
+    /// "Jump to latest" both end here.
+    private func go(to target: ReadingPosition, app: AppModel) async {
         latestOffer = nil
         // The position here must not replace the one being gone to.
         apply(hold.goToLatest(), app: app)
-        let target = offer.position
         if target.chapterId == chapterId {
             guard let progress = target.progress else { return }
             let index = LatestPosition.paragraphIndex(progress: progress, paragraphCount: paragraphCount) ?? 0
@@ -472,6 +599,15 @@ final class ReaderModel {
         apply(hold.stay(), app: app)
     }
 
+    private func show(_ text: String) {
+        note = ReaderNote(text: text)
+    }
+
+    /// The note's time is up (a newer one stays).
+    func dismissNote(_ shown: ReaderNote) {
+        if note == shown { note = nil }
+    }
+
     // MARK: Progress
 
     /// Called as the top visible paragraph changes (scroll mode), or a page
@@ -483,6 +619,11 @@ final class ReaderModel {
         guard !atEnd else { return }
         let progress = progress(forParagraph: index)
         shownProgress = progress
+        // Reading on behind the prompt is an implicit "Stay here" (no decline
+        // stored): it closes, and this position goes out as usual below.
+        if hold.offerShown, hold.readerMoved(to: progress) {
+            latestOffer = nil
+        }
         switch tracker.moved(progress, now: Date(), holding: hold.isHolding) {
         case .sendNow:
             sendTask?.cancel()
@@ -540,14 +681,16 @@ final class ReaderModel {
         }
     }
 
-    /// Sends any unsent position; call when leaving the chapter or the app.
-    /// With a prompt unanswered the position is dropped instead, and while a
-    /// check is still waiting it stays held until the check ends.
+    /// Sends any unsent position (queue and local copy); call when leaving
+    /// the chapter or the app. A check still waiting ends without a prompt;
+    /// with a prompt up, the position goes out only if the reader moved
+    /// since it appeared (`PositionHold.leaving`).
     func leave(app: AppModel) async {
         sendTask?.cancel()
         sendTask = nil
         switch hold.leaving() {
-        case .send: await sendPending(app: app)
+        // The prompt may still be up (and holding): leaving sends regardless.
+        case .send: await sendPending(app: app, force: true)
         case .discard: discardPending()
         case .keep: break
         }
@@ -572,9 +715,10 @@ final class ReaderModel {
         tracker.discardPending()
     }
 
-    private func sendPending(app: AppModel) async {
+    /// `force`: leaving says it goes out even though the prompt still holds.
+    private func sendPending(app: AppModel, force: Bool = false) async {
         // A send scheduled before a check started waits for the hold to end.
-        guard let progress = tracker.takePending(now: Date(), holding: hold.isHolding) else { return }
+        guard let progress = tracker.takePending(now: Date(), holding: !force && hold.isHolding) else { return }
         let id = chapterId
         await app.store?.updateChapterState(id: id, novelId: novelId, progress: progress, read: nil)
         await app.record(.progress(chapterId: id, progress: progress, read: false), novelId: novelId)

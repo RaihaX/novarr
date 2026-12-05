@@ -20,6 +20,9 @@ class ReadingPosition extends Model
         'progress' => 'integer',
         'recorded_at' => 'datetime',
         'public' => 'boolean',
+        'prev_novel_chapter_id' => 'integer',
+        'prev_progress' => 'integer',
+        'prev_recorded_at' => 'datetime',
     ];
 
     public function novel(): BelongsTo

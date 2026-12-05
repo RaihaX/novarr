@@ -235,7 +235,8 @@ class ReadState
      * position — done (100) when read, forgotten when unread — and its time
      * supersedes positions recorded before $recordedAt. A chapter already
      * read keeps its original date (and with it its bulk and manual flags);
-     * a newly marked one is a single read (bulk = false) marked by hand
+     * a newly marked one is dated $recordedAt (an offline mark counts on the
+     * day it was made, not delivered) and is a single read (bulk = false) marked by hand
      * (manual = true: not reading activity, see ResumePoint). Unread clears
      * both. $client is stamped on a newly marked row (an already read one
      * keeps its stamp); unread clears the stamp.
@@ -247,7 +248,7 @@ class ReadState
 
         $keep = $read && $current?->read_at !== null;
         $values = [
-            'read_at' => $read ? ($current?->read_at ?? now()) : null,
+            'read_at' => $read ? ($current?->read_at ?? $recordedAt) : null,
             'bulk' => $keep && (bool) $current->bulk,
             'manual' => $read && (!$keep || (bool) $current->manual),
             'progress' => $read ? 100 : null,
@@ -264,8 +265,9 @@ class ReadState
 
     /**
      * A reader position write: $progress (0–100, null = none sent) recorded
-     * at $at, and optionally "mark it read now" ($markRead; only a
-     * downloaded, unread chapter is marked). A position older than the
+     * at $at, and optionally "mark it read" ($markRead; only a downloaded,
+     * unread chapter is marked, dated $at: an offline read counts on the day
+     * it happened). A position older than the
      * stored one is ignored (offline replays carry their own time); the
      * read mark still applies. Returns whether the position was stale.
      *
@@ -318,7 +320,7 @@ class ReadState
         $markRead = ($markRead || ($finishMarksRead && $progress !== null && $progress >= self::FINISHED_PROGRESS))
             && $chapter->status && $current?->read_at === null;
         if ($markRead) {
-            $values['read_at'] = now();
+            $values['read_at'] = $at;
             $values['bulk'] = false;
             $values['manual'] ??= $lookup;
             $values += ReadingClient::columnsOf($client);
@@ -346,7 +348,8 @@ class ReadState
     /**
      * Mark every chapter $chapters selects (a NovelChapter query) read or
      * unread, in two set-based statements: update the reader's existing
-     * rows, insert the missing ones. Read = read now, position 100; unread =
+     * rows, insert the missing ones. Read = read at $recordedAt (a replayed
+     * offline mark keeps the day it was made), position 100; unread =
      * no date, no position. Either way the position time becomes
      * $recordedAt. Chapters marked read here are flagged bulk (counted in the
      * all-time stats, not as daily activity) and manual (not reading
@@ -359,7 +362,7 @@ class ReadState
     {
         $userId = $this->userId($userId);
         $values = [
-            'read_at' => $read ? now() : null,
+            'read_at' => $read ? $recordedAt : null,
             'bulk' => $read,
             'manual' => $read,
             'progress' => $read ? 100 : null,

@@ -798,7 +798,7 @@ Three readers besides the website live in this repository: the iPhone / iPad app
 | `GET /want-to-read`, `PUT`/`DELETE /novels/{id}/want-to-read`, `GET /favourites`, `PUT`/`DELETE /novels/{id}/favourite` | The built-in Want to read and Favourites |
 | `POST /novels/bulk-read` | Mark whole series read or unread |
 | `GET /chapters/{id}/pages`, `GET /chapters/{id}/cbz` | A manga chapter's or comic issue's pages, and the same as a CBZ (the KOReader plugin) |
-| `GET /novels/{id}/position` | The reader's latest position in a series |
+| `GET /novels/{id}/position` | The reader's latest position in a series (`position`), and, when that is the asking device's own, the place another device left (`other`, with `ahead`): what the readers' "Jump to latest" goes to |
 | `GET`/`POST /novels/{id}/send` | Send to my Kindle / email: the last send, or start one (202; 422 `no_address`, 429 `too_many` after 20 an hour) |
 | `POST /novels/{id}/audiobook/ask` | Ask for the audiobook of a book without one |
 | `POST /requests/searches`, `GET /requests/searches/{id}`, `GET /requests`, `GET`/`DELETE /requests/{id}`, `PUT /requests/{id}/categories`, `POST /requests/{id}/approve`, `/decline`, `/rerank`, `PUT /requests/{id}/release-date` | Request searches, my requests (cancel or leave), categories for when it arrives, and the owner's decisions (and the release day of one not out yet) |
