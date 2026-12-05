@@ -31,6 +31,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'chapters/*/toggle-read',
             'chapters/*/read-through',
             'chapters/*/progress',
+            'chapters/*/read',
             'chapters/bulk-read',
             // Highlights saved offline are replayed from the queue later,
             // when the page's token may no longer match the session.

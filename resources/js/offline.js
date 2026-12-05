@@ -314,10 +314,12 @@ const pathOf = (url) => {
 };
 
 const PROGRESS_PATH = /^\/chapters\/(\d+)\/progress$/;
+/** The web reader's single "Mark read" / "Mark unread" (set, not toggle). */
+const SET_READ_PATH = /^\/chapters\/(\d+)\/read$/;
 const CHAPTER_PATH = /^\/chapters\/(\d+)\//;
 const BULK_READ_PATH = '/chapters/bulk-read';
 /** Read-state endpoints whose replayed writes carry their `age`. */
-const READ_STATE_PATH = /^\/chapters\/(\d+\/(progress|toggle-read|read-through)|bulk-read)$/;
+const READ_STATE_PATH = /^\/chapters\/(\d+\/(progress|toggle-read|read-through|read)|bulk-read)$/;
 
 /** A scroll-position save: only `progress`, no read mark. */
 function isProgressWrite(url, body) {
@@ -325,10 +327,10 @@ function isProgressWrite(url, body) {
         && body != null && body.progress !== undefined && !body.read;
 }
 
-/** An idempotent "mark read" (progress endpoint or bulk-read with read:true). */
+/** An idempotent "mark read" (progress, set-read or bulk-read with read:true). */
 function isReadMark(url, body) {
     const path = pathOf(url);
-    return body?.read === true && (PROGRESS_PATH.test(path) || path === BULK_READ_PATH);
+    return body?.read === true && (PROGRESS_PATH.test(path) || SET_READ_PATH.test(path) || path === BULK_READ_PATH);
 }
 
 /** Chapter ids a queued write touches (from the path, or bulk-read ids). */
@@ -388,8 +390,8 @@ function enqueue(url, method, body) {
 }
 
 /**
- * The body to replay. Read-state writes (progress, toggle-read, read-through,
- * bulk-read) carry `age`: whole milliseconds since they were queued. The
+ * The body to replay. Read-state writes (progress, read, toggle-read,
+ * read-through, bulk-read) carry `age`: whole milliseconds since they were queued. The
  * server dates the write now - age, so its order against other writes holds
  * whatever this device's clock says (a relative age needs no clock sync).
  */

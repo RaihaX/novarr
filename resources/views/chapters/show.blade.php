@@ -52,7 +52,6 @@
     $readerState = array_merge($readerState, [
         'title' => $chapterTitle . ' · ' . ($chapter->novel->name ?? 'Reader') . ' · ' . config('app.name', 'Novarr'),
         'novelName' => $chapter->novel->name ?? null,
-        'bulkReadUrl' => route('chapters.bulk_read'),
         'bookmarksUrl' => route('bookmarks.store'),
     ]);
 @endphp

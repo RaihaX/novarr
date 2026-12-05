@@ -226,7 +226,8 @@ class NovelChapterController extends Controller
 
     /**
      * Set (not toggle) a chapter's read state — the native app's explicit
-     * mark. Same side effects as toggleRead().
+     * mark, and the web reader's single "Mark read" buttons (a real read,
+     * unlike bulkRead()). Same side effects as toggleRead().
      */
     public function setRead(Request $request, $id)
     {
