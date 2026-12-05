@@ -14,6 +14,10 @@ Publishes Novarr for Android to Google Play through the Play Developer API
       (in name order). Images of a kind that has files replace the ones
       on Play; a kind without files is left alone.
 
+  python3 scripts/play-publish.py contact --email <address> [--website <url>] [--dry-run]
+      Sets the contact details shown on the store listing. The address is
+      given on the command line, never kept in the repository.
+
   python3 scripts/play-publish.py release <bundle.aab> [--track internal]
           [--status draft|completed] [--notes "text" | --changelog android/CHANGELOG.md
           --version 1.38 --build 39] [--dry-run]
@@ -215,6 +219,21 @@ def command_listing(play, args):
     finish(play, args)
 
 
+def command_contact(play, args):
+    play.open()
+    before = play.call("GET", play.within("/details"))
+    body = {"contactEmail": args.email}
+    if args.website:
+        body["contactWebsite"] = args.website
+    play.call("PATCH", play.within("/details"), body)
+    after = play.call("GET", play.within("/details"))
+    print("contact email:", "set" if after.get("contactEmail") == args.email else "NOT set",
+          "(was empty)" if not before.get("contactEmail") else "(replaced an earlier one)")
+    if args.website:
+        print("contact website:", after.get("contactWebsite"))
+    finish(play, args)
+
+
 def command_release(play, args):
     if not os.path.isfile(args.bundle):
         raise Failure("No bundle at " + args.bundle)
@@ -257,6 +276,10 @@ def main():
     listing = commands.add_parser("listing")
     listing.add_argument("--dir", default=os.path.join(ROOT, "android", "play", "listing"))
     listing.add_argument("--dry-run", action="store_true")
+    contact = commands.add_parser("contact")
+    contact.add_argument("--email", required=True)
+    contact.add_argument("--website")
+    contact.add_argument("--dry-run", action="store_true")
     release = commands.add_parser("release")
     release.add_argument("bundle")
     release.add_argument("--track", default="internal")
@@ -267,11 +290,13 @@ def main():
     release.add_argument("--build")
     release.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
+    # Progress and a refusal must come out in the order they happened, also through a pipe.
+    sys.stdout.reconfigure(line_buffering=True)
 
     play = None
     try:
         play = Play(package_name())
-        {"check": command_check, "listing": command_listing, "release": command_release}[args.command](play, args)
+        {"check": command_check, "listing": command_listing, "contact": command_contact, "release": command_release}[args.command](play, args)
     except Failure as failure:
         if play is not None:
             play.discard()
