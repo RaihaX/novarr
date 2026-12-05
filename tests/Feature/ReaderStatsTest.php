@@ -316,6 +316,47 @@ class ReaderStatsTest extends TestCase
         $this->assertFalse($h['active_today']);
     }
 
+    public function test_late_night_reading_or_listening_keeps_the_previous_days_streak(): void
+    {
+        $reader = $this->makeReader();
+        $novel = $this->series('Night Owl');
+        $book = $this->audiobook('Night audio');
+        // 23 Nov read in the day; 24 Nov nothing until a listen at 1 am on 25
+        // Nov; 25 Nov nothing more until a read at 3:30 am on 26 Nov; 26 Nov
+        // read in the day. Today (27 Nov, 10:00) nothing yet.
+        $this->read($reader->id, $this->chapter($novel), '2026-11-23 18:00:00');
+        $this->listen($reader->id, $book, '2026-11-25', 1, 300);
+        $this->read($reader->id, $this->chapter($novel), '2026-11-26 03:30:00');
+        $this->read($reader->id, $this->chapter($novel), '2026-11-26 19:00:00');
+
+        $h = app(ReaderStats::class)->fresh($reader->id, 30)['headline'];
+        // 23, 24 (by the 1 am listen), 25 (its own listen, and the 3:30 am read), 26.
+        $this->assertSame(4, $h['current_streak']);
+        $this->assertSame(4, $h['best_streak']);
+        // Streaks only: the chart days stay on the clock (no activity on 24 Nov).
+        $daily = collect(app(ReaderStats::class)->fresh($reader->id, 30)['daily'])->keyBy('date');
+        $this->assertSame(0, $daily['2026-11-24']['chapters']);
+        $this->assertSame(0, $daily['2026-11-24']['listening_seconds']);
+    }
+
+    public function test_late_night_grace_ends_at_four_and_needs_a_minute_of_listening(): void
+    {
+        $reader = $this->makeReader();
+        $novel = $this->series('Early Bird');
+        $book = $this->audiobook('Early audio');
+        $this->read($reader->id, $this->chapter($novel), '2026-11-24 18:00:00');
+        // 4:00 on 26 Nov is morning: it does not keep 25 Nov.
+        $this->read($reader->id, $this->chapter($novel), '2026-11-26 04:00:00');
+        // 59 seconds before 4 am on 25 Nov does not keep 24 Nov either (it has its own read).
+        $this->listen($reader->id, $book, '2026-11-25', 2, 59);
+        // Bulk marks before 4 am are no activity.
+        $this->read($reader->id, $this->chapter($novel), '2026-11-25 01:00:00', bulk: true);
+
+        $h = app(ReaderStats::class)->fresh($reader->id, 30)['headline'];
+        $this->assertSame(1, $h['current_streak']); // 26 Nov only
+        $this->assertSame(1, $h['best_streak']);
+    }
+
     public function test_listening_seconds_are_counted_from_progress_deltas_with_caps(): void
     {
         $reader = $this->makeReader();

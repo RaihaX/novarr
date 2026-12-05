@@ -80,6 +80,30 @@ class ReaderActivityTest extends TestCase
 
     // ---- Dashboard figures -------------------------------------------------
 
+    public function test_the_streak_keeps_a_day_ended_by_late_night_reading_or_listening(): void
+    {
+        $owner = $this->owner();
+        $sam = $this->makeReader();
+        [, $ac] = $this->novelWithChapters('Night Saga', 3);
+        [, $bc] = $this->novelWithChapters('Night Chronicle', 2);
+        $book = new \App\Audiobook();
+        $book->forceFill(['title' => 'Night audio', 'author' => 'N', 'duration_ms' => 36_000_000, 'status' => \App\Audiobook::STATUS_READY, 'fingerprint' => sha1('night'), 'dir' => 'x'])->save();
+
+        // Owner: 22 Nov evening, 2 am on 24 Nov (keeps 23 Nov), today → 22-25: streak 4.
+        $this->read($ac[1], $owner, '2026-11-22 20:00:00');
+        $this->read($ac[2], $owner, '2026-11-24 02:00:00');
+        $this->read($ac[3], $owner, '2026-11-25 10:00:00');
+        // Sam: 23 Nov, then two minutes of listening at 1 am today (keeps 24 Nov) → streak 3.
+        $this->read($bc[1], $sam, '2026-11-23 15:00:00');
+        app(\App\Audiobooks\ListeningTime::class)->add($sam->id, $book->id, \Carbon\CarbonImmutable::parse('2026-11-25 01:10:00'), 120, 120);
+
+        $response = $this->get(route('readers.index'))->assertOk();
+        $this->assertSame(4, $this->figures($response, $owner)['streak']);
+        $this->assertSame(3, $this->figures($response, $sam)['streak']);
+        // The day figures stay on the clock: the 1 am listen is today's.
+        $this->assertSame(120, $this->figures($response, $sam)['listen_today']);
+    }
+
     public function test_dashboard_shows_each_readers_figures_with_the_stats_rules(): void
     {
         $owner = $this->owner();

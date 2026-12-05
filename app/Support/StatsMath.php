@@ -51,6 +51,33 @@ final class StatsMath
         return ['current' => $current, 'best' => max($best, $current)];
     }
 
+    /**
+     * Late-night grace for streaks: reading or listening before this hour
+     * (app timezone) also counts for the previous day's streak, so a book
+     * finished at 1 am keeps the evening's streak alive. Streaks only: days
+     * on charts, "today" and the daily totals stay on the clock.
+     */
+    public const STREAK_GRACE_HOURS = 4;
+
+    /** "04:00:00": the time of day before which activity is late-night (STREAK_GRACE_HOURS). */
+    public static function graceTime(): string
+    {
+        return sprintf('%02d:00:00', self::STREAK_GRACE_HOURS);
+    }
+
+    /**
+     * The streak days late-night activity counts for: each of $earlyDates
+     * (Y-m-d days with activity before STREAK_GRACE_HOURS) gives the day
+     * before it. Add these to a reader's active days before streaks().
+     *
+     * @param  string[]  $earlyDates
+     * @return string[]
+     */
+    public static function graceDays(array $earlyDates): array
+    {
+        return array_values(array_unique(array_map(fn($d) => self::addDays(substr((string) $d, 0, 10), -1), $earlyDates)));
+    }
+
     /** Y-m-d plus $days (calendar days, no timezone involved). */
     public static function addDays(string $date, int $days): string
     {
