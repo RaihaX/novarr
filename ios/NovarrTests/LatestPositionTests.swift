@@ -167,6 +167,38 @@ struct LatestPositionTests {
         #expect(position.ageSeconds == 7200)
     }
 
+    @Test func decodesOther() throws {
+        let json = #"""
+        {"position":{"chapter_id":9,"progress":30,"device_id":"i_me","age_seconds":5},
+         "other":{"chapter_id":12,"chapter_label":"Chapter 13","chapter_number":"13","progress":60,
+          "downloaded":true,"device_id":"k_8f3a","device_name":"Kindle",
+          "at":"2026-11-18T02:10:00+00:00","age_seconds":7200,"ahead":true}}
+        """#
+        let envelope = try Fixture.decode(PositionEnvelope.self, json: json)
+        #expect(envelope.position?.chapterId == 9)
+        #expect(envelope.position?.ahead == false)
+        let other = try #require(envelope.other)
+        #expect(other.chapterId == 12)
+        #expect(other.progress == 60)
+        #expect(other.deviceName == "Kindle")
+        #expect(other.ageSeconds == 7200)
+        #expect(other.ahead)
+    }
+
+    @Test func otherIsOptional() throws {
+        // An older server: no `other` at all.
+        #expect(try Fixture.decode(PositionEnvelope.self, json: #"{"position":{"chapter_id":1}}"#).other == nil)
+        #expect(try Fixture.decode(PositionEnvelope.self, json: #"{"position":null,"other":null}"#).other == nil)
+        // `ahead` missing reads as false.
+        let noAhead = try Fixture.decode(PositionEnvelope.self, json: #"{"position":null,"other":{"chapter_id":3}}"#)
+        #expect(noAhead.other?.ahead == false)
+        // A malformed `other` is ignored; the position still decodes.
+        let broken = try Fixture.decode(PositionEnvelope.self,
+                                        json: #"{"position":{"chapter_id":1},"other":{"progress":3}}"#)
+        #expect(broken.position?.chapterId == 1)
+        #expect(broken.other == nil)
+    }
+
     @Test func decodesSparsePosition() throws {
         let json = #"""
         {"position":{"chapter_id":9,"chapter_label":null,"chapter_number":7,"progress":null,
@@ -197,6 +229,23 @@ struct LatestPositionTests {
         #expect(position?.deviceId == "w_x")
     }
 
+    @Test func fetchesPositionAndOther() async throws {
+        let client = StubURLProtocol.client { request, _ in
+            #expect(request.url?.path == "/api/v1/novels/4/position")
+            #expect(request.timeoutInterval == 7.5)
+            return (200, Data(#"{"position":{"chapter_id":1,"device_id":"i_me"},"other":{"chapter_id":2,"ahead":true}}"#.utf8))
+        }
+        let answer = try await client.latestPositions(novelId: 4, timeout: 7.5)
+        #expect(answer.position?.chapterId == 1)
+        #expect(answer.other?.chapterId == 2)
+        #expect(answer.other?.ahead == true)
+    }
+
+    @Test func olderServerWithout404MeansNoPositions() async throws {
+        let client = StubURLProtocol.client { _, _ in (404, Data(#"{"message":"Not Found"}"#.utf8)) }
+        #expect(try await client.latestPositions(novelId: 4) == PositionEnvelope())
+    }
+
     @Test func olderServerWithout404MeansNoPosition() async throws {
         let client = StubURLProtocol.client { _, _ in (404, Data(#"{"message":"Not Found"}"#.utf8)) }
         #expect(try await client.latestPosition(novelId: 4) == nil)
@@ -214,8 +263,86 @@ struct JumpToLatestTests {
 
     private func decide(_ position: ReadingPosition?, chapter: Int = 10, local: Int? = nil,
                         localNewer: Bool = false, canOpen: Bool = true) -> LatestPosition.ManualDecision {
-        LatestPosition.manualDecision(position: position, deviceID: Self.me, chapterID: chapter,
-                                      localProgress: local, localNewer: localNewer, canOpen: canOpen)
+        outcome(position, chapter: chapter, local: local, localNewer: localNewer, canOpen: canOpen).decision
+    }
+
+    private func outcome(_ position: ReadingPosition?, other: ReadingPosition? = nil, chapter: Int = 10,
+                         local: Int? = nil, localNewer: Bool = false, canOpen: Bool = true,
+                         canOpenOther: Bool = true) -> LatestPosition.ManualOutcome {
+        LatestPosition.manualDecision(position: position, other: other, deviceID: Self.me, chapterID: chapter,
+                                      localProgress: local, localNewer: localNewer,
+                                      canOpen: canOpen, canOpenOther: canOpenOther)
+    }
+
+    // MARK: The latest is this device's: `other`
+
+    /// This device's latest, in chapter 10 at 30% (a page turned at the old place).
+    static let mine = LatestPositionTests.position(chapter: 10, progress: 30, device: me, age: 20)
+
+    /// Another device's place before this one took over.
+    static func other(chapter: Int = 20, progress: Int? = 60, ahead: Bool = true) -> ReadingPosition {
+        ReadingPosition(chapterId: chapter, chapterLabel: "Chapter 21: The Gate", chapterNumber: "21",
+                        progress: progress, downloaded: true, deviceId: "k_kindle123", deviceName: "Kindle",
+                        at: LatestPositionTests.at, ageSeconds: 3_600, ahead: ahead)
+    }
+
+    @Test func ownLatestWithOtherAheadInAnotherChapterGoesThere() {
+        let other = Self.other()
+        let result = outcome(Self.mine, other: other, local: 30)
+        #expect(result == LatestPosition.ManualOutcome(decision: .go, target: other))
+        #expect(LatestPosition.manualMessage(result.decision, position: result.target)
+                == "Moved to Chapter 21: The Gate · 60%, from Kindle, 1 hour ago.")
+        // Unsent reading here doesn't change it: the latest is still this device's.
+        #expect(outcome(Self.mine, other: other, local: 30, localNewer: true).decision == .go)
+    }
+
+    @Test func ownLatestWithOtherNotAheadIsOwn() {
+        #expect(outcome(Self.mine, other: Self.other(ahead: false), local: 30)
+                == LatestPosition.ManualOutcome(decision: .own))
+    }
+
+    @Test func ownLatestWithOtherFurtherInThisChapterGoes() {
+        let other = Self.other(chapter: 10, progress: 40, ahead: true)
+        #expect(outcome(Self.mine, other: other, local: 30) == LatestPosition.ManualOutcome(decision: .go, target: other))
+        // In this chapter the progress decides, whatever `ahead` says.
+        #expect(outcome(Self.mine, other: Self.other(chapter: 10, progress: 40, ahead: false), local: 30).decision == .go)
+    }
+
+    @Test(arguments: [
+        (31 as Int?, 30 as Int?), // within 1 point
+        (30, 30),
+        (20, 30),                 // behind
+        (nil, 30),                // no percentage
+        (1, nil),                 // both at the top
+    ])
+    func ownLatestWithOtherCloseOrBehindInThisChapterIsOwn(theirs: Int?, mine: Int?) {
+        #expect(outcome(Self.mine, other: Self.other(chapter: 10, progress: theirs), local: mine).decision == .own)
+    }
+
+    @Test func ownLatestWithOtherAheadThatCannotOpen() {
+        let other = Self.other()
+        let result = outcome(Self.mine, other: other, local: 30, canOpenOther: false)
+        #expect(result == LatestPosition.ManualOutcome(decision: .unavailable, target: other))
+        #expect(LatestPosition.manualMessage(result.decision, position: result.target)
+                == "The latest place is in Chapter 21: The Gate, which isn't downloaded yet.")
+    }
+
+    @Test func ownLatestWithoutOtherIsOwn() {
+        // An older server sends no `other`.
+        #expect(outcome(Self.mine, local: 30) == LatestPosition.ManualOutcome(decision: .own))
+    }
+
+    @Test func anotherDevicesLatestWithUnsentReadingHereStaysOwn() {
+        // `other` isn't consulted then (the server only sends it for this device's own latest).
+        #expect(outcome(LatestPositionTests.position(), other: Self.other(), localNewer: true).decision == .own)
+    }
+
+    @Test func anotherDevicesLatestIsTheTarget() {
+        let position = LatestPositionTests.position()
+        #expect(outcome(position, other: Self.other(chapter: 30))
+                == LatestPosition.ManualOutcome(decision: .go, target: position))
+        #expect(outcome(position, canOpen: false).target == position)
+        #expect(outcome(nil) == LatestPosition.ManualOutcome(decision: .nothingSaved))
     }
 
     @Test func noPositionSaved() {

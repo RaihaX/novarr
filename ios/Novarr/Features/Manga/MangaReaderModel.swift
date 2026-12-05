@@ -38,6 +38,8 @@ final class MangaReaderModel {
     @ObservationIgnored private let offersLatest: Bool
     @ObservationIgnored private var firstCheckStarted = false
     @ObservationIgnored private var fetchedPosition: ReadingPosition?
+    /// The answer's `other` (another device's place before this one took over), for "Jump to latest".
+    @ObservationIgnored private var fetchedOther: ReadingPosition?
     @ObservationIgnored private var positionFetched = false
     /// The current check was started by "Jump to latest".
     @ObservationIgnored private var checkIsManual = false
@@ -351,6 +353,7 @@ final class MangaReaderModel {
         guard let client = app.client else { return }
         let round = hold.startCheck(chapterId: chapterId, manual: manual)
         fetchedPosition = nil
+        fetchedOther = nil
         positionFetched = false
         checkIsManual = manual
         let wait = manual ? ReaderModel.manualCheckTimeout : ReaderModel.checkTimeout
@@ -359,12 +362,12 @@ final class MangaReaderModel {
             guard !Task.isCancelled, let self, self.hold.isCurrent(round), !self.positionFetched else { return }
             self.checkFailed(round, manual: manual, retry: retry, app: app)
         }
-        let position: ReadingPosition?
+        let answer: PositionEnvelope?
         var failed = false
         do {
-            position = try await client.latestPosition(novelId: novelId, timeout: wait - 0.5)
+            answer = try await client.latestPositions(novelId: novelId, timeout: wait - 0.5)
         } catch {
-            position = nil
+            answer = nil
             failed = true
             app.noteFailure(APIError.from(error))
         }
@@ -374,7 +377,9 @@ final class MangaReaderModel {
             checkFailed(round, manual: manual, retry: retry, app: app)
             return
         }
-        fetchedPosition = position
+        // The prompt uses `position` only; `other` is for the manual jump.
+        fetchedPosition = answer?.position
+        fetchedOther = answer?.other
         positionFetched = true
         await evaluateLatestOffer(app: app)
     }
@@ -428,9 +433,10 @@ final class MangaReaderModel {
         let round = check.round
         // Wait for a chapter still loading (a failed one has nothing to wait for).
         if phase == .loading || phase == .idle { return }
-        let position = fetchedPosition
+        let position = fetchedPosition, other = fetchedOther
         var localNewer = false
         var canOpen = true
+        var canOpenOther = false
         if let position {
             var localTimes = await app.unsentWriteTimes(novelId: novelId)
             // As for the prompt: positions held here (behind it, or during
@@ -440,20 +446,26 @@ final class MangaReaderModel {
                 localWriteTimes: localTimes, ageSeconds: position.ageSeconds, now: Date())
             canOpen = await isOpenable(position, checkedChapter: check.chapterId, app: app)
         }
+        if let other { canOpenOther = await isOpenable(other, checkedChapter: check.chapterId, app: app) }
         guard hold.isCurrent(round) else { return }
-        let decision = LatestPosition.manualDecision(
-            position: position, deviceID: app.device.id, chapterID: chapterId,
-            localProgress: currentProgress, localNewer: localNewer, canOpen: canOpen)
-        show(LatestPosition.manualMessage(decision, position: position))
-        guard decision == .go, let position else {
+        let outcome = LatestPosition.manualDecision(
+            position: position, other: other, deviceID: app.device.id, chapterID: chapterId,
+            localProgress: currentProgress, localNewer: localNewer,
+            canOpen: canOpen, canOpenOther: canOpenOther)
+        show(LatestPosition.manualMessage(outcome.decision, position: outcome.target))
+        guard outcome.decision == .go, let target = outcome.target else {
             endCheck(round, offered: false, app: app)
             return
         }
         // The check ends here without sending: `go(to:)` drops the position here.
         _ = hold.resolveCheck(round, offered: false)
-        // Answered: the automatic prompt won't ask about this position again.
-        if let at = position.at { app.declineLatestPosition(at: at, novelId: novelId) }
-        await go(to: position, app: app)
+        // Answered: the automatic prompt won't ask about this position (or
+        // an older one) again. Never moved back: `other` can be older than
+        // a place answered before.
+        if let at = target.at, app.declinedLatestPosition(novelId: novelId).map({ $0 < at }) ?? true {
+            app.declineLatestPosition(at: at, novelId: novelId)
+        }
+        await go(to: target, app: app)
     }
 
     /// The chapter the check was for, one the server has, or one saved here.

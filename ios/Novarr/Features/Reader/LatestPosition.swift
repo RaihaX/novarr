@@ -46,6 +46,13 @@ enum LatestPosition {
     /// Same-chapter positions this close (in percent points) count as "already there".
     static let manualSameGap = 1
 
+    /// A manual decision and the position it is about (the one to go to,
+    /// or to name in the note); nil for `own` and `nothingSaved`.
+    struct ManualOutcome: Equatable {
+        var decision: ManualDecision
+        var target: ReadingPosition?
+    }
+
     /// The manual rule: the button was tapped, so an earlier "Stay here" and
     /// the automatic prompt's 5-point gap don't apply. Rules 1, 2 and 5 of
     /// `shouldOffer` still do (whose position it is, newer reading here, and
@@ -53,17 +60,40 @@ enum LatestPosition {
     /// the prompt: a position held here (behind the prompt, or during this
     /// check) is not newer reading, so the button goes and drops it, as the
     /// prompt's "Go to latest" does.
-    static func manualDecision(position: ReadingPosition?, deviceID: String, chapterID: Int,
-                               localProgress: Int?, localNewer: Bool, canOpen: Bool) -> ManualDecision {
-        guard let position else { return .nothingSaved }
-        if position.deviceId == deviceID || localNewer { return .own }
-        if position.chapterId == chapterID {
-            // Same chapter without a percentage means "here", as in `shouldOffer`.
-            guard let theirs = position.progress,
-                  abs(theirs - (localProgress ?? 0)) > manualSameGap else { return .same }
-            return .go
+    ///
+    /// The server keeps one position per reader, so once this device has
+    /// sent any (a page turn is enough) the latest is its own. `other`, the
+    /// last place another device stored before that, is then where the
+    /// button goes, when it is further on than here: in this chapter more
+    /// than 1 point beyond, or in another chapter the server says is ahead.
+    /// `canOpen` / `canOpenOther`: whether each one's chapter opens here.
+    static func manualDecision(position: ReadingPosition?, other: ReadingPosition? = nil,
+                               deviceID: String, chapterID: Int, localProgress: Int?,
+                               localNewer: Bool, canOpen: Bool, canOpenOther: Bool = false) -> ManualOutcome {
+        guard let position else { return ManualOutcome(decision: .nothingSaved) }
+        let mine = position.deviceId == deviceID
+        if !mine && !localNewer {
+            if position.chapterId == chapterID {
+                // Same chapter without a percentage means "here", as in `shouldOffer`.
+                guard let theirs = position.progress,
+                      abs(theirs - (localProgress ?? 0)) > manualSameGap else {
+                    return ManualOutcome(decision: .same, target: position)
+                }
+                return ManualOutcome(decision: .go, target: position)
+            }
+            return ManualOutcome(decision: canOpen ? .go : .unavailable, target: position)
         }
-        return canOpen ? .go : .unavailable
+        // Another device's latest, but read past here and not sent yet: this
+        // device is ahead (the server sends no `other` in that case).
+        guard mine, let other else { return ManualOutcome(decision: .own) }
+        if other.chapterId == chapterID {
+            guard let theirs = other.progress, theirs - (localProgress ?? 0) > manualSameGap else {
+                return ManualOutcome(decision: .own)
+            }
+            return ManualOutcome(decision: .go, target: other)
+        }
+        guard other.ahead else { return ManualOutcome(decision: .own) }
+        return ManualOutcome(decision: canOpenOther ? .go : .unavailable, target: other)
     }
 
     /// The note "Jump to latest" leaves in the reader; nil `decision` means
