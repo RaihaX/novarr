@@ -44,7 +44,9 @@ use Illuminate\Support\Facades\DB;
  *    listening, so an hour at 1.8x covers 1.8 hours of the book), as on
  *    /stats; the book time beside it (audio_seconds) is not shown. A day
  *    with at least ReaderStats::STREAK_LISTEN_SECONDS of listening is an
- *    active day (streaks, "active today"), as on /stats;
+ *    active day (streaks, "active today"), as on /stats; for streaks,
+ *    activity before StatsMath::STREAK_GRACE_HOURS (4 am) also counts for
+ *    the day before (late-night grace);
  *  - "listening now" = an audiobook_progress row written in the last
  *    NOW_MINUTES; a "listening session" = a reader's consecutive hour
  *    buckets of one audiobook (listeningSessions()). Listening has no
@@ -621,6 +623,39 @@ class ReaderActivity
                 ->orderBy('a.title')
                 ->limit(self::POPULAR_LIMIT)
                 ->get();
+        }
+
+        // Late-night grace, as /stats (StatsMath::STREAK_GRACE_HOURS): a read
+        // or a minute of listening before 4 am also keeps the previous day's
+        // streak. Streaks only; the day figures above stay on the clock.
+        $early = [];
+        if ($reading && $ids !== []) {
+            $earlyReads = $this->withMedium($this->activityRows($ids, $streakFrom), $medium)
+                ->whereTime('cr.read_at', '<', StatsMath::graceTime())
+                ->selectRaw('DISTINCT cr.user_id, DATE(cr.read_at) as d')
+                ->get();
+            foreach ($earlyReads as $row) {
+                $early[(int) $row->user_id][] = (string) $row->d;
+            }
+        }
+        if ($listening && $ids !== []) {
+            $earlyListens = $this->listenRows($ids, $streakFrom->toDateString())
+                ->where('la.hour', '<', StatsMath::STREAK_GRACE_HOURS)
+                ->selectRaw('la.user_id, la.day as d')
+                ->groupBy('la.user_id', 'la.day')
+                ->havingRaw('SUM(la.seconds) >= ?', [ReaderStats::STREAK_LISTEN_SECONDS])
+                ->get();
+            foreach ($earlyListens as $row) {
+                $early[(int) $row->user_id][] = substr((string) $row->d, 0, 10);
+            }
+        }
+        foreach ($early as $uid => $earlyDays) {
+            if (!isset($readers[$uid])) {
+                continue;
+            }
+            foreach (StatsMath::graceDays($earlyDays) as $d) {
+                $dates[$uid][$d] = true;
+            }
         }
 
         // Streak: consecutive active days ending today (or yesterday, while

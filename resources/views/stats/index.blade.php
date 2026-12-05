@@ -87,7 +87,7 @@
         </div>
     </div>
 </div>
-<p class="stats-tiles-head">Streaks <span class="text-muted">· every day counts, whatever the range</span></p>
+<p class="stats-tiles-head">Streaks <span class="text-muted">· every day counts, whatever the range; until 4 am counts for the day before</span></p>
 <div class="stats-tiles is-streaks mb-4">
     <div class="card dash-stat stats-tile">
         <div class="card-body">

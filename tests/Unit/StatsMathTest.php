@@ -21,6 +21,19 @@ class StatsMathTest extends TestCase
         $this->assertSame('2024-03-01', StatsMath::addDays('2024-02-28', 2));
     }
 
+    public function test_late_night_activity_counts_for_the_day_before(): void
+    {
+        $this->assertSame('04:00:00', StatsMath::graceTime());
+        $this->assertSame(['2026-12-04', '2026-11-30'], StatsMath::graceDays(['2026-12-05', '2026-12-01', '2026-12-05 00:00:00']));
+        // Across a year boundary, and nothing early gives nothing.
+        $this->assertSame(['2025-12-31'], StatsMath::graceDays(['2026-01-01']));
+        $this->assertSame([], StatsMath::graceDays([]));
+        // 4 Dec with only a 1 am listen on 5 Dec: the streak carries on.
+        $days = ['2026-12-02', '2026-12-03', '2026-12-05'];
+        $this->assertSame(['current' => 1, 'best' => 2], StatsMath::streaks($days, '2026-12-05'));
+        $this->assertSame(['current' => 4, 'best' => 4], StatsMath::streaks([...$days, ...StatsMath::graceDays(['2026-12-05'])], '2026-12-05'));
+    }
+
     public function test_x_labels_keep_a_full_step_clear_of_the_last(): void
     {
         $shown = fn(int $n, int $every) => array_values(array_filter(range(0, $n - 1), fn($i) => StatsMath::showsLabel($i, $n, $every)));

@@ -91,6 +91,17 @@ class ReadingStats
             ->pluck('d')
             ->all();
 
+        // Late-night grace, as /stats (StatsMath::STREAK_GRACE_HOURS): a read
+        // before 4 am also keeps the previous day's streak.
+        $earlyDates = $activity()
+            ->whereTime('cr.read_at', '<', \App\Support\StatsMath::graceTime())
+            ->selectRaw('DISTINCT DATE(cr.read_at) as d')
+            ->orderByDesc('d')
+            ->limit(400)
+            ->pluck('d')
+            ->all();
+        $readDates = array_merge(array_map('strval', $readDates), \App\Support\StatsMath::graceDays($earlyDates));
+
         $streak = 0;
         $cursor = now()->startOfDay();
         $dates = array_flip($readDates);
