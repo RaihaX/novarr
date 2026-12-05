@@ -144,8 +144,8 @@ class ReadingPositionOtherTest extends TestCase
     {
         // MySQL / MariaDB evaluate SET left to right: prev_* must be assigned
         // before novel_chapter_id, progress, device_id, device_name and
-        // recorded_at, or they would copy the new values. (SQLite, used
-        // here, reads the old row either way, so the order is checked.)
+        // recorded_at, or they would copy the new values. (SQLite reads the
+        // old row either way, so the order itself is checked.)
         $one = $this->chapter(1);
         $this->write($one, 10, self::KINDLE);
         $updates = [];
@@ -157,7 +157,9 @@ class ReadingPositionOtherTest extends TestCase
         $this->write($one, 20, self::PHONE);
 
         $this->assertCount(1, $updates);
-        $set = substr($updates[0], stripos($updates[0], ' set ') + 5);
+        // Identifier quotes differ by database (" on SQLite, ` on MySQL / MariaDB).
+        $sql = str_replace('`', '"', $updates[0]);
+        $set = substr($sql, stripos($sql, ' set ') + 5);
         $lastPrev = 0;
         foreach (['novel_chapter_id', 'progress', 'device_id', 'device_name', 'recorded_at'] as $column) {
             $prevAt = strpos($set, '"prev_' . $column . '" =');
