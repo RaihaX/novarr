@@ -72,14 +72,21 @@ export function shouldOffer({
 export const MANUAL_SAME_POINTS = 1;
 
 /**
- * "Jump to latest" (asked for, not offered): what to do with `position`.
- * Returns one of
+ * "Jump to latest" (asked for, not offered): where to go, from the
+ * server's `position` (the series' latest) and `other` (the place another
+ * device left, sent only when `position` is this device's; it carries
+ * `ahead`: further on in the series). Returns { decision, target }:
+ * `target` is the position the message names and a go goes to (null for
+ * 'none' / 'own'). Decisions:
  *  - 'none': no saved position for the series;
- *  - 'own': the newest position is this device's, or this browser has
- *    reading newer than it (shouldOffer's rule 2);
- *  - 'same': the chapter being read here, within MANUAL_SAME_POINTS;
- *  - 'unavailable': its chapter is not downloaded;
- *  - 'go'.
+ *  - 'go' / 'same' / 'unavailable' for another device's latest position,
+ *    when this browser has no newer reading of its own (shouldOffer's rule
+ *    2): same = the chapter being read here within MANUAL_SAME_POINTS,
+ *    unavailable = its chapter is not downloaded;
+ *  - otherwise (the latest is this browser's, or it read more recently)
+ *    `other`: in the chapter being read here, go only when it is more than
+ *    MANUAL_SAME_POINTS further in; in another chapter, go when it is
+ *    ahead (unavailable when not downloaded); else (or no `other`) 'own'.
  * Unlike shouldOffer() it ignores an earlier "Stay here" (the reader is
  * asking now) and the 5-point gap, and a position from an unnamed device is
  * still somewhere to go. `localProgress` is where the reader is now in
@@ -87,28 +94,44 @@ export const MANUAL_SAME_POINTS = 1;
  */
 export function manualDecision({
     position,
+    other = null,
     deviceId,
     chapterId,
     localProgress = null,
     localWriteAgeMs = null,
     elapsedMs = 0,
 } = {}) {
-    if (!position || typeof position !== 'object') return 'none';
-    if (position.chapter_id === null || position.chapter_id === undefined) return 'none';
-    if (position.device_id && deviceId && position.device_id === deviceId) return 'own';
+    const none = { decision: 'none', target: null };
+    const own = { decision: 'own', target: null };
+    if (!position || typeof position !== 'object') return none;
+    if (position.chapter_id === null || position.chapter_id === undefined) return none;
+    const here = (p) => String(p.chapter_id) === String(chapterId);
+    const mine = num(localProgress) ?? 0;
+
+    // The latest is this browser's own, or this browser read after it.
+    let ours = !!(position.device_id && deviceId && position.device_id === deviceId);
     const writeAge = num(localWriteAgeMs);
-    if (writeAge !== null) {
+    if (!ours && writeAge !== null) {
         const positionAgeMs = Math.max(0, num(position.age_seconds) ?? 0) * 1000 + Math.max(0, num(elapsedMs) ?? 0);
-        if (writeAge < positionAgeMs) return 'own';
+        ours = writeAge < positionAgeMs;
     }
-    if (String(position.chapter_id) === String(chapterId)) {
-        const theirs = num(position.progress) ?? 0;
-        const mine = num(localProgress) ?? 0;
-        if (Math.abs(theirs - mine) <= MANUAL_SAME_POINTS) return 'same';
-        return 'go';
+
+    if (!ours) {
+        if (here(position)) {
+            const theirs = num(position.progress) ?? 0;
+            return { decision: Math.abs(theirs - mine) <= MANUAL_SAME_POINTS ? 'same' : 'go', target: position };
+        }
+        return { decision: position.downloaded === false ? 'unavailable' : 'go', target: position };
     }
-    if (position.downloaded === false) return 'unavailable';
-    return 'go';
+
+    // Ours: the place another device left, when it is further on.
+    if (!other || typeof other !== 'object' || other.chapter_id === null || other.chapter_id === undefined) return own;
+    if (here(other)) {
+        const theirs = num(other.progress);
+        return theirs !== null && theirs - mine > MANUAL_SAME_POINTS ? { decision: 'go', target: other } : own;
+    }
+    if (other.ahead !== true) return own;
+    return { decision: other.downloaded === false ? 'unavailable' : 'go', target: other };
 }
 
 /** The message after a check failed (offline, an error, no answer in time). */

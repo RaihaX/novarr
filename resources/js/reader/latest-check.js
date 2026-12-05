@@ -21,8 +21,10 @@ export const CHECK_TIMEOUT_MS = 8000;
 export const RECHECK_AFTER_HIDDEN_MS = 60 * 1000;
 
 /**
- * GET the series' latest position: {ok: true, position} (position null =
- * none), or {ok: false} when offline, on an error or after `timeoutMs`.
+ * GET the series' latest position: {ok: true, position, other} (null =
+ * none; `other` is the place another device left, sent only when
+ * `position` is this browser's), or {ok: false} when offline, on an error
+ * or after `timeoutMs`.
  * `api` is resources/js/api.js's api() (the web session signs it in).
  */
 export async function fetchLatestPosition(api, novelId, { timeoutMs = CHECK_TIMEOUT_MS, signal = null, online = true } = {}) {
@@ -34,7 +36,7 @@ export async function fetchLatestPosition(api, novelId, { timeoutMs = CHECK_TIME
     try {
         const r = await api('GET', `/api/v1/novels/${encodeURIComponent(String(novelId))}/position`, undefined, ctl.signal);
         if (!r?.ok || !r.data || typeof r.data !== 'object' || !('position' in r.data)) return { ok: false };
-        return { ok: true, position: withChapterUrl(r.data.position ?? null) };
+        return { ok: true, position: withChapterUrl(r.data.position ?? null), other: withChapterUrl(r.data.other ?? null) };
     } catch (e) {
         return { ok: false };
     } finally {
@@ -89,21 +91,23 @@ export function createLatestCheck({
                 notify(CHECK_FAILED_MESSAGE, 'warning');
                 return decision;
             }
-            const position = res.position;
             const here = current();
-            decision = manualDecision({
-                position,
+            const plan = manualDecision({
+                position: res.position,
+                other: res.other ?? null,
                 deviceId: deviceId(),
                 chapterId: here.chapterId,
                 localProgress: here.progress,
                 localWriteAgeMs: localWriteAge(storage, novelId, now()),
             });
-            const text = manualMessage(decision, position);
+            decision = plan.decision;
+            const text = manualMessage(decision, plan.target);
             if (decision === 'go') {
-                // goTo() remembers the position as answered (the bar does not
-                // ask about it again) and holds writes itself until it has
-                // moved; it shows `text` where the reader lands.
-                goTo(position, { notice: text });
+                // goTo() remembers the target (`position` or `other`) as
+                // answered, so the bar does not ask about it again, and holds
+                // writes itself until it has moved; it shows `text` where the
+                // reader lands.
+                goTo(plan.target, { notice: text });
             } else {
                 notify(text, decision === 'unavailable' ? 'warning' : 'info');
             }

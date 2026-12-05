@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Novel;
 use App\Services\ReadingPositions;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 /**
  * A series' latest reading position across devices (App\Services\ReadingPositions),
@@ -14,11 +15,15 @@ use Illuminate\Http\JsonResponse;
  */
 class PositionController extends Controller
 {
-    /** GET /api/v1/novels/{id}/position → {position: {…} | null} */
-    public function show(ReadingPositions $positions, $id): JsonResponse
+    /**
+     * GET /api/v1/novels/{id}/position → {position: {…} | null, other: {…} | null}.
+     * `other` (the position another device left; ReadingPositions::
+     * latestWithOther()) only when `position` is the asking device's own.
+     */
+    public function show(Request $request, ReadingPositions $positions, $id): JsonResponse
     {
         abort_unless(Novel::whereKey($id)->exists(), 404);
 
-        return response()->json(['position' => $positions->latest((int) $id)]);
+        return response()->json($positions->latestWithOther((int) $id, $positions->device($request)['id']));
     }
 }
