@@ -591,6 +591,28 @@ return [
         return !in_array($value, ['off', 'false', '0', 'no'], true);
     })(),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Privacy page
+    |--------------------------------------------------------------------------
+    |
+    | /privacy (App\Http\Controllers\PrivacyController): what this server
+    | keeps about the people who use it, public (the Android app's store
+    | listing links to it). The person who runs the server holds the data,
+    | so the page names them and how to reach them:
+    |
+    | operator  who runs this server, e.g. a name (NOVARR_PRIVACY_OPERATOR).
+    |           Empty = "the person who runs this Novarr server".
+    | contact   an email address (shown as a mailto: link) or an http(s)
+    |           URL (shown as a link) (NOVARR_PRIVACY_CONTACT). Empty = the
+    |           page tells readers to ask the person who invited them.
+    |
+    */
+    'privacy' => [
+        'operator' => (static fn($v) => is_string($v) && trim($v) !== '' ? trim($v) : null)(env('NOVARR_PRIVACY_OPERATOR')),
+        'contact' => (static fn($v) => is_string($v) && trim($v) !== '' ? trim($v) : null)(env('NOVARR_PRIVACY_CONTACT')),
+    ],
+
     'flaresolverr_url' => env('FLARESOLVERR_URL', 'http://192.168.1.41:8191/v1'),
     // Verify TLS certificates on every scraper request (App\Scraping\Fetcher).
     // Only turn off for a source with a broken certificate chain.

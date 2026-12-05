@@ -59,6 +59,9 @@ Route::get('/app/android/legacy', [\App\Http\Controllers\AndroidAppController::c
 // Its page: "What's new in 1.17" and the download button (public; the new version email links here)
 Route::get('/app/android/whats-new', [\App\Http\Controllers\AndroidAppController::class, 'page'])->middleware('throttle:novarr-download')->name('app.android.whats_new');
 
+// What this server keeps about the people who use it (public; the Android app's store listing links here)
+Route::get('/privacy', [\App\Http\Controllers\PrivacyController::class, 'show'])->middleware('throttle:novarr-download')->name('privacy');
+
 // "Stop app update emails" from the new Android version email (public; the
 // signed link is the credential; App\Http\Controllers\AppUpdateUnsubscribeController).
 Route::get('/app-updates/stop/{id}', [\App\Http\Controllers\AppUpdateUnsubscribeController::class, 'show'])->whereNumber('id')->middleware('throttle:novarr-unsubscribe')->name('app_updates.unsubscribe');
