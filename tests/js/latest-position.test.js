@@ -368,31 +368,31 @@ test('manga: "Go to latest" percent → page (0 → first, 100 → last)', async
 // ---- "Jump to latest": manualDecision() and its messages ----
 
 test('manual: no position → none', () => {
-    assert.equal(manualDecision({ position: null, deviceId: ME, chapterId: 120 }), 'none');
-    assert.equal(manualDecision({ position: P({ chapter_id: null }), deviceId: ME, chapterId: 120 }), 'none');
-    assert.equal(manualDecision(), 'none');
+    assert.equal(manualDecision({ position: null, deviceId: ME, chapterId: 120 }).decision, 'none');
+    assert.equal(manualDecision({ position: P({ chapter_id: null }), deviceId: ME, chapterId: 120 }).decision, 'none');
+    assert.equal(manualDecision().decision, 'none');
 });
 
 test('manual: the newest position is this device’s → own', () => {
-    assert.equal(manualDecision(base({ position: P({ device_id: ME }) })), 'own');
+    assert.equal(manualDecision(base({ position: P({ device_id: ME }) })).decision, 'own');
 });
 
 test('manual: this browser read more recently than the position → own', () => {
     // Theirs is 2 h old (+ 1 min since it was fetched); ours 10 min.
-    assert.equal(manualDecision(base({ localWriteAgeMs: 10 * 60_000, elapsedMs: 60_000 })), 'own');
+    assert.equal(manualDecision(base({ localWriteAgeMs: 10 * 60_000, elapsedMs: 60_000 })).decision, 'own');
     // Ours older than theirs: go.
-    assert.equal(manualDecision(base({ localWriteAgeMs: 3 * 3600_000 })), 'go');
+    assert.equal(manualDecision(base({ localWriteAgeMs: 3 * 3600_000 })).decision, 'go');
 });
 
 test('manual: same chapter within a point → same; 3 points apart → go', () => {
     const here = { position: P({ chapter_id: 120, progress: 40 }), deviceId: ME, chapterId: 120 };
-    assert.equal(manualDecision({ ...here, localProgress: 40 }), 'same');
-    assert.equal(manualDecision({ ...here, localProgress: 41 }), 'same');
-    assert.equal(manualDecision({ ...here, localProgress: 39 }), 'same');
-    assert.equal(manualDecision({ ...here, localProgress: 43 }), 'go');
-    assert.equal(manualDecision({ ...here, localProgress: 37 }), 'go');
+    assert.equal(manualDecision({ ...here, localProgress: 40 }).decision, 'same');
+    assert.equal(manualDecision({ ...here, localProgress: 41 }).decision, 'same');
+    assert.equal(manualDecision({ ...here, localProgress: 39 }).decision, 'same');
+    assert.equal(manualDecision({ ...here, localProgress: 43 }).decision, 'go');
+    assert.equal(manualDecision({ ...here, localProgress: 37 }).decision, 'go');
     // Chapter ids compared as strings; no local progress = 0.
-    assert.equal(manualDecision({ ...here, chapterId: '120', position: P({ chapter_id: 120, progress: 1 }) }), 'same');
+    assert.equal(manualDecision({ ...here, chapterId: '120', position: P({ chapter_id: 120, progress: 1 }) }).decision, 'same');
 });
 
 test('manual: an earlier "Stay here" does not stop it', () => {
@@ -400,16 +400,57 @@ test('manual: an earlier "Stay here" does not stop it', () => {
     rememberAnswered(s, 7, P());
     assert.equal(readDeclined(s, 7), P().at);
     // manualDecision takes no declined `at`: asking now is the answer.
-    assert.equal(manualDecision(base({ declinedAt: P().at })), 'go');
+    assert.equal(manualDecision(base({ declinedAt: P().at })).decision, 'go');
 });
 
 test('manual: target chapter not downloaded → unavailable', () => {
-    assert.equal(manualDecision(base({ position: P({ downloaded: false }) })), 'unavailable');
+    assert.equal(manualDecision(base({ position: P({ downloaded: false }) })).decision, 'unavailable');
 });
 
 test('manual: another chapter → go (also from an unnamed device)', () => {
-    assert.equal(manualDecision(base()), 'go');
-    assert.equal(manualDecision(base({ position: P({ device_id: null, device_name: null }) })), 'go');
+    assert.equal(manualDecision(base()).decision, 'go');
+    assert.equal(manualDecision(base({ position: P({ device_id: null, device_name: null }) })).decision, 'go');
+});
+
+test('manual: another device’s latest is the target', () => {
+    const pos = P();
+    assert.deepEqual(manualDecision(base({ position: pos })), { decision: 'go', target: pos });
+    assert.deepEqual(manualDecision({ position: null }), { decision: 'none', target: null });
+});
+
+// The latest is this browser's own: `other` (where another device left off) decides.
+const O = (over = {}) => P({ device_id: 'k_kindle01', device_name: 'Kindle', at: '2026-11-18T01:00:00+00:00', ahead: true, ...over });
+const mineLatest = (over = {}) => base({ position: P({ device_id: ME, chapter_id: 120, progress: 20 }), localProgress: 20, ...over });
+
+test('manual + other: own latest, other ahead in another chapter → go to other', () => {
+    const other = O({ chapter_id: 130 });
+    assert.deepEqual(manualDecision(mineLatest({ other })), { decision: 'go', target: other });
+    // Also when the latest is another device's but this browser read after it.
+    assert.deepEqual(manualDecision(base({ other, localWriteAgeMs: 60_000 })), { decision: 'go', target: other });
+});
+
+test('manual + other: not ahead → own', () => {
+    assert.deepEqual(manualDecision(mineLatest({ other: O({ chapter_id: 110, ahead: false }) })), { decision: 'own', target: null });
+});
+
+test('manual + other: in this chapter, 10 points further → go; within a point or behind → own', () => {
+    const further = O({ chapter_id: 120, progress: 30, ahead: true });
+    assert.deepEqual(manualDecision(mineLatest({ other: further })), { decision: 'go', target: further });
+    assert.equal(manualDecision(mineLatest({ other: O({ chapter_id: 120, progress: 21 }) })).decision, 'own');
+    assert.equal(manualDecision(mineLatest({ other: O({ chapter_id: 120, progress: 10, ahead: false }) })).decision, 'own');
+    assert.equal(manualDecision(mineLatest({ other: O({ chapter_id: 120, progress: null }) })).decision, 'own');
+    // `ahead` compares with the stored latest; the live place here decides.
+    assert.equal(manualDecision(mineLatest({ other: further, localProgress: 35 })).decision, 'own');
+});
+
+test('manual + other: ahead but not downloaded → unavailable', () => {
+    const other = O({ chapter_id: 130, downloaded: false });
+    assert.deepEqual(manualDecision(mineLatest({ other })), { decision: 'unavailable', target: other });
+});
+
+test('manual + other: none → own', () => {
+    assert.deepEqual(manualDecision(mineLatest()), { decision: 'own', target: null });
+    assert.deepEqual(manualDecision(mineLatest({ other: null })), { decision: 'own', target: null });
 });
 
 test('manual: messages', () => {

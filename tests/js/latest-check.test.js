@@ -93,6 +93,17 @@ test('manual: own / same / unavailable / error only say so', async () => {
     assert.deepEqual(h.log, ['hold', 'fetch', ['notify', "Couldn't reach the server to check.", 'warning'], 'release']);
 });
 
+test('manual: the latest is this browser\'s, the other device is ahead → goTo(other)', async () => {
+    const other = P({ chapter_id: 130, chapter_label: 'Chapter 130', progress: 55, age_seconds: 600, ahead: true });
+    const h = harness({ answer: { ok: true, position: P({ device_id: 'w_browser1', chapter_id: 120, progress: 10 }), other } });
+    assert.equal(await h.check.checkLatestNow({ manual: true }), 'go');
+    assert.deepEqual(h.log, ['hold', 'fetch', ['go', 130, 'Moved to Chapter 130 · 55%, from Kindle, 10 minutes ago.'], 'release']);
+
+    // Not ahead: stays.
+    const h2 = harness({ answer: { ok: true, position: P({ device_id: 'w_browser1', chapter_id: 120 }), other: { ...other, ahead: false } } });
+    assert.equal(await h2.check.checkLatestNow({ manual: true }), 'own');
+});
+
 test('manual: an earlier "Stay here" on that position does not stop it', async () => {
     const store = storage();
     rememberAnswered(store, 7, P());
@@ -182,7 +193,9 @@ test('fetchLatestPosition: the session API, a fresh URL, and failures as {ok: fa
     assert.equal(r.ok, true);
     assert.equal(r.position.url, '/chapters/124');
 
-    assert.deepEqual(await fetchLatestPosition(async () => ({ ok: true, data: { position: null } }), 7), { ok: true, position: null });
+    assert.deepEqual(await fetchLatestPosition(async () => ({ ok: true, data: { position: null, other: null } }), 7), { ok: true, position: null, other: null });
+    const withOther = await fetchLatestPosition(async () => ({ ok: true, data: { position: P(), other: { ...P({ chapter_id: 9 }), url: undefined } } }), 7);
+    assert.equal(withOther.other.url, '/chapters/9');
     assert.deepEqual(await fetchLatestPosition(async () => ({ ok: false, status: 500, data: {} }), 7), { ok: false });
     assert.deepEqual(await fetchLatestPosition(async () => { throw new TypeError('network'); }, 7), { ok: false });
     assert.deepEqual(await fetchLatestPosition(api, 7, { online: false }), { ok: false });
