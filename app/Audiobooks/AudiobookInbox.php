@@ -30,6 +30,12 @@ use Illuminate\Support\Facades\Log;
  * a "{name}.reason.txt" beside it; nothing is ever deleted. The owner can
  * put it back (retry()) from the Audiobooks page.
  *
+ * Packed entries (App\Audiobooks\PackedAudiobook): an entry with no audio
+ * of its own but a .rar (with its volumes), .7z or .zip is unpacked into a
+ * work folder on the library's disk and imported from there; the archive is
+ * then removed from the inbox (a torrent's stays, seeding). One that cannot
+ * be unpacked goes to _failed like any other.
+ *
  * Grabbed downloads (App\Downloads\AudiobookGrabs): an entry that is a
  * download still in NZBGet / Transmission waits whatever its sizes say; a
  * finished one is imported for the book it was grabbed for, a torrent's
@@ -54,7 +60,7 @@ class AudiobookInbox
     public const SETTLING = 'settling';
     public const READY = 'ready';
 
-    public function __construct(private AudiobookImporter $importer, private AudioProbe $probe)
+    public function __construct(private AudiobookImporter $importer, private AudioProbe $probe, private PackedAudiobook $packed)
     {
     }
 
@@ -92,6 +98,8 @@ class AudiobookInbox
         try {
             if (!$dryRun) {
                 $this->ensureFolders();
+                // Under the lock: any work folder left is from a scan that died half way.
+                $this->packed->discardLeftovers();
             }
             $entries = $this->entries();
             if ($only !== null) {
@@ -123,14 +131,36 @@ class AudiobookInbox
                     continue;
                 }
                 if ($dryRun) {
-                    $say($entry['name'], 'would_import', count($entry['audio']) . ' audio ' . (count($entry['audio']) === 1 ? 'file' : 'files'));
+                    $say($entry['name'], 'would_import', $entry['audio'] === [] && PackedAudiobook::archives($entry['path']) !== []
+                        ? 'an archive, to unpack'
+                        : count($entry['audio']) . ' audio ' . (count($entry['audio']) === 1 ? 'file' : 'files'));
 
                     continue;
                 }
 
+                $packed = null;
+                $keepArchive = false;
                 try {
                     // A grab's entry: its book, and copy (not move) for a torrent.
-                    $audiobook = $this->importer->import($entry, AudiobookGrabs::options($entry['name']));
+                    $options = AudiobookGrabs::options($entry['name']);
+                    $import = $entry;
+                    // Packed (.rar, .7z, .zip): unpacked into a work folder, imported from there.
+                    $packed = $this->packed->unpack($entry);
+                    if ($packed !== null) {
+                        if ($packed['problem'] !== null) {
+                            throw new ImportFailed($packed['problem']);
+                        }
+                        // Named as the archive without ".rar" (the title when the files have none).
+                        $name = $entry['kind'] === 'file' ? pathinfo($entry['name'], PATHINFO_FILENAME) : $entry['name'];
+                        $import = $this->describeFolder($name, $packed['dir']);
+                        $keepArchive = (bool) ($options['copy'] ?? false);
+                        $options['copy'] = false; // the work folder is Novarr's own
+                    }
+                    $audiobook = $this->importer->import($import, $options);
+                    if ($packed !== null && !$keepArchive) {
+                        // Its audio is in the library now; a torrent's archive stays to seed.
+                        $this->removeImportedArchive($entry['path']);
+                    }
                     AudiobookGrabs::imported($entry['name'], $audiobook);
                     // In another language than the library's: its grab noted and
                     // blocklisted, the wants re-opened (ForeignAudiobooks).
@@ -146,6 +176,10 @@ class AudiobookInbox
                     $this->forget($entry['name']);
                     $counts['failed']++;
                     $say($entry['name'], 'failed', $e->getMessage());
+                } finally {
+                    if ($packed !== null) {
+                        $this->packed->discard($packed['dir']);
+                    }
                 }
             }
         } finally {
@@ -323,6 +357,24 @@ class AudiobookInbox
     private function seenKey(string $name): string
     {
         return 'audiobooks.inbox.seen.' . sha1($name);
+    }
+
+    /**
+     * Remove an archive (a file or a folder of volumes) of the inbox whose
+     * audiobook has just been imported from it: its audio is in the library.
+     * Only a direct entry of the inbox, never a link's target.
+     */
+    private function removeImportedArchive(string $path): void
+    {
+        if (dirname($path) !== AudiobookLibrary::inbox() || basename($path) === self::FAILED_DIR) {
+            return;
+        }
+        $gone = is_dir($path) && !is_link($path) ? File::deleteDirectory($path) : @unlink($path);
+        if ($gone) {
+            Log::info("Audiobooks inbox: {$path} unpacked and imported; the archive was removed.");
+        } else {
+            Log::warning("Audiobooks inbox: {$path} was imported, but the archive could not be removed.");
+        }
     }
 
     /**
