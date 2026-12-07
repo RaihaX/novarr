@@ -160,6 +160,32 @@ class BookLookup
      * catalogue gives a full date — Google Books, Hardcover, Apple Books;
      * Open Library only gives a year — else null).
      */
+    /**
+     * A catalogue's title and subtitle as one name: "Title: Subtitle".
+     * Catalogues often repeat the title in the subtitle ("Upping the Ante" /
+     * "Upping the Ante: A LitRPG Adventure"): that lead is dropped, so the
+     * name is "Upping the Ante: A LitRPG Adventure", never the title twice.
+     * A subtitle that is only the title again adds nothing.
+     */
+    public static function withSubtitle(string $title, ?string $subtitle): string
+    {
+        $title = trim($title);
+        $subtitle = trim((string) $subtitle);
+        if ($subtitle === '' || $title === '') {
+            return $title !== '' ? $title : $subtitle;
+        }
+        $key = \App\Services\DuplicateSeries::normalize($title);
+        if (\App\Services\DuplicateSeries::normalize($subtitle) === $key) {
+            return $title;
+        }
+        // The subtitle's lead before a ":" / " - " is the title: keep the rest.
+        if (preg_match('/^(.+?)\s*(?::|\s[-–—])\s*(.+)$/u', $subtitle, $m) && \App\Services\DuplicateSeries::normalize($m[1]) === $key) {
+            $subtitle = trim($m[2]);
+        }
+
+        return $title . ': ' . $subtitle;
+    }
+
     public static function shape(array $c): array
     {
         $source = (string) ($c['source'] ?? '');
@@ -425,7 +451,7 @@ class BookLookup
                 }
             }
             $cover = $info['imageLinks']['thumbnail'] ?? $info['imageLinks']['smallThumbnail'] ?? null;
-            $title = trim((string) $info['title']) . (!empty($info['subtitle']) ? ': ' . trim((string) $info['subtitle']) : '');
+            $title = static::withSubtitle((string) $info['title'], $info['subtitle'] ?? null);
             $out[] = [
                 'source' => 'google',
                 'source_name' => 'Google Books',
@@ -471,7 +497,7 @@ class BookLookup
                     break;
                 }
             }
-            $title = trim((string) $doc['title']) . (!empty($doc['subtitle']) ? ': ' . trim((string) $doc['subtitle']) : '');
+            $title = static::withSubtitle((string) $doc['title'], $doc['subtitle'] ?? null);
             $out[] = [
                 'source' => 'openlibrary',
                 'source_name' => 'Open Library',

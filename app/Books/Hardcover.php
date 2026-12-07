@@ -230,7 +230,7 @@ class Hardcover
             'source' => 'hardcover',
             'source_name' => 'Hardcover',
             'key' => 'hardcover:' . (string) ($doc['id'] ?? ($slug !== '' ? $slug : md5($title))),
-            'title' => $title . ($subtitle !== '' ? ': ' . $subtitle : ''),
+            'title' => BookLookup::withSubtitle($title, $subtitle),
             'authors' => $authors,
             'description' => !empty($doc['description']) ? Epub::plainDescription((string) $doc['description']) : null,
             'genres' => normalizeGenres($genres),

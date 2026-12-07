@@ -465,4 +465,18 @@ class BookCataloguesTest extends TestCase
         $this->assertSame('A Novel', \App\Books\Hardcover::realSubtitle('A Novel', null));
         $this->assertSame('The Story of a Lost Sea', \App\Books\Hardcover::realSubtitle('The Story of a Lost Sea', null));
     }
+
+    public function test_a_subtitle_that_repeats_the_title_does_not_double_the_name(): void
+    {
+        $this->assertSame('Upping the Ante: A LitRPG Adventure', BookLookup::withSubtitle('Upping the Ante', 'Upping the Ante: A LitRPG Adventure'));
+        $this->assertSame('The Antventure Begins: A LitRPG Adventure', BookLookup::withSubtitle('The Antventure Begins', 'the antventure begins - A LitRPG Adventure'));
+        $this->assertSame('Dune', BookLookup::withSubtitle('Dune', 'Dune'));
+        $this->assertSame('Dune', BookLookup::withSubtitle('Dune', ''));
+        $this->assertSame('Dune: Deluxe Edition', BookLookup::withSubtitle('Dune', 'Deluxe Edition'));
+        // A subtitle that only starts with the same word is left alone.
+        $this->assertSame('Dune: Dune Messiah Notes', BookLookup::withSubtitle('Dune', 'Dune Messiah Notes'));
+
+        $c = Hardcover::candidate(['title' => 'Upping the Ante', 'subtitle' => 'Upping the Ante: A LitRPG Adventure', 'author_names' => ['RinoZ'], 'slug' => 'upping-the-ante']);
+        $this->assertSame('Upping the Ante: A LitRPG Adventure', $c['title']);
+    }
 }
