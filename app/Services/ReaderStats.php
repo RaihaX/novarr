@@ -39,9 +39,11 @@ use Illuminate\Support\Facades\DB;
  *  - A series is finished when every one of its (non-blacklisted, not
  *    deleted) chapters is read and it is complete (novels.status) or a
  *    book; it was finished when its last chapter was read.
- *  - A streak day has a non-bulk read or at least STREAK_LISTEN_SECONDS of
- *    listening (real time), that day or before StatsMath::STREAK_GRACE_HOURS
- *    (4 am) the next morning (late-night grace, streaks only).
+ *  - A streak day has any reading (App\Services\ReadingActivity: a
+ *    position moving, part of a chapter or a re-read included, or a
+ *    non-bulk read) or any listening (STREAK_LISTEN_SECONDS), that day or
+ *    before StatsMath::STREAK_GRACE_HOURS (4 am) the next morning
+ *    (late-night grace, streaks only). The same days are "active days".
  *  - listening_now (the last key): up to LISTENING_NOW_LIMIT audiobooks the
  *    reader has started and not finished, most recently listened first
  *    (App\Audiobooks\ListeningProgress::continueIds(): not soft-deleted,
@@ -69,7 +71,8 @@ class ReaderStats
     /** A comic issue / volume read (pages, no words): its estimated minutes. */
     public const COMIC_ISSUE_MINUTES = 10;
 
-    public const STREAK_LISTEN_SECONDS = 60;
+    /** Listening that makes a day active (streaks, active days): any at all. */
+    public const STREAK_LISTEN_SECONDS = 1;
 
     public const LISTENING_NOW_LIMIT = 3;
 
@@ -297,7 +300,7 @@ class ReaderStats
             ->map(fn($at) => substr((string) $at, 0, 10))
             ->all();
 
-        // ---- Streaks: any non-bulk read, or a minute of listening.
+        // ---- Streaks: any reading (ReadingActivity, non-bulk reads) or any listening.
         $activeDates = $this->readState->readChapters($userId)
             ->where('cr.bulk', false)
             ->selectRaw('DISTINCT DATE(cr.read_at) as d')
@@ -312,8 +315,8 @@ class ReaderStats
             ->pluck('day')
             ->map(fn($d) => substr((string) $d, 0, 10))
             ->all();
-        // Late-night grace (StatsMath::STREAK_GRACE_HOURS): a read, or a
-        // minute of listening, before 4 am also keeps the previous day's
+        // Late-night grace (StatsMath::STREAK_GRACE_HOURS): a read, or
+        // listening, before 4 am also keeps the previous day's
         // streak. Only for streaks: $activeSet (charts) stays on the clock.
         $earlyReadDates = $this->readState->readChapters($userId)
             ->where('cr.bulk', false)
@@ -329,8 +332,13 @@ class ReaderStats
             ->havingRaw('SUM(seconds) >= ?', [self::STREAK_LISTEN_SECONDS])
             ->pluck('day')
             ->all();
-        $streak = StatsMath::streaks(array_merge($activeDates, $listenDates, StatsMath::graceDays(array_merge($earlyReadDates, $earlyListenDates))), $today);
-        $activeSet = array_flip(array_merge($activeDates, $listenDates));
+        $streak = StatsMath::streaks(array_merge(
+            $activeDates,
+            $listenDates,
+            StatsMath::graceDays(array_merge($earlyReadDates, $earlyListenDates)),
+            ReadingActivity::streakDays($userId),
+        ), $today);
+        $activeSet = array_flip(array_merge($activeDates, $listenDates, ReadingActivity::days($userId)));
 
         // ---- Range and "today / week" figures.
         $rangeDays = array_filter($daily, fn($d) => $d['date'] >= $rangeStart);

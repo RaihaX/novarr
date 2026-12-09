@@ -212,11 +212,10 @@ class ReaderActivityMediaTest extends TestCase
         $owner = $this->owner();
         $sam = $this->makeReader();
         $book = $this->audiobook('Streak Audio');
-        // Sam only listens: today, yesterday, two days ago (streak 3). 30 s three days ago is too little.
+        // Sam only listens: today, yesterday, two days ago (streak 3). Nothing three days ago.
         $this->listen($sam, $book, '2026-11-25', 8, 120);
         $this->listen($sam, $book, '2026-11-24', 8, 600);
         $this->listen($sam, $book, '2026-11-23', 8, 61);
-        $this->listen($sam, $book, '2026-11-22', 8, 30);
         $this->listen($sam, $book, '2026-11-21', 8, 600);
         // The owner reads yesterday and listens today: streak 2.
         [, $c] = $this->novelWithChapters('Mixed Days', 2);

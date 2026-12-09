@@ -246,6 +246,10 @@ class ReadState
         $userId = $this->userId($userId);
         $current = $this->get($chapter, $userId);
 
+        if ($read) {
+            // A chapter marked read by hand, one at a time: reading that day.
+            ReadingActivity::record($userId, (int) $chapter->novel_id, $recordedAt);
+        }
         $keep = $read && $current?->read_at !== null;
         $values = [
             'read_at' => $read ? ($current?->read_at ?? $recordedAt) : null,
@@ -293,6 +297,9 @@ class ReadState
     {
         $userId = $this->userId($userId);
         $current = $this->get($chapter, $userId);
+        // Any position or read mark is reading that day (the streak), even
+        // part of a chapter, a re-read or a look-up (ReadingActivity).
+        ReadingActivity::record($userId, (int) $chapter->novel_id, $at);
 
         // A chapter read a while ago, opened again and left at once (below
         // 1 %): a look, not reading. Keeping its position and time would make
@@ -564,10 +571,12 @@ class ReadState
     public function forgetNovel(int $novelId): void
     {
         DB::table(self::TABLE)->where('novel_id', $novelId)->delete();
+        ReadingActivity::forgetNovel($novelId);
     }
 
     public function forgetUser(int $userId): void
     {
         DB::table(self::TABLE)->where('user_id', $userId)->delete();
+        ReadingActivity::forgetUser($userId);
     }
 }

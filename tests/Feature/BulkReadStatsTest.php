@@ -66,6 +66,8 @@ class BulkReadStatsTest extends TestCase
 
     public function test_single_reads_still_count_as_activity(): void
     {
+        // Midday: reading between midnight and 4 am would also keep yesterday's streak (late-night grace).
+        $this->travelTo(now()->setTime(12, 0));
         $novel = $this->novel();
         [$opened, $toggled, $finished, $bulk] = $this->chapters($novel, 4);
         $readState = app(ReadState::class);
