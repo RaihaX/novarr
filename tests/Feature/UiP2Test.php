@@ -279,6 +279,8 @@ class UiP2Test extends TestCase
 
     public function test_stats_zeros_are_muted_not_amber(): void
     {
+        // Midday: reading between midnight and 4 am would also keep yesterday's streak (late-night grace).
+        $this->travelTo(now()->setTime(12, 0));
         $html = $this->get(route('stats.index'))->assertOk()->getContent();
         $this->assertStringNotContainsString('value-amber', $html);
         // Six range tiles and the two streaks.

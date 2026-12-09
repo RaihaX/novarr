@@ -347,8 +347,8 @@
 </div>
 
 <p class="page-note">
-    @unless($isAudio)Chapters marked read in bulk count in All-time only. A reading session is a reader's {{ $noun(2) }} of one series read no more than {{ ReaderActivity::SESSION_GAP_MINUTES }} minutes apart. @endunless
-    @if($isAll || $isAudio)Listening is kept as time per hour: a listening session is a reader's back-to-back hours of one audiobook, and has no device or address (they are not recorded for listening). A day with at least a minute of listening counts as active, for streaks too. @endif
+    @unless($isAudio)Chapters marked read in bulk count in All-time only. A reading session is a reader's {{ $noun(2) }} of one series read no more than {{ ReaderActivity::SESSION_GAP_MINUTES }} minutes apart. Any reading keeps a streak, part of a chapter or a re-read too. @endunless
+    @if($isAll || $isAudio)Listening is kept as time per hour: a listening session is a reader's back-to-back hours of one audiobook, and has no device or address (they are not recorded for listening). A day with any listening counts as active, for streaks too. @endif
     Figures refresh every minute; Reading now every 30 seconds. @include('readers._recorded-note')
 </p>
 @endsection

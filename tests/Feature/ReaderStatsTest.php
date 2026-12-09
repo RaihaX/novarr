@@ -297,7 +297,7 @@ class ReaderStatsTest extends TestCase
         $this->assertSame(1, DB::table('listening_activity')->count());
     }
 
-    public function test_streaks_count_reading_or_a_minute_of_listening(): void
+    public function test_streaks_count_reading_or_any_listening(): void
     {
         $reader = $this->makeReader();
         $novel = $this->series('Streaky');
@@ -307,11 +307,11 @@ class ReaderStatsTest extends TestCase
             $this->read($reader->id, $this->chapter($novel), "{$d} 12:00:00");
         }
         $this->listen($reader->id, $book, '2026-11-26', 20, 60);
-        // 59 seconds is not a day of listening.
-        $this->listen($reader->id, $book, '2026-11-24', 20, 59);
+        // Any listening is a day of listening, a few seconds too.
+        $this->listen($reader->id, $book, '2026-11-24', 20, 7);
 
         $h = app(ReaderStats::class)->fresh($reader->id, 30)['headline'];
-        $this->assertSame(2, $h['current_streak']);
+        $this->assertSame(3, $h['current_streak']);
         $this->assertSame(5, $h['best_streak']);
         $this->assertFalse($h['active_today']);
     }
@@ -339,16 +339,13 @@ class ReaderStatsTest extends TestCase
         $this->assertSame(0, $daily['2026-11-24']['listening_seconds']);
     }
 
-    public function test_late_night_grace_ends_at_four_and_needs_a_minute_of_listening(): void
+    public function test_late_night_grace_ends_at_four(): void
     {
         $reader = $this->makeReader();
         $novel = $this->series('Early Bird');
-        $book = $this->audiobook('Early audio');
         $this->read($reader->id, $this->chapter($novel), '2026-11-24 18:00:00');
         // 4:00 on 26 Nov is morning: it does not keep 25 Nov.
         $this->read($reader->id, $this->chapter($novel), '2026-11-26 04:00:00');
-        // 59 seconds before 4 am on 25 Nov does not keep 24 Nov either (it has its own read).
-        $this->listen($reader->id, $book, '2026-11-25', 2, 59);
         // Bulk marks before 4 am are no activity.
         $this->read($reader->id, $this->chapter($novel), '2026-11-25 01:00:00', bulk: true);
 

@@ -83,7 +83,7 @@ class ReadingStats
             ];
         }
 
-        // Streak: consecutive days (ending today or yesterday) with >= 1 read.
+        // Streak: consecutive days (ending today or yesterday) with any reading.
         $readDates = $activity()
             ->selectRaw('DISTINCT DATE(cr.read_at) as d')
             ->orderByDesc('d')
@@ -100,7 +100,8 @@ class ReadingStats
             ->limit(400)
             ->pluck('d')
             ->all();
-        $readDates = array_merge(array_map('strval', $readDates), \App\Support\StatsMath::graceDays($earlyDates));
+        // Any reading counts too: part of a chapter, a re-read (ReadingActivity), as /stats.
+        $readDates = array_merge(array_map('strval', $readDates), \App\Support\StatsMath::graceDays($earlyDates), ReadingActivity::streakDays($userId));
 
         $streak = 0;
         $cursor = now()->startOfDay();

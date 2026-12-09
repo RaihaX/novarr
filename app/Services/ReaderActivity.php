@@ -43,8 +43,10 @@ use Illuminate\Support\Facades\DB;
  *    listening duration here is real time (`seconds`: the time spent
  *    listening, so an hour at 1.8x covers 1.8 hours of the book), as on
  *    /stats; the book time beside it (audio_seconds) is not shown. A day
- *    with at least ReaderStats::STREAK_LISTEN_SECONDS of listening is an
- *    active day (streaks, "active today"), as on /stats; for streaks,
+ *    with any listening (ReaderStats::STREAK_LISTEN_SECONDS) or any
+ *    reading (App\Services\ReadingActivity: part of a chapter or a
+ *    re-read too) is an active day (streaks, "active today"), as on
+ *    /stats; for streaks,
  *    activity before StatsMath::STREAK_GRACE_HOURS (4 am) also counts for
  *    the day before (late-night grace);
  *  - "listening now" = an audiobook_progress row written in the last
@@ -649,6 +651,31 @@ class ReaderActivity
                 $early[(int) $row->user_id][] = substr((string) $row->d, 0, 10);
             }
         }
+        // Any reading, not only finished chapters (ReadingActivity: part of
+        // a chapter, a re-read), is an active day for streaks, as on /stats.
+        $readToday = [];
+        if ($reading && $ids !== []) {
+            $readingDays = self::whereMedium(ReadingActivity::rows($ids, $streakFrom->toDateString())
+                ->join('novels as n', 'n.id', '=', 'ra.novel_id')
+                ->whereNull('n.deleted_at'), $medium)
+                ->selectRaw('ra.user_id, ra.day as d, MIN(ra.hour) as first_hour')
+                ->groupBy('ra.user_id', 'ra.day')
+                ->get();
+            foreach ($readingDays as $row) {
+                $uid = (int) $row->user_id;
+                $d = substr((string) $row->d, 0, 10);
+                if (!isset($readers[$uid])) {
+                    continue;
+                }
+                $dates[$uid][$d] = true;
+                if ((int) $row->first_hour < StatsMath::STREAK_GRACE_HOURS) {
+                    $early[$uid][] = $d;
+                }
+                if ($d >= $today) {
+                    $readToday[$uid] = true;
+                }
+            }
+        }
         foreach ($early as $uid => $earlyDays) {
             if (!isset($readers[$uid])) {
                 continue;
@@ -689,7 +716,7 @@ class ReaderActivity
             'window_days' => $days,
             'medium' => $medium,
             'tiles' => [
-                'active_today' => count(array_filter($readers, fn($r) => $r['today'] > 0 || $r['listen_today'] >= ReaderStats::STREAK_LISTEN_SECONDS)),
+                'active_today' => count(array_filter($readers, fn($r, $uid) => $r['today'] > 0 || isset($readToday[$uid]) || $r['listen_today'] >= ReaderStats::STREAK_LISTEN_SECONDS, ARRAY_FILTER_USE_BOTH)),
                 'accounts' => count($readers),
                 'today' => $sum('today'),
                 'week' => $sum('week'),
