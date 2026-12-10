@@ -86,6 +86,48 @@ class GoldenNovelArrowTest extends GoldenTestCase
         $this->assertSame('empty_toc', \App\Scraping\FailureSnapshot::files(7)[0]['reason'] ?? null);
     }
 
+    /** API 404 ("Novel not found") and novel page 404: the book was taken down. */
+    public function testBookRemovedFromTheSiteIsReported(): void
+    {
+        $fetcher = $this->fake([
+            self::API . '?sort=asc' => FakeFetcher::fail('http_4xx', 404),
+            self::NOVEL => FakeFetcher::fail('http_404', 404),
+        ]);
+        $novel = $this->novel(self::NOVEL, 'Shadow Slave');
+
+        $this->assertSame([], tableOfContentGenerator($novel));
+        $this->assertSame('Removed from novelping.com (the site answers "Novel not found")', tocRunRemovedNote());
+
+        // The next run starts clean.
+        $fetcher->route(self::API . '?sort=asc', 'novelarrow/api-chapters-shadow-slave.json');
+        $this->assertNotSame([], tableOfContentGenerator($novel));
+        $this->assertNull(tocRunRemovedNote());
+    }
+
+    /** API 404 but the novel page is up (e.g. the API moved): not a removed book. */
+    public function testApiNotFoundWithTheNovelPageUpIsNotRemoved(): void
+    {
+        $this->fake([
+            self::API . '?sort=asc' => FakeFetcher::fail('http_4xx', 404),
+            self::NOVEL => '<html><body><ul class="list-chapter"><li><a href="https://novelping.com/chapter/shadow-slave/chapter-1">Chapter 1</a></li></ul></body></html>',
+        ]);
+
+        $this->assertCount(1, tableOfContentGenerator($this->novel(self::NOVEL, 'Shadow Slave')));
+        $this->assertNull(tocRunRemovedNote());
+    }
+
+    /** API down (5xx) and page 404: not enough to call the book removed. */
+    public function testApiOutageIsNotRemoved(): void
+    {
+        $this->fake([
+            self::API . '?sort=asc' => FakeFetcher::fail('http_5xx', 503),
+            self::NOVEL => FakeFetcher::fail('http_404', 404),
+        ]);
+
+        $this->assertSame([], tableOfContentGenerator($this->novel(self::NOVEL, 'Shadow Slave')));
+        $this->assertNull(tocRunRemovedNote());
+    }
+
     #[DataProvider('chapters')]
     public function testChapterContentFromTheApi(string $id, int $number, string $label): void
     {

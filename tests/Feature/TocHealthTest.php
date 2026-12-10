@@ -70,6 +70,43 @@ class TocHealthTest extends TestCase
         ], range($from, $to));
     }
 
+    public function testRemovedBookIsLabelledThenPausedOnTheSecondRun(): void
+    {
+        $note = 'Removed from novelping.com (the site answers "Novel not found")';
+        $novel = $this->novel(['toc_failures' => 8, 'last_toc_issue' => NovelScraper::EMPTY_TOC_ISSUE, 'last_toc_count' => 455]);
+
+        markTocRunRemoved($note);
+        try {
+            // First removed run: labelled, not paused yet.
+            $this->assertFalse($this->scraper()->recordTocHealth($novel, 0));
+            $novel->refresh();
+            $this->assertSame($note, $novel->last_toc_issue);
+            $this->assertSame($note, $novel->removedFromSourceNote());
+            $this->assertNull($novel->paused_at);
+            $this->assertSame(455, (int) $novel->last_toc_count);
+
+            // Second in a row: paused, label kept.
+            $this->assertFalse($this->scraper()->recordTocHealth($novel, 0));
+            $novel->refresh();
+            $this->assertNotNull($novel->paused_at);
+            $this->assertSame($note, $novel->last_toc_issue);
+            $this->assertSame(10, (int) $novel->toc_failures);
+        } finally {
+            markTocRunRemoved(null);
+        }
+    }
+
+    public function testEmptyRunWithoutRemovedNoteNeverPauses(): void
+    {
+        $novel = $this->novel(['toc_failures' => 5, 'last_toc_issue' => NovelScraper::EMPTY_TOC_ISSUE]);
+
+        $this->assertFalse($this->scraper()->recordTocHealth($novel, 0));
+        $novel->refresh();
+        $this->assertSame(NovelScraper::EMPTY_TOC_ISSUE, $novel->last_toc_issue);
+        $this->assertNull($novel->paused_at);
+        $this->assertNull($novel->removedFromSourceNote());
+    }
+
     public function testHealthyRunRecordsCountAndResetsFailures(): void
     {
         $novel = $this->novel(['toc_failures' => 3, 'last_toc_issue' => 'TOC returned 0 entries', 'last_toc_count' => 100]);

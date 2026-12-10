@@ -95,7 +95,8 @@ class NovelArrowSource extends AbstractSource
         // used for the groups in config novarr.novelarrow_api_group_ids.
         if (InstallIds::contains(InstallIds::novelArrowApiGroupIds(), $novel->group_id)
             && self::isSiteUrl($novel->translator_url ?? '', legacy: true)) {
-            $result = self::chapterArchive($novel->translator_url);
+            $apiStatus = null;
+            $result = self::chapterArchive($novel->translator_url, $apiStatus);
             if (!empty($result)) {
                 return $result;
             }
@@ -115,6 +116,13 @@ class NovelArrowSource extends AbstractSource
         $result = [];
         $reason = null;
         $html = app(Fetcher::class)->html($novel->translator_url, $reason);
+        // The API answering 404 ("Novel not found") AND the novel page
+        // answering 404 means the site took the book down. Both are needed:
+        // a site-wide API change 404s every slug but leaves live novel pages
+        // up, and that must not read as every book being removed.
+        if ($html === null && $reason === 'http_404' && ($apiStatus ?? null) === 404) {
+            markTocRunRemoved('Removed from ' . self::canonicalHost() . ' (the site answers "Novel not found")');
+        }
         if ($html !== null) {
             (new Crawler($html))->filter('.list-chapter > li > a')->each(function ($node) use (&$result) {
                 $result[] = generateTocChapterInfo($node->text(), trim($node->attr('href')));
@@ -558,26 +566,29 @@ class NovelArrowSource extends AbstractSource
      * GET a Novel Arrow (novelping.com) api-web endpoint on the canonical host
      * and return the decoded JSON, or null on any failure (logged).
      */
-    public static function api(string $path): ?array
+    public static function api(string $path, &$status = null): ?array
     {
         $url = self::canonicalBase() . "/api-web/" . ltrim($path, "/");
 
-        return app(Fetcher::class)->json($url);
+        return app(Fetcher::class)->json($url, [], $status);
     }
 
     /**
      * Fetch the complete chapter list for a Novel Arrow novel via its JSON API
-     * (the novel page itself only embeds ~30 chapters).
+     * (the novel page itself only embeds ~30 chapters). $status receives the
+     * API's HTTP status (404 when the site has no such novel), null when no
+     * request was made.
      */
-    public static function chapterArchive(string $novelUrl): array
+    public static function chapterArchive(string $novelUrl, &$status = null): array
     {
+        $status = null;
         $slug = self::slugFrom($novelUrl);
 
         if ($slug === "") {
             return [];
         }
 
-        $json = self::api("novels/" . rawurlencode($slug) . "/chapters?sort=asc");
+        $json = self::api("novels/" . rawurlencode($slug) . "/chapters?sort=asc", $status);
 
         $result = [];
         foreach (($json["items"] ?? []) as $item) {
