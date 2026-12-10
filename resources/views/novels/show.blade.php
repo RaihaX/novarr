@@ -157,6 +157,12 @@
             @include('comics._identity', ['novel' => $data, 'isAdmin' => $isAdmin])
         @endif
         {{-- Moved from Books by books:webnovel-check (App\Books\WebNovelCheck): why, and the owner's Undo. --}}
+        {{-- The source took the book down (NovelScraper::recordTocHealth() paused it): say so. --}}
+        @if(!$data->status && ($removedNote = $data->removedFromSourceNote()) !== null)
+            <p class="nv-moved" id="removedFromSource">
+                {{ $removedNote }}. Your downloaded chapters stay{{ $data->paused_at ? '; downloads are paused' : '' }}.
+            </p>
+        @endif
         @if($data->wasConvertedFromBook())
             <p class="nv-moved" id="movedFromBooks">
                 Moved from Books: {{ $data->converted_reason ?: \App\Books\WebNovelCheck::REASON_NOVELUPDATES }}

@@ -24,6 +24,14 @@ class NovelScraper extends Command
      */
     public const EMPTY_TOC_ISSUE = "TOC returned 0 entries";
 
+    /**
+     * How a "removed from the source" TOC issue starts (markTocRunRemoved():
+     * the site says it has no such book, e.g. NovelPing's "Novel not
+     * found"). Two such runs in a row pause the novel (recordTocHealth());
+     * the novel page shows the issue next to its Paused badge.
+     */
+    public const REMOVED_ISSUE_PREFIX = "Removed from ";
+
     /** Days a pending row may go unlisted by the TOC before it is parked. */
     public const STALE_DAYS = 3;
 
@@ -490,7 +498,11 @@ class NovelScraper extends Command
         $previous = $novel->last_toc_count;
         $issue = null;
 
-        if ($count <= 0) {
+        $removed = $count <= 0 ? tocRunRemovedNote() : null;
+
+        if ($removed !== null) {
+            $issue = $removed;
+        } elseif ($count <= 0) {
             $issue = self::EMPTY_TOC_ISSUE;
         } elseif ($partial) {
             $issue = "TOC was partial: a page failed to load, only {$count} entries read";
@@ -511,9 +523,20 @@ class NovelScraper extends Command
         }
 
         if ($issue !== null) {
+            // The source said the book is gone on this run AND the last one:
+            // stop checking it. Downloaded chapters stay; Resume undoes it.
+            $pause = $removed !== null && $novel->last_toc_issue === $removed && $novel->paused_at === null;
+
             $novel->toc_failures = (int) $novel->toc_failures + 1;
             $novel->last_toc_issue = $issue;
+            if ($pause) {
+                $novel->paused_at = now();
+            }
             $novel->saveQuietly();
+            if ($pause) {
+                $this->warn("  {$issue} on two runs in a row: novel paused");
+                \Log::warning("TOC health for {$novel->name}: {$issue} on two runs in a row; paused");
+            }
             $this->warn("  TOC health: {$issue} ({$novel->toc_failures} consecutive)");
             \Log::warning("TOC health for {$novel->name}: {$issue} ({$novel->toc_failures} consecutive)");
 

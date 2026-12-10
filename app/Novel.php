@@ -224,6 +224,18 @@ class Novel extends Model
     }
 
     /** A book moved to Novels by the web-novel check (undo: `books:webnovel-check --undo=`). */
+    /**
+     * Why the source no longer has this novel ("Removed from novelping.com
+     * …"), when its last TOC run said so (NovelScraper::REMOVED_ISSUE_PREFIX);
+     * otherwise null.
+     */
+    public function removedFromSourceNote(): ?string
+    {
+        $issue = (string) $this->last_toc_issue;
+
+        return str_starts_with($issue, \App\Console\Commands\NovelScraper::REMOVED_ISSUE_PREFIX) ? $issue : null;
+    }
+
     public function wasConvertedFromBook(): bool
     {
         return $this->converted_from === self::MEDIUM_BOOK;

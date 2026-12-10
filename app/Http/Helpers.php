@@ -1150,6 +1150,36 @@ function tocRunWasIncremental(): bool
 }
 
 /**
+ * Last-run "removed from the source" note, like the flags above: a source
+ * that can tell the series itself is gone (not a failed fetch: the site says
+ * it has no such book) calls markTocRunRemoved() with a short reason.
+ * NovelScraper::recordTocHealth() turns an empty run with a note into the
+ * REMOVED_TOC_ISSUE and pauses the novel after a few such runs in a row.
+ * tableOfContentGenerator() resets it.
+ */
+function tocRunRemovedState(?string $set = null, bool $reset = false): ?string
+{
+    static $note = null;
+    if ($reset) {
+        $note = null;
+    } elseif ($set !== null) {
+        $note = $set;
+    }
+
+    return $note;
+}
+
+function markTocRunRemoved(?string $note): void
+{
+    tocRunRemovedState($note, reset: $note === null);
+}
+
+function tocRunRemovedNote(): ?string
+{
+    return tocRunRemovedState();
+}
+
+/**
  * The "stored chapter URLs" callback for the TOC run in progress (set by
  * tableOfContentGenerator() for the duration of one call). A source that can
  * walk incrementally (empireNovelToc) reads it; null means a full walk.
@@ -1176,6 +1206,7 @@ function tableOfContentGenerator($data, ?callable $knownUrls = null)
     $result = [];
     markTocRunPartial(false);
     markTocRunIncremental(false);
+    markTocRunRemoved(null);
     tocKnownUrlsResolver($knownUrls, reset: $knownUrls === null);
     \App\Scraping\FailureSnapshot::takeTocHtml(); // clear any stale note
 

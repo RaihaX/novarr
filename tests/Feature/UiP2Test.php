@@ -118,6 +118,23 @@ class UiP2Test extends TestCase
         $this->assertDoesNotMatchRegularExpression('/\.badge-completed[^{]*\{ @include status\(\$success\)/', $css);
     }
 
+    public function test_novel_page_says_when_the_source_removed_the_book(): void
+    {
+        $note = 'Removed from novelping.com (the site answers "Novel not found")';
+        $gone = $this->novel(['name' => 'Gone Serial', 'translator_url' => 'https://novelping.com/novel/gone']);
+        $gone->forceFill(['last_toc_issue' => $note, 'paused_at' => now()])->save();
+        $this->chapter($gone, 1);
+        $html = $this->get(route('novels.show', $gone->id))->assertOk()->getContent();
+        $this->assertStringContainsString('id="removedFromSource"', $html);
+        $this->assertStringContainsString('Removed from novelping.com (the site answers &quot;Novel not found&quot;). Your downloaded chapters stay; downloads are paused.', $html);
+
+        // Any other TOC issue: no line.
+        $other = $this->novel(['name' => 'Flaky Serial', 'translator_url' => 'https://example.test/flaky']);
+        $other->forceFill(['last_toc_issue' => 'TOC returned 0 entries'])->save();
+        $this->chapter($other, 1);
+        $this->get(route('novels.show', $other->id))->assertOk()->assertDontSee('id="removedFromSource"', false);
+    }
+
     public function test_pages_title_the_publication_status_and_a_book_page_has_none(): void
     {
         $done = $this->novel(['name' => 'Finished Serial', 'status' => 1, 'translator_url' => 'https://example.test/finished']);
