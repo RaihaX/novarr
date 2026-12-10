@@ -104,6 +104,18 @@ class GoldenNovelArrowTest extends GoldenTestCase
         $this->assertNull(tocRunRemovedNote());
     }
 
+    /** Through FlareSolverr the missing novel page is a 200 "Page Not Found | NovelPing" page. */
+    public function testSoftNotFoundPageCountsAsRemoved(): void
+    {
+        $this->fake([
+            self::API . '?sort=asc' => FakeFetcher::fail('http_4xx', 404),
+            self::NOVEL => '<html><head><title>Page Not Found | NovelPing</title></head><body><ul class="list-chapter"></ul></body></html>',
+        ]);
+
+        $this->assertSame([], tableOfContentGenerator($this->novel(self::NOVEL, 'Shadow Slave')));
+        $this->assertSame('Removed from novelping.com (the site answers "Novel not found")', tocRunRemovedNote());
+    }
+
     /** API 404 but the novel page is up (e.g. the API moved): not a removed book. */
     public function testApiNotFoundWithTheNovelPageUpIsNotRemoved(): void
     {
