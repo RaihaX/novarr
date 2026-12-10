@@ -120,7 +120,7 @@ class NovelArrowSource extends AbstractSource
         // answering 404 means the site took the book down. Both are needed:
         // a site-wide API change 404s every slug but leaves live novel pages
         // up, and that must not read as every book being removed.
-        if ($html === null && $reason === 'http_404' && ($apiStatus ?? null) === 404) {
+        if (($apiStatus ?? null) === 404 && self::pageNotFound($html, $reason)) {
             markTocRunRemoved('Removed from ' . self::canonicalHost() . ' (the site answers "Novel not found")');
         }
         if ($html !== null) {
@@ -133,6 +133,20 @@ class NovelArrowSource extends AbstractSource
         }
 
         return $result;
+    }
+
+    /**
+     * Whether a novel page fetch says the page does not exist: a real 404,
+     * or the site's "Page Not Found" page, which FlareSolverr hands back as
+     * an ordinary 200 answer.
+     */
+    public static function pageNotFound(?string $html, ?string $reason): bool
+    {
+        if ($html === null) {
+            return $reason === 'http_404';
+        }
+
+        return preg_match('#<title>\s*Page Not Found\b#i', $html) === 1;
     }
 
     /**
