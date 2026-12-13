@@ -461,6 +461,47 @@ T.it("position: null, an older server (404) -> false; offline / garbage -> nil, 
     T.eq(api:position(7), nil)
 end)
 
+T.it("position: sends this device's headers, where it is, and returns the furthest place", function()
+    local p = { chapter_id = 100, progress = 10, device_id = DEVICE.id, device_name = "Kindle", at = "x", age_seconds = 5 }
+    local f = { chapter_id = 123, chapter_label = "Chapter 1188", progress = 100, downloaded = true,
+        device_id = "i_phone1234567", device_name = "iPhone", at = "y", age_seconds = 60, ahead = true }
+    local transport, log = fake({ json(200, { position = p, other = Json.null, furthest = f }) })
+    local api = Api.new({ base_url = "http://h", transport = transport, device = DEVICE })
+    local got, e, furthest = api:position(7, 100, 9.6)
+    T.eq(log[1].url, "http://h/api/v1/novels/7/position?chapter=100&progress=10")
+    T.eq(log[1].headers["X-Novarr-Device"], DEVICE.id)
+    T.eq(log[1].headers["X-Novarr-Device-Name"], DEVICE.name)
+    T.eq(got.chapter_id, 100)
+    T.eq(e, nil)
+    T.eq(furthest.chapter_id, 123)
+    T.eq(furthest.ahead, true)
+end)
+
+T.it("position: progress clamped and optional; furthest null or missing -> nil", function()
+    local transport, log = fake({ json(200, { position = Json.null, furthest = Json.null }),
+        json(200, { position = { chapter_id = 5 } }), json(200, { position = { chapter_id = 5 }, furthest = { chapter_id = "x" } }) })
+    local api = Api.new({ base_url = "http://h", transport = transport, device = DEVICE })
+    local got, _e, furthest = api:position(7, 100, 250)
+    T.eq(log[1].url, "http://h/api/v1/novels/7/position?chapter=100&progress=100")
+    T.eq(got, false)
+    T.eq(furthest, nil)
+    got, _e, furthest = api:position(7, 100)
+    T.eq(log[2].url, "http://h/api/v1/novels/7/position?chapter=100")
+    T.eq(got.chapter_id, 5)
+    T.eq(furthest, nil, "an older server")
+    got, _e, furthest = api:position(7, 100, -3)
+    T.eq(log[3].url, "http://h/api/v1/novels/7/position?chapter=100&progress=0")
+    T.eq(furthest, nil, "garbage")
+end)
+
+T.it("position: furthest without a position of this device's own", function()
+    local f = { chapter_id = 123, progress = 50, device_id = "i_phone1234567", at = "y", ahead = true }
+    local api = Api.new({ base_url = "http://h", transport = fake({ json(200, { position = Json.null, furthest = f }) }) })
+    local got, _e, furthest = api:position(7, 100, 0)
+    T.eq(got, false)
+    T.eq(furthest.chapter_id, 123)
+end)
+
 -- ---------------------------------------------------------------- books (1.12.0)
 
 T.it("books: only a meta saying books = true supports them", function()

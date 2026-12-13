@@ -1,12 +1,14 @@
 --[[--
-"Read on another device": when another device has read a novel more
-recently than this one, a question offers to go there:
+"Read on another device": when another device has read a novel further
+than this one, a question offers to go there:
 
     Chapter 124 · 40% was read on iPhone 2 hours ago. Go there?
     [Go to latest]  [Stay here]
 
-The server is asked where the novel was read last (GET novels/{id}/position,
-3 s at most); the rule is Model.shouldOfferPosition. It is asked at three
+The server is asked (GET novels/{id}/position, 3 s at most, with this
+device's headers and where it is) for the furthest place any other device
+has read; the rule is Model.shouldOfferFurthest (an older server without
+`furthest`: Model.shouldOfferPosition over the last place). It is asked at three
 moments, never more often, and only with the setting position_prompt on
 (the default):
 
@@ -239,6 +241,27 @@ function Position.ruleInputs(Session, novel_id, p, chapter_id, local_progress, o
     }
 end
 
+--[[--
+The decision for one answer of the server: true plus the place to offer, or
+false plus why (for the log). furthest: Api:position's third value. With it
+the furthest rule decides (Model.shouldOfferFurthest); without it (none, or
+an older server) the last-place rule (Model.shouldOfferPosition over p).
+]]
+function Position.decide(Session, novel_id, p, furthest, chapter_id, local_progress, open_group)
+    if type(furthest) == "table" then
+        local i = Position.ruleInputs(Session, novel_id, furthest, chapter_id, local_progress, open_group)
+        i.furthest = furthest
+        local ok, why = Model.shouldOfferFurthest(i)
+        if ok then return true, furthest end
+        return false, why
+    end
+    if type(p) ~= "table" then return false, "no position" end
+    local ok, why = Model.shouldOfferPosition(Position.ruleInputs(Session, novel_id, p, chapter_id, local_progress,
+        open_group))
+    if ok then return true, p end
+    return false, why
+end
+
 -- ---------------------------------------------------------------- the setting, waking up
 
 --- Whether the question is on (setting position_prompt; unset is on). Session: get(key).
@@ -442,20 +465,21 @@ function Position.check(novel_id)
         return
     end
     local t0 = Session.nowMs()
-    local p, e = Session.api:position(novel_id)
-    if not p then
-        log(string.format("%s (%d ms)", p == false and "none on the server"
-            or ("not available (" .. tostring(e and e.kind) .. ")"), Session.nowMs() - t0))
+    local p, e, furthest = Session.api:position(novel_id, r.chapter_id, R().currentPercent(plugin))
+    if p == nil then
+        log(string.format("not available (%s) (%d ms)", tostring(e and e.kind), Session.nowMs() - t0))
         return
     end
     plugin = Session.reader
     r = plugin and plugin.reading
     if not r or r.novel_id ~= novel_id then return end
-    local ok, why = Model.shouldOfferPosition(Position.ruleInputs(Session, novel_id, p, r.chapter_id,
-        R().currentPercent(plugin), r.group and r.group.index or nil))
-    log(string.format("chapter %s (%s) on %s, %d ms: %s", tostring(p.chapter_id), tostring(p.progress),
-        tostring(p.device_name), Session.nowMs() - t0, ok and "asking" or why))
-    if ok then Position.ask(novel_id, p) end
+    local ok, target = Position.decide(Session, novel_id, p, furthest, r.chapter_id,
+        R().currentPercent(plugin), r.group and r.group.index or nil)
+    local shown = ok and target or furthest or p or {}
+    log(string.format("%s chapter %s (%s) on %s, %d ms: %s", furthest and "furthest" or "latest",
+        tostring(shown.chapter_id), tostring(shown.progress), tostring(shown.device_name),
+        Session.nowMs() - t0, ok and "asking" or target))
+    if ok then Position.ask(novel_id, target) end
 end
 
 --[[--
@@ -478,8 +502,9 @@ function Position.beforeOpen(novel_id, chapter_id, opts)
         Position.due(novel_id, Position.OPENED)
         return false
     end
+    local _read, progress = Session:chapterState(novel_id, chapter_id)
     local t0 = Session.nowMs()
-    local p, e = Session.api:position(novel_id)
+    local p, e, furthest = Session.api:position(novel_id, chapter_id, progress)
     local ms = Session.nowMs() - t0
     if p == nil then
         Session.position_failed_at = Session.nowMs()
@@ -488,16 +513,18 @@ function Position.beforeOpen(novel_id, chapter_id, opts)
         return false
     end
     Session.position_failed_at = nil
-    if not p then
+    if not p and not furthest then
         log(string.format("before opening: none on the server, %d ms", ms))
         return false
     end
-    local _read, progress = Session:chapterState(novel_id, chapter_id)
-    local ok, why = Model.shouldOfferPosition(Position.ruleInputs(Session, novel_id, p, chapter_id, progress,
-        Session:openGroupSet(novel_id)))
-    log(string.format("before opening chapter %s: chapter %s (%s) on %s, %d ms: %s", tostring(chapter_id),
-        tostring(p.chapter_id), tostring(p.progress), tostring(p.device_name), ms, ok and "asking" or why))
+    local ok, target = Position.decide(Session, novel_id, p, furthest, chapter_id, progress,
+        Session:openGroupSet(novel_id))
+    local shown = ok and target or furthest or p or {}
+    log(string.format("before opening chapter %s: %s chapter %s (%s) on %s, %d ms: %s", tostring(chapter_id),
+        furthest and "furthest" or "latest", tostring(shown.chapter_id), tostring(shown.progress),
+        tostring(shown.device_name), ms, ok and "asking" or target))
     if not ok then return false end
+    p = target
     local again = {}
     for k, v in pairs(opts or {}) do again[k] = v end
     again.check_position = nil

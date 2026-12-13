@@ -299,6 +299,96 @@ T.it("ruleInputs: newer reading here (overlay or queue) blocks the question", fu
     T.eq(Position.ruleInputs(s, 8, P, 100).local_newer, false, "another novel's queued write")
 end)
 
+-- ---------------------------------------------------------------- shouldOfferFurthest, decide
+
+local F = {
+    chapter_id = 123, chapter_label = "Chapter 1188", chapter_number = "1188", progress = 100,
+    downloaded = true, device_id = "i_phone1234567", device_name = "iPhone", at = "2026-12-13T03:47:00+00:00",
+    age_seconds = 600, ahead = true,
+}
+
+local function withF(changes)
+    local f = {}
+    for k, v in pairs(F) do f[k] = v end
+    for k, v in pairs(changes or {}) do f[k] = v end
+    return f
+end
+
+local function offerF(o)
+    local base = { furthest = F, device_id = "k_mine123456", chapter_id = 100, local_progress = 28,
+        declined_at = nil, can_open = true }
+    for k, v in pairs(o or {}) do base[k] = v end
+    if o and o.furthest == false then base.furthest = nil end
+    return Model.shouldOfferFurthest(base)
+end
+
+T.it("shouldOfferFurthest: another device further on, in another chapter", function()
+    T.eq(offerF(), true)
+end)
+
+T.it("shouldOfferFurthest: none, not ahead, no device, this device", function()
+    T.eq(offerF({ furthest = false }), false)
+    local ok, why = offerF({ furthest = withF({ ahead = false }) })
+    T.eq(ok, false)
+    T.eq(why, "not ahead")
+    T.eq(offerF({ furthest = withF({ ahead = "yes" }) }), false, "ahead must be true")
+    T.eq(offerF({ furthest = withF({ device_id = "" }) }), false)
+    ok, why = offerF({ furthest = withF({ device_id = "k_mine123456" }) })
+    T.eq(why, "read here")
+    T.eq(offerF({ furthest = withF({ chapter_id = "nope" }) }), false)
+end)
+
+T.it("shouldOfferFurthest: same chapter only 5 points or more further; declined; can't open", function()
+    T.eq(offerF({ chapter_id = 123, furthest = withF({ progress = 40 }), local_progress = 36 }), false)
+    T.eq(offerF({ chapter_id = 123, furthest = withF({ progress = 40 }), local_progress = 35 }), true)
+    T.eq(offerF({ chapter_id = "123", furthest = withF({ progress = 40 }), local_progress = nil }), true, "from the start")
+    T.eq(offerF({ chapter_id = 123, furthest = withF({ progress = 30 }), local_progress = 60 }), false, "behind here")
+    T.eq(offerF({ chapter_id = 123, furthest = withF({ progress = false }) }), false, "no progress")
+    local ok, why = offerF({ declined_at = F.at })
+    T.eq(why, "declined")
+    T.eq(offerF({ declined_at = "older" }), true, "a newer place after a decline")
+    ok, why = offerF({ can_open = false })
+    T.eq(why, "cannot open")
+end)
+
+T.it("shouldOfferFurthest: newer reading here no longer hides the furthest place", function()
+    T.eq(offerF({ local_newer = true }), true)
+end)
+
+T.it("decide: furthest wins over the last place (the Boox / iPhone case)", function()
+    local now = 10000000
+    -- This device just reopened an older chapter (its own write is the newest), the phone is further on.
+    local s = fakeSession({ now = now, overlay = { ["100"] = { progress = 28, at = now - 1000 } } })
+    local own = with({ chapter_id = 100, progress = 28, device_id = "k_mine123456" })
+    local ok, target = Position.decide(s, 7, own, F, 100, 28, nil)
+    T.eq(ok, true)
+    T.eq(target, F)
+    -- The phone asking, the other way round: the older place is not ahead.
+    ok, target = Position.decide(s, 7, own, withF({ ahead = false }), 100, 28, nil)
+    T.eq(ok, false)
+    T.eq(target, "not ahead")
+    -- can_open comes from the furthest chapter.
+    s.connected = false
+    ok, target = Position.decide(s, 7, own, F, 100, 28, nil)
+    T.eq(target, "cannot open")
+    ok = Position.decide(s, 7, own, F, 100, 28, { [123] = 2 })
+    T.eq(ok, true, "in the open group file")
+end)
+
+T.it("decide: without furthest (older server) the last-place rule", function()
+    local s = fakeSession({ stored = { [123] = true } })
+    local ok, target = Position.decide(s, 7, P, nil, 100, 30, nil)
+    T.eq(ok, true)
+    T.eq(target, P)
+    ok, target = Position.decide(s, 7, false, nil, 100, 30, nil)
+    T.eq(ok, false)
+    T.eq(target, "no position")
+    -- Declining the furthest place remembers its `at`.
+    Position.decline(s.settings, 7, F.at)
+    ok, target = Position.decide(s, 7, P, F, 100, 30, nil)
+    T.eq(target, "declined")
+end)
+
 -- ---------------------------------------------------------------- a due check
 
 T.it("due: marked, found for its novel only, cleared", function()

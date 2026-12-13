@@ -647,6 +647,36 @@ function Model.shouldOfferPosition(o)
     return true
 end
 
+--[[--
+Whether to offer "Go to latest" for the server's `furthest` (the furthest
+place another device has read; the rule shared with the web, Android and iOS
+apps). Re-reading an older chapter here never hides a further place, and an
+older place elsewhere is never offered: no "newer reading here" check. o:
+    furthest        the server's furthest object (table with `ahead`) or nil
+    device_id       this device's id
+    chapter_id      the chapter open (or being opened) here
+    local_progress  where the reader is in it (0..100, nil = start)
+    declined_at     the `at` the user said "Stay here" to (nil: none)
+    can_open        its chapter can be opened here
+Returns true, or false plus a short reason (for the log).
+]]
+function Model.shouldOfferFurthest(o)
+    local f = o.furthest
+    if type(f) ~= "table" or not tonumber(f.chapter_id) then return false, "no furthest" end
+    if f.ahead ~= true then return false, "not ahead" end
+    if type(f.device_id) ~= "string" or f.device_id == "" then return false, "no device" end
+    if f.device_id == o.device_id then return false, "read here" end
+    if not o.can_open then return false, "cannot open" end
+    if o.declined_at ~= nil and o.declined_at == f.at then return false, "declined" end
+    if tonumber(f.chapter_id) == tonumber(o.chapter_id) then
+        local theirs = tonumber(f.progress)
+        if not theirs or theirs - (tonumber(o.local_progress) or 0) < Model.POSITION_SAME_PLACE then
+            return false, "same place"
+        end
+    end
+    return true
+end
+
 local function fill(text, ...)
     local args = { ... }
     return (text:gsub("%%(%d)", function(i) return tostring(args[tonumber(i)]) end))
