@@ -7,6 +7,11 @@ with the APK (the update prompt in the app, the download page and the
 "new version" email show it) and refuses to release while the section is
 missing or still says "Notes to come".
 
+## 1.40 (41)
+
+- Reading: "Jump to latest" now takes you to the furthest place you have read on any of your other devices, even if another device opened an older chapter since.
+- The "read on another device" note only offers places further on than where you are, never an older chapter.
+
 ## 1.39 (40)
 
 - Reading: a "Jump to latest" button in the reader's top bar takes you to the newest place you have reached on any of your devices, whenever you like.
