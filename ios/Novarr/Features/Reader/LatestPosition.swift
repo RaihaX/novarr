@@ -28,6 +28,29 @@ enum LatestPosition {
         return canOpen
     }
 
+    /// The prompt's rule on a server that sends `furthest` (the furthest
+    /// place another device has reached): offered only when that place is
+    /// further on than here, so it never takes the reader backwards. Who
+    /// wrote last, and unsent reading here, don't matter: `ahead` was worked
+    /// out against where this reader is.
+    static func shouldOfferFurthest(furthest: ReadingPosition?, deviceID: String, chapterID: Int,
+                                    localProgress: Int?, declinedAt: Date?, canOpen: Bool) -> Bool {
+        // 1. Another known device has been further on than here.
+        guard let furthest, furthest.ahead,
+              let other = furthest.deviceId, other != deviceID else { return false }
+        // 2. In this chapter, far enough beyond here to be worth a prompt.
+        if furthest.chapterId == chapterID {
+            guard let theirs = furthest.progress,
+                  theirs - (localProgress ?? 0) >= minimumProgressGap else { return false }
+        }
+        // 3. Not the place the user already turned down (or an older one).
+        if let declinedAt {
+            guard let at = furthest.at, at > declinedAt else { return false }
+        }
+        // 4. We can actually open it.
+        return canOpen
+    }
+
     /// What "Jump to latest" does with the server's answer.
     enum ManualDecision: Equatable {
         /// Go there (no banner, no confirmation).
@@ -35,7 +58,8 @@ enum LatestPosition {
         /// Nobody has a saved place for this series yet. (Not `none`, which
         /// `ManualDecision?` would read as nil: "couldn't reach the server".)
         case nothingSaved
-        /// The latest place is this device's, or this device has read since.
+        /// The latest place is this device's, or this device has read since
+        /// (with `furthest`: no other device has been further on than here).
         case own
         /// The reader is already there (same chapter, within 1 point).
         case same
@@ -96,6 +120,26 @@ enum LatestPosition {
         return ManualOutcome(decision: canOpenOther ? .go : .unavailable, target: other)
     }
 
+    /// The manual rule on a server that sends `furthest`: go to the furthest
+    /// place another device has reached when it is further on than here,
+    /// never backwards. In this chapter that means more than 1 point beyond
+    /// (else `own`); in another chapter, wherever the server says it's ahead
+    /// (`unavailable` when that chapter can't be opened here). Whose write
+    /// was last and unsent reading here don't matter. `canOpen` is about
+    /// `furthest`'s chapter.
+    static func manualFurthestDecision(position: ReadingPosition?, furthest: ReadingPosition?,
+                                       chapterID: Int, localProgress: Int?, canOpen: Bool) -> ManualOutcome {
+        guard position != nil || furthest != nil else { return ManualOutcome(decision: .nothingSaved) }
+        guard let furthest, furthest.ahead else { return ManualOutcome(decision: .own) }
+        if furthest.chapterId == chapterID {
+            guard let theirs = furthest.progress, theirs - (localProgress ?? 0) > manualSameGap else {
+                return ManualOutcome(decision: .own)
+            }
+            return ManualOutcome(decision: .go, target: furthest)
+        }
+        return ManualOutcome(decision: canOpen ? .go : .unavailable, target: furthest)
+    }
+
     /// The note "Jump to latest" leaves in the reader; nil `decision` means
     /// the server couldn't be asked (offline, an error, or no answer in time).
     static func manualMessage(_ decision: ManualDecision?, position: ReadingPosition?) -> String {
@@ -107,7 +151,7 @@ enum LatestPosition {
         case .go:
             let percent = position?.progress.map { " · \($0)%" } ?? ""
             return "Moved to \(chapter)\(percent), from \(device), \(when)."
-        case .own: return "You're already at the latest place."
+        case .own: return "You're already at the furthest place you've read."
         case .same: return "Already there. Last read on \(device), \(when)."
         case .nothingSaved: return "No saved place for this book yet."
         case .unavailable: return "The latest place is in \(chapter), which isn't downloaded yet."

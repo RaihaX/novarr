@@ -458,7 +458,7 @@ test('manual: messages', () => {
     assert.equal(manualMessage('go', pos), 'Moved to Chapter 124: The Gate · 40%, from Kindle, 2 hours ago.');
     assert.equal(manualMessage('go', P({ progress: null, device_name: null }), 30), 'Moved to Chapter 124: The Gate, from another device, just now.');
     assert.equal(manualMessage('go', P({ progress: 0, chapter_label: null })), 'Moved to Chapter 124 · 0%, from Kindle, 2 hours ago.');
-    assert.equal(manualMessage('own', pos), "You're already at the latest place.");
+    assert.equal(manualMessage('own', pos), "You're already at the furthest place you've read.");
     assert.equal(manualMessage('same', pos, 300), 'Already there. Last read on Kindle, 5 minutes ago.');
     assert.equal(manualMessage('none', null), 'No saved place for this book yet.');
     assert.equal(manualMessage('unavailable', pos), "The latest place is in Chapter 124: The Gate, which isn't downloaded yet.");

@@ -86,6 +86,13 @@ class ReadingPositionOtherTest extends TestCase
                 'at' => '2026-12-05T10:01:00+00:00', 'age_seconds' => 240,
                 'ahead' => true,
             ],
+            // The furthest place another device reached (ReadingDeviceFurthestTest).
+            'furthest' => [
+                'chapter_id' => $two->id, 'chapter_label' => 'Chapter 2', 'chapter_number' => '2',
+                'progress' => 40, 'downloaded' => true, 'device_id' => 'kindle_0001', 'device_name' => 'Kindle',
+                'at' => '2026-12-05T10:01:00+00:00', 'age_seconds' => 240,
+                'ahead' => true,
+            ],
         ]);
 
         // The Kindle is not the latest: no `other` for it.

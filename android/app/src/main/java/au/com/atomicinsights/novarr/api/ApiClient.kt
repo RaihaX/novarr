@@ -97,15 +97,31 @@ class ApiClient(
      * [timeoutSeconds]: longer when the reader asked ("Jump to latest").
      */
     suspend fun latestPosition(novelId: Int, timeoutSeconds: Long = 3): ReadingPosition? =
-        latestPositions(novelId, timeoutSeconds).position
+        latestPositions(novelId, timeoutSeconds = timeoutSeconds).position
 
     /**
      * The same answer whole: the latest position and, when that is this
-     * device's own, the other device's before it ("Jump to latest"). Both
-     * null when nobody has read the series or the server predates the endpoint.
+     * device's own, the other device's before it ("Jump to latest"), and the
+     * furthest place another device has reached (newer servers). All null
+     * when nobody has read the series or the server predates the endpoint.
+     * [chapterId] and [progress] (0–100): where this device is now, so the
+     * server can say whether `furthest` is ahead of it; either may be left out.
      */
-    suspend fun latestPositions(novelId: Int, timeoutSeconds: Long = 3): PositionEnvelope = try {
-        get("novels/$novelId/position", PositionEnvelope.serializer(), timeout = timeoutSeconds, fresh = true)
+    suspend fun latestPositions(
+        novelId: Int,
+        chapterId: Int? = null,
+        progress: Int? = null,
+        timeoutSeconds: Long = 3,
+    ): PositionEnvelope = try {
+        val query = buildMap {
+            if (chapterId != null) {
+                put("chapter", chapterId.toString())
+                if (progress != null) put("progress", progress.coerceIn(0, 100).toString())
+            }
+        }
+        // The device headers: the server leaves this device out of `furthest`
+        // (and only sends `other` to the device that holds the latest place).
+        get("novels/$novelId/position", PositionEnvelope.serializer(), query = query, timeout = timeoutSeconds, fresh = true, headers = device?.headers.orEmpty())
     } catch (e: ApiError.Http) {
         if (e.status == 404) PositionEnvelope() else throw e
     }
@@ -731,8 +747,9 @@ class ApiClient(
         timeout: Long = DEFAULT_TIMEOUT,
         fresh: Boolean = false,
         authenticated: Boolean = true,
+        headers: Map<String, String> = emptyMap(),
     ): T {
-        val prepared = prepare("GET", path, query, timeout = timeout, fresh = fresh, authenticated = authenticated)
+        val prepared = prepare("GET", path, query, timeout = timeout, fresh = fresh, authenticated = authenticated, headers = headers)
         return decode(strategy, execute(prepared, reportUnauthorized = authenticated))
     }
 

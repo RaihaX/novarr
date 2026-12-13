@@ -16,6 +16,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import au.com.atomicinsights.novarr.api.ChapterListItem
+import au.com.atomicinsights.novarr.api.PositionEnvelope
 import au.com.atomicinsights.novarr.api.ReadingPosition
 import au.com.atomicinsights.novarr.app.AppModel
 import au.com.atomicinsights.novarr.domain.ChapterList
@@ -70,6 +71,13 @@ sealed interface ReaderPhase {
  * "Jump to latest" ([jumpToLatest]) is the same check asked for by hand:
  * the same hold, with its own rule ([LatestPosition.manualDecision]) and a
  * message instead of the prompt.
+ *
+ * A server that sends `furthest` (the furthest place another device has
+ * reached, compared with where this device said it was) gets the
+ * furthest-place rules instead, for the prompt and the button alike: both
+ * go to that place, never backwards, whoever wrote last
+ * ([LatestPosition.shouldOfferFurthest], [LatestPosition.manualFurthestDecision]).
+ * Older servers keep the latest-position rules above.
  *
  * A look-up ([lookup]: opened at a highlight) is not reading there: the
  * chapter it opened on uses the same hold for as long as it is shown, so no
@@ -165,11 +173,8 @@ abstract class BaseReaderViewModel(
     /** The chapter the running check was started for; null when none is running. */
     private var checkChapterId: Int? = null
 
-    /** The server's answer, waiting for the chapter to be on screen (evaluated once). */
-    private var fetchedPosition: ReadingPosition? = null
-
-    /** With a manual check's answer: another device's position from before this one took over (PositionEnvelope.other). */
-    private var fetchedOther: ReadingPosition? = null
+    /** The server's answer (position, other, furthest), waiting for the chapter to be on screen (evaluated once). */
+    private var fetchedAnswer: PositionEnvelope? = null
     private var checkJob: Job? = null
 
     /** Bumped whenever a check ends, so a late answer from an older one is ignored. */
@@ -563,12 +568,22 @@ abstract class BaseReaderViewModel(
         val generation = ++checkGeneration
         checkChapterId = chapterId
         checkManual = manual
-        fetchedPosition = null
-        fetchedOther = null
+        fetchedAnswer = null
+        // Where the reader is now, so the server can say whether the furthest place is ahead of it.
+        // Before the chapter is on screen there is no place here yet: the progress is left out.
+        val checkedChapter = chapterId
+        val here = tracker.current.takeIf { phase == ReaderPhase.Loaded && shownChapterId == checkedChapter }
         tracker.hold()
         checkJob = viewModelScope.launch {
             val answer = withTimeoutOrNull(if (manual) MANUAL_CHECK_MS else AUTOMATIC_CHECK_MS) {
-                runCatching { client.latestPositions(novelId, timeoutSeconds = if (manual) MANUAL_CHECK_MS / 1000 else 3L) }
+                runCatching {
+                    client.latestPositions(
+                        novelId,
+                        chapterId = checkedChapter,
+                        progress = here,
+                        timeoutSeconds = if (manual) MANUAL_CHECK_MS / 1000 else 3L,
+                    )
+                }
             }
             if (generation != checkGeneration) return@launch
             if (answer == null || answer.isFailure) {
@@ -577,16 +592,13 @@ abstract class BaseReaderViewModel(
                 return@launch
             }
             val envelope = answer.getOrNull()
-            val position = envelope?.position
-            if (position == null) {
+            if (envelope?.position == null && envelope?.furthest == null) {
                 // Nobody has read the series anywhere yet.
                 finishCheck()
                 if (manual) notify(LatestPosition.ManualJump.NONE, null)
                 return@launch
             }
-            fetchedPosition = position
-            // Only the button looks at it; the prompt keeps to the latest position.
-            fetchedOther = envelope.other.takeIf { manual }
+            fetchedAnswer = envelope
             evaluateLatestOffer()
         }
     }
@@ -614,15 +626,17 @@ abstract class BaseReaderViewModel(
      * by the check and by [loaded]), then ends the check.
      */
     private suspend fun evaluateLatestOffer() {
-        val position = fetchedPosition ?: return
+        val envelope = fetchedAnswer ?: return
         val target = checkChapterId ?: return
         // The user moved to another chapter: no prompt for this one.
         if (chapterId != target) return finishCheck()
         // Not on screen yet: [loaded] calls again.
         if (phase != ReaderPhase.Loaded || shownChapterId != target) return
-        val other = fetchedOther
-        fetchedPosition = null
-        fetchedOther = null
+        fetchedAnswer = null
+        if (envelope.hasFurthest) return evaluateFurthest(envelope, target)
+        val position = envelope.position ?: return finishCheck()
+        // Only the button looks at it; the prompt keeps to the latest position.
+        val other = envelope.other
         val generation = checkGeneration
 
         val localTimes = app.unsentWriteTimes(novelId) + listOfNotNull(tracker.unheldPendingSince)
@@ -638,21 +652,7 @@ abstract class BaseReaderViewModel(
                 canOpen = canOpen,
                 otherCanOpen = otherCanOpen,
             )
-            val goal = answer.target
-            if (answer.outcome == LatestPosition.ManualJump.GO && goal != null) {
-                // Dropped before the check ends, so ending it doesn't send the place being left.
-                tracker.discardPending()
-                finishCheck()
-                goTo(goal)
-                // Answered: the prompt doesn't ask about this position later.
-                LatestPosition.parseInstant(goal.at)?.let { at ->
-                    app.scope.launch { app.declineLatestPosition(at, novelId) }
-                }
-            } else {
-                finishCheck()
-            }
-            notify(answer.outcome, goal)
-            return
+            return settleManual(answer)
         }
         val declinedAt = app.declinedLatestPosition(novelId)
         // The check was abandoned while we waited (it has been settled already).
@@ -666,10 +666,67 @@ abstract class BaseReaderViewModel(
                 canOpen = canOpen,
             )
         ) {
-            latestOffer = LatestOffer(position, LatestPosition.message(position, unit))
-            offerShownAt = shownProgress
+            showOffer(position)
         }
         finishCheck()
+    }
+
+    /**
+     * [evaluateLatestOffer] on a server that sends `furthest`: the button and
+     * the prompt both aim at the furthest place another device has reached,
+     * never backwards and whoever wrote last, so no "newer here" check.
+     */
+    private suspend fun evaluateFurthest(envelope: PositionEnvelope, target: Int) {
+        val furthest = envelope.furthest
+        val generation = checkGeneration
+        val canOpen = furthest != null && canOpen(furthest, target)
+        if (checkManual) {
+            if (generation != checkGeneration) return
+            val answer = LatestPosition.manualFurthestDecision(
+                envelope.position, furthest, target,
+                localProgress = tracker.current,
+                canOpen = canOpen,
+            )
+            return settleManual(answer)
+        }
+        val declinedAt = app.declinedLatestPosition(novelId)
+        // The check was abandoned while we waited (it has been settled already).
+        if (generation != checkGeneration) return
+        // The user may have turned the page while we waited.
+        if (furthest != null && chapterId == target && LatestPosition.shouldOfferFurthest(
+                furthest, app.device.id, target,
+                localProgress = tracker.current,
+                declinedAt = declinedAt,
+                canOpen = canOpen,
+            )
+        ) {
+            showOffer(furthest)
+        }
+        finishCheck()
+    }
+
+    /** The prompt, about [position] ("Go to latest" goes there, "Stay here" declines it). */
+    private fun showOffer(position: ReadingPosition) {
+        latestOffer = LatestOffer(position, LatestPosition.message(position, unit))
+        offerShownAt = shownProgress
+    }
+
+    /** Ends a manual check with its [answer]: goes there on GO, and says what happened. */
+    private fun settleManual(answer: LatestPosition.ManualAnswer) {
+        val goal = answer.target
+        if (answer.outcome == LatestPosition.ManualJump.GO && goal != null) {
+            // Dropped before the check ends, so ending it doesn't send the place being left.
+            tracker.discardPending()
+            finishCheck()
+            goTo(goal)
+            // Answered: the prompt doesn't ask about this position later.
+            LatestPosition.parseInstant(goal.at)?.let { at ->
+                app.scope.launch { app.declineLatestPosition(at, novelId) }
+            }
+        } else {
+            finishCheck()
+        }
+        notify(answer.outcome, goal)
     }
 
     /** Whether [position]'s chapter can be opened: the one on screen, downloaded on the server, or stored here. */
@@ -682,8 +739,7 @@ abstract class BaseReaderViewModel(
         checkGeneration++
         checkChapterId = null
         checkManual = false
-        fetchedPosition = null
-        fetchedOther = null
+        fetchedAnswer = null
         checkJob = null
         releaseHoldIfIdle()
     }

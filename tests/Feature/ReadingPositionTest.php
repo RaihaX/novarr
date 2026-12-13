@@ -306,7 +306,7 @@ class ReadingPositionTest extends TestCase
         $this->chapter(1);
         $chapter = $this->chapter(124, label: 'Chapter 124: The Gate');
 
-        $this->apiPosition()->assertOk()->assertExactJson(['position' => null, 'other' => null]);
+        $this->apiPosition()->assertOk()->assertExactJson(['position' => null, 'other' => null, 'furthest' => null]);
 
         $this->postJson(route('api.v1.chapters.progress', $chapter->id), ['progress' => 40], self::KINDLE)->assertOk();
         Carbon::setTestNow('2026-11-18 12:00:00');
@@ -321,7 +321,18 @@ class ReadingPositionTest extends TestCase
             'device_name' => 'Kindle',
             'at' => '2026-11-18T10:00:00+00:00',
             'age_seconds' => 7200,
-        ], 'other' => null]);
+        ], 'other' => null, 'furthest' => [
+            'chapter_id' => $chapter->id,
+            'chapter_label' => 'Chapter 124: The Gate',
+            'chapter_number' => '124',
+            'progress' => 40,
+            'downloaded' => true,
+            'device_id' => 'kindle_0001',
+            'device_name' => 'Kindle',
+            'at' => '2026-11-18T10:00:00+00:00',
+            'age_seconds' => 7200,
+            'ahead' => true,
+        ]]);
     }
 
     public function test_endpoint_404s_for_an_unknown_or_soft_deleted_novel(): void
@@ -340,13 +351,13 @@ class ReadingPositionTest extends TestCase
         $this->postJson(route('api.v1.chapters.progress', $chapter->id), ['progress' => 40], self::KINDLE)->assertOk();
 
         $chapter->forceFill(['blacklist' => 1])->saveQuietly();
-        $this->apiPosition()->assertOk()->assertExactJson(['position' => null, 'other' => null]);
+        $this->apiPosition()->assertOk()->assertExactJson(['position' => null, 'other' => null, 'furthest' => null]);
 
         $chapter->forceFill(['blacklist' => 0])->saveQuietly();
         $this->apiPosition()->assertOk()->assertJsonPath('position.chapter_id', $chapter->id);
 
         $chapter->delete();
-        $this->apiPosition()->assertOk()->assertExactJson(['position' => null, 'other' => null]);
+        $this->apiPosition()->assertOk()->assertExactJson(['position' => null, 'other' => null, 'furthest' => null]);
         $this->assertNotNull($this->position(), 'a soft delete keeps the row');
     }
 

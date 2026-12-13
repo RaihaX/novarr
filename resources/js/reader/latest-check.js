@@ -12,6 +12,7 @@
 // fakes (tests/js/latest-check.test.js).
 import {
     manualDecision, manualMessage, shouldOffer, localWriteAge, readDeclined,
+    furthestManualDecision, shouldOfferFurthest,
     withChapterUrl, CHECK_FAILED_MESSAGE,
 } from './latest-position.js';
 
@@ -27,16 +28,26 @@ export const RECHECK_AFTER_HIDDEN_MS = 60 * 1000;
  * or after `timeoutMs`.
  * `api` is resources/js/api.js's api() (the web session signs it in).
  */
-export async function fetchLatestPosition(api, novelId, { timeoutMs = CHECK_TIMEOUT_MS, signal = null, online = true } = {}) {
+export async function fetchLatestPosition(api, novelId, {
+    timeoutMs = CHECK_TIMEOUT_MS, signal = null, online = true, chapterId = null, progress = null,
+} = {}) {
     if (!online) return { ok: false };
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), timeoutMs);
     const onAbort = () => ctl.abort();
     signal?.addEventListener('abort', onAbort, { once: true });
     try {
-        const r = await api('GET', `/api/v1/novels/${encodeURIComponent(String(novelId))}/position`, undefined, ctl.signal);
+        // Where the reader is now: the server's `furthest.ahead` is against it.
+        const q = new URLSearchParams();
+        if (chapterId !== null && chapterId !== undefined) q.set('chapter', String(chapterId));
+        if (progress !== null && progress !== undefined && !Number.isNaN(Number(progress))) q.set('progress', String(Math.max(0, Math.min(100, Math.round(Number(progress))))));
+        const qs = q.toString();
+        const r = await api('GET', `/api/v1/novels/${encodeURIComponent(String(novelId))}/position${qs ? '?' + qs : ''}`, undefined, ctl.signal);
         if (!r?.ok || !r.data || typeof r.data !== 'object' || !('position' in r.data)) return { ok: false };
-        return { ok: true, position: withChapterUrl(r.data.position ?? null), other: withChapterUrl(r.data.other ?? null) };
+        const out = { ok: true, position: withChapterUrl(r.data.position ?? null), other: withChapterUrl(r.data.other ?? null) };
+        // Servers that know the furthest place send the key (null = none).
+        if ('furthest' in r.data) out.furthest = withChapterUrl(r.data.furthest ?? null);
+        return out;
     } catch (e) {
         return { ok: false };
     } finally {
@@ -85,14 +96,20 @@ export function createLatestCheck({
         const release = hold();
         let decision = 'error';
         try {
-            const res = await fetchPosition({ signal, online: online() });
+            const asked = current();
+            const res = await fetchPosition({ signal, online: online(), chapterId: asked.chapterId, progress: asked.progress });
             if (signal?.aborted) return null;
             if (!res.ok) {
                 notify(CHECK_FAILED_MESSAGE, 'warning');
                 return decision;
             }
             const here = current();
-            const plan = manualDecision({
+            const plan = 'furthest' in res ? furthestManualDecision({
+                furthest: res.furthest,
+                position: res.position,
+                chapterId: here.chapterId,
+                localProgress: here.progress,
+            }) : manualDecision({
                 position: res.position,
                 other: res.other ?? null,
                 deviceId: deviceId(),
@@ -123,11 +140,25 @@ export function createLatestCheck({
         if (manualRunning || autoRunning || signal?.aborted || barOpen() || !online()) return false;
         autoRunning = true;
         try {
-            const res = await fetchPosition({ signal, online: online() });
+            const asked = current();
+            const res = await fetchPosition({ signal, online: online(), chapterId: asked.chapterId, progress: asked.progress });
             // A manual check started meanwhile answers instead.
             if (signal?.aborted || manualRunning || barOpen() || !res.ok) return false;
-            const position = res.position;
             const here = current();
+            if ('furthest' in res) {
+                const furthest = res.furthest;
+                const offered = shouldOfferFurthest({
+                    furthest,
+                    deviceId: deviceId(),
+                    chapterId: here.chapterId,
+                    localProgress: here.progress,
+                    declinedAt: readDeclined(storage, novelId),
+                    canOpen: !!furthest?.url,
+                });
+                if (offered) offer(furthest);
+                return offered;
+            }
+            const position = res.position;
             const ok = shouldOffer({
                 position,
                 deviceId: deviceId(),

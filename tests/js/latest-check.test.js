@@ -78,7 +78,7 @@ test('manual: the button is disabled while it asks, and a second press is ignore
 test('manual: own / same / unavailable / error only say so', async () => {
     let h = harness({ answer: { ok: true, position: P({ device_id: 'w_browser1' }) } });
     assert.equal(await h.check.checkLatestNow({ manual: true }), 'own');
-    assert.deepEqual(h.log.find((e) => e[0] === 'notify'), ['notify', "You're already at the latest place.", 'info']);
+    assert.deepEqual(h.log.find((e) => e[0] === 'notify'), ['notify', "You're already at the furthest place you've read.", 'info']);
 
     h = harness({ answer: { ok: true, position: P({ chapter_id: 120, progress: 10, age_seconds: 300 }) } });
     assert.equal(await h.check.checkLatestNow({ manual: true }), 'same');

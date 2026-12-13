@@ -134,6 +134,48 @@ export function manualDecision({
     return { decision: other.downloaded === false ? 'unavailable' : 'go', target: other };
 }
 
+/**
+ * The "furthest" rules (servers that send `furthest`: the furthest place any
+ * OTHER device reached, with `ahead` = further on than where this reader
+ * is). Who wrote last no longer matters: a device that only opened an old
+ * chapter never sends the others back there, and nothing is offered or
+ * jumped to that is behind this reader.
+ *
+ * "Jump to latest": 'none' (no saved place at all), 'own' (no other device
+ * is further on), 'go' / 'unavailable' (its chapter is not downloaded). In
+ * this chapter the server's `ahead` is re-checked against `localProgress`
+ * (where the reader is now) with MANUAL_SAME_POINTS.
+ */
+export function furthestManualDecision({ furthest = null, position = null, chapterId, localProgress = null } = {}) {
+    const valid = (p) => p && typeof p === 'object' && p.chapter_id !== null && p.chapter_id !== undefined;
+    if (!valid(furthest)) return { decision: valid(position) ? 'own' : 'none', target: null };
+    if (furthest.ahead !== true) return { decision: 'own', target: null };
+    if (String(furthest.chapter_id) === String(chapterId)) {
+        const theirs = num(furthest.progress);
+        const mine = num(localProgress) ?? 0;
+        return theirs !== null && theirs - mine > MANUAL_SAME_POINTS ? { decision: 'go', target: furthest } : { decision: 'own', target: null };
+    }
+    return { decision: furthest.downloaded === false ? 'unavailable' : 'go', target: furthest };
+}
+
+/**
+ * The automatic bar, for `furthest`: from a known device that is not this
+ * one, ahead, another chapter or >= SAME_CHAPTER_POINTS further in this one,
+ * not already answered (its `at`), and openable.
+ */
+export function shouldOfferFurthest({
+    furthest, deviceId, chapterId, localProgress = null, declinedAt = null, canOpen = true,
+} = {}) {
+    if (!furthest || typeof furthest !== 'object' || furthest.ahead !== true) return false;
+    if (!furthest.device_id || !deviceId || furthest.device_id === deviceId) return false;
+    if (furthest.chapter_id === null || furthest.chapter_id === undefined) return false;
+    if (!canOpen || furthest.downloaded === false) return false;
+    if (declinedAt && furthest.at && String(declinedAt) === String(furthest.at)) return false;
+    if (String(furthest.chapter_id) !== String(chapterId)) return true;
+    const theirs = num(furthest.progress);
+    return theirs !== null && theirs - (num(localProgress) ?? 0) >= SAME_CHAPTER_POINTS;
+}
+
 /** The message after a check failed (offline, an error, no answer in time). */
 export const CHECK_FAILED_MESSAGE = "Couldn't reach the server to check.";
 
@@ -149,7 +191,7 @@ export function manualMessage(decision, position, ageSeconds = position?.age_sec
             const where = positionLabel(position) + (pct !== null ? ` · ${Math.round(pct)}%` : '');
             return `Moved to ${where}, from ${device}, ${relativeTime(ageSeconds)}.`;
         }
-        case 'own': return "You're already at the latest place.";
+        case 'own': return "You're already at the furthest place you've read.";
         case 'same': return `Already there. Last read on ${device}, ${relativeTime(ageSeconds)}.`;
         case 'none': return 'No saved place for this book yet.';
         case 'unavailable': return `The latest place is in ${positionLabel(position)}, which isn't downloaded yet.`;
@@ -318,10 +360,26 @@ export function consumeNotice(session, chapterId, now = Date.now()) {
 export function planLatest({
     position, device, chapterId, novelId, storage,
     localProgress = null, elapsedMs = 0, accepted = null, inReaderNav = false, online = true,
-    now = Date.now(),
+    now = Date.now(), furthest = undefined,
 }) {
-    const sameChapter = !!position && String(position.chapter_id) === String(chapterId);
-    if (accepted !== null || inReaderNav || !online) return { offer: false, sameChapter };
+    // `furthest` given (null included): the page came from a server that
+    // sends it, and the bar offers that instead (shouldOfferFurthest); the
+    // result then carries `target` (the place the bar would offer).
+    const useFurthest = furthest !== undefined;
+    const target = useFurthest ? furthest : position;
+    const sameChapter = !!target && String(target.chapter_id) === String(chapterId);
+    if (accepted !== null || inReaderNav || !online) return useFurthest ? { offer: false, sameChapter, target } : { offer: false, sameChapter };
+    if (useFurthest) {
+        const offer = shouldOfferFurthest({
+            furthest,
+            deviceId: device?.id,
+            chapterId,
+            localProgress,
+            declinedAt: readDeclined(storage, novelId),
+            canOpen: sameChapter || !!furthest?.url,
+        });
+        return { offer, sameChapter, target };
+    }
     const offer = shouldOffer({
         position,
         deviceId: device?.id,

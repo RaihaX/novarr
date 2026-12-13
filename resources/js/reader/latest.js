@@ -40,8 +40,10 @@ export function planLatest(ctx) {
     let local = null;
     try { local = parseInt(storage?.getItem(posKey(state.id)) || '', 10); } catch (e) { local = null; }
 
-    const { offer, sameChapter } = decide({
+    const { offer, sameChapter, target } = decide({
         position,
+        // Present (null included) on pages from servers that know it.
+        furthest: 'furthest_position' in state ? (state.furthest_position ?? null) : undefined,
         device: getDevice(),
         chapterId: state.id,
         novelId: state.novelId,
@@ -52,7 +54,8 @@ export function planLatest(ctx) {
         online: navigator.onLine !== false,
         now: loadedAt,
     });
-    ctx.latestPlan = { offer, sameChapter, accepted, position, loadedAt, storage, session };
+    // `position`: what the bar offers (the furthest place, else the latest).
+    ctx.latestPlan = { offer, sameChapter, accepted, position: target !== undefined ? target : position, loadedAt, storage, session };
     return ctx.latestPlan;
 }
 

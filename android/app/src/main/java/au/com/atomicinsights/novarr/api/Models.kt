@@ -10,6 +10,7 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -410,7 +411,11 @@ data class ReadingPosition(
     val at: String? = null,
     /** Seconds since `at` by the server's clock: compare against this, not wall clocks. */
     @SerialName("age_seconds") val ageSeconds: Int? = null,
-    /** On [PositionEnvelope.other] only: it is further on in the series than `position`. */
+    /**
+     * On [PositionEnvelope.other]: it is further on in the series than `position`.
+     * On [PositionEnvelope.furthest]: it is further on than the place the
+     * request named (`chapter` + `progress`).
+     */
     val ahead: Boolean = false,
 )
 
@@ -418,13 +423,56 @@ data class ReadingPosition(
  * [position]: the series' latest position. [other]: only when [position] is
  * the asking device's own, the last position another device stored before
  * this one took over (so "Jump to latest" can still go there); null on
- * older servers.
+ * older servers. [furthest]: the furthest place any OTHER device has
+ * reached (its `ahead` compares it with the place the request named); null
+ * when no other device has one. [hasFurthest]: the server sent the
+ * `furthest` key at all (a server that knows the rule always does, null or
+ * not); false on older servers, which keep the latest-position rules.
  */
-@Serializable
+@Serializable(with = PositionEnvelopeSerializer::class)
 data class PositionEnvelope(
-    @Serializable(with = ReadingPositionOrNull::class) val position: ReadingPosition? = null,
-    @Serializable(with = ReadingPositionOrNull::class) val other: ReadingPosition? = null,
+    val position: ReadingPosition? = null,
+    val other: ReadingPosition? = null,
+    val furthest: ReadingPosition? = null,
+    val hasFurthest: Boolean = false,
 )
+
+/**
+ * Reads [PositionEnvelope] from the object as a whole, so a `furthest` key
+ * that is present but null (a newer server: no other device has a place)
+ * can be told from one that is missing (an older server).
+ */
+object PositionEnvelopeSerializer : KSerializer<PositionEnvelope> {
+    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("PositionEnvelope")
+
+    override fun deserialize(decoder: Decoder): PositionEnvelope {
+        val json = decoder as JsonDecoder
+        val element = json.decodeJsonElement() as? JsonObject ?: return PositionEnvelope()
+        fun read(key: String): ReadingPosition? =
+            element[key]?.let { json.json.decodeFromJsonElement(ReadingPositionOrNull, it) }
+        return PositionEnvelope(
+            position = read("position"),
+            other = read("other"),
+            furthest = read("furthest"),
+            hasFurthest = "furthest" in element,
+        )
+    }
+
+    override fun serialize(encoder: Encoder, value: PositionEnvelope) {
+        val json = encoder as JsonEncoder
+        fun write(position: ReadingPosition?): JsonElement =
+            position?.let { json.json.encodeToJsonElement(ReadingPosition.serializer(), it) } ?: JsonNull
+        json.encodeJsonElement(
+            JsonObject(
+                buildMap {
+                    put("position", write(value.position))
+                    put("other", write(value.other))
+                    if (value.hasFurthest) put("furthest", write(value.furthest))
+                },
+            ),
+        )
+    }
+}
 
 @Serializable
 data class Highlight(

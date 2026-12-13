@@ -40,6 +40,11 @@ final class MangaReaderModel {
     @ObservationIgnored private var fetchedPosition: ReadingPosition?
     /// The answer's `other` (another device's place before this one took over), for "Jump to latest".
     @ObservationIgnored private var fetchedOther: ReadingPosition?
+    /// The answer's `furthest` (the furthest place another device has
+    /// reached) and whether the server sent the key at all (older servers
+    /// don't: then the old rules on `fetchedPosition` / `fetchedOther` apply).
+    @ObservationIgnored private var fetchedFurthest: ReadingPosition?
+    @ObservationIgnored private var fetchedHasFurthest = false
     @ObservationIgnored private var positionFetched = false
     /// The current check was started by "Jump to latest".
     @ObservationIgnored private var checkIsManual = false
@@ -354,6 +359,8 @@ final class MangaReaderModel {
         let round = hold.startCheck(chapterId: chapterId, manual: manual)
         fetchedPosition = nil
         fetchedOther = nil
+        fetchedFurthest = nil
+        fetchedHasFurthest = false
         positionFetched = false
         checkIsManual = manual
         let wait = manual ? ReaderModel.manualCheckTimeout : ReaderModel.checkTimeout
@@ -365,7 +372,10 @@ final class MangaReaderModel {
         let answer: PositionEnvelope?
         var failed = false
         do {
-            answer = try await client.latestPositions(novelId: novelId, timeout: wait - 0.5)
+            // Where the reader is now, so the server can say whether
+            // `furthest` is ahead of it (progress left out while unknown).
+            answer = try await client.latestPositions(novelId: novelId, chapterId: chapterId,
+                                                      progress: currentProgress, timeout: wait - 0.5)
         } catch {
             answer = nil
             failed = true
@@ -377,9 +387,12 @@ final class MangaReaderModel {
             checkFailed(round, manual: manual, retry: retry, app: app)
             return
         }
-        // The prompt uses `position` only; `other` is for the manual jump.
+        // Old servers: the prompt uses `position` only; `other` is for the
+        // manual jump. With `furthest`, both use that.
         fetchedPosition = answer?.position
         fetchedOther = answer?.other
+        fetchedFurthest = answer?.furthest
+        fetchedHasFurthest = answer?.hasFurthest ?? false
         positionFetched = true
         await evaluateLatestOffer(app: app)
     }
@@ -402,26 +415,41 @@ final class MangaReaderModel {
         }
         let round = check.round
         let failed = if case .failed = phase { true } else { false }
-        guard let position = fetchedPosition, chapterId == check.chapterId, !failed else {
+        // The place to offer: `furthest` when the server sends it (never
+        // backwards), else the latest `position` (older servers).
+        let useFurthest = fetchedHasFurthest
+        guard let position = useFurthest ? fetchedFurthest : fetchedPosition,
+              chapterId == check.chapterId, !failed else {
             endCheck(round, offered: false, app: app)
             return
         }
         guard phase == .loaded, pages?.chapter.id == check.chapterId else { return }
 
-        var localTimes = await app.unsentWriteTimes(novelId: novelId)
-        if let pendingSince = tracker.pendingSince { localTimes.append(pendingSince) }
-        let localNewer = LatestPosition.localIsNewer(
-            localWriteTimes: localTimes, ageSeconds: position.ageSeconds, now: Date())
+        // Unsent reading here only matters to the old rule: `furthest` was
+        // measured against where this reader is.
+        var localNewer = false
+        if !useFurthest {
+            var localTimes = await app.unsentWriteTimes(novelId: novelId)
+            // Positions taken during the hold don't count (`pendingSince` skips them).
+            if let pendingSince = tracker.pendingSince { localTimes.append(pendingSince) }
+            localNewer = LatestPosition.localIsNewer(
+                localWriteTimes: localTimes, ageSeconds: position.ageSeconds, now: Date())
+        }
         let canOpen = await isOpenable(position, checkedChapter: check.chapterId, app: app)
         guard hold.isCurrent(round) else { return }
         guard chapterId == check.chapterId else {
             endCheck(round, offered: false, app: app)
             return
         }
-        let offered = LatestPosition.shouldOffer(
-            position: position, deviceID: app.device.id, chapterID: check.chapterId,
-            localProgress: currentProgress, localNewer: localNewer,
-            declinedAt: app.declinedLatestPosition(novelId: novelId), canOpen: canOpen)
+        let declinedAt = app.declinedLatestPosition(novelId: novelId)
+        let offered = useFurthest
+            ? LatestPosition.shouldOfferFurthest(
+                furthest: position, deviceID: app.device.id, chapterID: check.chapterId,
+                localProgress: currentProgress, declinedAt: declinedAt, canOpen: canOpen)
+            : LatestPosition.shouldOffer(
+                position: position, deviceID: app.device.id, chapterID: check.chapterId,
+                localProgress: currentProgress, localNewer: localNewer,
+                declinedAt: declinedAt, canOpen: canOpen)
         if offered {
             latestOffer = ReaderModel.LatestOffer(position: position, message: LatestPosition.message(for: position))
         }
@@ -433,25 +461,38 @@ final class MangaReaderModel {
         let round = check.round
         // Wait for a chapter still loading (a failed one has nothing to wait for).
         if phase == .loading || phase == .idle { return }
-        let position = fetchedPosition, other = fetchedOther
-        var localNewer = false
-        var canOpen = true
-        var canOpenOther = false
-        if let position {
-            var localTimes = await app.unsentWriteTimes(novelId: novelId)
-            // As for the prompt: positions held here (behind it, or during
-            // this check) don't count, so the jump drops them as "Go to latest" does.
-            if let pendingSince = tracker.pendingSince { localTimes.append(pendingSince) }
-            localNewer = LatestPosition.localIsNewer(
-                localWriteTimes: localTimes, ageSeconds: position.ageSeconds, now: Date())
-            canOpen = await isOpenable(position, checkedChapter: check.chapterId, app: app)
+        let position = fetchedPosition
+        let outcome: LatestPosition.ManualOutcome
+        if fetchedHasFurthest {
+            // The furthest place another device has reached, if further on than here.
+            let furthest = fetchedFurthest
+            var canOpen = false
+            if let furthest { canOpen = await isOpenable(furthest, checkedChapter: check.chapterId, app: app) }
+            guard hold.isCurrent(round) else { return } // the reader left or moved on meanwhile
+            outcome = LatestPosition.manualFurthestDecision(
+                position: position, furthest: furthest, chapterID: chapterId,
+                localProgress: currentProgress, canOpen: canOpen)
+        } else {
+            let other = fetchedOther
+            var localNewer = false
+            var canOpen = true
+            var canOpenOther = false
+            if let position {
+                var localTimes = await app.unsentWriteTimes(novelId: novelId)
+                // As for the prompt: positions held here (behind it, or during
+                // this check) don't count, so the jump drops them as "Go to latest" does.
+                if let pendingSince = tracker.pendingSince { localTimes.append(pendingSince) }
+                localNewer = LatestPosition.localIsNewer(
+                    localWriteTimes: localTimes, ageSeconds: position.ageSeconds, now: Date())
+                canOpen = await isOpenable(position, checkedChapter: check.chapterId, app: app)
+            }
+            if let other { canOpenOther = await isOpenable(other, checkedChapter: check.chapterId, app: app) }
+            guard hold.isCurrent(round) else { return }
+            outcome = LatestPosition.manualDecision(
+                position: position, other: other, deviceID: app.device.id, chapterID: chapterId,
+                localProgress: currentProgress, localNewer: localNewer,
+                canOpen: canOpen, canOpenOther: canOpenOther)
         }
-        if let other { canOpenOther = await isOpenable(other, checkedChapter: check.chapterId, app: app) }
-        guard hold.isCurrent(round) else { return }
-        let outcome = LatestPosition.manualDecision(
-            position: position, other: other, deviceID: app.device.id, chapterID: chapterId,
-            localProgress: currentProgress, localNewer: localNewer,
-            canOpen: canOpen, canOpenOther: canOpenOther)
         show(LatestPosition.manualMessage(outcome.decision, position: outcome.target))
         guard outcome.decision == .go, let target = outcome.target else {
             endCheck(round, offered: false, app: app)
