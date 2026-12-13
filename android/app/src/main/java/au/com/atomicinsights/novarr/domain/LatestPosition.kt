@@ -58,6 +58,39 @@ object LatestPosition {
     }
 
     /**
+     * The prompt's rule on a server that sends `furthest` (the furthest place
+     * another device has reached, `ahead` of where this device said it was).
+     * Never backwards and regardless of who wrote last, so no "newer here"
+     * check: the place this device sent with the request already counts
+     * local reading. Offered when [furthest] is ahead, from a known device
+     * other than this one, in another chapter or at least
+     * [MINIMUM_PROGRESS_GAP] points further on in this one, not the place
+     * the user already said "Stay here" to (or an older one), and openable.
+     */
+    fun shouldOfferFurthest(
+        furthest: ReadingPosition?,
+        deviceId: String,
+        chapterId: Int,
+        localProgress: Int?,
+        declinedAt: Long?,
+        canOpen: Boolean,
+    ): Boolean {
+        furthest ?: return false
+        if (!furthest.ahead) return false
+        val other = furthest.deviceId ?: return false
+        if (other == deviceId) return false
+        if (furthest.chapterId == chapterId) {
+            val theirs = furthest.progress ?: return false
+            if (theirs - (localProgress ?: 0) < MINIMUM_PROGRESS_GAP) return false
+        }
+        if (declinedAt != null) {
+            val at = parseInstant(furthest.at) ?: return false
+            if (at <= declinedAt) return false
+        }
+        return canOpen
+    }
+
+    /**
      * Rule 2: any local read-state write for the series recorded fewer than
      * `ageSeconds` ago is newer than the server's position. Only differences
      * against this device's own clock are used.
@@ -180,6 +213,33 @@ object LatestPosition {
         return ManualAnswer(if (otherCanOpen) ManualJump.GO else ManualJump.UNAVAILABLE, other)
     }
 
+    /**
+     * The button's rule on a server that sends `furthest`: go to the furthest
+     * place another device has reached, never backwards, whoever wrote last.
+     * [position] (the series' latest) only tells "nobody has read this yet"
+     * apart from "you're furthest". No "newer here" check: the place this
+     * device sent with the request already counts local reading. In this
+     * chapter it must be more than [SAME_PLACE_GAP] point further on than
+     * [localProgress]; in another chapter it goes when [canOpen] (downloaded
+     * on the server or stored here), else [ManualJump.UNAVAILABLE].
+     */
+    fun manualFurthestDecision(
+        position: ReadingPosition?,
+        furthest: ReadingPosition?,
+        chapterId: Int,
+        localProgress: Int?,
+        canOpen: Boolean,
+    ): ManualAnswer {
+        if (position == null && furthest == null) return ManualAnswer(ManualJump.NONE, null)
+        val own = ManualAnswer(ManualJump.OWN, position ?: furthest)
+        if (furthest == null || !furthest.ahead) return own
+        if (furthest.chapterId == chapterId) {
+            val theirs = furthest.progress ?: return own
+            return if (theirs - (localProgress ?: 0) > SAME_PLACE_GAP) ManualAnswer(ManualJump.GO, furthest) else own
+        }
+        return ManualAnswer(if (canOpen) ManualJump.GO else ManualJump.UNAVAILABLE, furthest)
+    }
+
     /** What the reader says after "Jump to latest" ([position]: the server's answer, when there was one). */
     fun manualMessage(outcome: ManualJump, position: ReadingPosition?, unit: MediumUnit = MediumUnit.CHAPTER): String {
         if (outcome == ManualJump.UNREACHABLE) return "Couldn't reach the server to check."
@@ -189,7 +249,7 @@ object LatestPosition {
                 val percent = position.progress?.let { " · $it%" }.orEmpty()
                 "Moved to ${chapterLabel(position, unit)}$percent, from ${deviceName(position)}, ${timeAgo(position)}."
             }
-            ManualJump.OWN -> "You're already at the latest place."
+            ManualJump.OWN -> "You're already at the furthest place you've read."
             ManualJump.SAME -> "Already there. Last read on ${deviceName(position)}, ${timeAgo(position)}."
             ManualJump.UNAVAILABLE -> "The latest place is in ${chapterLabel(position, unit)}, which isn't downloaded yet."
             ManualJump.NONE, ManualJump.UNREACHABLE -> error("handled above")

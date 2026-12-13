@@ -199,6 +199,28 @@ struct LatestPositionTests {
         #expect(broken.other == nil)
     }
 
+    @Test func decodesFurthestAndTellsAbsentFromNull() throws {
+        let full = try Fixture.decode(PositionEnvelope.self, json: #"""
+        {"position":{"chapter_id":1},"other":null,
+         "furthest":{"chapter_id":30,"chapter_label":"Chapter 31","progress":12,"device_id":"b_boox1234",
+                     "device_name":"Boox","age_seconds":60,"ahead":true}}
+        """#)
+        #expect(full.hasFurthest)
+        let furthest = try #require(full.furthest)
+        #expect(furthest.chapterId == 30)
+        #expect(furthest.progress == 12)
+        #expect(furthest.deviceName == "Boox")
+        #expect(furthest.ahead)
+        // Present but null: a new server with nothing further from another device.
+        let null = try Fixture.decode(PositionEnvelope.self, json: #"{"position":{"chapter_id":1},"furthest":null}"#)
+        #expect(null.hasFurthest)
+        #expect(null.furthest == nil)
+        // Absent: an older server.
+        let old = try Fixture.decode(PositionEnvelope.self, json: #"{"position":{"chapter_id":1},"other":null}"#)
+        #expect(!old.hasFurthest)
+        #expect(old.furthest == nil)
+    }
+
     @Test func decodesSparsePosition() throws {
         let json = #"""
         {"position":{"chapter_id":9,"chapter_label":null,"chapter_number":7,"progress":null,
@@ -239,6 +261,30 @@ struct LatestPositionTests {
         #expect(answer.position?.chapterId == 1)
         #expect(answer.other?.chapterId == 2)
         #expect(answer.other?.ahead == true)
+    }
+
+    @Test func sendsWhereTheReaderIsAndTheDevice() async throws {
+        let device = DeviceIdentity(id: "i_testDevice01", name: "iPhone")
+        let client = StubURLProtocol.client(device: device) { request, _ in
+            let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            #expect(items.first { $0.name == "chapter" }?.value == "12")
+            #expect(items.first { $0.name == "progress" }?.value == "40")
+            #expect(request.value(forHTTPHeaderField: DeviceIdentity.idHeader) == "i_testDevice01")
+            return (200, Data(#"{"position":null,"other":null,"furthest":{"chapter_id":13,"ahead":true}}"#.utf8))
+        }
+        let answer = try await client.latestPositions(novelId: 4, chapterId: 12, progress: 40)
+        #expect(answer.hasFurthest)
+        #expect(answer.furthest?.chapterId == 13)
+        #expect(answer.furthest?.ahead == true)
+    }
+
+    @Test func leavesProgressOutWhenUnknown() async throws {
+        let client = StubURLProtocol.client { request, _ in
+            let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            #expect(items.map(\.name) == ["chapter"])
+            return (200, Data(#"{"position":null}"#.utf8))
+        }
+        _ = try await client.latestPositions(novelId: 4, chapterId: 12, progress: nil)
     }
 
     @Test func olderServerWithout404MeansNoPositions() async throws {
@@ -401,7 +447,7 @@ struct JumpToLatestTests {
                 == "Moved to Chapter 21: The Gate · 40%, from Kindle, 2 hours ago.")
         #expect(LatestPosition.manualMessage(.go, position: LatestPositionTests.position(progress: nil))
                 == "Moved to Chapter 21: The Gate, from Kindle, 2 hours ago.")
-        #expect(LatestPosition.manualMessage(.own, position: position) == "You're already at the latest place.")
+        #expect(LatestPosition.manualMessage(.own, position: position) == "You're already at the furthest place you've read.")
         #expect(LatestPosition.manualMessage(.same, position: position)
                 == "Already there. Last read on Kindle, 2 hours ago.")
         #expect(LatestPosition.manualMessage(.nothingSaved, position: nil) == "No saved place for this book yet.")
@@ -772,5 +818,142 @@ private final class HeaderLog: @unchecked Sendable {
     var entries: [Entry] { lock.withLock { _entries } }
     func append(path: String, id: String?, name: String?) {
         lock.withLock { _entries.append(Entry(path: path, id: id, name: name)) }
+    }
+}
+
+@Suite("Furthest place")
+struct FurthestPlaceTests {
+    static let me = LatestPositionTests.me
+    static let at = LatestPositionTests.at
+
+    /// Another device's furthest place: chapter 20 at 40%, ahead of here.
+    static func furthest(chapter: Int = 20, progress: Int? = 40, device: String? = "b_boox1234",
+                         at: Date? = at, ahead: Bool = true) -> ReadingPosition {
+        ReadingPosition(chapterId: chapter, chapterLabel: "Chapter 21: The Gate", chapterNumber: "21",
+                        progress: progress, downloaded: true, deviceId: device, deviceName: "Boox",
+                        at: at, ageSeconds: 7200, ahead: ahead)
+    }
+
+    /// The latest write (whoever it was); only its presence matters here.
+    static let latest = LatestPositionTests.position(chapter: 5, device: "b_boox1234")
+
+    private func manual(_ furthest: ReadingPosition?, position: ReadingPosition? = latest,
+                        chapter: Int = 10, local: Int? = nil, canOpen: Bool = true) -> LatestPosition.ManualOutcome {
+        LatestPosition.manualFurthestDecision(position: position, furthest: furthest, chapterID: chapter,
+                                              localProgress: local, canOpen: canOpen)
+    }
+
+    private func offer(_ furthest: ReadingPosition?, chapter: Int = 10, local: Int? = nil,
+                       declinedAt: Date? = nil, canOpen: Bool = true) -> Bool {
+        LatestPosition.shouldOfferFurthest(furthest: furthest, deviceID: Self.me, chapterID: chapter,
+                                           localProgress: local, declinedAt: declinedAt, canOpen: canOpen)
+    }
+
+    // MARK: Jump to latest
+
+    @Test func aheadInAnotherChapterGoes() {
+        let target = Self.furthest()
+        let result = manual(target, local: 80)
+        #expect(result == LatestPosition.ManualOutcome(decision: .go, target: target))
+    }
+
+    @Test func goesEvenWhenThisDeviceWroteLast() {
+        // The latest write is this device's own (an older chapter): the furthest still wins.
+        let mine = LatestPositionTests.position(chapter: 10, device: Self.me)
+        #expect(manual(Self.furthest(), position: mine).decision == .go)
+    }
+
+    @Test func behindIsOwn() {
+        // The Boox opened an older chapter and wrote last: never backwards.
+        let result = manual(Self.furthest(chapter: 5, ahead: false))
+        #expect(result == LatestPosition.ManualOutcome(decision: .own))
+        #expect(LatestPosition.manualMessage(result.decision, position: result.target)
+                == "You're already at the furthest place you've read.")
+    }
+
+    @Test func nothingFurtherFromAnotherDeviceIsOwn() {
+        #expect(manual(nil).decision == .own)
+    }
+
+    @Test(arguments: [
+        // (their progress, my progress, decision)
+        (40 as Int?, 40 as Int?, LatestPosition.ManualDecision.own),
+        (41, 40, .own),        // within 1 point
+        (42, 40, .go),         // more than 1 point on
+        (2, nil, .go),         // I'm at the top
+        (1, nil, .own),
+        (nil, 30, .own),       // no percentage: nothing to go to
+        (30, 60, .own),        // behind here (whatever `ahead` says)
+    ])
+    func sameChapter(theirs: Int?, mine: Int?, expected: LatestPosition.ManualDecision) {
+        let result = manual(Self.furthest(chapter: 10, progress: theirs), chapter: 10, local: mine)
+        #expect(result.decision == expected)
+        if expected == .go { #expect(result.target?.chapterId == 10) }
+    }
+
+    @Test func notOpenableIsUnavailable() {
+        let target = Self.furthest()
+        let result = manual(target, canOpen: false)
+        #expect(result == LatestPosition.ManualOutcome(decision: .unavailable, target: target))
+    }
+
+    @Test func nothingSavedAnywhere() {
+        #expect(manual(nil, position: nil) == LatestPosition.ManualOutcome(decision: .nothingSaved))
+    }
+
+    // MARK: The prompt
+
+    @Test func offeredWhenAheadElsewhere() {
+        #expect(offer(Self.furthest()))
+        #expect(offer(Self.furthest(chapter: 20, progress: nil)))
+    }
+
+    @Test func notOfferedWhenBehind() {
+        #expect(!offer(Self.furthest(chapter: 5, ahead: false)))
+        #expect(!offer(nil))
+    }
+
+    @Test func notOfferedOnceDeclined() {
+        #expect(!offer(Self.furthest(), declinedAt: Self.at))
+        #expect(!offer(Self.furthest(at: nil), declinedAt: Self.at))
+        #expect(offer(Self.furthest(at: Self.at.addingTimeInterval(1)), declinedAt: Self.at))
+    }
+
+    @Test func notOfferedForThisOrAnUnknownDevice() {
+        #expect(!offer(Self.furthest(device: Self.me)))
+        #expect(!offer(Self.furthest(device: nil)))
+    }
+
+    @Test(arguments: [
+        // (their progress, my progress, offer?)
+        (44 as Int?, 40 as Int?, false),  // gap < 5
+        (45, 40, true),
+        (40, 45, false),                  // behind here
+        (4, nil, false),
+        (5, nil, true),
+        (nil, 10, false),
+    ])
+    func sameChapterNeedsFivePointsOn(theirs: Int?, mine: Int?, expected: Bool) {
+        #expect(offer(Self.furthest(chapter: 10, progress: theirs), chapter: 10, local: mine) == expected)
+    }
+
+    @Test func notOfferedWhenNotOpenable() {
+        #expect(!offer(Self.furthest(), canOpen: false))
+    }
+
+    // MARK: Older servers (no `furthest` key)
+
+    @Test func fallbackKeepsTheOldRules() throws {
+        let envelope = try Fixture.decode(PositionEnvelope.self, json: #"""
+        {"position":{"chapter_id":5,"progress":40,"device_id":"b_boox1234","age_seconds":60}}
+        """#)
+        #expect(!envelope.hasFurthest)
+        // The old rules still offer and jump to the latest write, even backwards.
+        #expect(LatestPosition.shouldOffer(position: envelope.position, deviceID: Self.me, chapterID: 10,
+                                           localProgress: 80, localNewer: false, declinedAt: nil, canOpen: true))
+        let outcome = LatestPosition.manualDecision(position: envelope.position, deviceID: Self.me, chapterID: 10,
+                                                    localProgress: 80, localNewer: false, canOpen: true)
+        #expect(outcome.decision == .go)
+        #expect(outcome.target?.chapterId == 5)
     }
 }

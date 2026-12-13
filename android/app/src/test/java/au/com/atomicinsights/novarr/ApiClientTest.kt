@@ -192,6 +192,27 @@ class ApiClientTest {
     }
 
     @Test
+    fun latestPositionsSendTheCurrentPlaceAndReadFurthest() = runTest {
+        val server = FakeServer {
+            200 to """{"position":{"chapter_id":90,"progress":10,"device_id":"b_1"},"other":null,
+                "furthest":{"chapter_id":124,"progress":40,"device_id":"k_1","ahead":true}}"""
+        }
+        val client = ApiClient("http://host", server.client, device, "t")
+        val answer = client.latestPositions(3, chapterId = 100, progress = 30, timeoutSeconds = 8)
+        val url = server.requests.last().url
+        assertEquals("100", url.queryParameter("chapter"))
+        assertEquals("30", url.queryParameter("progress"))
+        // The device id goes with it, so the server leaves this device out of `furthest`.
+        assertEquals("a_TESTDEVICE123", server.requests.last().header("X-Novarr-Device"))
+        assertTrue(answer.hasFurthest)
+        assertEquals(124, answer.furthest?.chapterId)
+        // No place known here yet: the progress is left out.
+        client.latestPositions(3, chapterId = 100)
+        assertEquals("100", server.requests.last().url.queryParameter("chapter"))
+        assertNull(server.requests.last().url.queryParameter("progress"))
+    }
+
+    @Test
     fun retryRules() {
         assertTrue(ApiError.Unreachable("x").isRetryable)
         assertTrue(ApiError.TimedOut.isRetryable)

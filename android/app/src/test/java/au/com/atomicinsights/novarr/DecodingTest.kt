@@ -222,6 +222,33 @@ class DecodingTest {
     }
 
     @Test
+    fun positionWithFurthest() {
+        // An older server: no "furthest" key at all.
+        val old = NovarrJson.decodeFromString(PositionEnvelope.serializer(), """{"position":null,"other":null}""")
+        assertFalse(old.hasFurthest)
+        assertNull(old.furthest)
+        // A newer server with no other device's place: the key is there, null.
+        val none = NovarrJson.decodeFromString(PositionEnvelope.serializer(), """{"position":{"chapter_id":1},"other":null,"furthest":null}""")
+        assertTrue(none.hasFurthest)
+        assertNull(none.furthest)
+        assertEquals(1, none.position?.chapterId)
+        val full = NovarrJson.decodeFromString(
+            PositionEnvelope.serializer(),
+            """{"position":{"chapter_id":90,"progress":10,"device_id":"b_1"},"other":null,
+               "furthest":{"chapter_id":124,"chapter_label":"Chapter 124","chapter_number":"124","progress":40,"downloaded":true,
+               "device_id":"k_8f3a","device_name":"Kindle","at":"2026-12-04T22:00:00+00:00","age_seconds":10800,"ahead":true}}""",
+        )
+        assertTrue(full.hasFurthest)
+        assertEquals(124, full.furthest?.chapterId)
+        assertEquals(40, full.furthest?.progress)
+        assertTrue(full.furthest!!.ahead)
+        assertEquals(90, full.position?.chapterId)
+        // Round trip keeps the key's presence.
+        val again = NovarrJson.decodeFromString(PositionEnvelope.serializer(), NovarrJson.encodeToString(PositionEnvelope.serializer(), none))
+        assertEquals(none, again)
+    }
+
+    @Test
     fun fallbackLabels() {
         assertEquals("Chapter 12", chapterFallbackLabel(12.0))
         assertEquals("Chapter 12.5", chapterFallbackLabel(12.5))

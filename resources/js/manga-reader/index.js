@@ -472,10 +472,11 @@ export function mount(root) {
         const local = readLocalPosition(storage, chapterId);
 
         // The series' latest position rides in pages.json (just fetched).
-        const position = json.latest_position ?? null;
         const positionAt = Date.now();
         const plan = planLatest({
-            position,
+            position: json.latest_position ?? null,
+            // Present (null included) from servers that know it: offered instead.
+            furthest: 'furthest_position' in json ? (json.furthest_position ?? null) : undefined,
             device: getDevice(),
             chapterId,
             novelId,
@@ -508,7 +509,7 @@ export function mount(root) {
         // Chrome starts visible; the first page turn hides it.
         setChromeHidden(false);
 
-        if (plan.offer) offerLatest(position, positionAt);
+        if (plan.offer) offerLatest(plan.target ?? json.latest_position, positionAt);
     }
 
     function notify(text, type = 'info') {

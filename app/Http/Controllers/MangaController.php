@@ -67,6 +67,8 @@ class MangaController extends Controller
         // native clients ask GET /api/v1/novels/{id}/position.
         return response()->json(static::pagesPayload($chapter) + [
             'latest_position' => app(ReadingPositions::class)->latestForWeb((int) $chapter->novel_id),
+            // The furthest place another device reached (ReadingPositions::furthest()).
+            'furthest_position' => app(ReadingPositions::class)->furthestForWeb($chapter, app(ReadingPositions::class)->device(request())['id']),
         ]);
     }
 

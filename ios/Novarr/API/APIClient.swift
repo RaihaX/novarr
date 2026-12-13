@@ -89,10 +89,22 @@ struct APIClient: Sendable {
 
     /// The latest position and, when that one is this device's, `other`:
     /// the last one another device stored before (nil on older servers).
-    func latestPositions(novelId: Int, timeout: TimeInterval = 3) async throws -> PositionEnvelope {
+    /// `chapterId` / `progress` (0–100): where the reader is now, so the
+    /// server can say whether `furthest` is ahead of it; progress is left
+    /// out when unknown.
+    func latestPositions(novelId: Int, chapterId: Int? = nil, progress: Int? = nil,
+                         timeout: TimeInterval = 3) async throws -> PositionEnvelope {
+        var query: [URLQueryItem] = []
+        if let chapterId {
+            query.append(URLQueryItem(name: "chapter", value: String(chapterId)))
+            if let progress {
+                query.append(URLQueryItem(name: "progress", value: String(min(max(progress, 0), 100))))
+            }
+        }
         do {
-            return try await get("novels/\(novelId)/position", as: PositionEnvelope.self,
-                                 timeout: timeout, fresh: true)
+            // The device headers let the server leave this device out of `furthest`.
+            return try await get("novels/\(novelId)/position", query: query, as: PositionEnvelope.self,
+                                 timeout: timeout, fresh: true, headers: device?.headers ?? [:])
         } catch APIError.http(404, _) {
             return PositionEnvelope()
         }
@@ -277,9 +289,9 @@ struct APIClient: Sendable {
 
     func get<T: Decodable>(_ path: String, query: [URLQueryItem] = [], as type: T.Type,
                                    timeout: TimeInterval = 20, fresh: Bool = false,
-                                   authenticated: Bool = true) async throws -> T {
+                                   authenticated: Bool = true, headers: [String: String] = [:]) async throws -> T {
         let request = makeRequest("GET", path, query: query, timeout: timeout, fresh: fresh,
-                                  authenticated: authenticated)
+                                  authenticated: authenticated, headers: headers)
         let data = try await perform(request, reportUnauthorized: authenticated)
         return try decode(T.self, from: data)
     }

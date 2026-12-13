@@ -62,6 +62,9 @@ class NovelChapterController extends Controller
         // offer to jump there; then this open becomes the latest position
         // (opening a chapter in the web reader is reading it here).
         $latestPosition = $this->positions->latestForWeb((int) $chapter->novel_id);
+        // The furthest place another device reached (ReadingPositions::
+        // furthest()), against this chapter: what the reader offers.
+        $furthestPosition = $background ? null : $this->positions->furthestForWeb($chapter, $this->positions->device($request)['id']);
         $readerId = $this->readState->userId();
 
         // Where this read comes from (address, device), for the admin's
@@ -115,6 +118,7 @@ class NovelChapterController extends Controller
                 // The series' latest position (any device) as it was before
                 // this open; see ReadingPositions::latest().
                 'latest_position' => $latestPosition,
+                'furthest_position' => $furthestPosition,
             ],
         ]);
     }

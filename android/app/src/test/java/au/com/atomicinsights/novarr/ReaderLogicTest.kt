@@ -464,7 +464,7 @@ class ManualJumpTest {
         val p = position()
         assertEquals("Moved to Chapter 124: The Gate · 40%, from Kindle, 2 hours ago.", LatestPosition.manualMessage(ManualJump.GO, p))
         assertEquals("Moved to Chapter 124: The Gate, from Kindle, 2 hours ago.", LatestPosition.manualMessage(ManualJump.GO, position(progress = null)))
-        assertEquals("You're already at the latest place.", LatestPosition.manualMessage(ManualJump.OWN, p))
+        assertEquals("You're already at the furthest place you've read.", LatestPosition.manualMessage(ManualJump.OWN, p))
         assertEquals("Already there. Last read on Kindle, 2 hours ago.", LatestPosition.manualMessage(ManualJump.SAME, p))
         assertEquals("No saved place for this book yet.", LatestPosition.manualMessage(ManualJump.NONE, null))
         assertEquals(
@@ -511,5 +511,123 @@ class ReadingModeTest {
     fun unknownModesFallBackToLeftToRightLikeTheServer() {
         assertEquals(ReadingMode.LEFT_TO_RIGHT, ReadingMode.from(null))
         assertEquals(ReadingMode.LEFT_TO_RIGHT, ReadingMode.from("webtoon"))
+    }
+}
+
+/** The furthest-place rules (servers that send `furthest`): never backwards, whoever wrote last. */
+class FurthestPositionTest {
+    private val me = "a_ME0000000"
+    private fun furthest(
+        chapter: Int = 124,
+        progress: Int? = 40,
+        ahead: Boolean = true,
+        device: String? = "b_boox0001",
+        at: String? = "2026-11-18T02:10:00+00:00",
+    ) = ReadingPosition(chapter, "Chapter 124: The Gate", "124", progress, true, device, "Boox", at, 7200, ahead = ahead)
+
+    /** The series' latest: often this device's own (the Boox wrote last in the bug, or this phone did). */
+    private val latest = ReadingPosition(90, null, "90", 10, true, "b_boox0001", "Boox", "2026-11-18T03:00:00+00:00", 60)
+
+    private fun decide(f: ReadingPosition?, chapter: Int = 100, local: Int? = 30, canOpen: Boolean = true, position: ReadingPosition? = latest) =
+        LatestPosition.manualFurthestDecision(position, f, chapter, local, canOpen)
+
+    private fun offer(f: ReadingPosition?, chapter: Int = 100, local: Int? = 30, declined: Long? = null, canOpen: Boolean = true) =
+        LatestPosition.shouldOfferFurthest(f, me, chapter, local, declined, canOpen)
+
+    // The button
+
+    @Test
+    fun furthestAheadInAnotherChapterGoes() {
+        val f = furthest(chapter = 124)
+        assertEquals(LatestPosition.ManualAnswer(ManualJump.GO, f), decide(f))
+    }
+
+    @Test
+    fun furthestBehindIsOwnEvenWhenItWroteLast() {
+        // The latest position is another device's in an older chapter: no jump backwards.
+        assertEquals(ManualJump.OWN, decide(furthest(chapter = 90, ahead = false)).outcome)
+        assertEquals(ManualJump.OWN, decide(null).outcome)
+    }
+
+    @Test
+    fun sameChapterWithinOnePointIsOwnFurtherGoes() {
+        assertEquals(ManualJump.OWN, decide(furthest(chapter = 100, progress = 31), local = 30).outcome)
+        assertEquals(ManualJump.OWN, decide(furthest(chapter = 100, progress = 30), local = 30).outcome)
+        assertEquals(ManualJump.GO, decide(furthest(chapter = 100, progress = 32), local = 30).outcome)
+        // From the top of the chapter.
+        assertEquals(ManualJump.GO, decide(furthest(chapter = 100, progress = 2), local = null).outcome)
+        // No percentage means "here".
+        assertEquals(ManualJump.OWN, decide(furthest(chapter = 100, progress = null), local = 30).outcome)
+    }
+
+    @Test
+    fun furthestThatCannotBeOpened() {
+        val f = furthest(chapter = 124)
+        assertEquals(LatestPosition.ManualAnswer(ManualJump.UNAVAILABLE, f), decide(f, canOpen = false))
+    }
+
+    @Test
+    fun noPositionAndNoFurthestIsNone() {
+        assertEquals(LatestPosition.ManualAnswer(ManualJump.NONE, null), decide(null, position = null))
+        // Only this device has read the series: there is a position but nothing further.
+        assertEquals(ManualJump.OWN, decide(null, position = latest.copy(deviceId = me)).outcome)
+    }
+
+    @Test
+    fun ownMessageNamesTheFurthestPlace() {
+        assertEquals("You're already at the furthest place you've read.", LatestPosition.manualMessage(ManualJump.OWN, latest))
+    }
+
+    // The prompt
+
+    @Test
+    fun promptOffersFurthestAhead() {
+        assertTrue(offer(furthest(chapter = 124)))
+        assertTrue(offer(furthest(chapter = 100, progress = 35), local = 30))
+        assertTrue(offer(furthest(chapter = 100, progress = 5), local = null))
+    }
+
+    @Test
+    fun promptNotOfferedBehindOrMissing() {
+        assertFalse(offer(null))
+        assertFalse(offer(furthest(chapter = 90, ahead = false)))
+    }
+
+    @Test
+    fun promptNeedsAnotherKnownDevice() {
+        assertFalse(offer(furthest(device = me)))
+        assertFalse(offer(furthest(device = null)))
+    }
+
+    @Test
+    fun promptSameChapterNeedsFivePoints() {
+        assertFalse(offer(furthest(chapter = 100, progress = 34), local = 30))
+        assertFalse(offer(furthest(chapter = 100, progress = null), local = 30))
+        // Behind here though the server said ahead (this device read on since asking).
+        assertFalse(offer(furthest(chapter = 100, progress = 40), local = 60))
+    }
+
+    @Test
+    fun promptRespectsAnEarlierStayHere() {
+        val at = LatestPosition.parseInstant("2026-11-18T02:10:00+00:00")!!
+        assertFalse(offer(furthest(), declined = at))
+        assertTrue(offer(furthest(at = "2026-11-18T04:00:00Z"), declined = at))
+        assertFalse(offer(furthest(at = null), declined = at))
+    }
+
+    @Test
+    fun promptMustBeOpenable() = assertFalse(offer(furthest(), canOpen = false))
+
+    @Test
+    fun olderServerKeepsTheLatestPositionRule() {
+        // Without `furthest` the reader uses shouldOffer on the latest position, as before.
+        val envelope = au.com.atomicinsights.novarr.api.NovarrJson.decodeFromString(
+            au.com.atomicinsights.novarr.api.PositionEnvelope.serializer(),
+            """{"position":{"chapter_id":90,"progress":10,"device_id":"b_boox0001","at":"2026-11-18T03:00:00+00:00","age_seconds":60}}""",
+        )
+        assertFalse(envelope.hasFurthest)
+        assertNull(envelope.furthest)
+        // The old rule still offers the (backwards) latest place: that path is unchanged.
+        assertTrue(LatestPosition.shouldOffer(envelope.position, me, 100, 30, false, null, true))
     }
 }

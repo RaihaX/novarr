@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\NovelChapter;
+use App\ReadingDevicePosition;
 use App\ReadingPosition;
 use App\Support\CurrentReader;
 use App\Support\ReadingClient;
@@ -124,6 +125,8 @@ class ReadingPositions
                 'public' => $client?->public ?? false,
             ];
 
+            $this->recordDevice($userId, $novelId, $values);
+
             // Conditional update first: the age check and the write are one
             // statement, so two racing writes cannot both win.
             if ($this->updateIfNotNewer($userId, $novelId, $values) > 0) {
@@ -142,6 +145,112 @@ class ReadingPositions
         } catch (\Throwable $e) {
             report($e);
         }
+    }
+
+    /**
+     * This device's own place (reading_device_positions), under the same
+     * not-older rule per device. Never throws.
+     */
+    private function recordDevice(int $userId, int $novelId, array $values): void
+    {
+        try {
+            $key = ['user_id' => $userId, 'novel_id' => $novelId, 'device_id' => $values['device_id'] ?? ''];
+            $row = [
+                'device_name' => $values['device_name'],
+                'novel_chapter_id' => $values['novel_chapter_id'],
+                'progress' => $values['progress'],
+                'recorded_at' => $values['recorded_at'],
+            ];
+            $update = fn() => ReadingDevicePosition::where($key)
+                ->where(fn($q) => $q->whereNull('recorded_at')->orWhere('recorded_at', '<=', $values['recorded_at']))
+                ->update($row + ['updated_at' => now()]);
+            if ($update() > 0 || ReadingDevicePosition::where($key)->exists()) {
+                return;
+            }
+            try {
+                ReadingDevicePosition::create($key + $row);
+            } catch (UniqueConstraintViolationException) {
+                $update();
+            }
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
+    /**
+     * The furthest place (in reading order, NovelChapter::scopeOrdered())
+     * any device OTHER than $deviceId has reached in the series, as
+     * present() gives it plus `ahead`: further on than where the asking
+     * device is — $chapterId at $progress when given (null = 0), else that
+     * device's own stored place (none = ahead). Same chapter: ahead when
+     * its progress is higher. Null when no other device has a place (or
+     * their chapters are gone). Ties on the chapter go to the higher
+     * progress, then the newer write.
+     *
+     * Unlike latest() this ignores which device wrote last, so a device
+     * that just opened an old chapter never sends the others back there.
+     */
+    public function furthest(int $novelId, ?string $deviceId, ?int $chapterId = null, ?int $progress = null, ?int $userId = null): ?array
+    {
+        $userId = $userId ?? app(CurrentReader::class)->id();
+        $rows = ReadingDevicePosition::where('user_id', $userId)->where('novel_id', $novelId)->get();
+        if ($rows->isEmpty()) {
+            return null;
+        }
+        $mine = $deviceId === null ? null : $rows->firstWhere('device_id', $deviceId);
+        $others = $rows->reject(fn($r) => $deviceId !== null && $r->device_id === $deviceId);
+        if ($others->isEmpty()) {
+            return null;
+        }
+
+        $ids = $others->pluck('novel_chapter_id')->push($chapterId ?? $mine?->novel_chapter_id)->filter()->unique()->values();
+        $chapters = NovelChapter::whereIn('id', $ids)->where('novel_id', $novelId)->where('blacklist', 0)
+            ->get(['id', 'book', 'sort_key', 'chapter'])->keyBy('id');
+
+        $best = null;
+        foreach ($others as $row) {
+            $chapter = $chapters->get($row->novel_chapter_id);
+            if ($chapter === null) {
+                continue;
+            }
+            if ($best === null || $this->compare($chapter, $row, $best[0], $best[1]) > 0) {
+                $best = [$chapter, $row];
+            }
+        }
+        if ($best === null) {
+            return null;
+        }
+        [$chapter, $row] = $best;
+        $out = $this->present($novelId, $row->novel_chapter_id, $row->progress, $row->device_id === '' ? null : $row->device_id, $row->device_name, $row->recorded_at ?? $row->updated_at);
+        if ($out === null) {
+            return null;
+        }
+
+        $refId = $chapterId ?? $mine?->novel_chapter_id;
+        $refProgress = $chapterId !== null ? ($progress ?? 0) : ($mine?->progress ?? 0);
+        $ref = $refId === null ? null : ($chapters->get($refId) ?? NovelChapter::whereKey($refId)->where('novel_id', $novelId)->first(['id', 'book', 'sort_key', 'chapter']));
+        if ($ref === null) {
+            $out['ahead'] = true;
+        } elseif ((int) $ref->id === (int) $chapter->id) {
+            $out['ahead'] = $row->progress !== null && $row->progress > $refProgress;
+        } else {
+            $out['ahead'] = $this->order($chapter) > $this->order($ref);
+        }
+
+        return $out;
+    }
+
+    /** -1 / 0 / 1: place ($a, $ra) against ($b, $rb) — reading order, then progress, then time. */
+    private function compare(NovelChapter $a, ReadingDevicePosition $ra, NovelChapter $b, ReadingDevicePosition $rb): int
+    {
+        return [$this->order($a), $ra->progress ?? 0, $ra->recorded_at?->getTimestamp() ?? 0]
+            <=> [$this->order($b), $rb->progress ?? 0, $rb->recorded_at?->getTimestamp() ?? 0];
+    }
+
+    /** The ordered() sort tuple (book, sort_key NULLS FIRST, chapter, id), comparable with <=>. */
+    private function order(NovelChapter $c): array
+    {
+        return [(int) $c->book, $c->sort_key === null ? 0 : 1, (float) ($c->sort_key ?? 0), (float) $c->chapter, (int) $c->id];
     }
 
     private function updateIfNotNewer(int $userId, int $novelId, array $values): int
@@ -262,6 +371,20 @@ class ReadingPositions
             'at' => $at?->copy()->utc()->toIso8601String(),
             'age_seconds' => $at ? max(0, (int) $at->diffInSeconds(now(), false)) : 0,
         ];
+    }
+
+    /**
+     * furthest() relative to $chapter (opened, at its stored progress) with
+     * the web reader URL — the readers' `furthest_position`.
+     */
+    public function furthestForWeb(NovelChapter $chapter, ?string $deviceId, ?int $userId = null): ?array
+    {
+        $position = $this->furthest((int) $chapter->novel_id, $deviceId, (int) $chapter->id, $chapter->readProgress() ?? 0, $userId);
+        if ($position !== null) {
+            $position['url'] = route('chapters.show', $position['chapter_id']);
+        }
+
+        return $position;
     }
 
     /** latest() plus the chapter's web reader URL — the readers' `latest_position`. */
