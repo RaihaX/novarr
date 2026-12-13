@@ -346,7 +346,7 @@ the device. Highlights in other books are never sent anywhere.
 
 ### Read on another device
 
-Since 1.8.0, when you read a novel more recently somewhere else (the website, the Android or
+Since 1.8.0, when you have read a novel further somewhere else (the website, the Android or
 iPhone app, another Kindle), Novarr asks:
 
     Chapter 124 · 40% was read on iPhone 2 hours ago. Go there?
@@ -354,7 +354,13 @@ iPhone app, another Kindle), Novarr asks:
 
 **Go to latest** opens that chapter at that place, even if this Kindle remembers a
 different page in it. **Stay here** (or a tap outside the box) keeps you where you are, and
-Novarr doesn't ask again about that reading; once you read on, this Kindle is the latest.
+Novarr doesn't ask again about that reading until that device reads on.
+
+Since 1.16.0 it offers the **furthest** place another device has read (by chapter order,
+then how far into the chapter), not whichever device saved last: going back to re-read an
+older chapter here never hides where your phone got to, and an older place on another
+device is never offered. In the same chapter it only asks when the other place is 5% or
+more further on.
 
 It asks at these moments:
 

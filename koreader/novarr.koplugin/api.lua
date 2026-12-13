@@ -597,21 +597,41 @@ Where this novel was read last, on any device (GET novels/{id}/position):
 the position object {chapter_id, chapter_label, chapter_number, progress,
 downloaded, device_id, device_name, at, age_seconds}, or false when the
 server has none (null, or an older server without the endpoint: 404), or
-nil, err. Short timeouts (3 s at most).
+nil, err. Short timeouts (3 s at most). Sent with this device's headers, so
+the server can leave this device out of `furthest`.
+
+chapter_id / progress (optional): where this device is (the chapter open or
+being opened, 0..100). The server measures `furthest` against them.
+
+Third value: `furthest`, the furthest place any OTHER device has read (the
+same fields plus `ahead`: further than chapter_id/progress), or nil: none, or
+an older server without it (JSON null and a missing key look the same here;
+both fall back to the position rule, which then offers nothing new).
 ]]
-function Api:position(novel_id)
+function Api:position(novel_id, chapter_id, progress)
+    local path = string.format("novels/%d/position", novel_id)
+    local cid = tonumber(chapter_id)
+    if cid and cid >= 1 then
+        path = path .. "?chapter=" .. string.format("%d", math.floor(cid))
+        local pr = tonumber(progress)
+        if pr then
+            path = path .. "&progress=" .. string.format("%d", math.floor(math.max(0, math.min(100, pr)) + 0.5))
+        end
+    end
     -- Never behind a pending home-address re-probe (up to 4 s more): that runs afterwards.
-    local data, e = self:request(string.format("novels/%d/position", novel_id),
-        { block_timeout = Api.POSITION_BLOCK_TIMEOUT, total_timeout = Api.POSITION_TOTAL_TIMEOUT, no_reprobe = true })
+    local data, e = self:request(path, { block_timeout = Api.POSITION_BLOCK_TIMEOUT,
+        total_timeout = Api.POSITION_TOTAL_TIMEOUT, no_reprobe = true, headers = self:deviceHeaders() })
     if not data then
         if e and e.kind == "not_found" then return false end
         return nil, e
     end
-    if data.position == nil then return false end
+    local furthest = data.furthest
+    if type(furthest) ~= "table" or not tonumber(furthest.chapter_id) then furthest = nil end
+    if data.position == nil then return false, nil, furthest end
     if type(data.position) ~= "table" or not tonumber(data.position.chapter_id) then
         return nil, err("server", nil, "bad position")
     end
-    return data.position
+    return data.position, nil, furthest
 end
 
 --[[--
