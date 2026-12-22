@@ -137,7 +137,7 @@ class CoverBrief
     public static function originLabel(Novel $novel): string
     {
         $country = $novel->originCountry();
-        $language = ['JP' => 'Japanese', 'KR' => 'Korean', 'CN' => 'Chinese'][$country] ?? null;
+        $language = ['JP' => 'Japanese', 'KR' => 'Korean', 'CN' => 'Chinese'][$country ?? ''] ?? null;
         if ($language !== null) {
             return "translated from {$language}";
         }

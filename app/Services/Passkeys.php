@@ -168,7 +168,7 @@ class Passkeys
                 return self::FAILED_MESSAGE;
             }
             $options = PublicKeyCredentialCreationOptions::create(
-                PublicKeyCredentialRpEntity::create('Novarr', $rpId),
+                PublicKeyCredentialRpEntity::create(id: $rpId),
                 PublicKeyCredentialUserEntity::create((string) $user->username, static::handleOf($user), (string) $user->name),
                 $pending['challenge'],
                 [PublicKeyCredentialParameters::createPk(-7), PublicKeyCredentialParameters::createPk(-257)],

@@ -162,7 +162,6 @@ class BookCovers
             }
         }
         $total = $n * $n;
-        imagedestroy($small);
 
         // Edge density on a larger sample: how much fine detail (illustration,
         // texture, photo grain) there is, as opposed to flat fills and type.
@@ -181,7 +180,6 @@ class BookCovers
                 $prev = $cur;
             }
         }
-        imagedestroy($edgeSample);
 
         return [
             'colours' => count($counts), 'background_share' => max($counts) / $total, 'light_share' => $light / $total,

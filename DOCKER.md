@@ -12,7 +12,7 @@ Not using Docker at all? The bare-metal path is `deploy.sh` — see the readme's
 
 ## The image
 
-- **PHP 8.3 + Laravel Octane on RoadRunner**, listening on port `8000`. Octane serves PHP and the static assets (`public/`, built Vite bundle) itself.
+- **PHP 8.5 + Laravel Octane on RoadRunner**, listening on port `8000`. Octane serves PHP and the static assets (`public/`, built Vite bundle) itself.
 - Runs as `www-data`. The entrypoint (`docker/docker-entrypoint.sh`) makes sure an `APP_KEY` exists: if none is set in the environment it creates one once and keeps it in `storage/app/.appkey`, so every service in a stack shares the same stable key. Keep that file — it is in the backups.
 - Built-in `HEALTHCHECK` on `/api/ping` (liveness). The stacks override it per service: the app probes `/api/health`, the scheduler checks its heartbeat.
 - Production only: no Composer, no Node, no dev dependencies. Run tests, linting, `composer` and `yarn` on a development machine, not inside the container.
@@ -34,7 +34,7 @@ Then open `http://<host>/`.
 | `init` | One-shot: waits for MySQL, runs `migrate --force`, exits. Everything else waits for it. |
 | `app` | Octane on port 80 → 8000. Healthcheck: `/api/health`. |
 | `scheduler` | `schedule:work`: the cron tasks (TOC refresh, chapter downloads, inbox scans, download polling, summary email, backups) and, every minute, a `queue:work --stop-when-empty` that drains the command queue. Healthcheck: the scheduler heartbeat. |
-| `mysql` | MySQL 8.0. Port not published. |
+| `mysql` | MySQL 8.4. Port not published. |
 | `redis` | Cache and sessions. Port not published. |
 | `flaresolverr` | Solves Cloudflare challenges for the scrapers. |
 
@@ -55,6 +55,8 @@ docker compose -f docker-compose.oneclick.yml up -d
 ```
 
 `init` runs the new migrations before the app and scheduler restart. Take a backup first (`docker compose -f docker-compose.oneclick.yml exec scheduler php artisan backup:run`).
+
+**MySQL 8.0 → 8.4.** The stacks moved from `mysql:8.0` (end of life since April 2026) to `mysql:8.4`. Nothing has to be done by hand: the first start on 8.4 upgrades an existing `mysql` volume in place, and the database is unavailable for a little longer than usual while it does. The upgrade cannot be undone (8.0 will not start on a volume 8.4 has opened), so take the backup above before this particular update; going back means restoring it into a fresh volume. The same applies to the Tailscale and clone-and-run stacks.
 
 ## One-click on Tailscale
 

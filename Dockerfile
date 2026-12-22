@@ -41,7 +41,7 @@ RUN composer install --no-dev --no-interaction --no-scripts --no-progress --no-a
 
 
 # Stage 3: Final Application Image
-FROM php:8.3-fpm-alpine
+FROM php:8.5-fpm-alpine
 
 # Runtime packages. The shared libraries the compiled extensions link
 # against must stay installed after the -dev packages are removed below:
@@ -81,7 +81,8 @@ RUN apk add --no-cache \
         > /etc/my.cnf.d/novarr-client.cnf
 
 # Configure and install PHP extensions. Headers, compilers and git are a
-# virtual .build-deps group, removed in the same layer.
+# virtual .build-deps group, removed in the same layer. opcache is not listed:
+# from PHP 8.5 it is always compiled in, and installing it here would fail.
 RUN apk add --no-cache --virtual .build-deps \
         $PHPIZE_DEPS \
         libzip-dev \
@@ -104,7 +105,6 @@ RUN apk add --no-cache --virtual .build-deps \
         gd \
         intl \
         bcmath \
-        opcache \
         pcntl \
         sockets \
     && pecl install redis \
@@ -151,14 +151,15 @@ RUN --mount=type=bind,from=composer-builder,source=/usr/bin/composer,target=/usr
 # Configure PHP for production
 RUN mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
 
-# Create opcache configuration with PHP 8.3 JIT optimizations
+# Create opcache configuration with JIT optimizations. 128M is the most the JIT
+# buffer may have on arm64: with more, PHP 8.5 warns and turns the JIT off there.
 RUN echo "opcache.enable=1" >> /usr/local/etc/php/conf.d/opcache.ini \
     && echo "opcache.memory_consumption=512" >> /usr/local/etc/php/conf.d/opcache.ini \
     && echo "opcache.interned_strings_buffer=16" >> /usr/local/etc/php/conf.d/opcache.ini \
     && echo "opcache.max_accelerated_files=32531" >> /usr/local/etc/php/conf.d/opcache.ini \
     && echo "opcache.validate_timestamps=0" >> /usr/local/etc/php/conf.d/opcache.ini \
     && echo "opcache.save_comments=1" >> /usr/local/etc/php/conf.d/opcache.ini \
-    && echo "opcache.jit_buffer_size=256M" >> /usr/local/etc/php/conf.d/opcache.ini \
+    && echo "opcache.jit_buffer_size=128M" >> /usr/local/etc/php/conf.d/opcache.ini \
     && echo "opcache.jit=1255" >> /usr/local/etc/php/conf.d/opcache.ini
 
 # Create custom PHP configuration

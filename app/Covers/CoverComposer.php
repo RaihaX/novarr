@@ -115,7 +115,6 @@ class CoverComposer
         $cw = (int) round(self::WIDTH / $scale);
         $ch = (int) round(self::HEIGHT / $scale);
         imagecopyresampled($canvas, $source, 0, 0, (int) (($sw - $cw) / 2), (int) (($sh - $ch) / 2), self::WIDTH, self::HEIGHT, $cw, $ch);
-        imagedestroy($source);
 
         $tint = $this->shadowTone($canvas);
         $title = static::displayTitle($title, $spec['upper']);
@@ -165,7 +164,6 @@ class CoverComposer
             imageinterlace($canvas, true);
             imagejpeg($canvas, null, 90);
         }
-        imagedestroy($canvas);
 
         return (string) ob_get_clean();
     }
@@ -356,7 +354,6 @@ class CoverComposer
         $pixel = imagecreatetruecolor(1, 1);
         imagecopyresampled($pixel, $canvas, 0, 0, 0, 0, 1, 1, self::WIDTH, self::HEIGHT);
         $rgb = imagecolorat($pixel, 0, 0);
-        imagedestroy($pixel);
 
         return [(int) ((($rgb >> 16) & 0xFF) * 0.12), (int) ((($rgb >> 8) & 0xFF) * 0.12), (int) (($rgb & 0xFF) * 0.12)];
     }

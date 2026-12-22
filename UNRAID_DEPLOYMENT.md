@@ -105,6 +105,8 @@ HTTPS is needed to install Novarr as a PWA. Sign-in is **off by default** (every
 
 Back up, then pull and recreate (Compose Manager: **Update Stack**, which does the same):
 
+> Moving an existing stack from `mysql:8.0` to `mysql:8.4` (the image the compose file names now) upgrades the database volume in place and cannot be undone: see **MySQL 8.0 → 8.4** in [DOCKER.md](DOCKER.md) and take the backup first.
+
 ```bash
 cd /mnt/user/appdata/novarr
 docker compose -f docker-compose.oneclick.yml exec scheduler php artisan backup:run

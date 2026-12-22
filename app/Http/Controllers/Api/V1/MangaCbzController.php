@@ -170,7 +170,6 @@ class MangaCbzController extends Controller
         if ($maxWidth !== null && $width > $maxWidth) {
             $scaled = imagescale($image, $maxWidth, max(1, (int) round($height * $maxWidth / $width)), IMG_BICUBIC);
             if ($scaled !== false) {
-                imagedestroy($image);
                 $image = $scaled;
             }
         }
@@ -181,11 +180,9 @@ class MangaCbzController extends Controller
         $canvas = imagecreatetruecolor(imagesx($image), imagesy($image));
         imagefill($canvas, 0, 0, imagecolorallocate($canvas, 255, 255, 255));
         imagecopy($canvas, $image, 0, 0, 0, 0, imagesx($image), imagesy($image));
-        imagedestroy($image);
         ob_start();
         $ok = imagejpeg($canvas, null, static::JPEG_QUALITY);
         $jpeg = ob_get_clean();
-        imagedestroy($canvas);
 
         return $ok && is_string($jpeg) && $jpeg !== '' ? [$jpeg, 'jpg'] : [$bytes, $ext];
     }

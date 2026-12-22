@@ -344,7 +344,7 @@
                     <details class="dl-hist-item">
                         <summary class="dl-hist-sum">
                             <span class="dl-hist-title">{{ $row->title }}</span>
-                            <span class="dl-hist-kind">{{ $hKinds[$row->kind] ?? '' }}</span>
+                            <span class="dl-hist-kind">{{ $hKinds[$row->kind ?? ''] ?? '' }}</span>
                             <span class="dl-hist-for">{{ $targetLabel }}</span>
                             <span class="dl-hist-state"><x-status :state="$hChip($row)">{{ $row->label }}</x-status></span>
                             <span class="dl-hist-when">@if($at)<time datetime="{{ $at->toIso8601String() }}" title="{{ $at->format('j M Y, H:i') }}">{{ $at->diffForHumans() }}</time>@endif</span>

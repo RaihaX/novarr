@@ -64,9 +64,6 @@ export default defineConfig({
     css: {
         preprocessorOptions: {
             scss: {
-                // Use the modern Sass API (the legacy JS API is what triggers
-                // the legacy-js-api deprecation flood on every build).
-                api: 'modern',
                 // Bootstrap 5.3's internals still use @import and deprecated
                 // color/math functions; nothing we can fix until Bootstrap 6.
                 quietDeps: true,
@@ -79,7 +76,11 @@ export default defineConfig({
     build: {
         manifest: 'manifest.json',
         // Evergreen browsers only (the PWA already needs service workers and
-        // ES modules); no legacy transpilation.
+        // ES modules); no legacy transpilation of the JS. The CSS minifier
+        // (Lightning CSS) reads this as its browser floor too (Chrome 80,
+        // Safari 14.1): it keeps min-width media queries and adds -webkit-
+        // prefixes. A newer target or cssTarget: false would switch to
+        // range syntax and drop -webkit-backdrop-filter.
         target: 'es2020',
         // Keep per-chunk CSS: the reader-only font CSS (Atkinson Hyperlegible)
         // is a dynamic import and must stay out of the global stylesheet.
@@ -89,16 +90,19 @@ export default defineConfig({
         modulePreload: { polyfill: false },
         sourcemap: false,
         reportCompressedSize: true,
-        rollupOptions: {
+        rolldownOptions: {
             output: {
-                // Third-party code changes far less often than app code, so
-                // it gets its own long-lived cached chunk.
-                manualChunks(id) {
-                    if (/[\\/]node_modules[\\/](@hotwired[\\/]turbo|bootstrap|@popperjs)[\\/]/.test(id)
-                        || id.endsWith('/resources/js/bootstrap.js')) {
-                        return 'vendor';
-                    }
-                    return undefined;
+                codeSplitting: {
+                    groups: [
+                        // Third-party code changes far less often than app
+                        // code, so it gets its own long-lived cached chunk.
+                        {
+                            name: 'vendor',
+                            test: (id) =>
+                                /[\\/]node_modules[\\/](@hotwired[\\/]turbo|bootstrap|@popperjs)[\\/]/.test(id)
+                                || id.endsWith('/resources/js/bootstrap.js'),
+                        },
+                    ],
                 },
             },
         },
