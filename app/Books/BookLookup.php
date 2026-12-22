@@ -258,7 +258,12 @@ class BookLookup
      * filtered out by similarity here, so a file with a wrong or missing
      * title can still be matched by searching for the right one.
      *
-     * @param  array{title?: ?string, author?: ?string, isbn?: ?string, language?: ?string}  $query
+     * A candidate titled as one part of a split book ("… [2/2]", "…: Part
+     * One"; withoutPartMark()) comes after the equally close ones that are
+     * not, unless a part is what is looked for: the file's own title
+     * (file_title) when there is a file, else the title searched.
+     *
+     * @param  array{title?: ?string, author?: ?string, isbn?: ?string, language?: ?string, file_title?: ?string}  $query
      * @return array<int, array{source: string, source_name: string, key: string, title: string, authors: string[],
      *               description: ?string, genres: string[], publisher: ?string, year: ?int, isbn: ?string,
      *               cover_url: ?string, url: ?string, language: ?string, languages: string[], sources: string[],
@@ -292,13 +297,16 @@ class BookLookup
 
         $list = static::merge($found);
 
-        // Closest title first; among equals, an edition in the book's own
-        // language, then the closer full title (subtitle included), then the
-        // book more Hardcover readers saved.
+        // Closest title first; among equals, the whole book before one part
+        // of it, an edition in the book's own language, then the closer full
+        // title (subtitle included), then the book more Hardcover readers saved.
         $language = Epub::languageCode($query['language'] ?? null);
         if ($title !== '') {
+            $fileTitle = trim((string) ($query['file_title'] ?? ''));
+            $wantsPart = static::withoutPartMark($fileTitle !== '' ? $fileTitle : $title) !== null;
             $score = fn(array $c): array => [
                 round(self::similarity($title, $c['title']), 2),
+                $wantsPart || static::withoutPartMark($c['title']) === null ? 1 : 0,
                 $language !== null && (($c['language'] ?? null) === $language || in_array($language, (array) ($c['languages'] ?? []), true)) ? 1 : 0,
                 self::fullSimilarity($title, $c['title']),
                 (int) ($c['users_count'] ?? 0),
@@ -307,6 +315,53 @@ class BookLookup
         }
 
         return array_slice($list, 0, $limit);
+    }
+
+    /**
+     * A title that names one part of a split book, without that mark: "Harry
+     * Potter and the Philosopher's Stone" for "… [2/2]", "… (1 of 2)", "…:
+     * Part One", "…, Part 1 of 2". Null when the title has no such mark, or
+     * is nothing else. The mark stands at the end: "Part Two of the Story"
+     * and "Catch-22" are titles. Pure.
+     */
+    public static function withoutPartMark(string $title): ?string
+    {
+        $number = '(?:\d{1,2}|[ivx]{1,4}|one|two|three|four|five|six|seven|eight|nine|ten)';
+        $marks = [
+            // "[2/2]", "(1 of 2)", ": 1 of 2"
+            '/\s*[\[\(]\s*\d{1,2}\s*(?:\/|of)\s*\d{1,2}\s*[\]\)]\s*$/iu',
+            '/\s*[:,\-\x{2013}\x{2014}]\s*\d{1,2}\s*(?:\/|of)\s*\d{1,2}\s*$/iu',
+            // ": Part One", ", Part 1", "(Part 2 of 3)", " - Pt. II"
+            '/\s*(?:[:,\-\x{2013}\x{2014}]\s*|[\[\(]\s*)(?:part|pt|parte|partie|teil|deel)\b\.?\s*' . $number . '(?:\s*(?:\/|of)\s*' . $number . ')?\s*[\]\)]?\s*$/iu',
+        ];
+        foreach ($marks as $mark) {
+            $whole = preg_replace($mark, '', $title, 1, $taken);
+            if ($taken === 1) {
+                $whole = trim((string) $whole);
+
+                return self::normalize($whole) !== '' ? $whole : null;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The title a file's book takes from a catalogue match: the match's,
+     * unless the match is titled as one part of a split book and the file is
+     * that whole book (the same title but for the mark): then the file's
+     * own. A file that is a part itself, or another title, keeps the
+     * match's. Pure.
+     */
+    public static function wholeTitle(string $matchTitle, ?string $fileTitle): string
+    {
+        $fileTitle = trim((string) $fileTitle);
+        $whole = static::withoutPartMark($matchTitle);
+        if ($whole === null || $fileTitle === '' || static::withoutPartMark($fileTitle) !== null) {
+            return $matchTitle;
+        }
+
+        return self::normalize($whole) === self::normalize($fileTitle) ? $fileTitle : $matchTitle;
     }
 
     /**
@@ -384,6 +439,22 @@ class BookLookup
             $entry['isbns'] = array_values(array_unique(array_merge($entry['isbns'], $c['isbns'])));
         }
         $entry['sources'] = array_keys($bySource);
+
+        // The first catalogue titles the book as one part of it and another, of the same main title,
+        // does not: Open Library's record of every edition of "Harry Potter and the Philosopher's
+        // Stone" is titled "… [2/2]", Hardcover's book of those ISBNs "…: The Illustrated Edition".
+        // The entry is the whole book: its title without the mark. Two catalogues that both name a
+        // part ("… [1/2]" and "…: Part One") leave it.
+        $whole = static::withoutPartMark((string) $entry['title']);
+        if ($whole !== null) {
+            foreach (array_slice($group, 1) as $c) {
+                if (static::withoutPartMark((string) $c['title']) === null
+                    && self::normalize(self::cleanTitle((string) $c['title'])) === self::normalize(self::cleanTitle($whole))) {
+                    $entry['title'] = $whole;
+                    break;
+                }
+            }
+        }
 
         foreach (self::DESCRIPTION_ORDER as $source) {
             foreach ($group as $c) {
