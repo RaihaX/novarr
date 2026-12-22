@@ -2,6 +2,7 @@
 // saved highlights drawn into the text, tap one for its note / Delete ----
 import { matchExcerpt } from './excerpt-match.js';
 import { api } from '../api.js';
+import { saveHighlight } from './highlight-save-logic.js';
 
 // A keyboard (or assistive-tech) selection has no mouseup/touchend: open the
 // popover once selectionchange has been quiet for this long.
@@ -83,6 +84,7 @@ export function initHighlights(ctx) {
     const hlPop = document.getElementById('highlightPop');
     const hlNote = document.getElementById('hlNote');
     let hlPending = null;
+    let hlSaving = false;   // a save is on its way: the popover keeps its note
     // Drawn highlights by mark: its data and the section it belongs to.
     const drawn = new WeakMap();
     let pulseTimer = null;
@@ -150,6 +152,7 @@ export function initHighlights(ctx) {
     const hlDefinition = document.getElementById('hlDefinition');
 
     function hideHlPop() {
+        if (hlSaving) return;
         hlPop.classList.add('d-none');
         hlDefinition.classList.add('d-none');
         hlDefinition.innerHTML = '';
@@ -158,6 +161,7 @@ export function initHighlights(ctx) {
     }
 
     function maybeShowHlPop() {
+        if (hlSaving) return;
         const sel = window.getSelection();
         if (!sel || sel.isCollapsed) { hideHlPop(); return; }
         const text = sel.toString().trim();
@@ -260,36 +264,24 @@ export function initHighlights(ctx) {
         if (section === sections[0]) persistPageHighlights();
     }
 
-    document.getElementById('hlSave').addEventListener('click', async () => {
-        if (!hlPending) return;
+    const hlSave = document.getElementById('hlSave');
+    hlSave.addEventListener('click', async () => {
+        if (!hlPending || hlSaving) return;
         const payload = { ...hlPending, note: hlNote.value.trim() || null };
         const N = window.Novarr;
-        hideHlPop();
-        window.getSelection()?.removeAllRanges();
-        try {
-            let data;
-            if (navigator.onLine === false && N?.queuedFetch) {
-                // Offline: park it in the sync queue rather than failing.
-                data = await N.queuedFetch(state.bookmarksUrl, { method: 'POST', body: payload });
-            } else {
-                const res = await fetch(state.bookmarksUrl, {
-                    method: 'POST',
-                    headers: {
-                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-                        'Accept': 'application/json',
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify(payload),
-                });
-                data = await res.json();
-            }
-            if (data.success) addSaved(payload, data.queued ? null : data.id);
-            if (data.success && data.queued) N.showToast('Highlight saved offline — it syncs when you reconnect.', 'info');
-            else if (data.success) N.showToast('Highlight saved — find it under Highlights.', 'success');
-            else N.showToast(data.message || 'Could not save the highlight.', 'danger');
-        } catch (err) {
-            N.showToast('Error: ' + err.message, 'danger');
+        // The popover (and the typed note) stays until the highlight is on
+        // the server or in the offline queue.
+        hlSaving = true;
+        hlSave.disabled = true;
+        const result = await saveHighlight(payload, (body) => N.queuedFetch(state.bookmarksUrl, { method: 'POST', body }));
+        hlSaving = false;
+        hlSave.disabled = false;
+        if (result.kept) {
+            hideHlPop();
+            window.getSelection()?.removeAllRanges();
+            addSaved(payload, result.id);
         }
+        N.showToast(result.text, result.type);
     });
 
     // ---- A saved highlight: tap / click (or Enter on it) → note + Delete ----
@@ -312,7 +304,7 @@ export function initHighlights(ctx) {
         const { hl } = entry;
         hlViewNote.textContent = hl.note || 'No note.';
         hlViewNote.classList.toggle('is-empty', !hl.note);
-        // Saved offline and not synced yet: no id to delete by.
+        // Queued and not synced yet: no id to delete by.
         const canDelete = hl.id !== null && hl.id !== undefined;
         hlViewDelete.classList.toggle('d-none', !canDelete);
         if (!canDelete) hlViewNote.textContent += ' (Saved offline — it can be deleted once it has synced.)';
@@ -385,6 +377,7 @@ export function initHighlights(ctx) {
     }, { signal, capture: true });
 
     return function cleanup() {
+        hlSaving = false;
         clearTimeout(settleTimer);
         clearTimeout(pulseTimer);
         hideHlPop();

@@ -127,9 +127,11 @@ abstract class BaseReaderViewModel(
     /** The token of the last [scrollRequest] the screen acted on, so a re-created screen doesn't jump again. */
     private var handledRequest: String? = null
 
-    /** The scroll request not yet acted on, if any (marks it handled). */
-    fun takeScrollRequest(): ScrollRequest? =
-        scrollRequest?.takeIf { it.token != handledRequest }?.also { handledRequest = it.token }
+    /** The scroll request not yet acted on, if any. */
+    protected val waitingRequest: ScrollRequest? get() = scrollRequest?.takeIf { it.token != handledRequest }
+
+    /** [waitingRequest], marked handled. */
+    fun takeScrollRequest(): ScrollRequest? = waitingRequest?.also { handledRequest = it.token }
 
     /**
      * Position events are ignored until the screen has restored the saved

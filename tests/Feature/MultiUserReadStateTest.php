@@ -159,6 +159,26 @@ class MultiUserReadStateTest extends TestCase
         $this->assertSame(5, $this->readCount($this->novel->id, $this->reader));
     }
 
+    public function test_saving_the_same_highlight_twice_on_the_website_keeps_one(): void
+    {
+        $this->asOwner();
+        $payload = ['chapter_id' => $this->chapters[1]->id, 'excerpt' => 'Sent twice', 'note' => 'first'];
+        $id = $this->postJson(route('bookmarks.store'), $payload)->assertOk()->json('id');
+
+        // The page replays a save whose answer it never saw.
+        $this->postJson(route('bookmarks.store'), $payload)->assertOk()->assertJson(['success' => true, 'id' => $id]);
+        $this->assertSame(1, Bookmark::where('excerpt', 'Sent twice')->count());
+
+        // A changed note on the same passage updates it.
+        $this->postJson(route('bookmarks.store'), ['note' => 'second'] + $payload)->assertOk()->assertJson(['id' => $id]);
+        $this->assertSame('second', Bookmark::find($id)->note);
+
+        // Another reader's same passage is their own highlight.
+        $this->asReader();
+        $theirs = $this->postJson(route('bookmarks.store'), $payload)->assertOk()->json('id');
+        $this->assertNotSame($id, $theirs);
+    }
+
     public function test_highlights_are_per_reader(): void
     {
         $this->asOwner();

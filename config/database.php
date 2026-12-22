@@ -65,6 +65,9 @@ return [
                 (class_exists('Pdo\Mysql') ? \Pdo\Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),
                 PDO::ATTR_EMULATE_PREPARES => false,
             ]) : [],
+            // backup:run dumps in one transaction, a consistent copy of InnoDB
+            // tables: without it the dump locks every table until it has finished.
+            'dump' => ['useSingleTransaction' => true],
         ],
 
         'mariadb' => [
@@ -85,6 +88,9 @@ return [
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 (class_exists('Pdo\Mysql') ? \Pdo\Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),
             ]) : [],
+            // backup:run dumps in one transaction, a consistent copy of InnoDB
+            // tables: without it the dump locks every table until it has finished.
+            'dump' => ['useSingleTransaction' => true],
         ],
 
         'pgsql' => [

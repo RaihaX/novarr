@@ -13,7 +13,8 @@
  *  - Other static files (icons, the manifest…): stale-while-revalidate.
  *  - Navigations (HTML pages, incl. Turbo visits): network-first with a
  *    timeout, so a dead-slow connection falls back to the cached copy instead
- *    of hanging; then a generic offline page.
+ *    of hanging; then a generic offline page. A server error (5xx: a deploy,
+ *    the tunnel down) counts as no answer when there is a cached copy.
  *  - Chapter and novel pages you open (/chapters/*, /novels/*) are cached
  *    automatically, capped at PAGE_CACHE_MAX entries (oldest dropped first).
  *  - The app shell (SHELL_PAGES: Home = the manifest start_url, Downloads,
@@ -28,14 +29,16 @@
  *    the network. Offline read-marks are queued client-side (see offline.js).
  *  - Accounts (sign-in on): a redirected response (to /login) is never
  *    stored for a page, the shell or a download. Cached pages carry the
- *    signed-in reader's read flags, so the page script empties the page and
- *    download caches on sign-in and sign-out (offline.js clearAccountCaches)
- *    and then posts PRECACHE_SHELL, so the shell is stored again.
+ *    signed-in reader's read flags, so the page script empties the page cache
+ *    on sign-in and sign-out (offline.js clearAccountCaches) and then posts
+ *    PRECACHE_SHELL, so the shell is stored again. Downloads go only when
+ *    their reader signs out or another one signs in (account-caches-logic.js).
  *
- * CACHE_VERSION is bumped by hand on any change here. It can't be derived from
+ * CACHE_VERSION is bumped by hand when what is stored here (or how it is
+ * migrated) changes; any other edit installs by itself, because browsers
+ * install a new worker whenever its bytes change. It can't be derived from
  * the Vite manifest hash: this file is served as-is from public/ (no build
- * step), and browsers only install a new worker when its bytes change, so a
- * version computed at runtime would never trigger an update. Build assets are
+ * step), so a version computed at runtime would never trigger an update. Build assets are
  * kept in sync with the manifest by pruneBuildAssets() instead.
  */
 const CACHE_VERSION = 'novarr-v7';
@@ -390,18 +393,27 @@ function networkFirst(event, request, url) {
     return respondNetworkFirst(request, network);
 }
 
+/** A stored copy of a page: the reader's download first, then any other cache. */
+async function cachedPage(request) {
+    const downloaded = await (await caches.open(OFFLINE_CACHE)).match(request);
+    return downloaded || caches.match(request);
+}
+
 async function respondNetworkFirst(request, network) {
     try {
         const res = await Promise.race([network, timeout(NETWORK_TIMEOUT_MS)]);
-        if (res !== TIMED_OUT) return res;
+        // A 5xx (maintenance during a deploy, the tunnel down) is no answer
+        // while there is a copy to read: fall through to the cache.
+        if (res !== TIMED_OUT && res.status < 500) return res;
     } catch (e) {
         // Offline — fall through to the cache.
     }
 
-    // Slow or offline: a cached copy wins if we have one…
-    const cached = await caches.match(request);
+    // Slow, offline or failing: a cached copy wins if we have one…
+    const cached = await cachedPage(request);
     if (cached) return cached;
-    // …otherwise keep waiting for a merely slow network.
+    // …otherwise the server's own error page, or keep waiting for a merely
+    // slow network.
     try {
         return await network;
     } catch (err) {
@@ -459,8 +471,8 @@ self.addEventListener('fetch', (event) => {
     }
 
     // Navigations / pages: network-first, fall back to cache then offline page.
-    // caches.match() searches every cache, so explicitly-downloaded chapters
-    // in OFFLINE_CACHE are found here when the network is gone.
+    // The fallback looks in OFFLINE_CACHE first (cachedPage), so explicitly
+    // downloaded chapters are found when the network is gone.
     if (request.mode === 'navigate' || request.headers.get('accept')?.includes('text/html')) {
         event.respondWith(networkFirst(event, request, url));
         if (request.mode === 'navigate' && Date.now() - lastPrune > PRUNE_INTERVAL_MS) {

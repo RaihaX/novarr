@@ -96,14 +96,19 @@ final class AudiobookGrabs
         }
     }
 
-    /** @return bool  true: leave the entry in the inbox (a torrent, still seeding) */
-    public static function failed(string $name, string $reason): bool
+    /**
+     * $releaseAtFault false (Novarr could not store it: the importer's
+     * exception says so): the release is neither blocklisted nor replaced.
+     *
+     * @return bool  true: leave the entry in the inbox (a torrent, still seeding)
+     */
+    public static function failed(string $name, string $reason, bool $releaseAtFault = true): bool
     {
         $grab = self::completed($name);
         if ($grab === null) {
             return false;
         }
-        $grab->fail('Not imported: ' . $reason);
+        $grab->fail('Not imported: ' . $reason, $releaseAtFault);
 
         return $grab->isTorrent();
     }

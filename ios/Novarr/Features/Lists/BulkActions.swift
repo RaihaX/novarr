@@ -116,6 +116,8 @@ final class BulkActions {
     }
 
     nonisolated static func failure(_ error: APIError, read: Bool) -> Failure {
+        // Called off before the answer: it may not have arrived, so it is queued like an offline one.
+        if error == .cancelled { return .queued(nil) }
         let older = error.status == 404 || error.status == 405
         if error.isConnectivity || older {
             return .queued(older ? nil : "You're offline: saved on this device, sent once the server is reachable.")

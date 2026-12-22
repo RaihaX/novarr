@@ -3,6 +3,7 @@
 namespace App\Downloads;
 
 use App\Audiobook;
+use App\Audiobooks\AudiobookExistence;
 use App\DownloadGrab;
 use App\DownloadWanted;
 use App\Jobs\SearchWanted;
@@ -26,7 +27,9 @@ use Illuminate\Support\Collection;
  *               (`comics:fill-missing`), not by due() / sync() here.
  *   audiobooks  a book is monitored when the owner turns on "Want the
  *               audiobook" on its page (older rows may carry requested_by:
- *               a reader's ask before it became a request). Dropped once
+ *               a reader's ask before it became a request), and only when
+ *               an audiobook of it exists (App\Audiobooks\
+ *               AudiobookExistence). Dropped once
  *               the book has an audiobook (Audiobook's saved hook →
  *               audiobookArrived()) or the owner unmonitors it; one in
  *               another language than the library's does not count
@@ -215,7 +218,8 @@ class WantedList
      * Want this book's audiobook (the owner's switch, or a reader asking:
      * $requestedBy). Searched at once when newly wanted.
      *
-     * @throws DownloadFailed  not a book, or it has an audiobook already
+     * @throws DownloadFailed  not a book, it has an audiobook already, or (when newly wanted) no audiobook of it
+     *         exists (AudiobookExistence)
      */
     public function monitorAudiobook(Novel $novel, ?User $requestedBy = null): DownloadWanted
     {
@@ -226,6 +230,9 @@ class WantedList
             throw new DownloadFailed('This book has its audiobook already.');
         }
         $row = self::audiobookFor((int) $novel->id);
+        if (($row === null || !$row->monitored) && app(AudiobookExistence::class)->exists((string) $novel->name, $novel->author) === false) {
+            throw new DownloadFailed(AudiobookExistence::refusal((string) $novel->name, $novel->author));
+        }
         $new = $row === null;
         $row ??= $this->row(DownloadGrab::KIND_AUDIOBOOK, novel: $novel, requestedBy: $requestedBy);
         if (!$row->monitored) {

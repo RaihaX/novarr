@@ -148,7 +148,7 @@ class AudiobookInbox
                     $packed = $this->packed->unpack($entry);
                     if ($packed !== null) {
                         if ($packed['problem'] !== null) {
-                            throw new ImportFailed($packed['problem']);
+                            throw new ImportFailed($packed['problem'], !$packed['local']);
                         }
                         // Named as the archive without ".rar" (the title when the files have none).
                         $name = $entry['kind'] === 'file' ? pathinfo($entry['name'], PATHINFO_FILENAME) : $entry['name'];
@@ -170,7 +170,7 @@ class AudiobookInbox
                     $say($entry['name'], 'imported', "#{$audiobook->id} “{$audiobook->title}”" . ($audiobook->novel_id ? ' (matched to a book)' : ' (unmatched: ' . $audiobook->match_note . ')'));
                 } catch (ImportFailed $e) {
                     // A torrent's files stay where they are (seeding); the grab says why.
-                    if (!AudiobookGrabs::failed($entry['name'], $e->getMessage())) {
+                    if (!AudiobookGrabs::failed($entry['name'], $e->getMessage(), $e->releaseAtFault)) {
                         $this->fail($entry['path'], $e->getMessage());
                     }
                     $this->forget($entry['name']);

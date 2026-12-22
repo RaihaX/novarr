@@ -28,11 +28,16 @@ class BookPlayerTest {
     /** The model's side, deciding with its own rules. */
     private class Model(val under: Under, var current: Int?, var preparedFor: Int?) : BookTransport {
         var plays = 0
+        var cancelled = 0
+        var chosen = 0
+        override var needsCheck = false
         val seeks = mutableListOf<Pair<Int, Long>>()
         override val needsPrepare get() = PreparedItems.needsPrepare(current, preparedFor, under.items)
         override val skipBackMs = 15_000L
         override val skipForwardMs = 30_000L
         override fun play() { plays++; preparedFor = current }
+        override fun cancelPlay() { cancelled++ }
+        override fun seeking() { chosen++ }
         override fun skipBack() = Unit
         override fun skipForward() = Unit
         override fun seekToPart(partIndex: Int, offsetMs: Long) { seeks += partIndex to offsetMs }
@@ -88,6 +93,38 @@ class BookPlayerTest {
         assertFalse(model.needsPrepare)
         outside.play()
         assertEquals(0, model.plays)
+    }
+
+    @Test
+    fun aPlaceThatMayBeOldGoesThroughTheModel() {
+        model.needsCheck = true
+        outside.play()
+        outside.setPlayWhenReady(true)
+        assertEquals(2, model.plays)
+        assertEquals(emptyList<String>(), under.calls)
+        // The items are still the right ones: seeks and preparing are the player's.
+        outside.prepare()
+        outside.seekTo(9_000L)
+        assertEquals(listOf("prepare()", "seekTo(9000)"), under.calls)
+    }
+
+    @Test
+    fun aSeekOnThePlayerIsTheListenersChoice() {
+        outside.seekTo(9_000L)
+        outside.seekTo(1, 500L)
+        assertEquals(2, model.chosen)
+        assertEquals(listOf("seekTo(9000)", "seekTo(1,500)"), under.calls)
+        // Starting an ended book over is not.
+        outside.seekToDefaultPosition()
+        assertEquals(2, model.chosen)
+    }
+
+    @Test
+    fun aPauseCallsOffAPlayStillWaiting() {
+        outside.pause()
+        outside.setPlayWhenReady(false)
+        assertEquals(2, model.cancelled)
+        assertEquals(listOf("pause()", "setPlayWhenReady(false)"), under.calls)
     }
 
     @Test

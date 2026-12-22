@@ -92,16 +92,20 @@ class ComicImporter
         $created = [];
         $infos = [];
         $filled = [];
+        $ours = null; // the first reason that is Novarr's own (disk, tool, lock), not the files'
 
         foreach ($units as $unit) {
             try {
                 $outcome = Cache::lock(self::LOCK, 900)->block(60, fn() => $this->importUnit($unit, $folderName, $expected, $request, $origin));
             } catch (ComicImportFailed $e) {
                 $result['failed'][] = ['name' => $unit['name'], 'path' => $unit['path'], 'reason' => $e->getMessage()];
+                $ours ??= $e->releaseAtFault ? null : $e->getMessage();
 
                 continue;
             } catch (\Illuminate\Contracts\Cache\LockTimeoutException) {
-                $result['failed'][] = ['name' => $unit['name'], 'path' => $unit['path'], 'reason' => 'Another comics import is running; tried again next scan.'];
+                $reason = 'Another comics import was still running. Import it again when that has finished.';
+                $result['failed'][] = ['name' => $unit['name'], 'path' => $unit['path'], 'reason' => $reason];
+                $ours ??= $reason;
 
                 continue;
             }
@@ -123,7 +127,8 @@ class ComicImporter
 
         if ($result['chapters'] === []) {
             if ($result['failed'] !== []) {
-                throw new ComicImportFailed($result['failed'][0]['reason'] . (count($result['failed']) > 1 ? ' (and ' . (count($result['failed']) - 1) . ' more)' : ''));
+                // One part Novarr could not store: the release is not judged by the others.
+                throw new ComicImportFailed(($ours ?? $result['failed'][0]['reason']) . (count($result['failed']) > 1 ? ' (and ' . (count($result['failed']) - 1) . ' more)' : ''), $ours === null);
             }
             throw new ComicImportFailed('Already in the library: ' . implode('; ', array_slice(array_map(fn($s) => $s['reason'], $result['skipped']), 0, 3)) . '.');
         }
@@ -168,7 +173,7 @@ class ComicImporter
                 $copy = true;
             } else {
                 if (($missing = $this->extractor->missing((string) $unit['path'])) !== null) {
-                    throw new ComicImportFailed($missing);
+                    throw new ComicImportFailed($missing, false);
                 }
                 $this->extractor->extract((string) $unit['path'], $work);
                 $images = self::images($work);
@@ -486,7 +491,7 @@ class ComicImporter
                 $target = $dir . '/' . $file;
                 $ok = $copy ? @copy($page['path'], $target) : (@rename($page['path'], $target) || @copy($page['path'], $target));
                 if (!$ok) {
-                    throw new ComicImportFailed('Novarr could not write the pages onto the manga disk (is it full or read-only?).');
+                    throw new ComicImportFailed('Novarr could not write the pages onto the manga disk (is it full or read-only?).', false);
                 }
                 $rows[] = [
                     'novel_chapter_id' => $chapter->id,
@@ -507,7 +512,7 @@ class ComicImporter
             });
         } catch (\Throwable $e) {
             ChapterPage::purgeChapter($chapter);
-            throw $e instanceof ComicImportFailed ? $e : new ComicImportFailed('The pages could not be stored: ' . $e->getMessage());
+            throw $e instanceof ComicImportFailed ? $e : new ComicImportFailed('The pages could not be stored: ' . $e->getMessage(), false);
         }
     }
 

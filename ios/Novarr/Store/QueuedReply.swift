@@ -23,32 +23,44 @@ enum QueuedReplyRule {
     enum Decision: Sendable, Equatable {
         /// Novarr has it: remove it from the queue.
         case delivered
-        /// Keep it, and stop the flush so the order is preserved.
-        /// `foreignSince` is what to remember on the write: when it was first
-        /// refused by something other than Novarr (nil if it never was).
-        case retryLater(foreignSince: Date?)
+        /// Keep it, and stop the flush: the server (or the way to it) is in
+        /// trouble, so the other writes would fare no better.
+        case retryLater
+        /// Refused by something other than Novarr: keep it, remembering when
+        /// that first happened and how often. It may be about this one write
+        /// (a proxy's rule), so the flush carries on with the others.
+        case hold(foreignSince: Date, foreignCount: Int)
         /// It will never be accepted: remove it.
         case drop
     }
 
-    /// How long a write refused by something other than Novarr is kept, so
-    /// one that is always blocked can't hold up the rest of the queue for ever.
+    /// How long, at least, a write refused by something other than Novarr is
+    /// kept, so one that is always blocked doesn't stay for ever.
     static let foreignRefusalLimit: TimeInterval = 24 * 60 * 60
+    /// And on how many separate flushes it must have been refused: on a
+    /// device that was offline for days, time alone proves nothing.
+    static let foreignRefusalMinimum = 3
 
-    static func decide(status: Int, contentType: String?, foreignSince: Date?, now: Date) -> Decision {
+    /// `foreignSince` and `foreignCount`: what the write remembers of earlier
+    /// refusals by something other than Novarr. A queue saved before the
+    /// count existed holds only the time, which stands for one refusal.
+    static func decide(status: Int, contentType: String?, foreignSince: Date?, foreignCount: Int? = nil,
+                       now: Date) -> Decision {
         switch status {
         case 204:
             return .delivered // no body, so no type to go by
         case 200..<300:
-            return isJSON(contentType) ? .delivered : .retryLater(foreignSince: foreignSince)
+            return isJSON(contentType) ? .delivered : .retryLater
         case 401, 408, 429, 500...:
-            return .retryLater(foreignSince: foreignSince)
+            return .retryLater
         default:
             if isJSON(contentType) { return .drop }
             // A first refusal "in the future" means the clock was set back
-            // since: count from now instead of waiting for it to come round.
+            // since: the time runs from now instead of waiting for it to come round.
             let since = min(foreignSince ?? now, now)
-            return now.timeIntervalSince(since) >= foreignRefusalLimit ? .drop : .retryLater(foreignSince: since)
+            let count = foreignSince == nil ? 1 : max(foreignCount ?? 1, 1) + 1
+            let isFinal = count >= foreignRefusalMinimum && now.timeIntervalSince(since) >= foreignRefusalLimit
+            return isFinal ? .drop : .hold(foreignSince: since, foreignCount: count)
         }
     }
 

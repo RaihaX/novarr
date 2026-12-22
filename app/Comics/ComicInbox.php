@@ -118,7 +118,7 @@ class ComicInbox
                 try {
                     $result = $this->importer->import($entry, $options);
                 } catch (ComicImportFailed $e) {
-                    if (!ComicGrabs::failed($entry['name'], $e->getMessage())) {
+                    if (!ComicGrabs::failed($entry['name'], $e->getMessage(), $e->releaseAtFault)) {
                         $this->fail($entry['path'], $e->getMessage());
                     }
                     ComicUploads::failed($entry['name'], $e->getMessage());

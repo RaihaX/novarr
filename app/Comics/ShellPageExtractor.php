@@ -29,6 +29,8 @@ class ShellPageExtractor implements PageExtractor
     public const SEVENZIP = '7z';
     public const PDF = 'pdf';
 
+    private const NOT_WRITTEN = 'Novarr could not write the unpacked pages (is the disk full?).';
+
     /** RAR and 7z go through the shared unar / 7z runner (App\Support\ShellArchiveTool unless one is given). */
     public function __construct(private ?ArchiveTool $tools = null)
     {
@@ -79,7 +81,7 @@ class ShellPageExtractor implements PageExtractor
     public function extract(string $file, string $directory): void
     {
         if (!is_dir($directory) && !@mkdir($directory, 0775, true)) {
-            throw new ComicImportFailed('Novarr could not make a working folder to unpack it in.');
+            throw new ComicImportFailed('Novarr could not make a working folder to unpack it in (is the manga disk full or read-only?).', false);
         }
         $kind = self::kind($file);
         match ($kind) {
@@ -113,11 +115,17 @@ class ShellPageExtractor implements PageExtractor
                 $out = @fopen($target, 'wb');
                 if ($out === false) {
                     fclose($stream);
-                    throw new ComicImportFailed('Novarr could not write the unpacked pages (is the disk full?).');
+                    throw new ComicImportFailed(self::NOT_WRITTEN, false);
                 }
-                stream_copy_to_stream($stream, $out);
-                fclose($out);
-                fclose($stream);
+                try {
+                    stream_copy_to_stream($stream, $out);
+                } catch (\ErrorException $e) {
+                    // A full disk is a PHP notice, which Laravel throws.
+                    throw self::couldNotWrite([['output' => $e->getMessage()]]) ? new ComicImportFailed(self::NOT_WRITTEN, false) : $e;
+                } finally {
+                    fclose($out);
+                    fclose($stream);
+                }
             }
         } finally {
             $zip->close();
@@ -130,7 +138,7 @@ class ShellPageExtractor implements PageExtractor
             // PharData needs a known extension to open a tar.
             $link = $directory . '/.source.tar';
             if (!@symlink($file, $link) && !@copy($file, $link)) {
-                throw new ComicImportFailed('The CBT archive could not be opened.');
+                throw new ComicImportFailed(self::NOT_WRITTEN, false);
             }
             $tar = new \PharData($link);
             foreach (new \RecursiveIteratorIterator($tar) as $entry) {
@@ -142,7 +150,10 @@ class ShellPageExtractor implements PageExtractor
                 }
                 $target = $directory . '/' . $safe;
                 @mkdir(dirname($target), 0775, true);
-                file_put_contents($target, $entry->getContent());
+                $content = $entry->getContent();
+                if (@file_put_contents($target, $content) !== strlen($content)) {
+                    throw new ComicImportFailed(self::NOT_WRITTEN, false);
+                }
             }
             @unlink($link);
         } catch (ComicImportFailed $e) {
@@ -165,7 +176,10 @@ class ShellPageExtractor implements PageExtractor
             return;
         }
         if (!$result['tried']) {
-            throw new ComicImportFailed($this->missing($file) ?? 'No tool to unpack it.');
+            throw new ComicImportFailed($this->missing($file) ?? 'No tool to unpack it.', false);
+        }
+        if (self::couldNotWrite($result['failures'])) {
+            throw new ComicImportFailed(self::NOT_WRITTEN, false);
         }
         throw new ComicImportFailed($kind === self::RAR ? 'The CBR (RAR) archive is damaged, incomplete or password-protected.' : 'The CB7 (7z) archive is damaged or incomplete.');
     }
@@ -174,14 +188,28 @@ class ShellPageExtractor implements PageExtractor
     {
         $binary = $this->pdftoppm();
         if (!$this->have($binary)) {
-            throw new ComicImportFailed((string) $this->missing($file));
+            throw new ComicImportFailed((string) $this->missing($file), false);
         }
         $dpi = max(50, min(600, (int) config('novarr.comics.pdf_dpi', 150)));
         $result = Process::timeout($this->timeout())->run([$binary, '-jpeg', '-jpegopt', 'quality=85', '-r', (string) $dpi, $file, $directory . '/page']);
         if (!$result->successful()) {
             Log::info("Comics: pdftoppm could not read {$file}: " . trim($result->errorOutput()));
+            if (self::couldNotWrite([['output' => $result->errorOutput()]])) {
+                throw new ComicImportFailed(self::NOT_WRITTEN, false);
+            }
             throw new ComicImportFailed('The PDF could not be read (damaged, or password-protected).');
         }
+    }
+
+    /**
+     * Did a tool that failed say it could not write (a full or read-only
+     * disk), which is no fault of the archive?
+     *
+     * @param  list<array{output: string}>  $failures  ArchiveTool::unpack()'s
+     */
+    public static function couldNotWrite(array $failures): bool
+    {
+        return (bool) preg_match('/no space left|disk (?:is )?full|not enough (?:disk )?space|read-only file system|permission denied/i', implode("\n", array_column($failures, 'output')));
     }
 
     /** A safe relative path inside the target (no "..", no absolute, no NUL), or null. */

@@ -10,6 +10,7 @@ struct MangaReaderView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
+    @Environment(ScreenStack.self) private var stack: ScreenStack?
     @State private var model: MangaReaderModel
     @State private var chromeHidden = false
     @State private var showChapters = false
@@ -36,6 +37,7 @@ struct MangaReaderView: View {
         // Pages read on black: the window (bars, status bar) goes dark with them.
         .onAppear { AppAppearance.applyToWindows(.dark) }
         .onDisappear {
+            guard stack?.hasReplaced(model) != true else { return }
             AppAppearance.applyToWindows((UserDefaults.standard.string(forKey: AppAppearance.defaultsKey)
                 .flatMap(AppAppearance.init(rawValue:)) ?? .dark).interfaceStyle)
         }
@@ -65,13 +67,14 @@ struct MangaReaderView: View {
                 refresh: { await model.loadChapterList(app: app) },
                 onChoose: { id in Task { await model.jump(toChapter: id, app: app) } }, unit: model.unit)
         }
+        .onAppear { stack?.opened(model) }
         .task { await model.load(app: app) }
         .task { await model.checkLatestPosition(app: app) }
         // Keep the screen awake while reading, as the text reader's setting says.
         .onAppear { UIApplication.shared.isIdleTimerDisabled = keepScreenOn }
         .onChange(of: keepScreenOn) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
         .onDisappear {
-            UIApplication.shared.isIdleTimerDisabled = false
+            if stack?.hasReplaced(model) != true { UIApplication.shared.isIdleTimerDisabled = false }
             Task { await model.leave(app: app) }
         }
         .onChange(of: scenePhase) { _, phase in

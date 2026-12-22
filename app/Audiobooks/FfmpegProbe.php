@@ -28,7 +28,7 @@ class FfmpegProbe implements AudioProbe
     {
         $ffprobe = $this->binary('ffprobe');
         if ($ffprobe === null) {
-            throw new ProbeFailed((string) $this->problem());
+            throw new ProbeFailed((string) $this->problem(), false);
         }
 
         $process = new Process([
@@ -41,7 +41,7 @@ class FfmpegProbe implements AudioProbe
         try {
             $process->run();
         } catch (\Throwable $e) {
-            throw new ProbeFailed('ffprobe failed (' . $e->getMessage() . ')');
+            throw new ProbeFailed('ffprobe failed (' . $e->getMessage() . ')', false);
         }
 
         if (!$process->isSuccessful()) {
@@ -51,7 +51,7 @@ class FfmpegProbe implements AudioProbe
             // …and the demuxer's "[mp3 @ 0x7af3018000] " prefix is noise.
             $why = trim(preg_replace('/^\[[^\]]*@\s*0x[0-9a-f]+\]\s*/i', '', $why) ?? $why);
 
-            throw new ProbeFailed($why !== '' ? $why : 'ffprobe could not make sense of it (it may be damaged, or not audio)');
+            throw new ProbeFailed($why !== '' ? $why : 'ffprobe could not make sense of it (it may be damaged, or not audio)', stripos($why, 'permission denied') === false);
         }
 
         $data = json_decode($process->getOutput(), true);

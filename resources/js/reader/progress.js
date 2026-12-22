@@ -4,6 +4,7 @@ import { sectionTop, sectionHeight } from './navigation.js';
 import { appendDeviceFields } from '../device.js';
 import { markLocalWrite, isLookupChapter } from './latest-position.js';
 import { onTap, isTouchFirst } from './tap.js';
+import { createSyncTracker } from './progress-sync-logic.js';
 
 const posKey = id => 'reader_pos_' + id;
 const WPM = 230;   // honest-ish adult reading pace for web fiction
@@ -57,7 +58,7 @@ export function initProgress(ctx) {
         el.textContent = remaining < WPM / 2 ? 'Finished' : Math.max(1, Math.round(remaining / WPM)) + ' min left';
     }
 
-    let lastSynced = { id: null, pct: -1 };
+    const synced = createSyncTracker();
     // While "Jump to latest" asks the server, and until it has moved there,
     // this tab sends no position of its own (latest-check.js): the answer
     // would be this tab's own place, or the go would be overtaken by it.
@@ -70,8 +71,8 @@ export function initProgress(ctx) {
         if (signal.aborted || !readerEl.isConnected || !sections.some(s => s.id === id)) return;
         // A chapter opened as a look-up is not "reading it here".
         if (isLookupChapter(state, id)) return;
-        if (lastSynced.id === id && Math.abs(lastSynced.pct - pct) < 5 && pct < 98) return;
-        lastSynced = { id, pct };
+        if (!synced.due(id, pct)) return;
+        const note = synced.sent(id, pct);
         noteWrite();
         // `auto_read: false`: a position at the end does not mark the chapter
         // read on the server; automark.js decides that (read-mark-logic.js).
@@ -85,7 +86,9 @@ export function initProgress(ctx) {
             navigator.sendBeacon(`/chapters/${id}/progress`, form);
             return;
         }
-        window.Novarr?.queuedFetch?.(`/chapters/${id}/progress`, { method: 'POST', body: { progress: pct, auto_read: false } }).catch(() => {});
+        window.Novarr?.queuedFetch?.(`/chapters/${id}/progress`, { method: 'POST', body: { progress: pct, auto_read: false } })
+            .then((data) => { if (data?.queued) synced.parked(note); })
+            .catch(() => {});
     }
     ctx.syncProgress = syncProgress;
 

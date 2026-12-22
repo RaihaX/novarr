@@ -19,6 +19,7 @@ final class LibraryNovels {
         }
         if !fetch && loaded { return }
         let result = await app.load(.novels) { try await $0.novels() }
+        guard !result.wasCancelled else { return }
         if let value = result.value {
             novels = Self.byId(value)
             loaded = true
@@ -221,6 +222,7 @@ struct WantToReadView: View {
             fromCache = true
         }
         let result = await app.load(.wantToRead) { try await $0.wantToRead() }
+        guard !result.wasCancelled else { return }
         if let value = result.value {
             items = value.items
             loaded = true

@@ -50,6 +50,10 @@ final class HomeModel {
         }
         loadedRevision = app.readStateRevision
         let result = await app.load(.home) { try await $0.home() }
+        guard !result.wasCancelled else {
+            loadedAt = nil // not loaded: the next visit asks again
+            return
+        }
         failure = result.error
         if var value = result.value {
             value.continueReading = await Self.applyingUnsentReading(value.continueReading, app: app)
@@ -85,6 +89,10 @@ final class HomeModel {
         statsRevision = app.readStateRevision
         if stats == nil { stats = await app.cached(ReadingStats.self, .stats(30)) }
         let result = await app.load(.stats(30)) { try await $0.stats(range: 30) }
+        guard !result.wasCancelled else {
+            statsLoadedAt = nil
+            return
+        }
         if let value = result.value, !result.fromCache {
             stats = value
             statsLoadedAt = Date()

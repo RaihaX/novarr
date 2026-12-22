@@ -1,6 +1,7 @@
 package au.com.atomicinsights.novarr.domain
 
 import java.time.Instant
+import kotlin.math.abs
 import kotlinx.serialization.Serializable
 import au.com.atomicinsights.novarr.api.AudiobookProgress
 
@@ -61,6 +62,37 @@ object ListeningSync {
      */
     fun supersedes(incoming: ListeningRecord, current: ListeningRecord?): Boolean =
         current == null || incoming.recordedAt >= current.recordedAt
+
+    /** A place in an audiobook as last recorded here or taken from the server: nothing new to say about it. */
+    data class Place(val audiobookId: Int, val positionMs: Long, val finished: Boolean)
+
+    /** What there is to save when nothing in particular happened (the app going to the background, the player closing). */
+    enum class Unsaved {
+        NOTHING,
+
+        /** Only time played: it is kept for the next record, without a position. */
+        TIME,
+
+        /** Another place: a record (with the time played, if any). */
+        PLACE,
+    }
+
+    /** The player's position can settle a few ms from the recorded one after a pause: still the same place. */
+    const val SAME_PLACE_MS = 1_000L
+
+    /**
+     * What to save of [current], [saved] being the last known place (null:
+     * none) and [playedMs] the time played since. An unchanged place is
+     * never recorded again: dated now, it would win over a newer one from
+     * another device although nobody listened here.
+     */
+    fun unsaved(saved: Place?, current: Place, playedMs: Long): Unsaved = when {
+        saved == null || saved.audiobookId != current.audiobookId || saved.finished != current.finished -> Unsaved.PLACE
+        // Finished both times: where exactly the player stopped says nothing more.
+        !current.finished && abs(saved.positionMs - current.positionMs) >= SAME_PLACE_MS -> Unsaved.PLACE
+        playedMs > 0 -> Unsaved.TIME
+        else -> Unsaved.NOTHING
+    }
 
     /** While playing, a position is recorded (and sent) this often. */
     const val SYNC_INTERVAL_MS = 15_000L

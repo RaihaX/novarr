@@ -777,7 +777,7 @@ class AppModel(private val context: Context) {
         scope.launch { flushWrites() }
     }
 
-    /** The last flush stopped on a retryable failure with writes left: [retryStalledWrites] keeps trying. */
+    /** The last flush left writes behind (a retryable failure, or something in between refused them): [retryStalledWrites] keeps trying. */
     @Volatile private var writesStalled = false
 
     /** The foreground retry of a stalled queue, while one is waiting or running. */
@@ -796,6 +796,7 @@ class AppModel(private val context: Context) {
         _pending.value = session.queue.count()
         val sent = when (outcome) {
             is WriteQueue.FlushOutcome.Drained -> outcome.sent + outcome.dropped
+            is WriteQueue.FlushOutcome.Held -> outcome.sent + outcome.dropped
             is WriteQueue.FlushOutcome.Stalled -> outcome.sent
             is WriteQueue.FlushOutcome.Unauthenticated -> outcome.sent
             WriteQueue.FlushOutcome.Busy -> 0
@@ -809,6 +810,17 @@ class AppModel(private val context: Context) {
                     _serverAnswered.update { it + 1 }
                     _revision.update { it + 1 }
                 }
+            }
+            // Refused by something in between, for these writes: no sign that the server can't be reached.
+            // They are still tried again meanwhile, like a stalled queue.
+            is WriteQueue.FlushOutcome.Held -> {
+                if (outcome.sent > 0) {
+                    _reachable.value = true
+                    _serverAnswered.update { it + 1 }
+                    _revision.update { it + 1 }
+                }
+                writesStalled = true
+                retryStalledWrites()
             }
             is WriteQueue.FlushOutcome.Stalled -> {
                 _reachable.value = false
@@ -841,7 +853,7 @@ class AppModel(private val context: Context) {
                     writesStalled = false
                     break
                 }
-                // A Stalled outcome here finds this job running and leaves it to carry on.
+                // A Stalled or Held outcome here finds this job running and leaves it to carry on.
                 flushWrites()
             }
         }

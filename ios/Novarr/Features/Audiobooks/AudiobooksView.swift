@@ -30,6 +30,7 @@ final class AudiobooksModel {
         }
         if query.isEmpty {
             let result = await app.load(Self.listKey) { try await $0.audiobooks(page: 1) }
+            guard !result.wasCancelled else { return }
             if let value = result.value { show(value) }
             fromCache = result.fromCache || (result.error != nil && loaded)
             failure = loaded ? nil : (result.error?.errorDescription ?? "Couldn't load audiobooks.")

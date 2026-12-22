@@ -155,11 +155,8 @@ fun PlayerScreen(nav: NavController, audiobookId: Int) {
     val askNotifications = rememberNotificationPermissionRequest { listening.play() }
     val askForDownload = rememberNotificationPermissionRequest()
 
-    // Already loaded (restored from its saved copy at launch): the server's copy again, quietly and keeping
-    // the place, so what an older saved copy lacks (its "Details" links) is there.
-    LaunchedEffect(audiobookId) {
-        if (listening.nowPlaying.value?.id != audiobookId) listening.open(audiobookId, play = false) else listening.reloadDetail(audiobookId)
-    }
+    // Already loaded and paused, it stays, but its place is checked with the server; playing, nothing happens to it.
+    LaunchedEffect(audiobookId) { listening.open(audiobookId, play = false) }
     // Back from Match to a book: this audiobook again (its book, the asked-for line) and the confirmation.
     val matchOutcome by app.audiobookMatchOutcome.collectAsStateWithLifecycle()
     var matchNotice by remember { mutableStateOf<String?>(null) }

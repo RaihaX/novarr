@@ -151,7 +151,10 @@ class RequestController extends Controller
      * audiobook (medium audiobook is an audiobook request whatever the
      * format). Otherwise 422 {code: format_not_available}; 422 {code:
      * audiobooks_unavailable} when audiobooks cannot be requested here
-     * (audiobook_requests false).
+     * (audiobook_requests false); 422 {code: no_audiobook} when Audible
+     * lists no audiobook of the title (App\Audiobooks\AudiobookExistence;
+     * never when Audible cannot be asked, for a title with an open request
+     * to join, or for one whose release day is known and ahead).
      * 201 {request, joined: false} — a new request;
      * 200 {request, joined: true}  — someone else already asked for this
      *     work (pending, or approved and not yet available): the caller now

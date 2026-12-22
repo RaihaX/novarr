@@ -36,6 +36,7 @@ class PackedAudiobook
     public const WORK_PREFIX = '.unpacking-';
 
     public const NO_TOOL = 'This audiobook is packed in an archive, and neither unar nor 7z is on the server (NOVARR_UNAR, NOVARR_7Z).';
+    public const NOT_WRITTEN = 'Novarr could not write the unpacked files (is the audiobooks disk full or read-only?).';
     public const PASSWORD = 'The archive is password-protected.';
     public const INCOMPLETE = 'The archive is incomplete (its first volume is missing).';
 
@@ -49,10 +50,11 @@ class PackedAudiobook
     /**
      * Unpack the archives of an inbox entry (AudiobookInbox::entries()).
      *
-     * @return array{dir: string, from: string, problem: ?string}|null
+     * @return array{dir: string, from: string, problem: ?string, local: bool}|null
      *   null: not a packed audiobook (it has audio of its own, or no
      *   archive). dir: the work folder (discard() it when done); problem:
-     *   why it could not be unpacked, else null.
+     *   why it could not be unpacked, else null; local: the problem is the
+     *   server's (no room, no tool), not the archive's.
      */
     public function unpack(array $entry): ?array
     {
@@ -66,20 +68,21 @@ class PackedAudiobook
         $archives = array_slice($archives, 0, self::MAX_ARCHIVES);
 
         $dir = AudiobookLibrary::root() . '/' . self::WORK_PREFIX . bin2hex(random_bytes(6));
-        $result = ['dir' => $dir, 'from' => self::describe($archives), 'problem' => null];
+        $result = ['dir' => $dir, 'from' => self::describe($archives), 'problem' => null, 'local' => false];
         if (!@mkdir($dir, 0775, true) && !is_dir($dir)) {
             Log::warning("Audiobooks inbox: could not make the work folder {$dir}.");
 
-            return ['problem' => 'Novarr could not make a folder to unpack this archive in (check that ' . AudiobookLibrary::root() . ' is writable).'] + $result;
+            return ['problem' => 'Novarr could not make a folder to unpack this archive in (check that ' . AudiobookLibrary::root() . ' is writable).', 'local' => true] + $result;
         }
 
         // Room for the unpacked audio (about the archives' size: audio does not compress).
         $needed = (int) array_sum(array_map(fn (string $f) => (int) @filesize($f), $archives));
         $free = @disk_free_space($dir);
         if ($free !== false && $free < $needed * 1.1) {
-            return ['problem' => 'There is not enough free space in ' . AudiobookLibrary::root() . ' to unpack this archive.'] + $result;
+            return ['problem' => 'There is not enough free space in ' . AudiobookLibrary::root() . ' to unpack this archive.', 'local' => true] + $result;
         }
 
+        $stopped = false;
         try {
             $problem = $this->unpackAll($archives, $dir . '/1');
             if (!self::hasAudio($dir)) {
@@ -95,6 +98,7 @@ class PackedAudiobook
         } catch (\Throwable $e) {
             Log::warning("Audiobooks inbox: unpacking {$entry['path']} failed: " . $e->getMessage(), ['exception' => $e]);
             $problem = self::couldNotUnpack($e->getMessage());
+            $stopped = true;
         }
 
         if (self::hasAudio($dir)) {
@@ -103,7 +107,7 @@ class PackedAudiobook
         }
 
         return ['problem' => $problem ?? 'The archive holds no audio file Novarr can play'
-            . (($has = self::listing($dir)) !== '' ? " (it has {$has})." : '.')] + $result;
+            . (($has = self::listing($dir)) !== '' ? " (it has {$has})." : '.'), 'local' => $stopped || in_array($problem, [self::NO_TOOL, self::NOT_WRITTEN], true)] + $result;
     }
 
     /** Remove a work folder unpack() made (only ever one directly in the library, by its prefix). */
@@ -285,6 +289,9 @@ class PackedAudiobook
     private static function toolProblem(array $failures): string
     {
         $said = implode("\n", array_map(fn (array $f) => (string) $f['output'], $failures));
+        if (ShellPageExtractor::couldNotWrite($failures)) {
+            return self::NOT_WRITTEN;
+        }
         if (preg_match('/password|encrypt/i', $said)) {
             return self::PASSWORD;
         }

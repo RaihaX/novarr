@@ -79,6 +79,8 @@ class SecondStepWebTest extends TestCase
         $page = $this->withBrowser($cookies)->get(self::PUBLIC . '/login/second-step')->assertOk();
         $page->assertHeader('Cache-Control', 'no-store, private');
         $page->assertSee('One more step');
+        // Nobody signed in yet: cached pages go, the reader's downloads stay.
+        $page->assertSee('<meta name="novarr-signed" content="none">', false);
         $page->assertDontSee('2FA');
         $page->assertDontSee('cf-turnstile', false);
     }

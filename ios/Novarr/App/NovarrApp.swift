@@ -85,6 +85,10 @@ struct ReaderRoute: Hashable {
     var highlight: Highlight? = nil
     /// A manga chapter: opens the manga reader (pages) instead of the text one.
     var manga = false
+    /// Where in the chapter to open instead of the saved progress: the text
+    /// offset (`ReaderModel.anchorOffset`) or the manga page. Only for a
+    /// reader that takes the place of one already open (`ScreenStack`).
+    var resumeAt: Int? = nil
 }
 
 /// All highlights, or one novel's when `novelId` is set.
@@ -95,12 +99,16 @@ struct HighlightsRoute: Hashable {
 
 extension View {
     /// Registers the app's push destinations on a NavigationStack.
-    func novarrDestinations() -> some View {
+    /// `stack`: the section's, for the screens that push on it or are
+    /// remembered by it. Handed to each, not set around the NavigationStack:
+    /// inside a split view (the sidebar layout) pushed screens don't get
+    /// what is set there.
+    func novarrDestinations(stack: ScreenStack? = nil) -> some View {
         navigationDestination(for: NovelRoute.self) { route in
-            NovelView(route: route)
+            NovelView(route: route).environment(stack)
         }
         .navigationDestination(for: ReaderRoute.self) { route in
-            ReaderDestination(route: route)
+            ReaderDestination(route: route).environment(stack)
         }
         .navigationDestination(for: HighlightsRoute.self) { route in
             HighlightsView(route: route)
@@ -110,15 +118,32 @@ extension View {
         .audiobooksDestinations()
         .bookSeriesDestinations()
         .statsDestinations()
+        .settingsDestinations()
         #if DEBUG
         .navigationDestination(for: DebugDownloadsRoute.self) { _ in DownloadsView() }
         #endif
     }
 }
 
-/// The reader a route opens: pages for manga, text otherwise.
+/// The reader a route opens, or, when the layout around it was swapped, a
+/// new one where the last one was (`ScreenStack`).
 struct ReaderDestination: View {
     let route: ReaderRoute
+    @Environment(ScreenStack.self) private var stack: ScreenStack?
+
+    var body: some View {
+        ReaderScreen(route: stack?.current(route) ?? route)
+    }
+}
+
+/// Pages for manga, text otherwise.
+private struct ReaderScreen: View {
+    /// As it was when this screen appeared: reading on must not swap one reader for the other.
+    @State private var route: ReaderRoute
+
+    init(route: ReaderRoute) {
+        _route = State(initialValue: route)
+    }
 
     var body: some View {
         if route.manga {

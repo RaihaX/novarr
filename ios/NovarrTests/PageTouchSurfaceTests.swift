@@ -26,7 +26,7 @@ struct PageTouchSurfaceTests {
     }
 
     @Test func theMarginsAndTheStripsAroundTheTextTakeTouches() async throws {
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let scene = try await windowScene()
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         let defaults = try #require(UserDefaults(suiteName: "novarr-tests-\(UUID().uuidString)"))

@@ -71,6 +71,32 @@ enum ListeningSync {
         return min(max(resolved.positionMs, 0), totalMs > 0 ? totalMs : Int64.max)
     }
 
+    /// A place in an audiobook, as last recorded here or taken over from the server or the cache.
+    struct Place: Sendable, Equatable {
+        var audiobookId: Int
+        var positionMs: Int64
+        var finished: Bool
+    }
+
+    /// Whether `now` is still the place last `known` (within a second, as the
+    /// player rounds). A save the listener didn't cause (the app leaving, a
+    /// pause, a close) must not record it again: with today's time an old
+    /// place would win over a newer one from another device.
+    static func isSamePlace(_ now: Place, known: Place?) -> Bool {
+        guard let known else { return false }
+        return now.audiobookId == known.audiobookId && now.finished == known.finished
+            && abs(now.positionMs - known.positionMs) < 1_000
+    }
+
+    /// Before a book starts to play the server is asked for its place, unless
+    /// it answered within this time.
+    static let placeCheckedFor: Duration = .seconds(60)
+
+    static func needsPlaceCheck(answeredAt: ContinuousClock.Instant?, now: ContinuousClock.Instant) -> Bool {
+        guard let answeredAt else { return true }
+        return now - answeredAt > placeCheckedFor
+    }
+
     /// Whether `incoming` should replace `current` as an audiobook's position on
     /// this device: only a position recorded at the same time or later, so a
     /// late, older write never moves it back.

@@ -13,7 +13,10 @@ import au.com.atomicinsights.novarr.api.rethrowIfCancellation
 import au.com.atomicinsights.novarr.domain.AudiobookMarks
 import au.com.atomicinsights.novarr.domain.ListeningRecord
 import au.com.atomicinsights.novarr.domain.ListeningSync
+import au.com.atomicinsights.novarr.domain.PlaceChecks
 import au.com.atomicinsights.novarr.domain.PlayedTime
+import au.com.atomicinsights.novarr.domain.QueuedReply
+import au.com.atomicinsights.novarr.domain.QueuedReply.ForeignRefusals
 
 /**
  * This device's listening state for one (server, user), in one small JSON
@@ -37,6 +40,8 @@ class ListeningStore(private val file: File, private val now: () -> Long = Syste
         val pending: Boolean,
         /** When something other than Novarr first refused [record], device time; null: never (absent in older files). */
         val foreignRefusalAt: Long? = null,
+        /** On how many flushes that has happened; null in older files (then 1 if there is a time). */
+        val foreignRefusals: Int? = null,
     )
 
     @Serializable
@@ -102,6 +107,17 @@ class ListeningStore(private val file: File, private val now: () -> Long = Syste
         return true
     }
 
+    /**
+     * Adds [played] to the unacknowledged totals without recording a position
+     * (one that is held back, see [PlaceChecks]): it goes with the next record.
+     */
+    suspend fun addPlayed(played: Map<Int, Long>) = lock.withLock {
+        val ledger = PlayedTime.add(state.played, played)
+        if (ledger == state.played) return@withLock
+        state = state.copy(played = ledger)
+        persist()
+    }
+
     /** Played ms of [audiobookId] not acknowledged by the server yet. */
     suspend fun unacknowledgedPlayed(audiobookId: Int): Long = lock.withLock { PlayedTime.unacknowledged(state.played, audiobookId) }
 
@@ -130,8 +146,8 @@ class ListeningStore(private val file: File, private val now: () -> Long = Syste
      * one was being sent stays pending (only the one sent is marked done).
      * Stops at a retryable failure or a 401, keeping the rest; a position the
      * server refuses outright (a deleted audiobook) is dropped. A refusal
-     * that isn't Novarr's (a proxy's HTML 403) keeps the position, for a day
-     * at most ([QueuedReply]), and goes on with the next: they are
+     * that isn't Novarr's (a proxy's HTML 403) keeps the position (for how
+     * long: [QueuedReply]) and goes on with the next: they are
      * independent, so one that is blocked must not hold up the others.
      *
      * Only a send that returned (Novarr's own 2xx, stale or not) acknowledges
@@ -169,15 +185,18 @@ class ListeningStore(private val file: File, private val now: () -> Long = Syste
         }
     }
 
-    /** Whether [record], refused with [error], will never be accepted; notes the first refusal that isn't Novarr's. */
+    /** Whether [record], refused with [error], will never be accepted; if it is kept, notes this refusal. */
     private suspend fun isFinal(error: ApiError, record: ListeningRecord): Boolean = lock.withLock {
-        val since = state.entries.firstOrNull { it.record == record }?.foreignRefusalAt
+        val entry = state.entries.firstOrNull { it.record == record }
         val at = now()
-        if (refusalIsFinal(error, since, at)) return@withLock true
-        if (since == null) {
-            state = state.copy(entries = state.entries.map { if (it.record == record) it.copy(foreignRefusalAt = at) else it })
-            persist()
-        }
+        val refusals = QueuedReply.refusedAgain(ForeignRefusals.of(entry?.foreignRefusalAt, entry?.foreignRefusals), at)
+        if (refusalIsFinal(error, refusals, at)) return@withLock true
+        state = state.copy(
+            entries = state.entries.map {
+                if (it.record == record) it.copy(foreignRefusalAt = refusals.firstAt, foreignRefusals = refusals.count) else it
+            },
+        )
+        persist()
         false
     }
 

@@ -55,7 +55,9 @@ use Illuminate\Support\Facades\Log;
  *      (imported) is what stops them being taken twice.
  *
  * Nothing usable (no ePub, unreadable…): the grab fails with the reason
- * (blocklisted, the wanted book searched again) and the files stay.
+ * (blocklisted, the wanted book searched again) and the files stay. When it
+ * is Novarr's own problem (an inbox path, a full disk, no unpack tool) the
+ * grab fails without either.
  */
 class BookDownloads
 {
@@ -97,7 +99,7 @@ class BookDownloads
         // BookUploads parks its own copy of the ePub, so the work folder goes however this ends.
         try {
             if ($packed['epub'] === null) {
-                $grab->fail($packed['problem'] ?? 'The archives in this download hold no ePub.');
+                $grab->fail($packed['problem'] ?? 'The archives in this download hold no ePub.', !$packed['local']);
 
                 return DownloadGrab::STATUS_FAILED;
             }
