@@ -732,6 +732,7 @@ private struct MineRow: View {
                     }
                 }
                 .accessibilityElement(children: .combine)
+                CatalogueLinksLine(request.catalogueLinks)
                 HStack(spacing: 8) {
                     switch Requests.openTarget(request) {
                     case .novel(let novelId):
@@ -889,6 +890,7 @@ private struct ReviewCard: View {
                     }
                 }
             }
+            CatalogueLinksLine(request.catalogueLinks)
             if !shortlist.isEmpty {
                 HStack {
                     Text("Add from").font(.ui(.subheadline, .semibold)).accessibilityAddTraits(.isHeader)

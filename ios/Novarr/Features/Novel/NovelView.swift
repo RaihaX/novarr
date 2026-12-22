@@ -410,6 +410,7 @@ private struct NovelHeader: View {
                             .foregroundStyle(.tertiary)
                             .lineLimit(2)
                     }
+                    CatalogueLinksLine(detail?.catalogueLinks ?? [])
                 }
             }
             if !summary.tags.isEmpty {

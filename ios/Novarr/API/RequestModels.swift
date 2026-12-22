@@ -504,12 +504,14 @@ struct ReaderRequest: Codable, Hashable, Sendable, Identifiable {
     /// Owner only: the website page where it is settled (an uploaded book's
     /// review page, an audiobook request's search); nil otherwise.
     var reviewUrl: String?
+    /// Its pages on the catalogues (empty when none, or an older server); shown by `CatalogueLinks.shown`.
+    var catalogueLinks: [CatalogueLink]
 
     enum CodingKeys: String, CodingKey {
         case id, title, author, coverUrl, description, medium, note, link, status, declineReason, requestedBy
         case novelId, createdAt, decidedAt, availableAt, candidates, candidatesRankedAt, canDecide, canCancel
         case alsoWantedBy, mine, followers, wanted, requestedCategories, audiobookId, releaseDate, unreleased
-        case reviewUrl
+        case reviewUrl, catalogueLinks
     }
 
     init(id: Int, title: String = "", author: String? = nil, coverUrl: URL? = nil, description: String? = nil,
@@ -518,7 +520,8 @@ struct ReaderRequest: Codable, Hashable, Sendable, Identifiable {
          decidedAt: String? = nil, availableAt: String? = nil, candidates: [RequestCandidate] = [],
          candidatesRankedAt: String? = nil, canDecide: Bool = false, canCancel: Bool? = nil, alsoWantedBy: Int = 0,
          mine: String? = nil, followers: [Requester] = [], wanted: Bool = false, requestedCategories: [Int] = [],
-         audiobookId: Int? = nil, releaseDate: String? = nil, unreleased: Bool = false, reviewUrl: String? = nil) {
+         audiobookId: Int? = nil, releaseDate: String? = nil, unreleased: Bool = false, reviewUrl: String? = nil,
+         catalogueLinks: [CatalogueLink] = []) {
         self.id = id
         self.title = title
         self.author = author
@@ -547,6 +550,7 @@ struct ReaderRequest: Codable, Hashable, Sendable, Identifiable {
         self.releaseDate = releaseDate
         self.unreleased = unreleased
         self.reviewUrl = reviewUrl
+        self.catalogueLinks = catalogueLinks
     }
 
     init(from decoder: Decoder) throws {
@@ -582,6 +586,7 @@ struct ReaderRequest: Codable, Hashable, Sendable, Identifiable {
         releaseDate = c.lenientString(.releaseDate).flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
         unreleased = c.lenientBool(.unreleased) ?? false
         reviewUrl = c.lenientString(.reviewUrl).flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
+        catalogueLinks = c.lossyArray(CatalogueLink.self, .catalogueLinks)
     }
 
     var isManga: Bool { medium == Medium.manga }

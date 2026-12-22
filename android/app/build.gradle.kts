@@ -38,8 +38,8 @@ android {
         applicationId = "au.com.atomicinsights.novarr"
         minSdk = 26
         targetSdk = 36
-        versionCode = 41
-        versionName = "1.40"
+        versionCode = 42
+        versionName = "1.41"
         buildConfigField("String", "DEFAULT_SERVER", "\"" + (releaseProps.getProperty("defaultServer") ?: "") + "\"")
     }
 

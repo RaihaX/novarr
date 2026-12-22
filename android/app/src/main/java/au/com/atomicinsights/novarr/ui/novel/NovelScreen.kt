@@ -1,5 +1,6 @@
 package au.com.atomicinsights.novarr.ui.novel
 
+import au.com.atomicinsights.novarr.ui.components.CatalogueLinksLine
 import au.com.atomicinsights.novarr.ui.components.LanguageBadge
 import au.com.atomicinsights.novarr.ui.theme.LocalEink
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -667,6 +668,8 @@ private fun NovelHeader(summary: NovelSummary, detail: NovelDetail?, wide: Boole
                     val year = if (summary.isComic) SeriesYear.shown(summary.name, detail?.extras?.startYear) else null
                     Text(listOfNotNull(au.com.atomicinsights.novarr.api.Medium.label(summary.medium), year).joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                // Last, so nothing above it moves when the detail arrives after the summary.
+                detail?.extras?.catalogueLinks?.let { CatalogueLinksLine(it) }
             }
         }
         if (summary.tags.isNotEmpty()) {

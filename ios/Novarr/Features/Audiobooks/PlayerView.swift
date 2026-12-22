@@ -81,7 +81,13 @@ struct PlayerView: View {
         .onAppear { listening.playerAppeared() }
         .onDisappear { listening.playerDisappeared() }
         .task(id: audiobookId) {
-            if listening.nowPlaying?.id != audiobookId { listening.open(audiobookId, play: false) }
+            if listening.nowPlaying?.id != audiobookId {
+                listening.open(audiobookId, play: false)
+            } else {
+                // Already loaded (restored from its saved copy at launch): the server's copy again, quietly and
+                // keeping the place, so what an older saved copy lacks (its "Details" links) is there.
+                await listening.refreshAudiobook(audiobookId)
+            }
             #if DEBUG
             // Debug builds only: `-debugPlay YES` starts playing, for simulator checks without UI automation.
             if UserDefaults.standard.bool(forKey: "debugPlay") {
@@ -234,6 +240,7 @@ private struct PlayerBody: View {
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
             }
+            CatalogueLinksLine(now.detail.catalogueLinks, alignment: .center)
             if let ebookAsked = matchPrompt {
                 AudiobookMatchPrompt(ebookAsked: ebookAsked, open: openMatch)
             }

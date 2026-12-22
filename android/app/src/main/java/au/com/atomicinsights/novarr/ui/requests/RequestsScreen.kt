@@ -1,5 +1,6 @@
 package au.com.atomicinsights.novarr.ui.requests
 
+import au.com.atomicinsights.novarr.ui.components.CatalogueLinksLine
 import au.com.atomicinsights.novarr.ui.components.NovarrBottomSheet
 import au.com.atomicinsights.novarr.ui.audiobooks.AudiobookUploadsList
 import android.content.ActivityNotFoundException
@@ -895,6 +896,7 @@ private fun MineRow(
                     Text("Your note: $it", style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 }
             }
+            CatalogueLinksLine(request.catalogueLinks)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 RequestFormats.openTarget(request)?.let { target ->
                     val label = RequestFormats.openLabel(target)
@@ -1046,6 +1048,7 @@ private fun ReviewCard(request: ReaderRequest, model: RequestsViewModel, online:
                 }
             }
 
+            CatalogueLinksLine(request.catalogueLinks)
             Requests.reviewNote(request)?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

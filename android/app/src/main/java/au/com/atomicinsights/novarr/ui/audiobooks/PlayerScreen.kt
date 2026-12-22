@@ -114,6 +114,7 @@ import au.com.atomicinsights.novarr.domain.AudiobookMarks
 import au.com.atomicinsights.novarr.domain.BigButton
 import au.com.atomicinsights.novarr.domain.PlayerSliders
 import au.com.atomicinsights.novarr.domain.TitleClamp
+import au.com.atomicinsights.novarr.ui.components.CatalogueLinksLine
 import au.com.atomicinsights.novarr.ui.components.ClampedTitle
 import au.com.atomicinsights.novarr.domain.ListeningSync
 import au.com.atomicinsights.novarr.domain.SleepTimer
@@ -154,7 +155,11 @@ fun PlayerScreen(nav: NavController, audiobookId: Int) {
     val askNotifications = rememberNotificationPermissionRequest { listening.play() }
     val askForDownload = rememberNotificationPermissionRequest()
 
-    LaunchedEffect(audiobookId) { if (listening.nowPlaying.value?.id != audiobookId) listening.open(audiobookId, play = false) }
+    // Already loaded (restored from its saved copy at launch): the server's copy again, quietly and keeping
+    // the place, so what an older saved copy lacks (its "Details" links) is there.
+    LaunchedEffect(audiobookId) {
+        if (listening.nowPlaying.value?.id != audiobookId) listening.open(audiobookId, play = false) else listening.reloadDetail(audiobookId)
+    }
     // Back from Match to a book: this audiobook again (its book, the asked-for line) and the confirmation.
     val matchOutcome by app.audiobookMatchOutcome.collectAsStateWithLifecycle()
     var matchNotice by remember { mutableStateOf<String?>(null) }
@@ -378,6 +383,7 @@ private fun PlayerBody(
         listOfNotNull(summary.authorOrNull, summary.narratorOrNull?.let { "read by $it" }).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 2)
         }
+        CatalogueLinksLine(now.detail.extras.catalogueLinks, centered = true)
         onMatch?.let { MatchRow(summary.ebookAsked, it) }
         timeline.chapterAt(position)?.let { chapter ->
             Text(

@@ -26,14 +26,17 @@ struct BookSeriesDetail: Codable, Hashable, Sendable {
     var source: String?
     var url: URL?
     var entries: [BookSeriesEntry]
+    /// Its pages on the catalogues (empty when none, or an older server); shown by `CatalogueLinks.shown`.
+    var catalogueLinks: [CatalogueLink]
 
     enum CodingKeys: String, CodingKey {
         case name, author, description, booksCount, completed, inLibrary, source, url, entries
+        case catalogueLinks
     }
 
     init(name: String, author: String? = nil, description: String? = nil, booksCount: Int? = nil,
          completed: Bool? = nil, inLibrary: Int? = nil, source: String? = nil, url: URL? = nil,
-         entries: [BookSeriesEntry] = []) {
+         entries: [BookSeriesEntry] = [], catalogueLinks: [CatalogueLink] = []) {
         self.name = name
         self.author = author
         self.description = description
@@ -43,6 +46,7 @@ struct BookSeriesDetail: Codable, Hashable, Sendable {
         self.source = source
         self.url = url
         self.entries = entries
+        self.catalogueLinks = catalogueLinks
     }
 
     init(from decoder: Decoder) throws {
@@ -56,6 +60,7 @@ struct BookSeriesDetail: Codable, Hashable, Sendable {
         source = Self.text(c.lenientString(.source))
         url = c.lenientURL(.url)
         entries = c.lossyArray(BookSeriesEntry.self, .entries)
+        catalogueLinks = c.lossyArray(CatalogueLink.self, .catalogueLinks)
     }
 
     /// Trimmed, nil when blank.

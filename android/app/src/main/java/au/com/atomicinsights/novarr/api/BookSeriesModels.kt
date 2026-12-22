@@ -30,6 +30,8 @@ data class BookSeriesDetail(
     @Serializable(with = LooseString::class) val source: String? = null,
     @Serializable(with = LooseString::class) val url: String? = null,
     @Serializable(with = BookSeriesEntryList::class) val entries: List<BookSeriesEntry> = emptyList(),
+    /** The series's pages on its catalogues ("Details"); empty when there are none or on an older server. */
+    @SerialName("catalogue_links") @Serializable(with = CatalogueLinkList::class) val catalogueLinks: List<CatalogueLink> = emptyList(),
 ) {
     val authorOrNull: String? get() = author?.takeIf { it.isNotBlank() }
     val descriptionOrNull: String? get() = description?.takeIf { it.isNotBlank() }
