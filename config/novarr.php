@@ -228,6 +228,11 @@ return [
         // edition sold only there ("Cytonic" read by Sophie Aldred is in the
         // UK and AU stores). Comma list of the regions above; empty = off.
         'audible_fallback_regions' => array_values(array_filter(array_map('trim', explode(',', strtolower((string) env('NOVARR_AUDIBLE_FALLBACK_REGIONS', 'uk,au')))))),
+        // An audiobook can be requested or wanted only when one exists: when
+        // one of the Audible stores above lists it (App\Audiobooks\
+        // AudiobookExistence). Allowed when Audible cannot be asked, or is
+        // not one of the sources. false = any title can be asked for.
+        'require_existing' => (bool) env('NOVARR_AUDIOBOOK_REQUIRE_EXISTING', true),
         // Readers upload audiobooks (App\Audiobooks\AudiobookUploads): chunked
         // and resumable, into {path}/_uploads/{upload id}/ (the big drive),
         // then the owner approves them. Every limit is enforced by the server.

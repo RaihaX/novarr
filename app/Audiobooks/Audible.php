@@ -312,6 +312,8 @@ class Audible
             'cover_url' => static::bigImage(static::httpsUrl(reset($images) ?: null)),
             // "english", "german" (product_attrs): App\Audiobooks\AudiobookLanguage reads it.
             'language' => is_string($p['language'] ?? null) && trim($p['language']) !== '' ? strtolower(trim($p['language'])) : null,
+            // A podcast is listed beside the audiobooks (App\Audiobooks\AudiobookExistence leaves it out).
+            'podcast' => !AudibleCatalogue::isAudiobook($p),
         ];
     }
 

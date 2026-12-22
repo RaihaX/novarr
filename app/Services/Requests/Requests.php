@@ -3,6 +3,7 @@
 namespace App\Services\Requests;
 
 use App\Audiobook;
+use App\Audiobooks\AudiobookExistence;
 use App\Audiobooks\AudiobookLibrary;
 use App\Jobs\FindRequestCandidates;
 use App\Jobs\RankRequestCandidates;
@@ -40,8 +41,9 @@ use Illuminate\Support\Facades\Log;
  * An audiobook (format audiobook on a book result, or medium audiobook by
  * title) is its own request of medium audiobook (NovelRequest::
  * MEDIUM_AUDIOBOOK), alongside any request for the book: it is refused
- * in_library when the library has that audiobook (audiobookInLibrary()),
- * goes on the downloads' wanted list, and is approved and made available in
+ * in_library when the library has that audiobook (audiobookInLibrary()) and
+ * no_audiobook when no audiobook of the title exists (App\Audiobooks\
+ * AudiobookExistence), goes on the downloads' wanted list, and is approved and made available in
  * one step when its audiobook arrives (audiobookArrived()) or the owner
  * approves it with an audiobook of the library (audiobook_id).
  *
@@ -188,7 +190,8 @@ class Requests
      *
      * @return array{request: NovelRequest, joined: bool}
      *
-     * @throws RequestRefused
+     * @throws RequestRefused 410 search_expired, 409 search_running, 422 unknown_result, 422 format_not_available, or
+     *         as create()
      */
     public function createFromSearch(User $user, string $searchId, string $key, ?string $note, string $format = self::FORMAT_EBOOK): array
     {
@@ -318,7 +321,7 @@ class Requests
      *
      * @return array{request: NovelRequest, joined: bool}
      *
-     * @throws RequestRefused
+     * @throws RequestRefused 422 format_not_available, or as create()
      */
     public function createFreeText(User $user, string $title, string $medium, ?string $link, ?string $note, string $format = self::FORMAT_EBOOK): array
     {
@@ -348,14 +351,16 @@ class Requests
      *
      * $details: what a catalogue knows of the recording (Discover's "Get
      * audiobook": cover_url, description, link, release_date), kept on the
-     * request in place of the book's own when given.
+     * request in place of the book's own when given. $knownToExist: the
+     * caller has the audiobook's own catalogue record, so whether one exists
+     * is not asked (create()).
      *
      * @param  array{cover_url?: ?string, description?: ?string, link?: ?string, release_date?: ?string}  $details
      * @return array{request: NovelRequest, joined: bool}
      *
-     * @throws RequestRefused 422 not_a_book, 409 has_audiobook, or as create()
+     * @throws RequestRefused 422 not_a_book, 409 has_audiobook, or as create() (422 no_audiobook among them)
      */
-    public function createAudiobookForBook(User $user, Novel $novel, array $details = []): array
+    public function createAudiobookForBook(User $user, Novel $novel, array $details = [], bool $knownToExist = false): array
     {
         if (!$novel->isBook()) {
             throw new RequestRefused(422, 'Only a book can have an audiobook.', 'not_a_book');
@@ -376,6 +381,7 @@ class Requests
             'link' => null,
             'candidates' => [],
             'wanted_book_id' => (int) $novel->id,
+            'known_to_exist' => $knownToExist,
         ]);
         if (!$made['joined'] && !\App\Downloads\Downloads::enabled()) {
             // The created hook puts it on the list only when searching is set up.
@@ -575,7 +581,8 @@ class Requests
      * still ahead makes it a pre-order) and its store page as the link (the
      * ASIN is in it). It goes on the wanted list, is searched and downloaded
      * like any audiobook request, and is fulfilled when its audiobook
-     * arrives (audiobookArrived()).
+     * arrives (audiobookArrived()). Audible lists it, so whether it exists
+     * is never asked (known_to_exist).
      *
      * When the library has the BOOK of that title and author
      * (BookLibrary::existing()), the request is the one that book's "Ask for
@@ -611,12 +618,12 @@ class Requests
                 'description' => $fields['description'],
                 'link' => $fields['link'],
                 'release_date' => $fields['release_date'],
-            ]);
+            ], true);
 
             return $made + ['book_id' => (int) $book->id];
         }
 
-        return $this->create($user, $fields) + ['book_id' => null];
+        return $this->create($user, $fields + ['known_to_exist' => true]) + ['book_id' => null];
     }
 
     /**
@@ -685,9 +692,15 @@ class Requests
     }
 
     /**
+     * The one way a title request is made. An audiobook must exist
+     * (refuseIfNoAudiobook()) unless $fields say known_to_exist (never
+     * stored), or it is not out yet (comesOutLater(): it is held until its
+     * day anyway, and Audible may not list it before).
+     *
      * @return array{request: NovelRequest, joined: bool}
      *
-     * @throws RequestRefused
+     * @throws RequestRefused 422 invalid_title, 422 no_audiobook (an audiobook nobody made), 409 in_library,
+     *         409 already_requested, 429 pending_limit, 503 busy
      */
     private function create(User $user, array $fields): array
     {
@@ -698,14 +711,15 @@ class Requests
         if ($normalized === '') {
             throw new RequestRefused(422, 'Give the title of the series.', 'invalid_title');
         }
+        // Before the lock: it asks Audible.
+        if ($fields['medium'] === NovelRequest::MEDIUM_AUDIOBOOK && empty($fields['known_to_exist'])
+            && !static::comesOutLater($fields['release_date'] ?? null)) {
+            $this->refuseIfNoAudiobook($fields, $normalized);
+        }
 
         try {
             $made = Cache::lock(self::CREATE_LOCK, 10)->block(5, function () use ($user, $fields, $normalized) {
-                $open = NovelRequest::where('normalized_title', $normalized)
-                    ->where('medium', $fields['medium'])
-                    ->whereIn('status', NovelRequest::OPEN_STATUSES)
-                    ->orderBy('id')
-                    ->get();
+                $open = static::openRequests($normalized, $fields['medium'])->orderBy('id')->get();
                 // Approving adds the series at once, but until a chapter is
                 // downloaded the request is the useful thing to join.
                 $downloading = $open->contains(fn(NovelRequest $r) => $r->displayStatus() === NovelRequest::STATUS_APPROVED);
@@ -775,6 +789,38 @@ class Requests
         }
 
         return $made;
+    }
+
+    /**
+     * The open requests (pending or approved) for a work.
+     *
+     * @return \Illuminate\Database\Eloquent\Builder<NovelRequest>
+     */
+    private static function openRequests(string $normalized, string $medium): \Illuminate\Database\Eloquent\Builder
+    {
+        return NovelRequest::where('normalized_title', $normalized)
+            ->where('medium', $medium)
+            ->whereIn('status', NovelRequest::OPEN_STATUSES);
+    }
+
+    /**
+     * An audiobook that does not exist (AudiobookExistence) cannot be asked
+     * for, by anybody. One in the library is said to be there first, and a
+     * title with an open request is let through: the caller joins it, or is
+     * told it is theirs (create()). Never called for a title not out yet.
+     *
+     * @throws RequestRefused 409 in_library, 422 no_audiobook
+     */
+    private function refuseIfNoAudiobook(array $fields, string $normalized): void
+    {
+        $this->refuseIfAudiobookInLibrary($fields);
+        if (static::openRequests($normalized, $fields['medium'])->exists()) {
+            return;
+        }
+        $author = $fields['author'] ?? null;
+        if (app(AudiobookExistence::class)->exists($fields['title'], $author) === false) {
+            throw new RequestRefused(422, AudiobookExistence::refusal($fields['title'], $author), 'no_audiobook');
+        }
     }
 
     /** @throws RequestRefused 409 in_library */
