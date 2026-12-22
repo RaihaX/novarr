@@ -279,6 +279,8 @@ class BookUploads
             'author' => $author ?? ($meta['authors'][0] ?? $request->author),
             'isbn' => $isbn ?? ($meta['isbn'] ?? null),
             'language' => $meta['language'] ?? null,
+            // The file's own title: a whole book's file puts a part of it ("… [2/2]") after the whole.
+            'file_title' => $meta['title'] ?? null,
         ];
         // A typed title replaces the file's ISBN (which may be the wrong one), unless one was typed too.
         if ($title !== null && $isbn === null) {

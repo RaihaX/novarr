@@ -189,10 +189,16 @@ class BookReviewController extends Controller
         return \App\Books\TitleNaming::split(self::longTitle($chosen, $meta, $bookRequest), trim((string) $series) !== '' ? (string) $series : null);
     }
 
-    /** The title named() starts from: the chosen match's, else the file's, else the request's. */
+    /**
+     * The title named() starts from: the chosen match's, else the file's,
+     * else the request's. A match titled as one part of the book the file
+     * is whole ("… [2/2]") gives the file's title (BookLookup::wholeTitle()).
+     */
     private static function longTitle(?array $chosen, array $meta, NovelRequest $bookRequest): string
     {
-        return $chosen !== null ? (string) ($chosen['title'] ?? '') : (string) (($meta['title'] ?? null) ?: $bookRequest->title);
+        return $chosen !== null
+            ? \App\Books\BookLookup::wholeTitle((string) ($chosen['title'] ?? ''), $meta['title'] ?? null)
+            : (string) (($meta['title'] ?? null) ?: $bookRequest->title);
     }
 
     /**

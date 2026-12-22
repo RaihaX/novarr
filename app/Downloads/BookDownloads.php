@@ -258,7 +258,8 @@ class BookDownloads
         $match = (array) ($request->candidateList()[0] ?? []);
         if ($match !== [] && DuplicateSeries::normalize((string) ($match['title'] ?? '')) === DuplicateSeries::normalize((string) $request->title)) {
             return [
-                'title' => (string) $match['title'],
+                // The file's own title when the match names one part of the book the file is whole.
+                'title' => \App\Books\BookLookup::wholeTitle((string) $match['title'], $request->upload_meta['title'] ?? null),
                 'author' => implode(', ', (array) ($match['authors'] ?? [])) ?: (string) $request->author,
                 'description' => (string) (($match['description'] ?? null) ?: $request->description),
                 'genres' => array_values((array) ($match['genres'] ?? [])),
