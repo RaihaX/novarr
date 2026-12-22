@@ -30,7 +30,7 @@ function storageOf(name) {
 
 export function planLatest(ctx) {
     const { state } = ctx;
-    const storage = storageOf('localStorage');
+    const storage = ctx.places ?? null;
     const session = storageOf('sessionStorage');
     const loadedAt = Date.now();
     const position = state.latest_position ?? null;
@@ -62,7 +62,7 @@ export function planLatest(ctx) {
 export function initLatest(ctx) {
     const { root, signal, state } = ctx;
     const plan = ctx.latestPlan || {};
-    const storage = plan.storage ?? storageOf('localStorage');
+    const storage = plan.storage ?? ctx.places ?? null;
     const session = plan.session ?? storageOf('sessionStorage');
     const announcer = document.getElementById('readerAnnounce');
 

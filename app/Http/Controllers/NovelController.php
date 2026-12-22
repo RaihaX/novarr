@@ -787,51 +787,13 @@ class NovelController extends Controller
     }
 
     /**
-     * Remove duplicate chapters (same novel + chapter + book), keeping the
-     * best copy: prefer a downloaded one, then the earliest.
+     * Remove duplicate chapters, keeping the best copy of each: prefer a
+     * downloaded one, then the earliest. `left` counts chapters that only
+     * share a number and stay (App\Services\DuplicateChapters).
      */
     public function removeDuplicates($id)
     {
-        $groups = NovelChapter::where('novel_id', $id)
-            ->where('blacklist', 0)
-            ->select('chapter', 'book')
-            ->groupBy('chapter', 'book')
-            ->havingRaw('count(id) > 1')
-            ->get();
-
-        if ($groups->isEmpty()) {
-            return response()->json(['success' => true, 'removed' => 0]);
-        }
-
-        // Rows are about to change outside a TOC run: force the next run to
-        // do a full sync rather than trust the unchanged-TOC fingerprint.
-        Novel::whereKey($id)->update(['toc_fingerprint' => null]);
-
-        // Pull every row for the affected chapter numbers in a single query, then
-        // partition by exact (chapter, book) in PHP — instead of one query per
-        // duplicate group.
-        $candidates = NovelChapter::where('novel_id', $id)
-            ->where('blacklist', 0)
-            ->whereIn('chapter', $groups->pluck('chapter')->unique()->all())
-            ->orderByDesc('status')
-            ->orderBy('id')
-            ->get(['id', 'chapter', 'book', 'status']);
-
-        // Keep the best copy of each group (downloaded first, then earliest id);
-        // collect the rest for a single bulk soft-delete.
-        $loserIds = $candidates
-            ->groupBy(fn($c) => $c->chapter . '|' . $c->book)
-            ->filter(fn($rows) => $rows->count() > 1)
-            ->flatMap(fn($rows) => $rows->slice(1)->pluck('id'))
-            ->all();
-
-        if ($loserIds) {
-            NovelChapter::whereIn('id', $loserIds)->delete();
-        }
-
-        CacheHelper::clearNovelCache($id);
-
-        return response()->json(['success' => true, 'removed' => count($loserIds)]);
+        return response()->json(['success' => true] + app(\App\Services\DuplicateChapters::class)->remove((int) $id));
     }
 
     /**
@@ -1560,16 +1522,11 @@ class NovelController extends Controller
                 ->relativeTo($continue, '<')
                 ->count() : 0;
 
-            // Duplicate (chapter, book) groups — counted in SQL; the page only
-            // shows how many there are.
-            $duplicateCount = DB::query()->fromSub(
-                NovelChapter::where('novel_id', $id)
-                    ->where('blacklist', 0)
-                    ->groupBy('chapter', 'book')
-                    ->havingRaw('count(id) > 1')
-                    ->selectRaw('1 as g'),
-                'dupes'
-            )->count();
+            // The copies "Remove duplicates" would take away, by its own rule:
+            // chapters that only share a number (split chapters, unnumbered
+            // notes) are not duplicates, and counting them would leave the
+            // button offering work it then does not do.
+            $duplicateCount = count(app(\App\Services\DuplicateChapters::class)->plan((int) $id)['copies']);
 
             $missingCount = $this->missingChapterCount($id, $latestChapter);
 

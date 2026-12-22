@@ -28,21 +28,26 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     typealias Handler = @Sendable (URLRequest, Data?) throws -> (status: Int, body: Data)
 
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var handlers: [String: Handler] = [:]
+    nonisolated(unsafe) private static var handlers: [String: (handler: Handler, contentType: String?)] = [:]
+
+    /// Thrown by a handler to leave the request hanging, like a server there is no route to.
+    struct NoAnswer: Error {}
 
     /// Returns a client whose requests go to `handler`.
     static func client(device: DeviceIdentity? = nil, token: String? = nil,
+                       contentType: String? = "application/json",
                        onUnauthorized: (@Sendable (String?) -> Void)? = nil,
                        _ handler: @escaping Handler) -> APIClient {
-        let (base, session) = register(handler)
+        let (base, session) = register(contentType: contentType, handler)
         return APIClient(baseURL: base, session: session, device: device, token: token,
                          onUnauthorized: onUnauthorized)
     }
 
     /// A made-up server base URL and a session whose requests to it go to `handler`.
-    static func register(_ handler: @escaping Handler) -> (base: URL, session: URLSession) {
+    static func register(contentType: String? = "application/json",
+                         _ handler: @escaping Handler) -> (base: URL, session: URLSession) {
         let host = "stub-\(UUID().uuidString.lowercased()).test"
-        lock.withLock { handlers[host] = handler }
+        lock.withLock { handlers[host] = (handler, contentType) }
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [StubURLProtocol.self]
         config.urlCache = nil
@@ -54,20 +59,22 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        let handler = request.url?.host.flatMap { host in Self.lock.withLock { Self.handlers[host] } }
-        guard let handler, let url = request.url else {
+        let stub = request.url?.host.flatMap { host in Self.lock.withLock { Self.handlers[host] } }
+        guard let stub, let url = request.url else {
             client?.urlProtocol(self, didFailWithError: URLError(.cannotFindHost))
             return
         }
         do {
-            let (status, body) = try handler(request, Self.body(of: request))
+            let (status, body) = try stub.handler(request, Self.body(of: request))
             guard let response = HTTPURLResponse(
                 url: url, statusCode: status, httpVersion: "HTTP/1.1",
-                headerFields: ["Content-Type": "application/json"])
+                headerFields: stub.contentType.map { ["Content-Type": $0] })
             else { throw URLError(.badServerResponse) }
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: body)
             client?.urlProtocolDidFinishLoading(self)
+        } catch is NoAnswer {
+            // Nothing: the request waits until it is cancelled or times out.
         } catch {
             client?.urlProtocol(self, didFailWithError: error)
         }

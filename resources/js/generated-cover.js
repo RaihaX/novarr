@@ -12,12 +12,11 @@
  *
  * Bound per Turbo visit (turbo:load); polling stops on leaving the page.
  */
+import { api } from './api';
 import { confirmDialog } from './confirm';
 import { isRunning, pollDelay, statusText, freshUrl, GIVE_UP_AFTER } from './generated-cover-logic';
 
 let timer = null;
-
-const csrf = () => document.querySelector('meta[name="csrf-token"]')?.content || '';
 
 function show(state, message) {
     const line = document.getElementById('aiCoverStatus');
@@ -78,12 +77,9 @@ async function start(button) {
     show('queued');
     let data = null;
     try {
-        const response = await fetch(button.dataset.url, {
-            method: 'POST',
-            headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf(), 'X-Requested-With': 'XMLHttpRequest' },
-        });
-        data = await response.json().catch(() => null);
-        if (!response.ok && response.status !== 202) {
+        const response = await api('POST', button.dataset.url);
+        data = response.data;
+        if (!response.ok) {
             show('failed', data?.message || `The request failed (HTTP ${response.status}).`);
             return;
         }

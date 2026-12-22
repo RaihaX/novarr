@@ -82,6 +82,11 @@ final class AppModel {
         try await Task.sleep(for: .seconds(seconds))
     }
 
+    /// The wait before a reader shows a chapter's saved copy (`SavedCopyGrace`).
+    @ObservationIgnored var graceSleep: @Sendable (TimeInterval) async throws -> Void = { seconds in
+        try await Task.sleep(for: .seconds(seconds))
+    }
+
     init(defaults: UserDefaults = .standard,
          credentials: CredentialStore = CredentialStore(),
          session: URLSession = .novarr,
@@ -501,6 +506,14 @@ final class AppModel {
 
     /// Queues a read-state write (persisted immediately) and tries to send it.
     func record(_ write: PendingWrite.Kind, novelId: Int? = nil) async {
+        await enqueue(write, novelId: novelId)
+        await flushWrites()
+    }
+
+    /// The first half of `record`: the write is on disk when this returns,
+    /// and nothing is sent. For callers that can't wait for the server; they
+    /// start `flushWrites` themselves.
+    func enqueue(_ write: PendingWrite.Kind, novelId: Int? = nil) async {
         guard let queue else { return }
         await queue.enqueue(write, novelId: novelId)
         pendingWrites = await queue.count
@@ -509,7 +522,6 @@ final class AppModel {
         case .highlight: break // not read state: lists needn't reload
         default: readStateRevision += 1
         }
-        await flushWrites()
     }
 
     /// One series' writes not sent yet, oldest first (the local resume rule, `ResumeRule`).

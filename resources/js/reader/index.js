@@ -9,6 +9,7 @@
 // (on a Turbo visit, turbo:load may fire before the module has arrived).
 import { createDialogs, reducedMotion } from './dialogs.js';
 import { createPrefs, applyPrefs } from './prefs.js';
+import { readerStorage } from '../reader-storage.js';
 import { initChrome } from './chrome.js';
 import { initNavigation } from './navigation.js';
 import { initProgress } from './progress.js';
@@ -44,6 +45,8 @@ export function mount(root) {
         root, state, signal, reducedMotion,
         dialogs: createDialogs(),
         store: createPrefs(localStorage, state.novelId),
+        // This reader's places in this browser (the preferences above are shared).
+        places: readerStorage(localStorage),
     };
     ctx.applyPrefs = () => { applyPrefs(root, ctx.store); requestAnimationFrame(() => ctx.remaskPage?.()); };
 

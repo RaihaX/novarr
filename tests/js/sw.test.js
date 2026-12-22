@@ -105,18 +105,18 @@ test('activate migrates old caches and prunes only unreferenced stale bundles', 
     // Downloads survive under the unversioned name.
     assert.deepEqual(fc.paths('novarr-offline'), ['/chapters/1']);
     // Auto-cached pages carried over: the newest 60 chapter pages only.
-    const pages = fc.paths('novarr-v6-pages');
+    const pages = fc.paths('novarr-v7-pages');
     assert.equal(pages.length, 60);
     assert.equal(pages[0], '/chapters/111');
     assert.equal(pages.at(-1), '/chapters/170');
     assert.ok(!pages.includes('/settings'));
     // Old versioned caches are gone.
-    assert.deepEqual([...fc.store.keys()].sort(), ['novarr-covers', 'novarr-offline', 'novarr-v6-pages', 'novarr-v6-static']);
+    assert.deepEqual([...fc.store.keys()].sort(), ['novarr-covers', 'novarr-offline', 'novarr-v7-pages', 'novarr-v7-static']);
     // Covers move to their own cache.
     assert.deepEqual(fc.paths('novarr-covers'), ['/storage/covers/1.jpg']);
     // Bundles: live + referenced by a cached page are kept; stale ones go.
     // Icons are not carried over (install precaches them again).
-    assert.deepEqual(fc.paths('novarr-v6-static').sort(), [
+    assert.deepEqual(fc.paths('novarr-v7-static').sort(), [
         '/build/assets/app-NEW.js',
         '/build/assets/app-OLD.js',
         '/build/assets/app-PAGE.css',
@@ -127,7 +127,7 @@ test('a slow navigation serves the cached page and still refreshes the cache', a
     mock.timers.enable({ apis: ['setTimeout'] });
     try {
         const fc = fakeCaches();
-        await seed(fc, 'novarr-v6-pages', [['/chapters/5', html('<title>old</title>')]]);
+        await seed(fc, 'novarr-v7-pages', [['/chapters/5', html('<title>old</title>')]]);
 
         let resolveNetwork;
         const fetch = () => new Promise((r) => { resolveNetwork = r; });
@@ -151,7 +151,7 @@ test('a slow navigation serves the cached page and still refreshes the cache', a
 
         resolveNetwork(html('<title>new</title>'));
         await Promise.all(waits);
-        const cached = await (await fc.api.open('novarr-v6-pages')).match(abs('/chapters/5'));
+        const cached = await (await fc.api.open('novarr-v7-pages')).match(abs('/chapters/5'));
         assert.match(await cached.text(), /new/);
     } finally {
         mock.timers.reset();
@@ -213,9 +213,9 @@ test('shell pages keep their bundles across a deploy and outlive the page-cache 
     // Install precaches the shell and the bundles it loads.
     await runInstall(handlers);
     await runActivate(handlers);
-    assert.deepEqual(fc.paths('novarr-v6-pages'), ['/', '/library', '/offline']);
-    assert.ok(fc.paths('novarr-v6-static').includes('/build/assets/app-AAA.css'));
-    assert.ok(fc.paths('novarr-v6-static').includes('/build/assets/app-AAA.js'));
+    assert.deepEqual(fc.paths('novarr-v7-pages'), ['/', '/library', '/offline']);
+    assert.ok(fc.paths('novarr-v7-static').includes('/build/assets/app-AAA.css'));
+    assert.ok(fc.paths('novarr-v7-static').includes('/build/assets/app-AAA.js'));
 
     // Deploy: new hashes. The reader opens lots of chapters (more than the
     // cap) while the shell is never revisited.
@@ -224,16 +224,16 @@ test('shell pages keep their bundles across a deploy and outlive the page-cache 
     await dispatchFetch(handlers, '/build/assets/app-BBB.css');
     await runActivate(handlers); // prune against the new manifest
 
-    const pages = fc.paths('novarr-v6-pages');
+    const pages = fc.paths('novarr-v7-pages');
     for (const shell of ['/', '/library', '/offline']) assert.ok(pages.includes(shell), `${shell} kept`);
     assert.equal(pages.filter((p) => p.startsWith('/chapters/')).length, 60);
-    const statics = fc.paths('novarr-v6-static');
+    const statics = fc.paths('novarr-v7-static');
     assert.ok(statics.includes('/build/assets/app-AAA.css'), 'shell CSS survives the prune');
     assert.ok(statics.includes('/build/assets/app-AAA.js'), 'shell JS survives the prune');
 
     // An online visit refreshes the shell copy to the new build.
     await navigate(handlers, '/library');
-    const lib = await (await fc.api.open('novarr-v6-pages')).match(abs('/library'));
+    const lib = await (await fc.api.open('novarr-v7-pages')).match(abs('/library'));
     assert.match(await lib.text(), /app-BBB\.css/);
 });
 
@@ -254,7 +254,7 @@ test('/ is served from the cache when the network fails', async () => {
 
 test('a cached hashed build asset is served with no network request', async () => {
     const fc = fakeCaches();
-    await seed(fc, 'novarr-v6-static', [['/build/assets/app-X.js', asset()]]);
+    await seed(fc, 'novarr-v7-static', [['/build/assets/app-X.js', asset()]]);
     let calls = 0;
     const handlers = loadWorker({ caches: fc.api, fetch: async () => { calls += 1; return asset(); } });
 
@@ -334,7 +334,7 @@ test('a download that was redirected (signed out → /login) is not stored as th
 
 test('a download also caches the /build files its pages load, once per asset', async () => {
     const fc = fakeCaches();
-    await seed(fc, 'novarr-v6-static', [['/build/assets/app-X.css', asset()]]);
+    await seed(fc, 'novarr-v7-static', [['/build/assets/app-X.css', asset()]]);
     const requested = [];
     const fetch = async (req) => {
         const path = new URL(urlOf(req), ORIGIN).pathname;
@@ -357,19 +357,22 @@ test('a download also caches the /build files its pages load, once per asset', a
     await done;
 
     assert.deepEqual(fc.paths('novarr-offline'), ['/chapters/1', '/chapters/2', '/chapters/3']);
-    assert.deepEqual(fc.paths('novarr-v6-static').sort(), [
+    assert.deepEqual(fc.paths('novarr-v7-static').sort(), [
         '/build/assets/app-X.css', '/build/assets/app-X.js', '/build/assets/index-R.js',
     ]);
     // Each new asset fetched once for the whole run; the cached CSS not at all.
     assert.deepEqual(requested.filter((p) => p.startsWith('/build/')).sort(), [
         '/build/assets/app-X.js', '/build/assets/index-R.js',
     ]);
-    assert.deepEqual({ ...messages.at(-1) }, { type: 'CACHE_COMPLETE', total: 3 });
+    const last = messages.at(-1);
+    assert.equal(last.type, 'CACHE_COMPLETE');
+    assert.equal(last.total, 3);
+    assert.deepEqual([...last.stored], ['/chapters/1', '/chapters/2', '/chapters/3']);
 });
 
 test('the Android app download is left to the network: never answered from or stored in a cache', async () => {
     const fc = fakeCaches();
-    await seed(fc, 'novarr-v6-pages', [['/offline', html('<title>offline</title>')]]);
+    await seed(fc, 'novarr-v7-pages', [['/offline', html('<title>offline</title>')]]);
     const handlers = loadWorker({ caches: fc.api, fetch: async () => { throw new Error('the worker must not fetch it'); } });
 
     for (const accept of ['text/html,application/xhtml+xml', '*/*']) {
@@ -377,7 +380,7 @@ test('the Android app download is left to the network: never answered from or st
         assert.equal(res, undefined, 'the browser fetches it itself (no respondWith)');
         assert.equal(waits.length, 0);
     }
-    assert.deepEqual(fc.paths('novarr-v6-pages'), ['/offline']);
+    assert.deepEqual(fc.paths('novarr-v7-pages'), ['/offline']);
 });
 
 test('the old static cache\'s offline page survives an install during maintenance', async () => {
@@ -395,7 +398,7 @@ test('the old static cache\'s offline page survives an install during maintenanc
     await runInstall(handlers);
     await runActivate(handlers);
 
-    assert.deepEqual(fc.paths('novarr-v6-pages').sort(), ['/library', '/offline']);
+    assert.deepEqual(fc.paths('novarr-v7-pages').sort(), ['/library', '/offline']);
     assert.ok(!fc.store.has('novarr-v4-static'));
     assert.deepEqual(fc.paths('novarr-covers'), ['/storage/covers/9.jpg'], 'covers survive activate');
 
@@ -415,6 +418,114 @@ test('a fresh shell page from install is not replaced by the old static cache co
     } });
     await runInstall(handlers);
     await runActivate(handlers);
-    const page = await (await fc.api.open('novarr-v6-pages')).match(abs('/offline'));
+    const page = await (await fc.api.open('novarr-v7-pages')).match(abs('/offline'));
     assert.match(await page.text(), /new/);
+});
+
+// ---- Download batches: what was really stored ----
+
+/** Post a message to the worker; resolves with every message it posted back. */
+async function post(handlers, data) {
+    const messages = [];
+    let done;
+    handlers.message({ data, source: { postMessage: (m) => messages.push(m) }, waitUntil: (p) => { done = p; } });
+    await done;
+    return messages;
+}
+const pathOfReq = (req) => new URL(urlOf(req), ORIGIN).pathname;
+const progressOf = (messages) => messages.filter((m) => m.type === 'CACHE_PROGRESS').map((m) => [m.job, m.url, m.stored]);
+
+test('a download reports each URL, and a network error or an error page is not "stored"', async () => {
+    const fc = fakeCaches();
+    const handlers = loadWorker({ caches: fc.api, fetch: async (req) => {
+        const path = pathOfReq(req);
+        if (path === '/chapters/2') throw new TypeError('Failed to fetch');
+        if (path === '/chapters/3') return new Response('down', { status: 503 });
+        return html('');
+    } });
+    const messages = await post(handlers, { type: 'CACHE_URLS', job: 'j1', urls: ['/chapters/1', '/chapters/2', '/chapters/3', '/chapters/4'] });
+    assert.deepEqual(progressOf(messages), [
+        ['j1', '/chapters/1', true], ['j1', '/chapters/2', false], ['j1', '/chapters/3', false], ['j1', '/chapters/4', true],
+    ]);
+    const last = messages.at(-1);
+    assert.deepEqual([last.type, last.job, [...last.stored], last.reason], ['CACHE_COMPLETE', 'j1', ['/chapters/1', '/chapters/4'], null]);
+});
+
+test('signed out mid-download: the batch stops there and says why', async () => {
+    const fc = fakeCaches();
+    const requested = [];
+    const handlers = loadWorker({ caches: fc.api, fetch: async (req) => {
+        requested.push(pathOfReq(req));
+        const res = html('');
+        Object.defineProperty(res, 'redirected', { value: pathOfReq(req) === '/chapters/2' });
+        return res;
+    } });
+    const last = (await post(handlers, { type: 'CACHE_URLS', job: 'j', urls: ['/chapters/1', '/chapters/2', '/chapters/3'] })).at(-1);
+    assert.equal(last.reason, 'signed-out');
+    assert.deepEqual([...last.stored], ['/chapters/1']);
+    assert.deepEqual(requested, ['/chapters/1', '/chapters/2']);
+});
+
+test('storage full: the batch stops there and says why', async () => {
+    const fc = fakeCaches();
+    const open = fc.api.open;
+    fc.api.open = async (name) => {
+        const cache = await open(name);
+        return { ...cache, put: async (req, res) => {
+            if (urlOf(req) === abs('/chapters/2')) throw new DOMException('full', 'QuotaExceededError');
+            return cache.put(req, res);
+        } };
+    };
+    const handlers = loadWorker({ caches: fc.api, fetch: async () => html('') });
+    const messages = await post(handlers, { type: 'CACHE_URLS', job: 'j', urls: ['/chapters/1', '/chapters/2', '/chapters/3'] });
+    assert.equal(messages.at(-1).reason, 'storage');
+    assert.deepEqual([...messages.at(-1).stored], ['/chapters/1']);
+    assert.equal(progressOf(messages).length, 2);
+});
+
+test('trying again fetches only the missing chapters, plus the novel page', async () => {
+    const fc = fakeCaches();
+    await seed(fc, 'novarr-offline', [['/novels/9', html('old')], ['/chapters/1', html('')]]);
+    const requested = [];
+    const handlers = loadWorker({ caches: fc.api, fetch: async (req) => { requested.push(pathOfReq(req)); return html(''); } });
+    const last = (await post(handlers, { type: 'CACHE_URLS', job: 'j', urls: ['/novels/9', abs('/chapters/1'), '/chapters/2'] })).at(-1);
+    assert.deepEqual(requested, ['/novels/9', '/chapters/2']);
+    assert.equal(last.stored.length, 3);
+});
+
+test('PRECACHE_SHELL stores the shell pages again; redirected ones are skipped', async () => {
+    const fc = fakeCaches();
+    let signedOut = false;
+    const handlers = loadWorker({ caches: fc.api, fetch: async (req) => {
+        const res = html('');
+        Object.defineProperty(res, 'redirected', { value: signedOut && pathOfReq(req) !== '/offline' });
+        return res;
+    } });
+    await post(handlers, { type: 'PRECACHE_SHELL' });
+    assert.deepEqual(fc.paths('novarr-v7-pages'), ['/', '/library', '/offline']);
+
+    fc.store.delete('novarr-v7-pages');
+    signedOut = true;
+    await post(handlers, { type: 'PRECACHE_SHELL' });
+    assert.deepEqual(fc.paths('novarr-v7-pages'), ['/offline']);
+});
+
+test('the previous version\'s shell and downloads survive an update during maintenance', async () => {
+    const fc = fakeCaches();
+    await seed(fc, 'novarr-v6-pages', [['/offline', html('<title>v6</title>')], ['/chapters/4', html('')]]);
+    await seed(fc, 'novarr-offline', [['/chapters/1', html('')]]);
+    const handlers = loadWorker({ caches: fc.api, fetch: async () => new Response('down', { status: 503 }) });
+    await runInstall(handlers);
+    await runActivate(handlers);
+    assert.deepEqual(fc.paths('novarr-v7-pages').sort(), ['/chapters/4', '/offline']);
+    assert.deepEqual(fc.paths('novarr-offline'), ['/chapters/1']);
+    assert.ok(!fc.store.has('novarr-v6-pages'));
+});
+
+test('the CSRF token is left to the network: never answered from or stored in a cache', async () => {
+    const fc = fakeCaches();
+    const handlers = loadWorker({ caches: fc.api, fetch: async () => { throw new Error('the worker must not fetch it'); } });
+    const { res, waits } = await dispatchFetch(handlers, '/csrf-token', { headers: { accept: 'application/json' } });
+    assert.equal(res, undefined);
+    assert.equal(waits.length, 0);
 });

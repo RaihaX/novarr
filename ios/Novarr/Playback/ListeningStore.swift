@@ -13,6 +13,9 @@ actor ListeningStore {
     struct Entry: Codable, Sendable, Equatable {
         var record: ListeningRecord
         var pending: Bool
+        /// When something other than Novarr (a proxy, a captive portal) first
+        /// refused this record; see `QueuedReplyRule`. Files from before it decode it as nil.
+        var foreignSince: Date? = nil
     }
 
     struct Snapshot: Codable, Sendable, Equatable {
@@ -45,12 +48,17 @@ actor ListeningStore {
 
     let fileURL: URL
     private var state: Snapshot
+    private let now: @Sendable () -> Date
     private var flushing = false
     private let log = Logger(subsystem: "au.com.atomicinsights.novarr", category: "Listening")
 
-    init(fileURL: URL) {
+    init(fileURL: URL, now: @escaping @Sendable () -> Date = { Date() }) {
         self.fileURL = fileURL
-        state = (try? Data(contentsOf: fileURL)).flatMap { try? JSONDecoder().decode(Snapshot.self, from: $0) } ?? Snapshot()
+        self.now = now
+        let data = try? Data(contentsOf: fileURL)
+        let stored = data.flatMap { try? JSONDecoder().decode(Snapshot.self, from: $0) }
+        state = stored ?? Snapshot()
+        if data != nil, stored == nil { CorruptFile.setAside(fileURL, now: now()) }
     }
 
     /// Records a position to send, adding `playedMs` of real playback to what
@@ -116,7 +124,10 @@ actor ListeningStore {
     /// Sends every pending position, oldest first. A position recorded while
     /// one was being sent stays pending (only the one sent is marked done).
     /// Stops at a retryable failure or a 401, keeping the rest; a position the
-    /// server refuses outright (a deleted audiobook) is dropped.
+    /// server refuses outright (a deleted audiobook) is dropped. An answer
+    /// that isn't Novarr's (thrown as a `QueuedReply`) proves nothing, so the
+    /// position waits: up to a day when it is a refusal, since a record that
+    /// is always blocked would otherwise hold up the other audiobooks'.
     func flush(_ send: @Sendable (ListeningRecord) async throws -> Void) async -> FlushOutcome {
         guard !flushing else { return .busy }
         flushing = true
@@ -128,6 +139,25 @@ actor ListeningStore {
                 try await send(record)
                 acknowledged(record)
                 sent += 1
+            } catch let reply as QueuedReply {
+                let index = state.entries.firstIndex { $0.record == record }
+                switch QueuedReplyRule.decide(status: reply.status, contentType: reply.contentType,
+                                              foreignSince: index.flatMap { state.entries[$0].foreignSince }, now: now()) {
+                case .delivered:
+                    acknowledged(record)
+                    sent += 1
+                case .retryLater(let foreignSince):
+                    // A newer record may have replaced it while it was on the wire.
+                    if let index, state.entries[index].foreignSince != foreignSince {
+                        state.entries[index].foreignSince = foreignSince
+                        persist()
+                    }
+                    return .stalled(sent: sent, remaining: pendingCount())
+                case .drop:
+                    log.error("Dropping a listening position refused with \(reply.status, privacy: .public) (\(reply.contentType ?? "no type", privacy: .public)): \(reply.message ?? "", privacy: .public)")
+                    dropped += 1
+                    markSent(record)
+                }
             } catch {
                 let apiError = APIError.from(error)
                 if apiError.isUnauthenticated { return .unauthenticated(sent: sent, remaining: pendingCount()) }

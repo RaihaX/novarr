@@ -18,6 +18,7 @@ import {
 } from './logic.js';
 import { getDevice } from '../device.js';
 import { api } from '../api.js';
+import { readerStorage } from '../reader-storage.js';
 import {
     planLatest, consumeAccepted, consumeInReaderNav, markInReaderNav, markAccepted,
     rememberAnswered, markLocalWrite, promptText, markNotice, consumeNotice,
@@ -81,10 +82,6 @@ export function pageForLatest(pct, count) {
     return percentToPage(pct, count);
 }
 
-function csrf() {
-    return document.querySelector('meta[name="csrf-token"]')?.content || '';
-}
-
 export function mount(root) {
     const pageAbort = new AbortController();
     const signal = pageAbort.signal;
@@ -94,6 +91,9 @@ export function mount(root) {
     const unit = ds.unit || 'chapter';
     const novelId = parseInt(ds.novelId, 10);
     const storage = safeStorage();
+    // This reader's places in this browser; `storage` itself holds the
+    // preferences, which the device's readers share.
+    const places = readerStorage(storage);
     const session = safeSession();
 
     // "Latest position" prompt: read this open's one-use markers now, before
@@ -336,11 +336,7 @@ export function mount(root) {
             paintModes();
             return;
         }
-        fetch(ds.modeUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf() },
-            body: JSON.stringify({ mode: m }),
-        }).then((r) => {
+        api('POST', ds.modeUrl, { mode: m }).then((r) => {
             if (!r.ok) throw new Error('HTTP ' + r.status);
         }).catch(() => {
             window.Novarr?.showToast?.('Could not save the reading mode — it applies to this visit only.', 'warning');
@@ -469,7 +465,7 @@ export function mount(root) {
             url.searchParams.delete('page');
             history.replaceState(history.state, '', url.pathname + url.search + url.hash);
         }
-        const local = readLocalPosition(storage, chapterId);
+        const local = readLocalPosition(places, chapterId);
 
         // The series' latest position rides in pages.json (just fetched).
         const positionAt = Date.now();
@@ -480,7 +476,7 @@ export function mount(root) {
             device: getDevice(),
             chapterId,
             novelId,
-            storage,
+            storage: places,
             localProgress: local && local.pct !== undefined ? Number(local.pct) : null,
             elapsedMs: Date.now() - positionAt,
             accepted: latestAccepted,
@@ -502,8 +498,8 @@ export function mount(root) {
 
         progress = createProgress({
             chapterId, url: ds.progressUrl, stored: json.chapter.progress, read: json.chapter.read,
-            count, signal, storage, lookup,
-            onWrite: () => markLocalWrite(storage, novelId),
+            count, signal, storage: places, lookup,
+            onWrite: () => markLocalWrite(places, novelId),
         });
         render(start);
         // Chrome starts visible; the first page turn hides it.
@@ -524,7 +520,7 @@ export function mount(root) {
     // that percent; this page writes no page percent of its own on the way
     // out (its hold is never released: the teardown flush is skipped).
     function goToPosition(position, { notice = null } = {}) {
-        rememberAnswered(storage, novelId, position);
+        rememberAnswered(places, novelId, position);
         const pct = Math.max(0, Math.min(100, Number(position.progress) || 0));
         if (String(position.chapter_id) === String(chapterId) && view) {
             // A percent still waiting from the old page is not sent.
@@ -553,7 +549,7 @@ export function mount(root) {
             announcer: announce,
             escBlocked: () => !!document.querySelector('.offcanvas.show, .modal.show'),
             onStay: () => {
-                rememberAnswered(storage, novelId, position);
+                rememberAnswered(places, novelId, position);
                 // Reading on here should make this device the latest, even
                 // short of the other device's (higher) percent.
                 if (sameChapter) progress?.allowLower();
@@ -566,7 +562,7 @@ export function mount(root) {
     const latestBtn = $('mrLatest');
     const latestCheck = createLatestCheck({
         novelId,
-        storage,
+        storage: places,
         signal,
         deviceId: () => getDevice()?.id ?? null,
         current: () => ({

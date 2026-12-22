@@ -366,12 +366,26 @@ extension APIClient {
 
     /// Saves a whole-book position. `recordedAt` (ISO 8601) is when it was
     /// recorded on this device: the server keeps the newest and answers `stale` for an older one.
+    /// An answer that doesn't count as delivered is thrown as a `QueuedReply`
+    /// for the store to judge (`QueuedReplyRule`); a 401 as `.rejected`.
     func saveAudiobookProgress(id: Int, positionMs: Int64, speed: Double, finished: Bool,
                                recordedAt: String, playedMs: Int64 = 0) async throws -> AudiobookProgressResult {
-        try await call("PUT", "audiobooks/\(id)/progress",
-                       json: Self.audiobookProgressBody(positionMs: positionMs, speed: speed, finished: finished,
-                                                        recordedAt: recordedAt, playedMs: playedMs),
-                       headers: device?.headers ?? [:], as: AudiobookProgressResult.self)
+        var request = makeRequest("PUT", "audiobooks/\(id)/progress", headers: device?.headers ?? [:])
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try Self.audiobookProgressBody(positionMs: positionMs, speed: speed, finished: finished,
+                                                          recordedAt: recordedAt, playedMs: playedMs).encoded()
+        let (http, data) = try await response(to: request)
+        if http.statusCode == 401 {
+            onUnauthorized?(token)
+            throw APIError.rejected(Self.failure(status: 401, data: data, response: http))
+        }
+        if http.statusCode == 204 { return AudiobookProgressResult() }
+        let type = http.value(forHTTPHeaderField: "Content-Type")
+        guard QueuedReplyRule.decide(status: http.statusCode, contentType: type, foreignSince: nil, now: Date()) == .delivered else {
+            throw QueuedReply(status: http.statusCode, contentType: type,
+                              message: Self.failure(status: http.statusCode, data: data, response: http).message)
+        }
+        return try decode(AudiobookProgressResult.self, from: data)
     }
 
     /// 201 {bookmark}.

@@ -1,6 +1,7 @@
 // ---- Highlights: select text → floating save button; dictionary lookup;
 // saved highlights drawn into the text, tap one for its note / Delete ----
 import { matchExcerpt } from './excerpt-match.js';
+import { api } from '../api.js';
 
 // A keyboard (or assistive-tech) selection has no mouseup/touchend: open the
 // popover once selectionchange has been quiet for this long.
@@ -351,15 +352,9 @@ export function initHighlights(ctx) {
         const N = window.Novarr;
         hlViewDelete.disabled = true;
         try {
-            const res = await fetch(`${state.bookmarksUrl}/${encodeURIComponent(hl.id)}`, {
-                method: 'DELETE',
-                headers: {
-                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-                    'Accept': 'application/json',
-                },
-            });
+            const res = await api('DELETE', `${state.bookmarksUrl}/${encodeURIComponent(hl.id)}`);
             // 404: already deleted (elsewhere) — gone either way.
-            const data = res.status === 404 ? { success: true } : await res.json();
+            const data = res.status === 404 ? { success: true } : res.data;
             if (!data.success) throw new Error(data.message || 'HTTP ' + res.status);
             unwrapMarks(marksOf(hl.id));
             section.highlights = (section.highlights || []).filter((h) => h !== hl);

@@ -114,27 +114,30 @@ struct APIClient: Sendable {
 
     /// Sends one queued write. `age` is how many milliseconds ago it was recorded.
     /// Carries the device headers so the server can record who read where.
-    func send(_ write: PendingWrite.Kind, age: Int) async throws {
+    /// Any answer but a 401 is returned, not thrown, for the queue to judge
+    /// (`QueuedReplyRule`): an error status, and a success that isn't Novarr's.
+    @discardableResult
+    func send(_ write: PendingWrite.Kind, age: Int) async throws -> QueuedReply {
         let headers = device?.headers ?? [:]
         switch write {
         case .progress(let chapterId, let progress, let read):
-            try await post("chapters/\(chapterId)/progress",
-                           body: ProgressBody(progress: progress, read: read ? true : nil, age: age), headers: headers)
+            return try await post("chapters/\(chapterId)/progress",
+                                  body: ProgressBody(progress: progress, read: read ? true : nil, age: age), headers: headers)
         case .lookupRead(let chapterId):
             // A look-up's read mark: the chapter is read, but the series'
             // latest position stays where it was.
-            try await post("chapters/\(chapterId)/progress",
-                           body: ProgressBody(progress: 100, read: true, lookup: true, age: age), headers: headers)
+            return try await post("chapters/\(chapterId)/progress",
+                                  body: ProgressBody(progress: 100, read: true, lookup: true, age: age), headers: headers)
         case .setRead(let chapterId, let read):
-            try await post("chapters/\(chapterId)/read", body: ReadBody(read: read, age: age), headers: headers)
+            return try await post("chapters/\(chapterId)/read", body: ReadBody(read: read, age: age), headers: headers)
         case .bulkRead(let request):
-            try await post("chapters/bulk-read", body: BulkBody(request: request, age: age), headers: headers)
+            return try await post("chapters/bulk-read", body: BulkBody(request: request, age: age), headers: headers)
         case .highlight(let draft):
             // 201 new, 200 when the chapter already has this excerpt; no `age`:
             // a highlight isn't a position. Without a note the key is left out,
             // so a duplicate keeps the note it has.
-            try await post("highlights", body: HighlightBody(chapterId: draft.chapterId, excerpt: draft.excerpt,
-                                                             note: draft.note), headers: headers)
+            return try await post("highlights", body: HighlightBody(chapterId: draft.chapterId, excerpt: draft.excerpt,
+                                                                    note: draft.note), headers: headers)
         }
     }
 
@@ -304,8 +307,21 @@ struct APIClient: Sendable {
         }
     }
 
-    private func post<Body: Encodable>(_ path: String, body: Body, headers: [String: String] = [:]) async throws {
-        _ = try await send("POST", path, body: body, headers: headers)
+    /// A queued write's POST. A 401 is reported and thrown like any other request's.
+    private func post<Body: Encodable>(_ path: String, body: Body,
+                                       headers: [String: String] = [:]) async throws -> QueuedReply {
+        var request = makeRequest("POST", path, headers: headers)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONCoding.encoder().encode(body)
+        let (http, data) = try await response(to: request)
+        let message = (200..<300).contains(http.statusCode)
+            ? nil : (try? JSONDecoder().decode(ErrorBody.self, from: data))?.message
+        if http.statusCode == 401 {
+            onUnauthorized?(token)
+            throw APIError.http(status: 401, message: message)
+        }
+        return QueuedReply(status: http.statusCode, contentType: http.value(forHTTPHeaderField: "Content-Type"),
+                           message: message)
     }
 
     /// A write with an optional JSON body; returns the response body.
@@ -341,6 +357,12 @@ struct APIClient: Sendable {
 
     /// Sends a request; throws only when no HTTP answer came back.
     func load(_ request: URLRequest) async throws -> (Int, Data) {
+        let (http, data) = try await response(to: request)
+        return (http.statusCode, data)
+    }
+
+    /// `load` with the headers too.
+    func response(to request: URLRequest) async throws -> (HTTPURLResponse, Data) {
         let data: Data
         let response: URLResponse
         do {
@@ -353,7 +375,7 @@ struct APIClient: Sendable {
         guard let http = response as? HTTPURLResponse else {
             throw APIError.unreachable("No HTTP response.")
         }
-        return (http.statusCode, data)
+        return (http, data)
     }
 
     private func perform(_ request: URLRequest, reportUnauthorized: Bool) async throws -> Data {

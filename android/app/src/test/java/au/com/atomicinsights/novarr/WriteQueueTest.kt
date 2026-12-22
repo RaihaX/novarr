@@ -6,14 +6,24 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import au.com.atomicinsights.novarr.api.ApiClient
 import au.com.atomicinsights.novarr.api.ApiError
 import au.com.atomicinsights.novarr.api.BulkReadRequest
+import au.com.atomicinsights.novarr.domain.QueuedReply
+import au.com.atomicinsights.novarr.store.ListeningStore
 import au.com.atomicinsights.novarr.store.WriteKind
 import au.com.atomicinsights.novarr.store.WriteQueue
 import au.com.atomicinsights.novarr.store.WriteQueue.FlushOutcome
+import au.com.atomicinsights.novarr.store.readOrSetAside
 
 class WriteQueueTest {
     private var clock = 1_000_000L
@@ -88,7 +98,7 @@ class WriteQueueTest {
         q.enqueue(WriteKind.SetRead(2, true))
         val sent = mutableListOf<WriteKind>()
         val outcome = q.flush { kind, _ ->
-            if ((kind as WriteKind.SetRead).chapterId == 404) throw ApiError.Http(404, null)
+            if ((kind as WriteKind.SetRead).chapterId == 404) throw ApiError.Http(404, null, contentType = "application/json")
             sent += kind
         }
         assertEquals(FlushOutcome.Drained(sent = 1, dropped = 1), outcome)
@@ -156,5 +166,90 @@ class WriteQueueTest {
         assertTrue(WriteKind.SetRead(1, true).movesPosition)
         assertEquals(false, WriteKind.SetRead(1, false).movesPosition)
         assertEquals(false, WriteKind.BulkRead(BulkReadRequest.all(1, true)).movesPosition)
+    }
+
+    // Replies that aren't Novarr's
+
+    /** A queue sent through the real client, every request answered with [status] and [type]. */
+    private suspend fun WriteQueue.flushTo(status: Int, type: String, body: String): FlushOutcome {
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(status).message("test")
+                .body(body.toResponseBody(type.toMediaType())).build()
+        }.build()
+        val client = ApiClient("http://host", http, token = "t")
+        return flush { kind, age -> client.send(kind, age) }
+    }
+
+    @Test
+    fun aSignInPageAnsweringOkKeepsTheWrite() = runTest {
+        val f = file()
+        val q = queue(f)
+        q.enqueue(WriteKind.Progress(5, 40, false))
+        assertEquals(FlushOutcome.Stalled(0, 1), q.flushTo(200, "text/html; charset=utf-8", "<html>Sign in to the Wi-Fi</html>"))
+        assertEquals(1, queue(f).count())
+        assertEquals(FlushOutcome.Drained(1, 0), q.flushTo(200, "application/json", """{"success":true}"""))
+    }
+
+    @Test
+    fun novarrsOwnRefusalDropsTheWrite() = runTest {
+        val q = queue()
+        q.enqueue(WriteKind.Progress(5, 40, false))
+        assertEquals(FlushOutcome.Drained(0, 1), q.flushTo(422, "application/json", """{"message":"Invalid"}"""))
+    }
+
+    @Test
+    fun aProxysRefusalKeepsTheWriteForADay() = runTest {
+        val f = file()
+        queue(f).apply {
+            enqueue(WriteKind.Progress(5, 40, false))
+            assertEquals(FlushOutcome.Stalled(0, 1), flushTo(403, "text/html", "<html>Blocked</html>"))
+        }
+        // The time of the first refusal survives a relaunch, and later refusals don't move it.
+        clock += QueuedReply.FOREIGN_REFUSAL_LIMIT_MS - 1
+        val reopened = queue(f)
+        assertEquals(FlushOutcome.Stalled(0, 1), reopened.flushTo(403, "text/html", "<html>Blocked</html>"))
+        assertEquals(1_000_000L, reopened.items().single().foreignRefusalAt)
+        clock += 1
+        assertEquals(FlushOutcome.Drained(0, 1), reopened.flushTo(403, "text/html", "<html>Blocked</html>"))
+    }
+
+    @Test
+    fun queueFilesFromOlderVersionsStillLoad() = runTest {
+        val f = file()
+        f.writeText("""[{"id":"a","kind":{"type":"progress","chapterId":7,"progress":55,"read":false},"recordedAt":900000,"novelId":3}]""")
+        val item = queue(f).items().single()
+        assertEquals(WriteKind.Progress(7, 55, false), item.kind)
+        assertNull(item.foreignRefusalAt)
+    }
+
+    @Test
+    fun anUnreadableFileIsSetAsideNotOverwritten() = runTest {
+        val f = file()
+        f.writeText("[{\"id\":")
+        val q = queue(f)
+        assertEquals(0, q.count())
+        q.enqueue(WriteKind.SetRead(1, true))
+        val aside = f.parentFile!!.listFiles()!!.single { it.name.startsWith("pending-writes.json.corrupt-") }
+        assertEquals("[{\"id\":", aside.readText())
+        assertEquals(1, queue(f).count())
+    }
+
+    @Test
+    fun onlyTheNewestThreeUnreadableFilesAreKept() {
+        val f = file()
+        for (at in 1L..5L) {
+            f.writeText("bad $at")
+            assertNull(readOrSetAside<String>(f, now = at) { error("unreadable") })
+        }
+        val kept = f.parentFile!!.listFiles()!!.map { it.name }.sorted()
+        assertEquals((3..5).map { "pending-writes.json.corrupt-$it" }, kept)
+    }
+
+    @Test
+    fun theListeningFileIsSetAsideToo() = runTest {
+        val f = File(file().parentFile, ListeningStore.FILE)
+        f.writeText("{broken")
+        assertEquals(0, ListeningStore(f).pendingCount())
+        assertEquals("{broken", f.parentFile!!.listFiles()!!.single().readText())
     }
 }

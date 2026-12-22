@@ -138,26 +138,4 @@ class NormalizeChapterLabelsTest extends TestCase
             $this->assertSame((float) N::extractChapterNumber($label, $num), $n1);
         }
     }
-
-    // ---- F1: dedupe keeper selection ------------------------------------
-
-    public function testDedupeKeepsDownloadedRowThenLowestId()
-    {
-        [$keep, $delete] = N::planDuplicateRemoval([
-            ['id' => 3, 'status' => 0, 'url' => 'a'],
-            ['id' => 7, 'status' => 1, 'url' => 'b'],
-            ['id' => 5, 'status' => 1, 'url' => 'c'],
-        ]);
-        $this->assertSame(5, $keep);
-        $this->assertSame([7, 3], $delete);
-
-        [$keep, $delete] = N::planDuplicateRemoval([
-            ['id' => 9, 'status' => false, 'url' => 'a'],
-            ['id' => 2, 'status' => false, 'url' => 'a'],
-        ]);
-        $this->assertSame(2, $keep);
-        $this->assertSame([9], $delete);
-
-        $this->assertSame([null, []], N::planDuplicateRemoval([]));
-    }
 }

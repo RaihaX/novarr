@@ -123,14 +123,24 @@ final class MangaReaderModel {
         var failure: APIError?
         if let client = app.client {
             do {
-                var fresh = try await client.mangaPages(id: id)
-                app.noteSuccess()
-                // Unsent local progress for this chapter is newer than what the server knows.
-                if let cached, await app.hasUnsentWrite(chapterId: id) {
-                    fresh.chapter.progress = cached.chapter.progress
-                    fresh.chapter.read = fresh.chapter.read || cached.chapter.read
+                // A position still queued now may be delivered, and gone from the
+                // queue, before an answer the server read without it comes in.
+                let unsentBefore = await app.hasUnsentWrite(chapterId: id)
+                // With the pages saved the server gets a short while to answer. No
+                // answer in time (nil) isn't a failure: the saved copy is shown.
+                let answer = cached == nil
+                    ? try await client.mangaPages(id: id)
+                    : try await SavedCopyGrace.answer(sleep: app.graceSleep) { try await client.mangaPages(id: id) }
+                if var fresh = answer {
+                    app.noteSuccess()
+                    // Unsent local progress for this chapter is newer than what the server knows.
+                    let unsentAfter = await app.hasUnsentWrite(chapterId: id)
+                    if unsentBefore || unsentAfter, let cached {
+                        fresh.chapter.progress = cached.chapter.progress
+                        fresh.chapter.read = fresh.chapter.read || cached.chapter.read
+                    }
+                    loaded = fresh
                 }
-                loaded = fresh
             } catch {
                 failure = APIError.from(error)
                 app.noteFailure(failure ?? .timedOut)
@@ -191,7 +201,12 @@ final class MangaReaderModel {
         // Moving on answers the prompt ("stay") as far as this reader is concerned.
         latestOffer = nil
         apply(hold.moveOn(), app: app)
-        await leave(app: app)
+        // Without saved pages there is no copy on the phone to take the
+        // position from if the reader comes straight back while it is still
+        // being sent (`load`), so that chapter's position waits for the
+        // server as before. It was being read from the server anyway.
+        let saved = await app.store?.mangaChapter(id: chapterId, novelId: novelId) != nil
+        await leave(app: app, waitForServer: !saved)
         chapterId = ref.id
         pages = nil
         await load(app: app)
@@ -276,12 +291,16 @@ final class MangaReaderModel {
     /// the chapter or the app. A check still waiting ends without a prompt;
     /// with a prompt up, the position goes out only if the reader moved
     /// since it appeared (`PositionHold.leaving`).
-    func leave(app: AppModel) async {
+    /// `waitForServer` false (moving to another chapter): returns once the
+    /// position is queued on disk and sends it in the background, so a server
+    /// that doesn't answer never delays the next chapter. Leaving the reader
+    /// or the app waits, as the background time given for it depends on that.
+    func leave(app: AppModel, waitForServer: Bool = true) async {
         sendTask?.cancel()
         sendTask = nil
         switch hold.leaving() {
         // The prompt may still be up (and holding): leaving sends regardless.
-        case .send: await sendPending(app: app, force: true)
+        case .send: await sendPending(app: app, force: true, waitForServer: waitForServer)
         case .discard: discardPending()
         case .keep: break
         }
@@ -307,11 +326,17 @@ final class MangaReaderModel {
     }
 
     /// `force`: leaving says it goes out even though the prompt still holds.
-    private func sendPending(app: AppModel, force: Bool = false) async {
+    private func sendPending(app: AppModel, force: Bool = false, waitForServer: Bool = true) async {
         guard let progress = tracker.takePending(now: Date(), holding: !force && hold.isHolding) else { return }
         let id = chapterId
         await app.store?.updateChapterState(id: id, novelId: novelId, progress: progress, read: nil)
-        await app.record(.progress(chapterId: id, progress: progress, read: false), novelId: novelId)
+        await app.enqueue(.progress(chapterId: id, progress: progress, read: false), novelId: novelId)
+        if waitForServer {
+            await app.flushWrites()
+        } else {
+            // Does nothing if a flush is already running: that one takes this write too.
+            Task { await app.flushWrites() }
+        }
     }
 
     // MARK: Latest position

@@ -219,8 +219,9 @@ class NovelChapterController extends Controller
         $chapter = $this->novelchapters->findOrFail($id);
         $this->readState->get($chapter);
         $client = ReadingClient::from($request);
-        $this->applyRead($chapter, !$chapter->isRead(), $recordedAt, $client);
-        $this->recordReadMark($request, $chapter, $recordedAt, $client);
+        $read = !$chapter->isRead();
+        $this->applyRead($chapter, $read, $recordedAt, $client);
+        $this->recordReadMark($request, $chapter, $read, $recordedAt, $client);
 
         return response()->json([
             'success' => true,
@@ -240,15 +241,20 @@ class NovelChapterController extends Controller
         $chapter = $this->novelchapters->findOrFail($id);
         $client = ReadingClient::from($request);
         $this->applyRead($chapter, $read, $recordedAt, $client);
-        $this->recordReadMark($request, $chapter, $recordedAt, $client);
+        $this->recordReadMark($request, $chapter, $read, $recordedAt, $client);
 
         return response()->json(['success' => true, 'read' => $chapter->isRead()]);
     }
 
-    /** A mark READ is "finished it here"; marking unread says nothing about where the reader is. */
-    private function recordReadMark(Request $request, NovelChapter $chapter, Carbon $recordedAt, ?ReadingClient $client): void
+    /**
+     * A mark READ is "finished it here"; marking unread says nothing about
+     * where the reader is. $read is what was asked for: a stale mark is
+     * dropped (ReadState::setRead()), so the chapter can still be read after
+     * a mark unread, or unread after a mark read. Neither is a position.
+     */
+    private function recordReadMark(Request $request, NovelChapter $chapter, bool $read, Carbon $recordedAt, ?ReadingClient $client): void
     {
-        if ($chapter->isRead()) {
+        if ($read && $chapter->isRead()) {
             $this->positions->record($chapter, 100, $recordedAt, $this->positions->device($request), client: $client);
         }
     }

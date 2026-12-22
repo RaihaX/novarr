@@ -47,6 +47,8 @@ import au.com.atomicinsights.novarr.domain.AudiobookTimeline
 import au.com.atomicinsights.novarr.domain.ListeningRecord
 import au.com.atomicinsights.novarr.domain.ListeningSync
 import au.com.atomicinsights.novarr.domain.PlayMeter
+import au.com.atomicinsights.novarr.domain.PreparedItems
+import au.com.atomicinsights.novarr.domain.SavedCopyGrace
 import au.com.atomicinsights.novarr.domain.SleepTimer
 import au.com.atomicinsights.novarr.store.ListeningPrefs
 import au.com.atomicinsights.novarr.store.ListeningStore
@@ -93,7 +95,7 @@ data class NowPlaying(
  * Everything runs on the main thread (AppModel's scope; ExoPlayer's looper).
  */
 @OptIn(UnstableApi::class)
-class ListeningModel(private val context: Context, private val app: AppModel) {
+class ListeningModel(private val context: Context, private val app: AppModel) : BookTransport {
     private val scope = app.scope
 
     private val _nowPlaying = MutableStateFlow<NowPlaying?>(null)
@@ -108,7 +110,10 @@ class ListeningModel(private val context: Context, private val app: AppModel) {
     private var store: ListeningStore? = null
     private var storeSession: String? = null
 
-    /** The audiobook whose parts are set on the player (null: nothing, or another one). */
+    /**
+     * The audiobook whose parts are set on the player (null: nothing, another
+     * one, or parts to be replaced at the next play, see [PreparedItems]).
+     */
     private var preparedFor: Int? = null
     private var prefs = ListeningPrefs()
     private var ticker: Job? = null
@@ -139,7 +144,7 @@ class ListeningModel(private val context: Context, private val app: AppModel) {
             refreshFromPlayer()
             // Playing again (from anywhere: the app, the notification, the car): no longer finished.
             if (isPlaying) _nowPlaying.update { it?.copy(finished = false) }
-            if (!isPlaying) saveNow()
+            if (!isPlaying) saveStopped()
             if (isPlaying) startTicker()
         }
 
@@ -147,6 +152,8 @@ class ListeningModel(private val context: Context, private val app: AppModel) {
             refreshFromPlayer()
             if (playbackState == Player.STATE_ENDED) {
                 val now = _nowPlaying.value ?: return
+                // Taking the last book's items off for this one also "ends" the player: that finishes nothing.
+                if (!PreparedItems.mayRecordStop(now.id, preparedFor)) return
                 _nowPlaying.value = now.copy(positionMs = now.timeline.totalMs, playing = false, sleep = SleepTimer.Off, finished = true)
                 record(finished = true)
             }
@@ -166,7 +173,9 @@ class ListeningModel(private val context: Context, private val app: AppModel) {
                 return
             }
             _nowPlaying.update { it?.copy(playing = false, buffering = false, error = playbackMessage(error)) }
-            saveNow()
+            saveStopped()
+            // The download went while it was playing: the next play prepares again, with what there is then.
+            if (error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND) preparedFor = null
         }
     }
 
@@ -193,8 +202,8 @@ class ListeningModel(private val context: Context, private val app: AppModel) {
     }
 
     /** Skip intervals for the notification and headset buttons ([BookPlayer]). */
-    val skipBackMs: Long get() = prefs.skipBackSeconds * 1000L
-    val skipForwardMs: Long get() = prefs.skipForwardSeconds * 1000L
+    override val skipBackMs: Long get() = prefs.skipBackSeconds * 1000L
+    override val skipForwardMs: Long get() = prefs.skipForwardSeconds * 1000L
 
     // Opening
 
@@ -219,7 +228,9 @@ class ListeningModel(private val context: Context, private val app: AppModel) {
                 record()
             }
             val cached = session.store.load(OfflineStore.Key.audiobook(audiobookId))
-            val fresh = runCatching { session.client.audiobook(audiobookId) }
+            // A downloaded one doesn't wait long for a server that can't be reached.
+            val downloaded = isDownloaded(session, cached)
+            val fresh = runCatching { SavedCopyGrace.answer(downloaded, SavedCopyGrace.AUDIOBOOK_MS) { session.client.audiobook(audiobookId) } }
                 .onFailure { it.rethrowIfCancellation() }
                 .getOrNull()
             val detail = fresh ?: cached ?: run {
@@ -237,6 +248,13 @@ class ListeningModel(private val context: Context, private val app: AppModel) {
             lastError.value = null
             load(session, detail, play)
         }
+    }
+
+    /** Every part of [detail]'s audiobook is on this device. */
+    private suspend fun isDownloaded(session: Session.Active, detail: AudiobookDetail?): Boolean {
+        if (detail == null) return false
+        val files = session.store.audiobookFiles(detail.id)
+        return files.isNotEmpty() && files.size == detail.parts.size
     }
 
     /**
@@ -287,12 +305,17 @@ class ListeningModel(private val context: Context, private val app: AppModel) {
 
     fun togglePlay() = if (_nowPlaying.value?.playing == true) pause() else play()
 
-    fun play() {
+    override val needsPrepare: Boolean
+        get() = PreparedItems.needsPrepare(_nowPlaying.value?.id, preparedFor, player?.mediaItemCount ?: 0)
+
+    /** Drives the ExoPlayer itself, never [BookPlayer], whose play comes here. */
+    override fun play() {
         val now = _nowPlaying.value ?: return
         scope.launch {
             val exo = ensurePlayer() ?: return@launch
-            if (preparedFor != now.id || exo.mediaItemCount == 0) {
-                if (!prepare(exo, play = true)) return@launch
+            if (PreparedItems.needsPrepare(now.id, preparedFor, exo.mediaItemCount)) {
+                // Played to the end: from the start again, as when the prepared player has ended (below).
+                if (!prepare(exo, play = true, restartEnded = true)) return@launch
             } else {
                 if (exo.playbackState == Player.STATE_ENDED) seekTo(0)
                 if (exo.playbackState == Player.STATE_IDLE) exo.prepare()
@@ -322,8 +345,13 @@ class ListeningModel(private val context: Context, private val app: AppModel) {
         record()
     }
 
-    fun skipBack() = skipBy(-skipBackMs)
-    fun skipForward() = skipBy(skipForwardMs)
+    override fun seekToPart(partIndex: Int, offsetMs: Long) {
+        val now = _nowPlaying.value ?: return
+        seekTo(now.timeline.toBook(partIndex, offsetMs))
+    }
+
+    override fun skipBack() = skipBy(-skipBackMs)
+    override fun skipForward() = skipBy(skipForwardMs)
 
     private fun skipBy(deltaMs: Long) {
         refreshFromPlayer()
@@ -436,14 +464,37 @@ class ListeningModel(private val context: Context, private val app: AppModel) {
         record()
     }
 
+    /**
+     * The player stopped by itself or was paused (from anywhere): its position
+     * is saved, but only if it is known to be this book's. A position the
+     * player did not confirm is an old one, and saving it now would make it
+     * win over the real place, here and on the server.
+     */
+    private fun saveStopped() {
+        refreshFromPlayer()
+        if (PreparedItems.mayRecordStop(_nowPlaying.value?.id, preparedFor)) record()
+    }
+
     // Downloads
 
-    fun downloadsChanged() {
+    /** The download of [audiobookId] finished or was removed (null: any of them may have changed). */
+    fun downloadsChanged(audiobookId: Int? = null) {
         _downloadsRevision.update { it + 1 }
         refreshFromPlayer()
         val now = _nowPlaying.value ?: return
-        // Switch to (or away from) local files at the next pause; never in the middle of playback.
-        if (!now.playing) preparedFor = null
+        // Switch to (or away from) local files at the next play; never in the middle of playback.
+        if (!PreparedItems.invalidatedBy(audiobookId, now.id, now.playing)) return
+        preparedFor = null
+        scope.launch {
+            // "Playing from this device" follows at once, not only at the next play.
+            val local = app.active?.takeIf { it.id == now.sessionId }?.let { isDownloaded(it, now.detail) } ?: return@launch
+            _nowPlaying.update { if (it?.id == now.id && preparedFor != now.id) it.copy(local = local) else it }
+        }
+    }
+
+    /** Before the downloads are deleted: a book playing from its files is paused (and its place saved). */
+    fun pauseIfLocal() {
+        if (_nowPlaying.value?.local == true) pause()
     }
 
     // Progress
@@ -614,8 +665,11 @@ class ListeningModel(private val context: Context, private val app: AppModel) {
         }
     }
 
-    /** Puts the loaded audiobook's parts on the player at the current position. False when it can't play. */
-    private suspend fun prepare(exo: ExoPlayer, play: Boolean): Boolean {
+    /**
+     * Puts the loaded audiobook's parts on the player at the current position
+     * ([restartEnded]: at the start when that is the book's end). False when it can't play.
+     */
+    private suspend fun prepare(exo: ExoPlayer, play: Boolean, restartEnded: Boolean = false): Boolean {
         val session = app.active ?: return false
         var now = _nowPlaying.value ?: return false
         val files = session.store.audiobookFiles(now.id)
@@ -630,13 +684,15 @@ class ListeningModel(private val context: Context, private val app: AppModel) {
             return false
         }
         val items = mediaItems(now.detail, files)
-        val part = now.timeline.toPart(now.positionMs)
+        val here = ListeningSync.Resolved(now.positionMs, finished = false, fromLocal = true)
+        val position = if (restartEnded) ListeningSync.startPosition(here, now.timeline.totalMs) else now.positionMs
+        val part = now.timeline.toPart(position)
         exo.setMediaItems(items, part.partIndex, part.offsetMs)
         exo.setPlaybackSpeed(prefs.speed)
         exo.prepare()
         exo.playWhenReady = play
         preparedFor = now.id
-        _nowPlaying.value = now.copy(local = local, speed = prefs.speed, error = null)
+        _nowPlaying.value = now.copy(positionMs = position, local = local, speed = prefs.speed, error = null)
         return true
     }
 
@@ -685,6 +741,7 @@ class ListeningModel(private val context: Context, private val app: AppModel) {
     private fun refreshFromPlayer() {
         val exo = player ?: return
         val now = _nowPlaying.value ?: return
+        preparedFor = PreparedItems.adopt(now.id, preparedFor, PreparedItems.bookOf(exo.currentMediaItem?.mediaId), exo.isPlaying)
         if (preparedFor != now.id || exo.mediaItemCount == 0) return
         val position = now.timeline.toBook(exo.currentMediaItemIndex, exo.currentPosition)
         val buffering = exo.playbackState == Player.STATE_BUFFERING && exo.playWhenReady
@@ -752,11 +809,15 @@ class ListeningModel(private val context: Context, private val app: AppModel) {
 
     // Playback resumption (a headset's play button or the system's media controls after the process died)
 
-    /** The last audiobook as media items at its position, or null; used by [PlaybackService]. */
-    suspend fun resumption(): MediaSession.MediaItemsWithStartPosition? {
+    /**
+     * The last audiobook as media items at its position, or null; used by
+     * [PlaybackService]. [forPlayback] false: the system only asks what would
+     * play and does not put the items on the player.
+     */
+    suspend fun resumption(forPlayback: Boolean = true): MediaSession.MediaItemsWithStartPosition? {
         val session = app.active ?: return null
         if (_nowPlaying.value == null) restoreLast(session)
-        return currentItems(session)
+        return currentItems(session, forPlayback)
     }
 
     /**
@@ -780,10 +841,9 @@ class ListeningModel(private val context: Context, private val app: AppModel) {
             record()
         }
         val cached = session.store.load(OfflineStore.Key.audiobook(audiobookId))
-        val files = session.store.audiobookFiles(audiobookId)
-        val downloaded = cached != null && files.isNotEmpty() && files.size == cached.parts.size
+        val downloaded = isDownloaded(session, cached)
         val fresh = try {
-            withTimeoutOrNull(if (downloaded) 3_000L else 10_000L) { session.client.audiobook(audiobookId) }
+            withTimeoutOrNull(if (downloaded) SavedCopyGrace.AUDIOBOOK_MS else 10_000L) { session.client.audiobook(audiobookId) }
         } catch (e: Exception) {
             e.rethrowIfCancellation()
             null
@@ -801,8 +861,8 @@ class ListeningModel(private val context: Context, private val app: AppModel) {
         return currentItems(session)
     }
 
-    /** The loaded audiobook's parts at its position, marked as on the player (the session sets them). */
-    private suspend fun currentItems(session: Session.Active): MediaSession.MediaItemsWithStartPosition? {
+    /** The loaded audiobook's parts at its position, marked as on the player when [forPlayback] (the session sets them). */
+    private suspend fun currentItems(session: Session.Active, forPlayback: Boolean = true): MediaSession.MediaItemsWithStartPosition? {
         val now = _nowPlaying.value ?: return null
         val files = session.store.audiobookFiles(now.id)
         if (files.size != now.detail.parts.size && System.currentTimeMillis() - detailFetchedAt > URL_MAX_AGE_MS) {
@@ -812,9 +872,11 @@ class ListeningModel(private val context: Context, private val app: AppModel) {
         if (current.detail.parts.isEmpty()) return null
         val local = files.isNotEmpty() && files.size == current.detail.parts.size
         val part = current.timeline.toPart(current.positionMs)
-        preparedFor = current.id
-        _nowPlaying.value = current.copy(local = local, error = null)
-        startTicker()
+        if (forPlayback) {
+            preparedFor = current.id
+            _nowPlaying.value = current.copy(local = local, error = null)
+            startTicker()
+        }
         return MediaSession.MediaItemsWithStartPosition(mediaItems(current.detail, files), part.partIndex, part.offsetMs)
     }
 
@@ -868,7 +930,7 @@ class ListeningModel(private val context: Context, private val app: AppModel) {
             return detail.parts.map { part ->
                 val uri = files[part.index]?.let(Uri::fromFile) ?: Uri.parse(part.url)
                 MediaItem.Builder()
-                    .setMediaId("audiobook:${detail.id}:${part.index}")
+                    .setMediaId(PreparedItems.mediaId(detail.id, part.index))
                     .setUri(uri)
                     .setMediaMetadata(metadata)
                     .build()

@@ -11,6 +11,7 @@
  *
  * Decisions in ./settings-logic.js. The routes come from data-* attributes.
  */
+import { api, messageOf } from './api';
 import { snapshot, isDirty, isWatchedField, currentSection, isAtBottom } from './settings-logic';
 import { revealScroll } from './scroll-strip-logic';
 
@@ -19,10 +20,6 @@ let observers = [];
 
 function watchedFields(form) {
     return [...form.elements].filter(isWatchedField);
-}
-
-function csrfToken() {
-    return document.querySelector('meta[name="csrf-token"]')?.content || '';
 }
 
 export function initSettings() {
@@ -118,13 +115,8 @@ function initTests(form, signal) {
             btn.disabled = true;
             btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Testing…';
             try {
-                const response = await fetch(btn.dataset.settingsTest, {
-                    method: 'POST',
-                    headers: { 'X-CSRF-TOKEN': csrfToken(), Accept: 'application/json', 'Content-Type': 'application/json' },
-                    body: JSON.stringify(body),
-                });
-                const data = await response.json();
-                window.Novarr?.showToast(data.message, data.success ? 'success' : 'danger');
+                const r = await api('POST', btn.dataset.settingsTest, body);
+                window.Novarr?.showToast(messageOf(r, 'The test failed'), r.data.success ? 'success' : 'danger');
             } catch (err) {
                 window.Novarr?.showToast('Error: ' + err.message, 'danger');
             } finally {
@@ -292,14 +284,9 @@ function initTailscale(card, signal) {
     async function toggle(checkbox, url) {
         checkbox.disabled = true;
         try {
-            const res = await fetch(url, {
-                method: 'POST',
-                headers: { 'X-CSRF-TOKEN': csrfToken(), Accept: 'application/json', 'Content-Type': 'application/json' },
-                body: JSON.stringify({ enable: checkbox.checked }),
-            });
-            const d = await res.json();
-            window.Novarr?.showToast(d.message, d.success ? 'success' : 'danger');
-            if (!d.success) checkbox.checked = !checkbox.checked;   // revert
+            const r = await api('POST', url, { enable: checkbox.checked });
+            window.Novarr?.showToast(messageOf(r, 'The change failed'), r.data.success ? 'success' : 'danger');
+            if (!r.data.success) checkbox.checked = !checkbox.checked;   // revert
         } catch (err) {
             checkbox.checked = !checkbox.checked;
             window.Novarr?.showToast('Error: ' + err.message, 'danger');

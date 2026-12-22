@@ -279,7 +279,7 @@ class PlaybackService : MediaLibraryService() {
             controller: MediaSession.ControllerInfo,
             isForPlayback: Boolean,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = future {
-            model.listening.resumption() ?: throw UnsupportedOperationException("Nothing to resume")
+            model.listening.resumption(forPlayback = isForPlayback) ?: throw UnsupportedOperationException("Nothing to resume")
         }
 
         // Browsing

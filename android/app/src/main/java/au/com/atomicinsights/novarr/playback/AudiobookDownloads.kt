@@ -15,12 +15,14 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.await
 import androidx.work.workDataOf
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -34,6 +36,7 @@ import au.com.atomicinsights.novarr.NovarrApplication
 import au.com.atomicinsights.novarr.R
 import au.com.atomicinsights.novarr.api.ApiError
 import au.com.atomicinsights.novarr.api.AudiobookPart
+import au.com.atomicinsights.novarr.api.rethrowIfCancellation
 import au.com.atomicinsights.novarr.app.AppModel
 import au.com.atomicinsights.novarr.app.Notifications
 import au.com.atomicinsights.novarr.app.Session
@@ -62,7 +65,8 @@ sealed interface AudiobookDownloadState {
 class AudiobookDownloads(private val context: Context, private val app: AppModel) {
     private val work get() = WorkManager.getInstance(context)
 
-    private fun name(session: Session.Active, id: Int) = "audiobook-download-${Integer.toHexString(session.id.hashCode())}-$id"
+    private fun name(session: Session.Active, id: Int) = "${sessionTag(session)}-$id"
+    private fun sessionTag(session: Session.Active) = "audiobook-download-${Integer.toHexString(session.id.hashCode())}"
 
     fun start(id: Int, title: String) {
         val session = app.active ?: return
@@ -73,6 +77,7 @@ class AudiobookDownloads(private val context: Context, private val app: AppModel
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .setInputData(workDataOf(KEY_ID to id, KEY_SESSION to session.id, KEY_TITLE to title, KEY_WIFI to wifiOnly))
                 .addTag(TAG)
+                .addTag(sessionTag(session))
                 .build()
             work.enqueueUniqueWork(name(session, id), ExistingWorkPolicy.KEEP, request)
         }
@@ -88,7 +93,20 @@ class AudiobookDownloads(private val context: Context, private val app: AppModel
         val session = app.active ?: return
         work.cancelUniqueWork(name(session, id))
         session.store.removeAudiobookDownload(id)
-        app.listening.downloadsChanged()
+        app.listening.downloadsChanged(id)
+    }
+
+    /**
+     * Cancels every download of this account, waiting or running, before its
+     * folder is cleared. By tag, and by name for those started by an app
+     * version without the tag (once running, they have a folder).
+     */
+    suspend fun cancelAll() {
+        val session = app.active ?: return
+        runCatching {
+            work.cancelAllWorkByTag(sessionTag(session)).await()
+            session.store.audiobookFolderIds().forEach { work.cancelUniqueWork(name(session, it)).await() }
+        }.onFailure { it.rethrowIfCancellation() }
     }
 
     /** The state of [id]'s download for the current session. */
@@ -188,8 +206,10 @@ class AudiobookDownloadWorker(context: Context, params: WorkerParameters) : Coro
             done += target.length()
             report(done, total)
         }
+        // Cancelled meanwhile (removed, or the cache cleared): not marked as downloaded.
+        currentCoroutineContext().ensureActive()
         session.store.saveAudiobookDownload(OfflineStore.AudiobookDownload(id, detail.summary.title, files, done))
-        withContext(Dispatchers.Main) { app.listening.downloadsChanged() }
+        withContext(Dispatchers.Main) { app.listening.downloadsChanged(id) }
         return Result.success()
     }
 

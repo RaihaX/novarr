@@ -101,7 +101,10 @@ struct ReadMarkTests {
         await queue.enqueue(next, novelId: 3)
         clock.advance(60)
         let sent = Locked<[(PendingWrite.Kind, Int)]>([])
-        let outcome = await queue.flush { kind, age in sent.mutate { $0.append((kind, age)) } }
+        let outcome = await queue.flush { kind, age in
+            sent.mutate { $0.append((kind, age)) }
+            return QueuedReply(status: 200, contentType: "application/json")
+        }
         #expect(outcome == .drained(sent: 3, dropped: 0))
         #expect(sent.value.map(\.0) == [position, mark, next])
         #expect(sent.value[1].1 == 60_000)

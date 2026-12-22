@@ -95,6 +95,7 @@ import au.com.atomicinsights.novarr.api.rethrowIfCancellation
 import au.com.atomicinsights.novarr.app.AppModel
 import au.com.atomicinsights.novarr.domain.LatestPosition
 import au.com.atomicinsights.novarr.domain.ReadingMode
+import au.com.atomicinsights.novarr.domain.SavedCopyGrace
 import au.com.atomicinsights.novarr.store.ReaderTheme
 import au.com.atomicinsights.novarr.ui.ReaderRoute
 import au.com.atomicinsights.novarr.ui.components.CenteredNote
@@ -161,13 +162,20 @@ class MangaReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateH
         var failure: ApiError? = null
         if (session != null) {
             try {
-                var fresh = session.client.mangaPages(id)
-                app.noteSuccess()
-                // Unsent local progress for this chapter is newer than what the server knows.
-                if (cached != null && app.hasUnsentWrite(id)) {
-                    fresh = fresh.copy(chapter = fresh.chapter.copy(progress = cached.chapter.progress, read = fresh.chapter.read || cached.chapter.read))
+                // Asked before the request too: a write sent while the answer is on its way has left
+                // the queue by then, but the answer may still carry the place from before it.
+                val unsentBefore = cached != null && app.hasUnsentWrite(id)
+                // Null: no answer in time and a saved copy to show instead (not a failure).
+                val answer = SavedCopyGrace.answer(cached != null, SavedCopyGrace.CHAPTER_MS) { session.client.mangaPages(id) }
+                if (answer != null) {
+                    var fresh: MangaPages = answer
+                    app.noteSuccess()
+                    // Unsent local progress for this chapter is newer than what the server knows.
+                    if (cached != null && (unsentBefore || app.hasUnsentWrite(id))) {
+                        fresh = fresh.copy(chapter = fresh.chapter.copy(progress = cached.chapter.progress, read = fresh.chapter.read || cached.chapter.read))
+                    }
+                    loaded = fresh
                 }
-                loaded = fresh
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
                 failure = ApiError.from(e)

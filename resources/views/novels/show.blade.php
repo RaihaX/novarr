@@ -1296,7 +1296,9 @@
                 });
                 const data = await response.json();
                 if (data.success) {
-                    Novarr.showToast(`Removed ${data.removed} duplicate chapter(s).`, 'success');
+                    // Chapters that only share a number (split chapters, unnumbered notes) stay.
+                    const kept = data.left ? ` ${data.left} more share a number but are different chapters, and were kept.` : '';
+                    Novarr.showToast(`Removed ${data.removed} duplicate chapter(s).${kept}`, 'success');
                     Novarr.softRefresh(1000);
                 } else {
                     removeDupes.disabled = false;
@@ -1346,7 +1348,7 @@
                 const r = await Novarr.downloadNovel(id, opts, (done, total) => {
                     label.textContent = `Saving ${done}/${total}…`;
                 });
-                Novarr.showToast(`Saved ${r.addedCount} chapter(s) for offline (${r.cachedCount} total).`, 'success');
+                Novarr.showToast(r.notice.text, r.notice.type);
             } catch (err) {
                 Novarr.showToast('Download failed: ' + err.message, 'danger');
             } finally {

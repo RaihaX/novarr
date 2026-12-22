@@ -7,6 +7,8 @@
  * box is shared with the Library's tag filter ([data-tag-filter], radios).
  */
 
+import { api } from './api.js';
+
 /** Whether an option's text matches what was typed (case ignored, blank matches all). Pure. */
 export function tagMatches(text, query) {
     const q = String(query ?? '').trim().toLowerCase();
@@ -72,16 +74,7 @@ function initTagPicker(root) {
         const name = (newInput.value || '').trim();
         if (!name) return;
         try {
-            const response = await fetch(createUrl, {
-                method: 'POST',
-                headers: {
-                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-                    'Accept': 'application/json',
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({ name }),
-            });
-            const data = await response.json();
+            const { data } = await api('POST', createUrl, { name });
             if (data.success) {
                 addOption(data.id, data.name, true);
                 newInput.value = '';

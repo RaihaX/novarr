@@ -919,7 +919,11 @@ class AppModel(private val context: Context) {
     // Storage
 
     suspend fun clearCaches() {
+        // Downloaded audiobooks go too: nothing may be playing from them or still writing them.
+        listening.pauseIfLocal()
+        audiobookDownloads.cancelAll()
         active?.store?.clearAll()
+        listening.downloadsChanged()
         clearHttpCache()
         withContext(Dispatchers.IO) {
             coverCacheDir().deleteRecursively()

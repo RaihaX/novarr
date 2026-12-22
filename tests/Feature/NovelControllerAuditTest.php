@@ -103,6 +103,22 @@ class NovelControllerAuditTest extends TestCase
             ->assertSee('Remove 2 duplicate(s)');
     }
 
+    public function test_chapters_that_only_share_a_number_are_not_counted_as_duplicates(): void
+    {
+        $novel = $this->novel();
+        // A split chapter and two unnumbered notes: different pages, different chapters.
+        $this->chapter($novel, 12, ['label' => 'Chapter 12 (1)', 'url' => 'https://example.test/c-12-1']);
+        $this->chapter($novel, 12, ['label' => 'Chapter 12 (2)', 'url' => 'https://example.test/c-12-2']);
+        $this->chapter($novel, 0, ['label' => "Author's note", 'url' => 'https://example.test/note-1']);
+        $this->chapter($novel, 0, ['label' => "Author's note", 'url' => 'https://example.test/note-2']);
+
+        $this->assertSame(0, $this->stats($novel->id)['duplicate_count']);
+
+        $this->get(route('novels.show', $novel->id))
+            ->assertOk()
+            ->assertDontSee('duplicate(s)');
+    }
+
     public function test_no_chapters_means_nothing_missing(): void
     {
         $novel = $this->novel();

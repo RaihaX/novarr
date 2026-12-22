@@ -33,6 +33,7 @@ import okio.buffer
 import okio.source
 import au.com.atomicinsights.novarr.domain.AudiobookUploads
 import au.com.atomicinsights.novarr.domain.PlayedTime
+import au.com.atomicinsights.novarr.domain.QueuedReply
 import au.com.atomicinsights.novarr.store.WriteKind
 
 /**
@@ -429,7 +430,9 @@ class ApiClient(
     /**
      * Saves a whole-book position. [recordedAtIso] is when it was recorded on
      * this device: the server keeps the newest by it and answers `stale` for an
-     * older one. Device headers like chapter progress.
+     * older one. Device headers like chapter progress. Sent from a queue
+     * ([au.com.atomicinsights.novarr.store.ListeningStore]), so it returns
+     * once Novarr accepted it, even if the body can't be read.
      */
     suspend fun saveAudiobookProgress(
         id: Int,
@@ -441,7 +444,8 @@ class ApiClient(
     ): AudiobookProgressResult {
         val body = audiobookProgressBody(positionMs, speed, finished, recordedAtIso, playedMs)
         val prepared = prepare("PUT", "audiobooks/$id/progress", body = body, headers = device?.headers.orEmpty())
-        return decode(AudiobookProgressResult.serializer(), execute(prepared))
+        val answer = deliver(prepared)
+        return runCatching { decode(AudiobookProgressResult.serializer(), answer) }.getOrDefault(AudiobookProgressResult())
     }
 
     /** 201 {bookmark}. */
@@ -754,7 +758,17 @@ class ApiClient(
     }
 
     private suspend fun post(path: String, body: JsonObject, headers: Map<String, String>) {
-        execute(prepare("POST", path, body = body, headers = headers))
+        deliver(prepare("POST", path, body = body, headers = headers))
+    }
+
+    /** Sends a queued write: returns (the body) only when Novarr itself accepted it, since the queue then forgets it. */
+    private suspend fun deliver(prepared: Prepared): String {
+        val reply = exchange(prepared)
+        if (!QueuedReply.isDelivered(reply.status, reply.contentType)) {
+            // A Wi-Fi sign-in page answering "200 OK": the server was not reached.
+            throw ApiError.Unreachable("Something other than Novarr answered (HTTP ${reply.status}, ${reply.contentType ?: "no type"})")
+        }
+        return reply.body
     }
 
     private fun <T> decode(strategy: DeserializationStrategy<T>, body: String): T = try {
@@ -764,24 +778,30 @@ class ApiClient(
     }
 
     /** Runs the request; returns the body of a 2xx, throws ApiError otherwise. */
-    suspend fun execute(prepared: Prepared, reportUnauthorized: Boolean = true, via: OkHttpClient = http): String {
-        val (status, body, retryAfter) = try {
+    suspend fun execute(prepared: Prepared, reportUnauthorized: Boolean = true, via: OkHttpClient = http): String =
+        exchange(prepared, reportUnauthorized, via).body
+
+    /** [execute], with the status and type of the 2xx too. */
+    private suspend fun exchange(prepared: Prepared, reportUnauthorized: Boolean = true, via: OkHttpClient = http): Reply {
+        val reply = try {
             via.newCall(prepared.request).apply { timeout().timeout(prepared.timeoutSeconds, TimeUnit.SECONDS) }.await()
         } catch (e: IOException) {
             throw ApiError.from(e)
         }
+        val status = reply.status
         if (status !in 200..299) {
             if (status == 401 && reportUnauthorized) onUnauthorized?.invoke(token)
-            val json = errorBody(body)
+            val json = errorBody(reply.body)
             throw ApiError.Http(
                 status,
                 json?.get("message").stringOrNull(),
                 code = json?.get("code").stringOrNull(),
-                retryAfter = retryAfter,
+                retryAfter = reply.retryAfter,
                 body = json,
+                contentType = reply.contentType,
             )
         }
-        return body
+        return reply
     }
 
     companion object {
@@ -886,8 +906,10 @@ private class CountingBody(private val delegate: RequestBody, private val onProg
 /** Ids as a JSON array of numbers (the bulk endpoints' bodies). */
 private fun List<Int>.toJsonArray(): JsonArray = JsonArray(map { JsonPrimitive(it) })
 
-/** Status, body text and the Retry-After header; the body is read on OkHttp's thread. */
-private suspend fun Call.await(): Triple<Int, String, String?> = suspendCancellableCoroutine { cont ->
+private class Reply(val status: Int, val body: String, val retryAfter: String?, val contentType: String?)
+
+/** The whole reply; the body is read on OkHttp's thread. */
+private suspend fun Call.await(): Reply = suspendCancellableCoroutine { cont ->
     cont.invokeOnCancellation { cancel() }
     enqueue(object : Callback {
         override fun onFailure(call: Call, e: IOException) {
@@ -896,7 +918,7 @@ private suspend fun Call.await(): Triple<Int, String, String?> = suspendCancella
 
         override fun onResponse(call: Call, response: Response) {
             val result = try {
-                response.use { Triple(it.code, it.body.string(), it.header("Retry-After")) }
+                response.use { Reply(it.code, it.body.string(), it.header("Retry-After"), it.header("Content-Type") ?: it.body.contentType()?.toString()) }
             } catch (e: IOException) {
                 cont.resumeWithException(e)
                 return

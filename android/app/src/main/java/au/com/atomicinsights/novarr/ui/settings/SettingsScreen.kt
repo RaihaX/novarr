@@ -57,6 +57,7 @@ import kotlinx.coroutines.launch
 import au.com.atomicinsights.novarr.BuildConfig
 import au.com.atomicinsights.novarr.app.Notifications
 import au.com.atomicinsights.novarr.app.Session
+import au.com.atomicinsights.novarr.domain.ClearCacheWording
 import au.com.atomicinsights.novarr.domain.Eink
 import au.com.atomicinsights.novarr.domain.EinkMode
 import au.com.atomicinsights.novarr.domain.OwnerWording
@@ -198,6 +199,8 @@ fun SettingsSectionScreen(nav: NavController, section: SettingsSections.Section)
     var imageBytes by remember { mutableStateOf<Long?>(null) }
     var totalBytes by remember { mutableStateOf<Long?>(null) }
     var showFonts by remember { mutableStateOf(false) }
+    var audiobookCount by remember { mutableStateOf(0) }
+    var audiobookBytes by remember { mutableStateOf(0L) }
     var confirmClear by remember { mutableStateOf(false) }
     var confirmSignOut by remember { mutableStateOf(false) }
     var signingOut by remember { mutableStateOf(false) }
@@ -205,7 +208,10 @@ fun SettingsSectionScreen(nav: NavController, section: SettingsSections.Section)
 
     suspend fun measure() {
         // Offline chapters and downloaded audiobooks (both listed on Downloaded).
-        offlineBytes = (active?.store?.offlineChaptersSize() ?: 0) + (active?.store?.audiobookDownloads()?.sumOf { it.bytes } ?: 0)
+        val audiobooks = active?.store?.audiobookDownloads().orEmpty()
+        audiobookCount = audiobooks.size
+        audiobookBytes = audiobooks.sumOf { it.bytes }
+        offlineBytes = (active?.store?.offlineChaptersSize() ?: 0) + audiobookBytes
         val images = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { OfflineStore.sizeOf(app.coverCacheDir()) }
         imageBytes = images
         // Everything this account keeps on the device: lists, chapters and images.
@@ -425,9 +431,7 @@ fun SettingsSectionScreen(nav: NavController, section: SettingsSections.Section)
                     }
                 }
                 Link("Clear cache…", color = MaterialTheme.colorScheme.error) { confirmClear = true }
-                Note(
-                    "Clearing removes saved lists, offline chapters and images from this device. Nothing on your server changes, and unsynced reading progress is kept.",
-                )
+                Note(ClearCacheWording.note(audiobookCount, formatBytes(audiobookBytes)))
                 }
 
                 if (section == SettingsSections.Section.ABOUT) {
@@ -450,7 +454,7 @@ fun SettingsSectionScreen(nav: NavController, section: SettingsSections.Section)
         AlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text("Clear all cached data?") },
-            text = { Text("Offline chapters will need to be downloaded again.") },
+            text = { Text(ClearCacheWording.dialog(audiobookCount, formatBytes(audiobookBytes))) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmClear = false

@@ -22,6 +22,7 @@
  * element once (a WeakSet, not a data attribute, so a restored Turbo
  * snapshot — a fresh element — is bound again and starts unfiltered).
  */
+import { api } from './api';
 import { showToast } from './toast';
 import { confirmDialog } from './confirm';
 import { deviceHeaders } from './device';
@@ -41,7 +42,6 @@ const limit = (s) => {
     return str.length > LABEL_LIMIT ? `${str.slice(0, LABEL_LIMIT).trimEnd()}...` : str;
 };
 
-const csrf = () => document.querySelector('meta[name="csrf-token"]')?.content || '';
 
 const STATE_TESTS = {
     all: () => true,
@@ -436,19 +436,10 @@ class ChapterList {
     }
 
     async post(body) {
-        const response = await fetch(this.root.dataset.bulkUrl, {
-            method: 'POST',
-            headers: {
-                'X-CSRF-TOKEN': csrf(),
-                Accept: 'application/json',
-                'Content-Type': 'application/json',
-                ...deviceHeaders(),
-            },
-            body: JSON.stringify(body),
-        });
+        const { data } = await api('POST', this.root.dataset.bulkUrl, body, undefined, deviceHeaders());
         // Read state changed: the next filter fetches a fresh list (new ETag).
         this.data = null;
-        return response.json();
+        return data;
     }
 
     async bulkRead(read) {
