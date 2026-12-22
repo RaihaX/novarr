@@ -43,9 +43,11 @@ use Illuminate\Support\Facades\Log;
  * number of audiobooks.
  *
  * A row the catalogue lists is numbered by the catalogue, unless the page
- * follows the library's numbering (followsLibraryNumbering()): most of the
- * works matched by title are numbered differently from their entries, and
- * the library has numbered works the catalogue does not list. "Dune" in the
+ * follows the library's numbering (followsLibraryNumbering()): the works
+ * matched by title and numbered differently from their entries are at
+ * least two, and more than those numbered the same together with those
+ * rule 2 would place at their own number, and the library has numbered
+ * works the catalogue does not list. "Dune" in the
  * library is 17 books in story order (Dune is 7, Dune Messiah 9), while the
  * catalogue lists nine from 0 to 8 (Dune is 1, Dune Messiah 2): on one page
  * the two numberings would put two books at 1 and leave 7 and 9 as gaps.
@@ -493,9 +495,8 @@ final class SeriesPage
             $left = array_values(array_diff($left, [$u]));
             $unlisted = array_values(array_diff($unlisted, [$u]));
         }
-        if (static::followsLibraryNumbering($catalogue, $units, $assigned, $unlisted)) {
-            return [$assigned, $left, true];
-        }
+        $byTitle = [$assigned, $left];
+        $atTheirNumber = 0;
         // 2. An entry no title matched: the work at its position.
         foreach ($catalogue as $i => $c) {
             $position = BookSeries::index($c['position'] ?? null);
@@ -517,7 +518,12 @@ final class SeriesPage
                 $assigned[$i][] = $u;
                 $hasBook[$i] = !empty($hasBook[$i]) || $unit['novel'] !== null;
                 unset($left[$k]);
+                $atTheirNumber++;
             }
+        }
+        // The library's numbering: the works are matched by title only, rule 2 is undone.
+        if (static::followsLibraryNumbering($catalogue, $units, $byTitle[0], $unlisted, $atTheirNumber)) {
+            return [$byTitle[0], $byTitle[1], true];
         }
 
         return [$assigned, array_values($left), false];
@@ -576,14 +582,21 @@ final class SeriesPage
      * the catalogue does not list has a number (House Atreides, 4), so the
      * two numberings would be mixed on one page. A work or an entry without
      * a number counts on neither side; a second copy of a listed book is not
-     * a work the catalogue does not list. Pure.
+     * a work the catalogue does not list.
+     *
+     * A work rule 2 would put on an entry at its own number counts as
+     * numbered the same: the library's "Star Trek: Voyager - 001 - The
+     * Caretaker" is the catalogue's "Caretaker" (1) though the titles do not
+     * match, and with some thirty like it three books numbered differently
+     * do not make the library's numbering another one. Pure.
      *
      * @param  list<array{position?: mixed}>  $catalogue
      * @param  list<array{series_index: ?float}>  $units
      * @param  array<int, list<int>>  $assigned  entry index => unit indexes, by title and author
      * @param  list<int>  $unlisted  the units no entry's title is
+     * @param  int  $atTheirNumber  the works rule 2 would put on an entry at their own number
      */
-    public static function followsLibraryNumbering(array $catalogue, array $units, array $assigned, array $unlisted): bool
+    public static function followsLibraryNumbering(array $catalogue, array $units, array $assigned, array $unlisted, int $atTheirNumber = 0): bool
     {
         $same = 0;
         $different = 0;
@@ -600,7 +613,7 @@ final class SeriesPage
                 abs($number - $position) > 0.001 ? $different++ : $same++;
             }
         }
-        if ($different < 2 || $different <= $same) {
+        if ($different < 2 || $different <= $same + $atTheirNumber) {
             return false;
         }
         foreach ($unlisted as $u) {
