@@ -31,7 +31,13 @@ use Illuminate\Support\Facades\Log;
  *      the whole titles are, +0.5 when both hold numbers and the same ones
  *      in the same order (titleNumbers(): "Mak'to'ran (3)" is "Mak'to'ran
  *      3", not "Mak'to'ran 4"), +0.25 when the work's number in the series
- *      is the entry's position; ties: the first entry;
+ *      is the entry's position; ties: the first entry. A title the series'
+ *      name leads is compared without it (plainTitle(): the library's
+ *      "Star Trek: Voyager - 012 - Bless the Beasts" is the catalogue's
+ *      "Bless the Beasts"), and authors that share a person are the same
+ *      (an author field may name several). The works with the best
+ *      matches have their entries first: "Forever Free" is "Forever Free"
+ *      before "Forever Peace", which resembles it, could be;
  *  1b. else, for an entry no work matched, it is the only work with the
  *      entry's whole title, word for word, and the two name an author of
  *      the same surname (sameWholeTitle(): Hardcover's "The Road to Dune"
@@ -96,10 +102,9 @@ final class SeriesPage
             $works = static::withListedWorks($works, (string) $info->name, $info->entries);
         }
         $units = SeriesWorks::units($works['books'], $works['audiobooks']);
-        $entries = static::entries(is_array($info?->entries) ? $info->entries : [], $units);
-
         // The name: the table's (the books' most common spelling), else the works' own.
         $shown = $info?->name ?? static::fallbackName($works);
+        $entries = static::entries(is_array($info?->entries) ? $info->entries : [], $units, (string) $shown);
 
         return [
             'key' => $key,
@@ -231,12 +236,13 @@ final class SeriesPage
      *
      * @param  list<array>  $catalogue  BookSeriesInfo::entries
      * @param  list<array>  $units  SeriesWorks::units()
+     * @param  ?string  $series  the series' name: titles are matched without it (plainTitle())
      * @return list<array>
      */
-    public static function entries(array $catalogue, array $units): array
+    public static function entries(array $catalogue, array $units, ?string $series = null): array
     {
         $catalogue = array_values(array_filter($catalogue, fn($e) => is_array($e) && trim((string) ($e['title'] ?? '')) !== ''));
-        [$assigned, $left, $librarysNumbers] = static::assign($catalogue, $units);
+        [$assigned, $left, $librarysNumbers] = static::assign($catalogue, $units, $series);
 
         $entries = [];
         foreach ($catalogue as $i => $c) {
@@ -443,39 +449,59 @@ final class SeriesPage
      * @return array{0: array<int, list<int>>, 1: list<int>, 2: bool}
      *   entry index => unit indexes; the units left over; follows the library's numbering
      */
-    public static function assign(array $catalogue, array $units): array
+    public static function assign(array $catalogue, array $units, ?string $series = null): array
     {
         $assigned = [];
         $hasBook = [];
         $left = [];
         $unlisted = [];   // the left-over units no entry's title is (a second copy of a listed book is not one)
-        // 1. By title and author: each unit to its most similar entry.
+        $plain = [];      // per entry: its title without the series' name
+        // 1. By title and author: each unit to its most similar entry. A title the series' name leads is
+        //    compared without it (plainTitle()); any other also with the entry's title as it is, so that
+        //    "Supreme Magus" still is "Supreme Magus: A New Life".
+        $bestOf = [];
+        $scoreOf = [];
         foreach ($units as $u => $unit) {
             $best = null;
             $bestScore = -1.0;
             foreach ($catalogue as $i => $c) {
-                $title = trim((string) $c['title']);
+                $whole = trim((string) $c['title']);
+                $plain[$i] ??= static::plainTitle($whole, $series);
                 $authors = array_values(array_map('strval', (array) ($c['authors'] ?? [])));
-                $theirNumbers = static::titleNumbers($title);
-                $theirWords = static::titleWords($title);
                 $position = BookSeries::index($c['position'] ?? null);
                 $atPosition = $position !== null && $unit['series_index'] !== null && abs($unit['series_index'] - $position) <= 0.001;
                 foreach ($unit['titles'] as $ours) {
-                    if (!BookLookup::sameTitleAndAuthor($ours, $unit['authors'], $title, $authors)) {
-                        continue;
+                    $ourPlain = static::plainTitle($ours, $series);
+                    $pairs = [[$ourPlain, $plain[$i]]];
+                    if ($ourPlain === trim($ours) && $plain[$i] !== $whole) {
+                        $pairs[] = [$ourPlain, $whole];
                     }
-                    $ourNumbers = static::titleNumbers($ours);
-                    $ourWords = static::titleWords($ours);
-                    similar_text($ourWords, $theirWords, $alike);
-                    $score = BookLookup::similarity($ours, $title) + ($ourWords === $theirWords ? 1 : 0)
-                        + 0.2 * $alike / 100
-                        + ($ourNumbers !== [] && $ourNumbers === $theirNumbers ? 0.5 : 0)
-                        + ($atPosition ? 0.25 : 0);
-                    if ($score > $bestScore) {
-                        [$best, $bestScore] = [$i, $score];
+                    foreach ($pairs as [$ours, $title]) {
+                        if (!static::sameTitleAndAuthor($ours, $unit['authors'], $title, $authors)) {
+                            continue;
+                        }
+                        $ourNumbers = static::titleNumbers($ours);
+                        $ourWords = static::titleWords($ours);
+                        $theirWords = static::titleWords($title);
+                        similar_text($ourWords, $theirWords, $alike);
+                        $score = BookLookup::similarity($ours, $title) + ($ourWords === $theirWords ? 1 : 0)
+                            + 0.2 * $alike / 100
+                            + ($ourNumbers !== [] && $ourNumbers === static::titleNumbers($title) ? 0.5 : 0)
+                            + ($atPosition ? 0.25 : 0);
+                        if ($score > $bestScore) {
+                            [$best, $bestScore] = [$i, $score];
+                        }
                     }
                 }
             }
+            [$bestOf[$u], $scoreOf[$u]] = [$best, $bestScore];
+        }
+        // The best matches first: "Insurrection" has its entry before "Resurrection", which resembles it.
+        $order = array_keys($units);
+        usort($order, fn(int $x, int $y) => [$scoreOf[$y], $x] <=> [$scoreOf[$x], $y]);
+        foreach ($order as $u) {
+            $unit = $units[$u];
+            $best = $bestOf[$u];
             if ($best !== null && !($unit['novel'] !== null && isset($hasBook[$best]))) {
                 $assigned[$best][] = $u;
                 if ($unit['novel'] !== null) {
@@ -488,8 +514,16 @@ final class SeriesPage
                 $unlisted[] = $u;
             }
         }
+        // As the units came: an entry's works, and the works left over.
+        $assigned = array_map(function (array $us) {
+            sort($us);
+
+            return $us;
+        }, $assigned);
+        sort($left);
+        sort($unlisted);
         // 1b. The same whole title where the catalogue's record names another author of the same surname.
-        foreach (static::sameWholeTitle($catalogue, $units, $assigned, $unlisted) as $i => $u) {
+        foreach (static::sameWholeTitle($catalogue, $units, $assigned, $unlisted, $series) as $i => $u) {
             $assigned[$i][] = $u;
             $hasBook[$i] = $units[$u]['novel'] !== null;
             $left = array_values(array_diff($left, [$u]));
@@ -544,11 +578,12 @@ final class SeriesPage
      * @param  list<int>  $unlisted  the units no entry's title is
      * @return array<int, int>  entry index => unit index
      */
-    public static function sameWholeTitle(array $catalogue, array $units, array $assigned, array $unlisted): array
+    public static function sameWholeTitle(array $catalogue, array $units, array $assigned, array $unlisted, ?string $series = null): array
     {
+        $wordsOf = fn(string $title) => static::titleWords(static::plainTitle($title, $series));
         $entriesOf = [];
         foreach ($catalogue as $i => $c) {
-            $entriesOf[static::titleWords((string) ($c['title'] ?? ''))][] = $i;
+            $entriesOf[$wordsOf((string) ($c['title'] ?? ''))][] = $i;
         }
         $surnames = fn(array $authors) => array_column(AuthorNames::people(implode('; ', array_map('strval', $authors))), 'surname');
 
@@ -559,7 +594,7 @@ final class SeriesPage
                 continue;
             }
             $works = array_values(array_filter($unlisted, fn(int $u) => !isset($taken[$u])
-                && in_array($words, array_map([static::class, 'titleWords'], $units[$u]['titles']), true)));
+                && in_array($words, array_map($wordsOf, $units[$u]['titles']), true)));
             if (count($works) !== 1) {
                 continue;
             }
@@ -623,6 +658,99 @@ final class SeriesPage
         }
 
         return false;
+    }
+
+    /**
+     * The title a work is matched by on its series' page: without the
+     * series' name. A library often files a long series under titles that
+     * start with it, "Star Trek: Voyager - 012 - Bless the Beasts", and a
+     * catalogue lists some the same way ("Star Trek: Voyager: Homecoming")
+     * next to plain ones ("Bless the Beasts"). Left as they are, the first
+     * is none of the catalogue's titles, and all that start with the name
+     * resemble each other more than anything else (BookLookup::cleanTitle()
+     * keeps what stands before the first ": ").
+     *
+     * Taken off: a trailing note naming the series (TitleNaming::split():
+     * "The Garden: Star Trek Voyager #11" is "The Garden"); the series'
+     * name in front when a separator follows it (": ", " - "), with or
+     * without the work's number ("Mistborn 1: The Final Empire"); and then
+     * a story arc with its number ("Invasion! 4 - The Final Fury" is "The
+     * Final Fury"). Never when a title's first words are the series' name
+     * without a separator ("Dune Messiah" of Dune), and never when what is
+     * left names no work ("Dungeon Defense - Volume 02", "Dune: Part Two").
+     * For matching only: the page shows the titles as they are. Pure.
+     */
+    public static function plainTitle(string $title, ?string $series): string
+    {
+        $title = trim($title);
+        $words = static::titleWords((string) $series);
+        if ($title === '' || $words === '') {
+            return $title;
+        }
+        // A note naming the series, trailing or leading: TitleNaming's rules.
+        $plain = TitleNaming::split($title, $series)['title'];
+        $plain = static::namesNoWork($plain) ? $title : $plain;
+
+        // The series' name in front, then a separator, with or without the work's number.
+        $name = implode('[^\p{L}\p{N}]+', array_map(fn(string $w) => preg_quote($w, '/'), explode(' ', $words)));
+        $number = '(?:(?:#|(?:book|bk|vol|volume|no)\b\.?)\s*)?\d{1,3}(?:\.\d+)?';
+        $numbered = '(?:\s*:\s*|\s+[-\x{2013}\x{2014}]\s+|\s*,\s*|\s+)' . $number . '\s*(?::|[-\x{2013}\x{2014}])\s+';
+        $bare = '\s*:\s+|\s+[-\x{2013}\x{2014}]\s+';
+        if (!preg_match('/^[^\p{L}\p{N}]*' . $name . '(?:' . $numbered . '|' . $bare . ')(?<rest>\S.*)$/iu', $plain, $m)
+            || static::namesNoWork($m['rest'])) {
+            return $plain;
+        }
+        $rest = trim($m['rest']);
+        // A story arc with its number in front of the title: "Invasion! 4 - The Final Fury".
+        if (preg_match('/^[^:]{2,40}?\s*(?:#|\bno\.?\s*|\bbook\s+)?\d{1,3}\s*(?::|\s[-\x{2013}\x{2014}])\s+(?<rest>\S.*)$/iu', $rest, $arc)
+            && !static::namesNoWork($arc['rest'])) {
+            $rest = trim($arc['rest']);
+        }
+
+        return $rest;
+    }
+
+    /**
+     * BookLookup's test, and the same title with authors that share a
+     * person: an author field naming several ("L. A. Graf, Michael Piller,
+     * Jeri Taylor, Rick Berman") is one name to BookLookup, whose surname
+     * is the last one's.
+     */
+    private static function sameTitleAndAuthor(string $ours, array $ourAuthors, string $title, array $authors): bool
+    {
+        if (BookLookup::sameTitleAndAuthor($ours, $ourAuthors, $title, $authors)) {
+            return true;
+        }
+
+        return BookLookup::similarity($ours, $title) >= BookLookup::MIN_TITLE_SIMILARITY
+            && AuthorNames::compatible(implode('; ', array_map('strval', $ourAuthors)), implode('; ', $authors));
+    }
+
+    /**
+     * What follows a series' name and is no title of a work: only a number
+     * in the series or a part ("Volume 02", "Part Two", "1 of 2", "3"), or
+     * a description ("A LitRPG Adventure", "An Epic Fantasy Saga"). Number
+     * words alone are a title: "Seven of Nine".
+     */
+    private static function namesNoWork(string $text): bool
+    {
+        $words = static::titleWords($text);
+        if ($words === '') {
+            return true;
+        }
+        if (preg_match('/\b(?:litrpg|gamelit)\b/u', $words)
+            || preg_match('/^an?\s.*\b(?:novel|novella|story|tale|adventure|saga|series|trilogy|fantasy|epic|romance|thriller|mystery|book)$/u', $words)) {
+            return true;
+        }
+        $marker = '(?:part|book|bk|volume|vol|no|number|episode|novella|story)';
+        $figure = '(?:[0-9]+|[ivxlc]+)';
+        $word = '(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)';
+        $left = trim((string) preg_replace('/\b(?:' . $marker . '|' . $figure . '|' . $word . '|of|and|the)\b/u', ' ', $words));
+        if ($left !== '') {
+            return false;
+        }
+
+        return !str_contains($words, ' ') || preg_match('/\b(?:' . $marker . '|' . $figure . ')\b/u', $words) === 1;
     }
 
     /**
