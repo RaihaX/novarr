@@ -479,8 +479,9 @@ class DownloadController extends Controller
      * audiobook": the same as the web button. 200 {asked: true, message}
      * (also when the reader joined a request already made: the message says
      * so), 422 {message, code: "cannot_ask"} when it cannot be asked for
-     * (not a book, already has one, already asked for by the reader, too
-     * many pending requests…: the message says which).
+     * (not a book, already has one, no audiobook of it exists, already
+     * asked for by the reader, too many pending requests…: the message says
+     * which).
      */
     public function audiobookAskApi(int $id, CurrentReader $reader, WantedList $list, AdminAlert $alert): \Illuminate\Http\JsonResponse
     {

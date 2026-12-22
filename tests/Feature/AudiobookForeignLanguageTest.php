@@ -151,6 +151,28 @@ class AudiobookForeignLanguageTest extends TestCase
         $this->assertSame(0, app(Requests::class)->fulfilFromLibrary());
     }
 
+    public function test_a_book_with_no_edition_in_the_librarys_language_is_not_wanted_again(): void
+    {
+        config(['novarr.audiobooks.sources' => ['audible'], 'novarr.audiobooks.audible_region' => 'us', 'novarr.audiobooks.audible_fallback_regions' => []]);
+        $german = ['asin' => 'B000000001', 'title' => 'Starsight', 'authors' => [['name' => 'Brandon Sanderson']], 'language' => 'german'];
+        $products = [$german];
+        \Illuminate\Support\Facades\Http::fake(function () use (&$products) {
+            return \Illuminate\Support\Facades\Http::response(['products' => $products]);
+        });
+        $book = $this->book();
+        $audiobook = $this->audiobook('Starsight', ['novel_id' => $book->id, 'language' => 'de', 'language_source' => 'name']);
+
+        app(\App\Audiobooks\ForeignAudiobooks::class)->consequences($audiobook);
+        $this->assertNull($this->bookWant($book), 'Audible lists the German one only: nothing to look for');
+        \Illuminate\Support\Facades\Http::assertSentCount(1);
+
+        // Once there is an English one, it is wanted.
+        Cache::flush();
+        $products = [$german, ['asin' => 'B000000002', 'language' => 'english'] + $german];
+        app(\App\Audiobooks\ForeignAudiobooks::class)->consequences($audiobook);
+        $this->assertNotNull($this->bookWant($book));
+    }
+
     public function test_a_foreign_audiobook_fulfils_no_request_and_cannot_be_chosen_for_one(): void
     {
         $request = $this->ask('ReDawn (Skyward Flight: Novella 2)', 'Brandon Sanderson, Janci Patterson');
