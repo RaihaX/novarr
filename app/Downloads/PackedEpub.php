@@ -4,6 +4,7 @@ namespace App\Downloads;
 
 use App\Comics\ShellPageExtractor;
 use App\Support\ArchiveTool;
+use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 
@@ -33,7 +34,8 @@ use Illuminate\Support\Facades\Log;
  *      samples and links ignored), exactly as for a loose one.
  *
  * Nothing is thrown for a bad archive: what went wrong is the result's
- * problem, in one plain sentence (and the detail in the log). The caller
+ * problem, in one plain sentence (and the detail in the log), and local says
+ * whether the server is to blame for it, not the release. The caller
  * removes the work folder with discard() when it is done with the ePub.
  */
 class PackedEpub
@@ -48,6 +50,7 @@ class PackedEpub
     public const TOOL_TIMEOUT = 300;
 
     public const NO_TOOL = 'The ePub is packed in a RAR or 7z archive, and neither unar nor 7z is on the server (NOVARR_UNAR, NOVARR_7Z).';
+    public const NOT_WRITTEN = 'Novarr could not write the unpacked files (is the disk that holds storage/app full or read-only?).';
     public const PASSWORD = 'The archive in this download is password-protected.';
     public const INCOMPLETE = 'The archive in this download is incomplete (its first volume is missing).';
     public const TOO_LARGE = 'The archives in this download unpack to more than 2 GB: not an ebook.';
@@ -63,11 +66,12 @@ class PackedEpub
      * The ePub packed in the download at $path (a file or a folder of the
      * books inbox).
      *
-     * @return array{epub: ?string, workdir: string, from: string, problem: ?string}|null
+     * @return array{epub: ?string, workdir: string, from: string, problem: ?string, local: bool}|null
      *   null: the download holds no archive at all. epub: the ePub found
      *   (inside workdir), or null with the problem; from: what it was
      *   unpacked from, for the owner ("13 zip files, then a RAR archive
-     *   (x.rar)"). The caller discard()s workdir.
+     *   (x.rar)"); local: the problem is the server's (no room, no tool),
+     *   not the archive's. The caller discard()s workdir.
      */
     public function find(string $path): ?array
     {
@@ -81,11 +85,11 @@ class PackedEpub
         }
 
         $workdir = self::root() . '/' . bin2hex(random_bytes(8));
-        $result = ['epub' => null, 'workdir' => $workdir, 'from' => self::describe($archives), 'problem' => null];
+        $result = ['epub' => null, 'workdir' => $workdir, 'from' => self::describe($archives), 'problem' => null, 'local' => false];
         if (!@mkdir($workdir . '/volumes', 0775, true) && !is_dir($workdir . '/volumes')) {
             Log::warning("Downloads: could not make the work folder {$workdir}.");
 
-            return ['problem' => 'Novarr could not make a working folder to unpack this download in.'] + $result;
+            return ['problem' => 'Novarr could not make a working folder to unpack this download in (check that ' . self::root() . ' is writable and has room).', 'local' => true] + $result;
         }
 
         try {
@@ -94,7 +98,12 @@ class PackedEpub
             // Never thrown at the caller: a bad archive is a problem like any other.
             Log::warning("Downloads: unpacking {$path} failed: " . $e->getMessage(), ['exception' => $e]);
 
-            return ['problem' => self::couldNotUnpack($e->getMessage())] + $result;
+            // A full disk is a PHP notice, which Laravel throws.
+            if (ShellPageExtractor::couldNotWrite([['output' => $e->getMessage()]])) {
+                return ['problem' => self::NOT_WRITTEN, 'local' => true] + $result;
+            }
+
+            return ['problem' => self::couldNotUnpack($e->getMessage()), 'local' => $e instanceof ProcessTimedOutException] + $result;
         }
     }
 
@@ -210,7 +219,7 @@ class PackedEpub
             $problem = 'The archives in this download hold no ePub' . ($has !== '' ? " (they have {$has})." : '.');
         }
 
-        return ['problem' => $problem] + $result;
+        return ['problem' => $problem, 'local' => in_array($problem, [self::NO_TOOL, self::NOT_WRITTEN], true)] + $result;
     }
 
     /**
@@ -284,7 +293,7 @@ class PackedEpub
                 $out = @fopen($volumes . '/' . $name, 'wb');
                 if ($in === false || $out === false) {
                     Log::warning("Downloads: {$name} in {$file} could not be unpacked.");
-                    $problem ??= self::couldNotUnpack("{$name} could not be read from " . basename($file));
+                    $problem ??= $out === false ? self::NOT_WRITTEN : self::couldNotUnpack("{$name} could not be read from " . basename($file));
                     is_resource($in) && fclose($in);
                     is_resource($out) && fclose($out);
                     continue;
@@ -459,10 +468,13 @@ class PackedEpub
         return count($zips) === 1 ? basename($zips[0]) : count($zips) . ' zip files';
     }
 
-    /** The tool's failure as the owner reads it: password-protected, else its first line. */
+    /** The tool's failure as the owner reads it: no room to write, password-protected, else its first line. */
     private static function toolProblem(array $failures): string
     {
         $said = implode("\n", array_map(fn (array $f) => (string) $f['output'], $failures));
+        if (ShellPageExtractor::couldNotWrite($failures)) {
+            return self::NOT_WRITTEN;
+        }
         if (preg_match('/password|encrypt/i', $said)) {
             return self::PASSWORD;
         }

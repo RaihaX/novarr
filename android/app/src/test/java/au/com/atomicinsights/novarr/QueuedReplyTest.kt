@@ -1,13 +1,16 @@
 package au.com.atomicinsights.novarr
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import au.com.atomicinsights.novarr.domain.QueuedReply
 import au.com.atomicinsights.novarr.domain.QueuedReply.Decision
+import au.com.atomicinsights.novarr.domain.QueuedReply.ForeignRefusals
 
 class QueuedReplyTest {
     private val day = QueuedReply.FOREIGN_REFUSAL_LIMIT_MS
-    private fun decide(status: Int, type: String?, first: Long? = null, now: Long = 0) = QueuedReply.decide(status, type, first, now)
+    private fun decide(status: Int, type: String?, first: Long? = null, now: Long = 0, count: Int = 3) =
+        QueuedReply.decide(status, type, ForeignRefusals.of(first, count), now)
 
     @Test
     fun onlyNovarrsOwnSuccessDelivers() {
@@ -36,5 +39,24 @@ class QueuedReplyTest {
             assertEquals(Decision.RETRY_LATER, decide(status, "text/html", first = 5, now = 5 + day - 1))
             assertEquals(Decision.DROP, decide(status, "text/html", first = 5, now = 5 + day))
         }
+    }
+
+    @Test
+    fun aProxysRefusalNeedsBothTheCountAndTheTime() {
+        // Two refusals over three days, three within an hour, three over a day.
+        assertEquals(Decision.RETRY_LATER, decide(403, "text/html", first = 0, now = 3 * day, count = 2))
+        assertEquals(Decision.RETRY_LATER, decide(403, "text/html", first = 0, now = day / 24, count = 3))
+        assertEquals(Decision.DROP, decide(403, "text/html", first = 0, now = day, count = 3))
+    }
+
+    @Test
+    fun refusalsAreCountedFromTheFirst() {
+        assertEquals(ForeignRefusals(100, 1), QueuedReply.refusedAgain(null, now = 100))
+        assertEquals(ForeignRefusals(100, 2), QueuedReply.refusedAgain(ForeignRefusals(100, 1), now = 900))
+        // The clock was set back: the time runs from now again.
+        assertEquals(ForeignRefusals(50, 3), QueuedReply.refusedAgain(ForeignRefusals(100, 2), now = 50))
+        // Stored before there was a count.
+        assertEquals(ForeignRefusals(100, 1), ForeignRefusals.of(100, null))
+        assertNull(ForeignRefusals.of(null, null))
     }
 }

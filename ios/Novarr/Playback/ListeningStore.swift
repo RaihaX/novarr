@@ -16,6 +16,8 @@ actor ListeningStore {
         /// When something other than Novarr (a proxy, a captive portal) first
         /// refused this record; see `QueuedReplyRule`. Files from before it decode it as nil.
         var foreignSince: Date? = nil
+        /// On how many flushes that has happened; nil with a `foreignSince` means once.
+        var foreignCount: Int? = nil
     }
 
     struct Snapshot: Codable, Sendable, Equatable {
@@ -40,6 +42,11 @@ actor ListeningStore {
     enum FlushOutcome: Sendable, Equatable {
         case drained(sent: Int, dropped: Int)
         case stalled(sent: Int, remaining: Int)
+        /// Everything that could go out did; the rest was refused by something
+        /// other than Novarr, which says nothing about reaching the server.
+        case held(sent: Int, dropped: Int, remaining: Int)
+        /// The request was called off here, not failed; the rest stays pending.
+        case interrupted(sent: Int, remaining: Int)
         case unauthenticated(sent: Int, remaining: Int)
         case busy
     }
@@ -82,6 +89,14 @@ actor ListeningStore {
         return true
     }
 
+    /// Adds played time to what the server is owed without recording a
+    /// position (it hasn't changed, or may not be recorded yet): it goes with the next one.
+    func addPlayed(_ playedMs: Int64, to audiobookId: Int) {
+        guard playedMs > 0 else { return }
+        state.played.add(playedMs, to: audiobookId)
+        persist()
+    }
+
     /// Records a mark (`AudiobookMarks`: unread, finished, or Undo putting the
     /// state back) as the audiobook's position: it replaces any unsent record
     /// of that audiobook, and its time is moved past the one held (a clock set
@@ -121,20 +136,23 @@ actor ListeningStore {
         persist()
     }
 
-    /// Sends every pending position, oldest first. A position recorded while
-    /// one was being sent stays pending (only the one sent is marked done).
-    /// Stops at a retryable failure or a 401, keeping the rest; a position the
-    /// server refuses outright (a deleted audiobook) is dropped. An answer
-    /// that isn't Novarr's (thrown as a `QueuedReply`) proves nothing, so the
-    /// position waits: up to a day when it is a refusal, since a record that
-    /// is always blocked would otherwise hold up the other audiobooks'.
+    /// Sends every pending position, oldest first, reading what is pending
+    /// again after each: one recorded meanwhile goes out too (only the one
+    /// sent is marked done). Stops at a retryable failure or a 401, keeping
+    /// the rest; a position the server refuses outright (a deleted audiobook)
+    /// is dropped. An answer that isn't Novarr's (thrown as a `QueuedReply`)
+    /// proves nothing, so the position waits; when it is a refusal the other
+    /// audiobooks' still go, and it is given up in the end (`QueuedReplyRule`).
     func flush(_ send: @Sendable (ListeningRecord) async throws -> Void) async -> FlushOutcome {
         guard !flushing else { return .busy }
         flushing = true
         defer { flushing = false }
         var sent = 0
         var dropped = 0
-        for record in pending() {
+        // Only an audiobook's newest position is kept, so one refused here
+        // never has another of the same audiobook waiting behind it.
+        var refused: Set<ListeningRecord> = []
+        while let record = pending().first(where: { !refused.contains($0) }) {
             do {
                 try await send(record)
                 acknowledged(record)
@@ -142,17 +160,21 @@ actor ListeningStore {
             } catch let reply as QueuedReply {
                 let index = state.entries.firstIndex { $0.record == record }
                 switch QueuedReplyRule.decide(status: reply.status, contentType: reply.contentType,
-                                              foreignSince: index.flatMap { state.entries[$0].foreignSince }, now: now()) {
+                                              foreignSince: index.flatMap { state.entries[$0].foreignSince },
+                                              foreignCount: index.flatMap { state.entries[$0].foreignCount }, now: now()) {
                 case .delivered:
                     acknowledged(record)
                     sent += 1
-                case .retryLater(let foreignSince):
+                case .retryLater:
+                    return .stalled(sent: sent, remaining: pendingCount())
+                case .hold(let foreignSince, let foreignCount):
                     // A newer record may have replaced it while it was on the wire.
-                    if let index, state.entries[index].foreignSince != foreignSince {
+                    if let index {
                         state.entries[index].foreignSince = foreignSince
+                        state.entries[index].foreignCount = foreignCount
                         persist()
                     }
-                    return .stalled(sent: sent, remaining: pendingCount())
+                    refused.insert(record)
                 case .drop:
                     log.error("Dropping a listening position refused with \(reply.status, privacy: .public) (\(reply.contentType ?? "no type", privacy: .public)): \(reply.message ?? "", privacy: .public)")
                     dropped += 1
@@ -160,6 +182,7 @@ actor ListeningStore {
                 }
             } catch {
                 let apiError = APIError.from(error)
+                if apiError == .cancelled { return .interrupted(sent: sent, remaining: pendingCount()) }
                 if apiError.isUnauthenticated { return .unauthenticated(sent: sent, remaining: pendingCount()) }
                 if apiError.isRetryable { return .stalled(sent: sent, remaining: pendingCount()) }
                 log.error("Dropping a listening position the server refused: \(String(describing: apiError), privacy: .public)")
@@ -167,7 +190,9 @@ actor ListeningStore {
                 markSent(record)
             }
         }
-        return .drained(sent: sent, dropped: dropped)
+        let remaining = pendingCount()
+        return remaining == 0 ? .drained(sent: sent, dropped: dropped)
+            : .held(sent: sent, dropped: dropped, remaining: remaining)
     }
 
     private func markSent(_ record: ListeningRecord, persisting: Bool = true) {

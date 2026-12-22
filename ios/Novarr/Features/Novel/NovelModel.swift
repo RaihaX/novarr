@@ -91,6 +91,7 @@ final class NovelModel {
 
         if let value = d.value { detail = value }
         if let value = c.value { chapters = value }
+        guard !d.wasCancelled, !c.wasCancelled else { return }
         isShowingCache = d.error != nil || c.error != nil
         if detail == nil && placeholder == nil && chapters.isEmpty {
             phase = .failed((d.error ?? c.error)?.localizedDescription ?? "Couldn't load this novel.")

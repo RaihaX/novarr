@@ -15,6 +15,8 @@ import au.com.atomicinsights.novarr.api.ApiError
 import au.com.atomicinsights.novarr.api.AudiobookProgress
 import au.com.atomicinsights.novarr.domain.ListeningRecord
 import au.com.atomicinsights.novarr.domain.ListeningSync
+import au.com.atomicinsights.novarr.domain.ListeningSync.Place
+import au.com.atomicinsights.novarr.domain.ListeningSync.Unsaved
 import au.com.atomicinsights.novarr.store.ListeningPrefs
 import au.com.atomicinsights.novarr.store.ListeningStore
 import au.com.atomicinsights.novarr.store.ListeningStore.FlushOutcome
@@ -69,6 +71,42 @@ class ListeningSyncTest {
         assertEquals(400_000L, ListeningSync.startPosition(ListeningSync.Resolved(400_000, false, false), total))
         // Never past the end, never negative.
         assertEquals(0L, ListeningSync.startPosition(ListeningSync.Resolved(-5, false, false), total))
+    }
+
+    // What is worth saving
+
+    private fun unsaved(positionMs: Long, finished: Boolean = false, played: Long = 0, saved: Place? = Place(1, 100_000, false)) =
+        ListeningSync.unsaved(saved, Place(1, positionMs, finished), played)
+
+    @Test
+    fun anUnchangedPlaceIsNotRecordedAgain() {
+        // Restored and never played, or paused for hours (the player may have settled a few ms further).
+        assertEquals(Unsaved.NOTHING, unsaved(100_000))
+        assertEquals(Unsaved.NOTHING, unsaved(100_040))
+        assertEquals(Unsaved.NOTHING, unsaved(995_000, finished = true, saved = Place(1, 1_000_000, true)))
+    }
+
+    @Test
+    fun anotherPlaceIsRecorded() {
+        assertEquals(Unsaved.PLACE, unsaved(115_000, played = 15_000))
+        assertEquals(Unsaved.PLACE, unsaved(85_000))
+        assertEquals(Unsaved.PLACE, unsaved(100_000, finished = true))
+        assertEquals(Unsaved.PLACE, unsaved(100_000, saved = null))
+        assertEquals(Unsaved.PLACE, unsaved(100_000, saved = Place(2, 100_000, false)))
+    }
+
+    @Test
+    fun timePlayedAtAnUnchangedPlaceIsKeptWithoutDatingThePlace() = runTest {
+        assertEquals(Unsaved.TIME, unsaved(100_000, played = 5_000))
+        val store = ListeningStore(file())
+        store.record(rec(1, 100, at = 1_000))
+        store.flush { }
+        store.addPlayed(mapOf(1 to 5_000L))
+        // Nothing to send, and the place is as old as it was; the time goes with the next record.
+        assertEquals(0, store.pendingCount())
+        assertEquals(1_000L, store.latest(1)?.recordedAt)
+        store.record(rec(1, 200, at = 9_000), played = mapOf(1 to 1_000L))
+        assertEquals(6_000L, store.pending().single().playedMs)
     }
 
     // The store

@@ -92,6 +92,42 @@ class ListeningReplyTest {
     }
 
     @Test
+    fun givingUpTakesThreeRefusalsAndADay() = runTest {
+        val day = QueuedReply.FOREIGN_REFUSAL_LIMIT_MS
+        store().listened()
+        suspend fun refused() = store().flushTo { blocked }
+        assertEquals(FlushOutcome.Stalled(0, 1), refused())
+        clock += 3 * day
+        // Only twice, however long it has been.
+        assertEquals(FlushOutcome.Stalled(0, 1), refused())
+        // The clock is set back: counted from now, so three times isn't enough yet.
+        clock = 500_000L
+        assertEquals(FlushOutcome.Stalled(0, 1), refused())
+        clock += day - 1
+        assertEquals(FlushOutcome.Stalled(0, 1), refused())
+        clock += 1
+        assertEquals(FlushOutcome.Drained(0, 1), refused())
+    }
+
+    @Test
+    fun threeRefusalsWithinAnHourKeepThePosition() = runTest {
+        val store = store()
+        store.listened()
+        repeat(3) {
+            assertEquals(FlushOutcome.Stalled(0, 1), store.flushTo { blocked })
+            clock += 20 * 60_000
+        }
+    }
+
+    @Test
+    fun aRefusalStoredWithoutACountIsOne() = runTest {
+        file.writeText("""{"entries":[{"record":{"audiobookId":1,"positionMs":100,"recordedAt":1000},"pending":true,"foreignRefusalAt":950000}]}""")
+        clock += 2 * QueuedReply.FOREIGN_REFUSAL_LIMIT_MS
+        assertEquals(FlushOutcome.Stalled(0, 1), store().flushTo { blocked })
+        assertEquals(FlushOutcome.Drained(0, 1), store().flushTo { blocked })
+    }
+
+    @Test
     fun aBlockedAudiobookDoesNotHoldUpTheOthers() = runTest {
         val store = store()
         store.listened(1)

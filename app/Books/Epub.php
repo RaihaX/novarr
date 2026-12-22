@@ -14,8 +14,10 @@ use ZipArchive;
  * spine document).
  *
  * Only named entries are read from the zip (nothing is extracted to disk),
- * each capped at MAX_ENTRY_BYTES, and XML is parsed without external
- * entities or network access.
+ * each capped at MAX_ENTRY_BYTES and the spine as a whole at
+ * novarr.books.max_text_mb / max_documents, and XML is parsed without
+ * external entities or network access. A document that declares entities
+ * of its own is not parsed as XML at all (App\Books\XmlGuard).
  */
 class Epub
 {
@@ -55,10 +57,14 @@ class Epub
     /** @var string[] zip paths of the linear spine documents, in reading order */
     private array $spine = [];
 
+    /** Uncompressed bytes the spine documents may come to together. */
+    private int $maxTextBytes;
+
     private ?string $ncxId = null;
 
     private function __construct()
     {
+        $this->maxTextBytes = (int) config('novarr.books.max_text_mb', 128) * 1024 * 1024;
     }
 
     /** @throws EpubException */
@@ -283,8 +289,14 @@ class Epub
     {
         $entries = $this->contents();
         $documents = [];
+        $bytes = 0;
         foreach ($this->spine as $path) {
             $xhtml = $this->read($path);
+            // Counted again as it is read: the sizes the zip lists (checkSize()) can lie.
+            $bytes += strlen((string) $xhtml);
+            if ($bytes > $this->maxTextBytes) {
+                throw $this->tooMuchText();
+            }
             $documents[$path] = $xhtml === null ? [] : EpubHtml::blocks($xhtml);
         }
 
@@ -370,6 +382,34 @@ class Epub
         if ($this->spine === []) {
             throw new EpubException('This ePub lists nothing to read (its spine is empty).');
         }
+        $this->checkSize();
+    }
+
+    /**
+     * Refuse a book whose documents are too many or too big together, by the
+     * sizes the zip lists, before any of them is unpacked: a small file can
+     * hold gigabytes.
+     *
+     * @throws EpubException
+     */
+    private function checkSize(): void
+    {
+        $max = (int) config('novarr.books.max_documents', 10000);
+        if (count($this->spine) > $max) {
+            throw new EpubException('This ePub is split into too many files to read here (' . number_format(count($this->spine)) . '; the limit is ' . number_format($max) . ').');
+        }
+        $bytes = 0;
+        foreach ($this->spine as $path) {
+            $bytes += (int) ($this->stat($path)['size'] ?? 0);
+        }
+        if ($bytes > $this->maxTextBytes) {
+            throw $this->tooMuchText();
+        }
+    }
+
+    private function tooMuchText(): EpubException
+    {
+        return new EpubException('The text in this ePub is too big to read here (more than ' . number_format($this->maxTextBytes / 1048576) . ' MB unpacked).');
     }
 
     /** An EPUB 3 refinement of a metadata element ("role", "file-as", …). */
@@ -934,8 +974,8 @@ class Epub
     // Zip and XML
     // ---------------------------------------------------------------------
 
-    /** An entry's bytes, or null when missing or larger than MAX_ENTRY_BYTES. */
-    private function read(string $path): ?string
+    /** What the zip lists for an entry (name, size…), or null when it has none of that name. */
+    private function stat(string $path): ?array
     {
         $stat = $this->zip->statName($path);
         if ($stat === false) {
@@ -943,7 +983,15 @@ class Epub
             $index = $this->zip->locateName($path, ZipArchive::FL_NOCASE);
             $stat = $index === false ? false : $this->zip->statIndex($index);
         }
-        if ($stat === false || $stat['size'] > self::MAX_ENTRY_BYTES) {
+
+        return $stat ?: null;
+    }
+
+    /** An entry's bytes, or null when missing or larger than MAX_ENTRY_BYTES. */
+    private function read(string $path): ?string
+    {
+        $stat = $this->stat($path);
+        if ($stat === null || $stat['size'] > self::MAX_ENTRY_BYTES) {
             return null;
         }
 
@@ -1008,13 +1056,17 @@ class Epub
         return $src !== '' ? $this->resolve(dirname($path), $src)[0] : null;
     }
 
+    /** A parsed document, or null when it is not well formed or declares entities (XmlGuard). */
     private static function xml(string $xml): ?DOMDocument
     {
+        if (XmlGuard::declaresEntities($xml)) {
+            return null;
+        }
         $previous = libxml_use_internal_errors(true);
         try {
             $doc = new DOMDocument();
 
-            return @$doc->loadXML($xml, LIBXML_NONET | LIBXML_COMPACT | LIBXML_PARSEHUGE) ? $doc : null;
+            return @$doc->loadXML($xml, LIBXML_NONET | LIBXML_COMPACT) ? $doc : null;
         } finally {
             libxml_clear_errors();
             libxml_use_internal_errors($previous);

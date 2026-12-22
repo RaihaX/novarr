@@ -149,6 +149,10 @@ final class LibraryModel {
         // Lists come with the library refresh (and are saved for offline with it).
         async let lists: Void = app.lists.refresh()
         let result = await app.load(.novels) { try await $0.novels() }
+        guard !result.wasCancelled else {
+            loadedAt = nil // not loaded: the next visit asks again
+            return await lists
+        }
         if let value = result.value {
             novels = value
             phase = .loaded

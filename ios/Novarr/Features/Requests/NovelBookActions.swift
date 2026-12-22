@@ -19,6 +19,8 @@ final class SendModel {
                 started = try await client.startSend(novelId: novelId)
                 app.noteSuccess()
             } catch {
+                // Closed meanwhile: it must not come back with an error.
+                if Task.isCancelled { return }
                 app.noteFailure(APIError.from(error))
                 self?.state = SendToKindle.refusal(error, baseURL: client.baseURL.absoluteString)
                 return
@@ -38,6 +40,7 @@ final class SendModel {
                 do {
                     current = try await client.sendState(novelId: novelId)
                 } catch {
+                    if Task.isCancelled { return }
                     let api = APIError.from(error)
                     // Offline for a moment: the send goes on on the server; keep asking.
                     if api.isConnectivity { continue }

@@ -37,7 +37,7 @@ final class HighlightsModel {
             list.apply(page: 1, items: page.highlights, hasMore: page.hasMore)
             phase = .loaded
         } catch {
-            guard current == generation, !(error is CancellationError) else { return }
+            guard current == generation, APIError.from(error) != .cancelled else { return }
             let apiError = APIError.from(error)
             app.noteFailure(apiError)
             let message = Self.message(for: apiError)
@@ -66,7 +66,7 @@ final class HighlightsModel {
             guard current == generation else { return }
             list.apply(page: page, items: answer.highlights, hasMore: answer.hasMore)
         } catch {
-            guard current == generation, !(error is CancellationError) else { return }
+            guard current == generation, APIError.from(error) != .cancelled else { return }
             moreError = Self.message(for: APIError.from(error))
         }
     }

@@ -104,18 +104,21 @@ struct PlayedTimeTests {
         let store = store()
         await store.record(rec(1, 100, at: 1_000), played: 10_000)
         let gate = Gate()
-        let flushing = Task { await store.flush { _ in await gate.wait() } }
+        let sent = Locked<[Int64]>([])
+        let flushing = Task {
+            await store.flush { record in
+                sent.mutate { $0.append(record.playedMs) }
+                await gate.wait()
+            }
+        }
         await gate.entered()
         // Played while the first was on the wire: a newer record carries 10 s + 4 s.
         await store.record(rec(1, 200, at: 2_000), played: 4_000)
+        #expect(await store.pending().map(\.playedMs) == [14_000])
         await gate.open()
-        #expect(await flushing.value == .drained(sent: 1, dropped: 0))
-        // Only the 10 s sent came off; the waiting record now carries just the 4 s, not the 10 s again.
-        #expect(await store.unacknowledgedPlayed(1) == 4_000)
-        #expect(await store.pending().map(\.playedMs) == [4_000])
-        let sent = PlayedRecorder()
-        #expect(await store.flush { await sent.add($0.playedMs) } == .drained(sent: 1, dropped: 0))
-        #expect(await sent.values == [4_000])
+        #expect(await flushing.value == .drained(sent: 2, dropped: 0))
+        // Only the 10 s sent came off; the record behind it carried just the 4 s, not the 10 s again.
+        #expect(sent.value == [10_000, 4_000])
         #expect(await store.unacknowledgedPlayed(1) == 0)
     }
 
@@ -209,19 +212,19 @@ struct PlayedTimeTests {
         #expect(await reopened.unacknowledgedPlayed(7) == 0)
     }
 
-    @Test func aProxysRefusalKeepsThePositionForADay() async {
+    @Test func aProxysRefusalKeepsThePositionForThreeRefusalsAndADay() async {
         let file = temporaryFile(ListeningStore.fileName)
         let clock = TestClock()
         let first = ListeningStore(fileURL: file, now: { clock.now })
         await first.record(rec(7, 4_000, at: 1_000), played: 45_000)
         let proxy = StubURLProtocol.client(contentType: "text/html") { _, _ in (403, Data("<html>Blocked</html>".utf8)) }
-        #expect(await flush(first, proxy) == .stalled(sent: 0, remaining: 1))
+        #expect(await flush(first, proxy) == .held(sent: 0, dropped: 0, remaining: 1))
         #expect(await first.unacknowledgedPlayed(7) == 45_000)
 
         // Counted from the first refusal, across a relaunch.
         clock.advance(24 * 3600 - 1)
         let reopened = ListeningStore(fileURL: file, now: { clock.now })
-        #expect(await flush(reopened, proxy) == .stalled(sent: 0, remaining: 1))
+        #expect(await flush(reopened, proxy) == .held(sent: 0, dropped: 0, remaining: 1))
         clock.advance(1)
         #expect(await flush(reopened, proxy) == .drained(sent: 0, dropped: 1))
         // The time was never acknowledged: it goes with the next record.
@@ -244,11 +247,6 @@ struct PlayedTimeTests {
         #expect(await flush(store, client) == .unauthenticated(sent: 0, remaining: 1))
         #expect(reported.first != nil)
     }
-}
-
-actor PlayedRecorder {
-    private(set) var values: [Int64] = []
-    func add(_ value: Int64) { values.append(value) }
 }
 
 final class PlayedBodies: @unchecked Sendable {

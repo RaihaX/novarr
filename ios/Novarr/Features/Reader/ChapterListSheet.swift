@@ -73,6 +73,7 @@ final class ReaderChapterList {
         let id = novelId
         let result = await app.load(.chapters(id)) { try await $0.chapters(novelId: id) }
         refreshing = false
+        guard !result.wasCancelled else { return }
         if let value = result.value { show(value) }
         if result.error == nil {
             refreshed = true

@@ -28,8 +28,8 @@ struct RootView: View {
         }
     }
     @SceneStorage("selectedTab") private var selection: Tab = .home
-    @State private var libraryPath = NavigationPath()
-    @State private var homePath = NavigationPath()
+    /// What is open in each section, whichever layout shows it.
+    @State private var stacks: ScreenStacks
     @State private var columns = NavigationSplitViewVisibility.all
     /// Files opened from Files or the Share sheet, shown in an upload sheet.
     @State private var incoming: IncomingFiles?
@@ -39,6 +39,12 @@ struct RootView: View {
     /// `-debugRoute matchsheet`: "Match to a book" with a made-up audiobook and answer.
     @State private var debugMatchSheet = false
     #endif
+
+    init(stacks: ScreenStacks? = nil) {
+        _stacks = State(initialValue: stacks ?? ScreenStacks())
+    }
+
+    private func stack(_ tab: Tab) -> ScreenStack { stacks.stack(tab, session: app.sessionID) }
 
     /// "Listen" only on servers with audiobooks (meta `audiobooks`).
     private var listenOffered: Bool { app.serverMeta?.audiobooks == true }
@@ -73,17 +79,18 @@ struct RootView: View {
             // A tapped notification: Home, then Requests or the series on top (as Android).
             .onNotificationRoute { route in
                 selection = .home
-                homePath = NavigationPath()
+                let home = stack(.home)
+                home.path = NavigationPath()
                 switch route {
                 case .requests(let section, let novelId, let audiobookId):
-                    homePath.append(RequestsRoute(section: section))
+                    home.path.append(RequestsRoute(section: section))
                     if let audiobookId {
-                        homePath.append(PlayerRoute(id: audiobookId))
+                        home.path.append(PlayerRoute(id: audiobookId))
                     } else if let novelId {
-                        homePath.append(NovelRoute(id: novelId, summary: nil))
+                        home.path.append(NovelRoute(id: novelId, summary: nil))
                     }
                 case .series(let id):
-                    homePath.append(NovelRoute(id: id, summary: nil))
+                    home.path.append(NovelRoute(id: id, summary: nil))
                 case .home:
                     break
                 }
@@ -113,6 +120,12 @@ struct RootView: View {
         }
     }
 
+    /// A section's screens, on its own stack.
+    private func screens(_ tab: Tab, @ViewBuilder root: () -> some View) -> some View {
+        @Bindable var stack = stack(tab)
+        return NavigationStack(path: $stack.path) { root().novarrDestinations(stack: stack) }
+    }
+
     /// iPhone (and compact iPad windows): the tab bar.
     private var tabLayout: some View {
         // Highlights (sidebar only) shows as the Library tab here, Requests as
@@ -127,21 +140,21 @@ struct RootView: View {
             }
         }, set: { selection = $0 })
         return TabView(selection: tab) {
-            NavigationStack(path: $homePath) { HomeView().novarrDestinations() }
+            screens(.home) { HomeView() }
                 .miniPlayerInset()
                 .tabItem { Label("Home", systemImage: "book") }
                 .tag(Tab.home)
-            NavigationStack(path: $libraryPath) { LibraryView().novarrDestinations() }
+            screens(.library) { LibraryView() }
                 .miniPlayerInset()
                 .tabItem { Label("Library", systemImage: "books.vertical") }
                 .tag(Tab.library)
             if listenOffered {
-                NavigationStack { AudiobooksView().novarrDestinations() }
+                screens(.listen) { AudiobooksView() }
                     .miniPlayerInset()
                     .tabItem { Label("Listen", systemImage: "headphones") }
                     .tag(Tab.listen)
             }
-            NavigationStack { SettingsView().novarrDestinations() }
+            screens(.settings) { SettingsView() }
                 .miniPlayerInset()
                 .tabItem { Label("Settings", systemImage: "gearshape") }
                 .tag(Tab.settings)
@@ -162,17 +175,17 @@ struct RootView: View {
             Group {
                 switch selection {
                 case .home:
-                    NavigationStack(path: $homePath) { HomeView().novarrDestinations() }
+                    screens(.home) { HomeView() }
                 case .library:
-                    NavigationStack(path: $libraryPath) { LibraryView().novarrDestinations() }
+                    screens(.library) { LibraryView() }
                 case .listen:
-                    NavigationStack { AudiobooksView().novarrDestinations() }
+                    screens(.listen) { AudiobooksView() }
                 case .requests:
-                    NavigationStack { RequestsRootView().novarrDestinations() }
+                    screens(.requests) { RequestsRootView() }
                 case .highlights:
-                    NavigationStack { HighlightsView(route: HighlightsRoute(novelId: nil, novelName: nil)).novarrDestinations() }
+                    screens(.highlights) { HighlightsView(route: HighlightsRoute(novelId: nil, novelName: nil)) }
                 case .settings:
-                    NavigationStack { SettingsView().novarrDestinations() }
+                    screens(.settings) { SettingsView() }
                 }
             }
             .id(selection)
@@ -203,55 +216,56 @@ struct RootView: View {
     private func openDebugRoute() {
         guard let route = UserDefaults.standard.string(forKey: "debugRoute") else { return }
         let parts = route.split(separator: ":").compactMap { Int($0) }
+        let library = stack(.library)
         switch route.split(separator: ":").first {
         case "settings": selection = .settings
         case "library": selection = .library
         case "listen": selection = .listen
         case "requests":
             selection = .library
-            libraryPath.append(RequestsRoute())
+            library.path.append(RequestsRoute())
         case "stats":
             selection = .library
-            libraryPath.append(StatsRoute())
+            library.path.append(StatsRoute())
         case "categories":
             selection = .library
-            libraryPath.append(CategoriesRoute())
+            library.path.append(CategoriesRoute())
         case "wanttoread":
             selection = .library
-            libraryPath.append(WantToReadRoute())
+            library.path.append(WantToReadRoute())
         case "folder" where parts.count == 1:
             selection = .library
-            libraryPath.append(FolderRoute(id: parts[0]))
+            library.path.append(FolderRoute(id: parts[0]))
         case "player" where parts.count == 1:
             selection = .library
-            libraryPath.append(PlayerRoute(id: parts[0]))
+            library.path.append(PlayerRoute(id: parts[0]))
         case "highlights":
             selection = .library
-            libraryPath.append(HighlightsRoute(novelId: parts.first, novelName: nil))
+            library.path.append(HighlightsRoute(novelId: parts.first, novelName: nil))
         case "novel" where parts.count == 1:
             selection = .library
-            libraryPath.append(NovelRoute(id: parts[0], summary: nil))
+            library.path.append(NovelRoute(id: parts[0], summary: nil))
         case "reader" where parts.count == 2:
             selection = .library
-            libraryPath.append(NovelRoute(id: parts[0], summary: nil))
-            libraryPath.append(ReaderRoute(novelId: parts[0], chapterId: parts[1]))
+            library.path.append(NovelRoute(id: parts[0], summary: nil))
+            library.path.append(ReaderRoute(novelId: parts[0], chapterId: parts[1]))
         case "downloads":
             selection = .library
-            libraryPath.append(DebugDownloadsRoute())
+            library.path.append(DebugDownloadsRoute())
         case "audiobookupload":
             selection = .library
-            libraryPath.append(AudiobookUploadRoute())
+            library.path.append(AudiobookUploadRoute())
         case "matchsheet":
             selection = .library
             debugMatchSheet = true
         case "manga" where parts.count == 2: // the manga reader, with the latest-position check
             selection = .library
-            libraryPath.append(NovelRoute(id: parts[0], summary: nil))
-            libraryPath.append(ReaderRoute(novelId: parts[0], chapterId: parts[1], offerLatest: true, manga: true))
+            library.path.append(NovelRoute(id: parts[0], summary: nil))
+            library.path.append(ReaderRoute(novelId: parts[0], chapterId: parts[1], offerLatest: true, manga: true))
         case "latest" where parts.count == 2: // reader with the latest-position check
             selection = .library
-            libraryPath.append(NovelRoute(id: parts[0], summary: nil))
-            libraryPath.append(ReaderRoute(novelId: parts[0], chapterId: parts[1], offerLatest: true))
+            library.path.append(NovelRoute(id: parts[0], summary: nil))
+            library.path.append(ReaderRoute(novelId: parts[0], chapterId: parts[1], offerLatest: true))
         default: break
         }
     }

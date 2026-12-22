@@ -26,7 +26,10 @@ use Illuminate\Support\Facades\Auth;
  */
 class LoginController extends Controller
 {
-    /** Flashed after signing in / out: the page's JS empties the service worker's page caches. */
+    /**
+     * Flashed after signing in ('in') / pressing Sign out ('out'): the page's JS empties the
+     * service worker's page caches, and after 'out' the reader's downloads too.
+     */
     public const FLASH_SIGNED = 'novarr_signed';
 
     public function show(Request $request)

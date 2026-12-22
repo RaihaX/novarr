@@ -96,6 +96,26 @@ final class ListeningModel {
     /// saves must not send the old position over the mark), or opened finished
     /// (shown at the start, it stays finished until played).
     @ObservationIgnored private var holdPosition: Int?
+    /// The loaded audiobook's place as last recorded, or taken over when it
+    /// was loaded or moved: a save records only a place that differs (`ListeningSync.isSamePlace`).
+    @ObservationIgnored private var knownPlace: ListeningSync.Place?
+    /// Audiobooks the server is being asked about (`checkPlace`): another
+    /// device may have a newer place. Until that is over nothing is recorded
+    /// for them: the place here may be an old one, and recording it now would
+    /// make it win over the newer one.
+    @ObservationIgnored private var placeChecks: [Int: PlaceCheck] = [:]
+    private struct PlaceCheck {
+        let id = UUID()
+        /// It took longer than a start waits for (`SavedCopyGrace.audiobookPeriod`).
+        var late = false
+        /// The newest position to record once the check is over, if the place here stands.
+        var held: ListeningRecord?
+    }
+    /// When the server last answered about an audiobook's place.
+    @ObservationIgnored private var placeAnsweredAt: [Int: ContinuousClock.Instant] = [:]
+    @ObservationIgnored var clock: () -> ContinuousClock.Instant = { .now }
+    /// Play was pressed and waits for the place check, until `timer` ends it.
+    @ObservationIgnored private var waitingToPlay: (id: Int, timer: Task<Void, Never>)?
     @ObservationIgnored private let log = Logger(subsystem: "au.com.atomicinsights.novarr", category: "Listening")
 
     /// Signed part URLs last 24 h; a cached detail older than this gets fresh ones before streaming.
@@ -137,6 +157,12 @@ final class ListeningModel {
             nowPlaying = nil
             remote.clear()
         }
+        cancelWaitingToPlay()
+        // No answer will come for these any more: what was played is kept.
+        for held in placeChecks.values.compactMap(\.held) { save(held) }
+        placeChecks = [:]
+        placeAnsweredAt = [:]
+        knownPlace = nil
         storeSession = id
         // What was measured belongs to the last session (already saved with it above).
         playedSample = nil
@@ -180,11 +206,11 @@ final class ListeningModel {
 
     /// Loads an audiobook at its resume position (the newer of this device's
     /// and the server's), playing if `play`. Reopening the one already loaded
-    /// only plays it (and picks up bookmarks and progress from other devices when paused).
+    /// only plays it (or, paused, picks up bookmarks and a newer place from other devices).
+    /// A downloaded one doesn't wait long for a server that doesn't answer (`SavedCopyGrace`).
     func open(_ id: Int, play: Bool) {
         if let current = nowPlaying, current.id == id {
-            if play { self.play() }
-            if !current.playing { Task { await refreshDetail(id, moveToServer: true) } }
+            if play { self.play() } else if !isUnderway(current) { checkPlace(id) }
             return
         }
         Task {
@@ -195,10 +221,17 @@ final class ListeningModel {
                 record()
             }
             let cached = await offline.load(AudiobookDetail.self, as: Self.detailKey(id)) ?? downloads.savedDetail(id)
+            let downloaded = cached.map { downloads.localFiles(id, partCount: $0.parts.count) != nil } ?? false
             var fresh: AudiobookDetail?
+            var late = false
             do {
-                fresh = try await client.audiobook(id: id)
-                app.noteSuccess()
+                fresh = downloaded
+                    ? try await SavedCopyGrace.answer(within: SavedCopyGrace.audiobookPeriod, sleep: app.graceSleep) {
+                        try await client.audiobook(id: id)
+                    }
+                    : try await client.audiobook(id: id)
+                // No answer in time isn't a failure: the saved copy opens.
+                if fresh != nil { app.noteSuccess() } else { late = true }
             } catch {
                 app.noteFailure(APIError.from(error))
             }
@@ -214,26 +247,40 @@ final class ListeningModel {
             }
             guard storeSession == session else { return }
             lastError = nil
-            await load(detail, session: session, play: play)
+            if let fresh {
+                placeAnsweredAt[id] = clock()
+                if placeChecks[id] != nil {
+                    // Opened before, and that check is still out: this answer settles it.
+                    let newer = await newerPlace(id, server: fresh.summary.progress)
+                    if let held = placeChecks.removeValue(forKey: id)?.held, newer == nil { await save(held).value }
+                }
+            }
+            await load(detail, session: session)
+            guard storeSession == session, nowPlaying?.id == id else { return }
+            // Asked again, with the usual wait.
+            if late { checkPlace(id, late: true) }
+            if play { start() }
         }
     }
 
     static func detailKey(_ id: Int) -> OfflineStore.Key { .custom("audiobooks/\(id).json") }
 
-    private func load(_ detail: AudiobookDetail, session: String, play: Bool) async {
+    private func load(_ detail: AudiobookDetail, session: String) async {
         let timeline = AudiobookTimeline.of(detail)
-        let local = await store?.latest(detail.id)
+        var local = await store?.latest(detail.id)
+        if let held = placeChecks[detail.id]?.held { local = held }
         let resolved = ListeningSync.resolve(local, detail.summary.progress)
         let start = ListeningSync.startPosition(resolved, totalMs: timeline.totalMs)
+        cancelWaitingToPlay()
         preparedFor = nil
         if playerMade { player.clear() }
         playedSample = nil
+        knownPlace = ListeningSync.Place(audiobookId: detail.id, positionMs: start, finished: resolved.finished)
         holdPosition = resolved.finished ? detail.id : nil
         nowPlaying = NowPlaying(sessionId: session, detail: detail, timeline: timeline, positionMs: start,
                                 finished: resolved.finished, speed: prefs.speed, bookmarks: detail.bookmarks,
                                 local: downloads.localFiles(detail.id, partCount: detail.parts.count) != nil)
         await store?.setLastAudiobookId(detail.id)
-        if play { self.play() }
         showRemote()
     }
 
@@ -244,19 +291,117 @@ final class ListeningModel {
         guard let cached = await offline.load(AudiobookDetail.self, as: Self.detailKey(id)) ?? downloads.savedDetail(id),
               storeSession == session, nowPlaying == nil else { return }
         detailFetchedAt = nil
-        await load(cached, session: session, play: false)
+        await load(cached, session: session)
+    }
+
+    /// Asks the server whether another device has a newer place, unless it is
+    /// being asked already: before a book starts to play, when its player
+    /// opens, and after it was opened without the answer. A newer place is
+    /// taken over even if the book is playing by then, since its positions were
+    /// held back for that. Then positions are recorded again.
+    private func checkPlace(_ id: Int, late: Bool = false) {
+        guard placeChecks[id] == nil else {
+            if late { placeChecks[id]?.late = true }
+            return
+        }
+        let check = PlaceCheck(late: late)
+        placeChecks[id] = check
+        Task {
+            await refreshDetail(id, check: check.id)
+            // No answer: the place here stands.
+            if placeChecks[id]?.id == check.id, let held = placeChecks.removeValue(forKey: id)?.held { save(held) }
+            startWaiting(id)
+        }
+    }
+
+    /// The listener chose a place (a seek, a skip, a mark): it stands,
+    /// whatever an open check brings, and is recorded at once.
+    private func placeChosen(_ id: Int) {
+        placeChecks[id] = nil
+    }
+
+    /// The server's place for an audiobook, if it is newer than this device's last recorded one.
+    private func newerPlace(_ id: Int, server: AudiobookProgress?) async -> ListeningSync.Resolved? {
+        guard let server else { return nil }
+        let resolved = ListeningSync.resolve(await store?.latest(id), server)
+        return resolved.fromLocal ? nil : resolved
+    }
+
+    /// Records a position that waited for `checkPlace`. The task ends once it is on disk.
+    @discardableResult
+    private func save(_ held: ListeningRecord) -> Task<Void, Never> {
+        let target = store
+        return Task {
+            await target?.record(held)
+            Task { await flush() }
+        }
     }
 
     // MARK: Transport
 
-    func togglePlay() {
-        if nowPlaying?.playing == true || player.wantsToPlay && preparedFor == nowPlaying?.id { pause() } else { play() }
+    func togglePlay() { toggle { play() } }
+
+    private func toggle(_ play: () -> Void) {
+        guard let now = nowPlaying else { return }
+        if isUnderway(now) || waitingToPlay != nil { pause() } else { play() }
     }
 
+    /// Playing, or about to (waiting for data): neither checked nor moved.
+    private func isUnderway(_ now: NowPlaying) -> Bool {
+        now.playing || playerMade && player.wantsToPlay && preparedFor == now.id
+    }
+
+    /// Plays the loaded audiobook. Unless the server was asked just now, it is
+    /// asked first whether another device has a newer place, for as long as
+    /// `SavedCopyGrace` allows; after that it plays from here, and the answer
+    /// may still move it (`checkPlace`).
     func play() {
         guard let now = nowPlaying else { return }
+        guard needsCheck(now), placeChecks[now.id]?.late != true, let grace = app?.graceSleep else { return start() }
+        guard waitingToPlay == nil else { return }
+        let id = now.id
+        waitingToPlay = (id, Task {
+            try? await grace(SavedCopyGrace.audiobookPeriod)
+            guard !Task.isCancelled else { return }
+            placeChecks[id]?.late = true
+            startWaiting(id)
+        })
+        nowPlaying?.buffering = true
+        nowPlaying?.error = nil
+        checkPlace(id)
+    }
+
+    /// Plays at once and asks the server meanwhile, for a play that comes from
+    /// the system (the lock screen, a headset, a call that ended). The command
+    /// has to be answered on the spot, and in the background the app may start
+    /// audio only then: a wait could end with it suspended and silent.
+    func playAtOnce() {
+        guard let now = nowPlaying else { return }
+        if needsCheck(now) { checkPlace(now.id, late: true) }
+        start()
+    }
+
+    private func needsCheck(_ now: NowPlaying) -> Bool {
+        !isUnderway(now) && ListeningSync.needsPlaceCheck(answeredAt: placeAnsweredAt[now.id], now: clock())
+    }
+
+    /// The wait for the check is over (answered, too slow, or no longer needed): play.
+    private func startWaiting(_ id: Int) {
+        guard waitingToPlay?.id == id, nowPlaying?.id == id else { return }
+        start()
+    }
+
+    private func cancelWaitingToPlay() {
+        guard let waiting = waitingToPlay else { return }
+        waiting.timer.cancel()
+        waitingToPlay = nil
+        if nowPlaying?.id == waiting.id { nowPlaying?.buffering = false }
+    }
+
+    private func start() {
+        cancelWaitingToPlay()
+        guard let now = nowPlaying else { return }
         interrupted = false
-        holdPosition = nil
         activateAudioSession()
         if preparedFor != now.id || !player.hasItems {
             Task { await prepare(play: true) }
@@ -269,6 +414,7 @@ final class ListeningModel {
     }
 
     func pause() {
+        cancelWaitingToPlay()
         player.pause()
         nowPlaying?.playing = false
         nowPlaying?.buffering = false
@@ -282,6 +428,7 @@ final class ListeningModel {
         refreshFromPlayer()
         guard var now = nowPlaying else { return }
         holdPosition = nil
+        placeChosen(now.id)
         let target = min(max(positionMs, 0), now.timeline.totalMs)
         if preparedFor == now.id, player.hasItems {
             let part = now.timeline.toPart(target)
@@ -291,8 +438,9 @@ final class ListeningModel {
         now.positionMs = target
         now.sleep = SleepTimer.retarget(now.sleep, now.timeline, positionMs: target)
         nowPlaying = now
-        record()
+        record(chosen: true)
         showRemote()
+        startWaiting(now.id)
     }
 
     var skipBackMs: Int64 { Int64(prefs.skipBackSeconds) * 1000 }
@@ -390,6 +538,7 @@ final class ListeningModel {
     func close() {
         refreshFromPlayer()
         saveNow()
+        cancelWaitingToPlay()
         if playerMade { player.clear() }
         preparedFor = nil
         playedSample = nil
@@ -437,19 +586,35 @@ final class ListeningModel {
 
     /// Saves the current position with the played time measured since the
     /// last record (the store adds it to what the server is owed; a record made
-    /// while nothing played carries whatever is still owed, possibly 0).
-    private func record(finished: Bool = false) {
+    /// while nothing played carries whatever is still owed, possibly 0). A
+    /// place that is still the one last known isn't recorded again, only the
+    /// time played is kept, unless the listener chose it (`chosen`).
+    private func record(finished: Bool = false, chosen: Bool = false) {
         guard let now = nowPlaying, let target = store, now.sessionId == storeSession else { return }
         // Marked (or opened finished) and not played or moved since: nothing new to record.
         guard holdPosition != now.id else { return }
         let position = finished ? now.timeline.totalMs : now.positionMs
         let record = ListeningRecord(audiobookId: now.id, positionMs: position, speed: now.speed, finished: finished,
                                      recordedAt: ListeningSync.nowMs())
-        let played = unrecordedPlayed.removeValue(forKey: now.id) ?? 0
         lastSyncAt = SleepTimer.monotonicNow()
+        let played = unrecordedPlayed.removeValue(forKey: now.id) ?? 0
+        let place = ListeningSync.Place(audiobookId: now.id, positionMs: position, finished: finished)
+        guard chosen || !ListeningSync.isSamePlace(place, known: knownPlace) else {
+            Task { await target.addPlayed(played, to: now.id) }
+            return
+        }
+        knownPlace = place
+        // Played to the end: that stands like a place chosen.
+        if finished { placeChosen(now.id) }
         if nowPlaying?.finished != finished { nowPlaying?.finished = finished }
         // A marked audiobook played again: the screens follow this device's position.
         if marks.contains(now.id) { marks.set(record) }
+        if placeChecks[now.id] != nil {
+            // Not yet: the server may still answer with a newer place. The played time counts either way.
+            placeChecks[now.id]?.held = record
+            Task { await target.addPlayed(played, to: now.id) }
+            return
+        }
         Task {
             await target.record(record, played: played)
             await flush()
@@ -477,12 +642,14 @@ final class ListeningModel {
         // Every screen shows it at once (the stored record follows, the same or newer).
         marks.set(AudiobookMarks.record(mark, audiobookId: audiobookId, from: markState(audiobookId, server: progress),
                                         now: ListeningSync.nowMs()))
+        placeChosen(audiobookId)
         var played: Int64 = 0
         var loaded: NowPlaying?
         if var now = nowPlaying, now.id == audiobookId, now.sessionId == session {
             // The loaded one: paused first (what played up to here still counts),
             // and nothing of the old position is recorded after the mark.
             refreshFromPlayer()
+            cancelWaitingToPlay()
             now = nowPlaying ?? now
             holdPosition = audiobookId
             interrupted = false
@@ -499,6 +666,7 @@ final class ListeningModel {
             }
             now.finished = mark == .finished
             nowPlaying = now
+            knownPlace = ListeningSync.Place(audiobookId: audiobookId, positionMs: now.positionMs, finished: now.finished)
             showRemote()
         }
         Task {
@@ -533,8 +701,10 @@ final class ListeningModel {
             if !notice.previous.finished { moveLoaded(to: notice.previous.positionMs, &now) }
             now.finished = notice.previous.finished
             nowPlaying = now
+            knownPlace = ListeningSync.Place(audiobookId: id, positionMs: now.positionMs, finished: now.finished)
             showRemote()
         }
+        placeChosen(id)
         let record = AudiobookMarks.restore(notice.previous, audiobookId: id, now: ListeningSync.nowMs())
         marks.set(record)
         Task {
@@ -577,9 +747,9 @@ final class ListeningModel {
         let player = BookPlayer()
         player.onEvent = { [weak self] event in self?.handle(event) }
         remote.register(RemoteControls.Actions(
-            play: { [weak self] in self?.play() },
+            play: { [weak self] in self?.playAtOnce() },
             pause: { [weak self] in self?.pause() },
-            toggle: { [weak self] in self?.togglePlay() },
+            toggle: { [weak self] in self?.toggle { self?.playAtOnce() } },
             skipForward: { [weak self] in self?.skipForward() },
             skipBack: { [weak self] in self?.skipBack() },
             seek: { [weak self] in self?.seekTo($0) }))
@@ -596,7 +766,10 @@ final class ListeningModel {
             refreshFromPlayer()
             let playing = nowPlaying?.playing == true
             if wasPlaying && !playing && nowPlaying?.buffering != true { saveNow() }
-            if playing { startTicker() }
+            if playing {
+                holdPosition = nil // played again: its positions count
+                startTicker()
+            }
             showRemote()
         case .ended:
             guard var now = nowPlaying else { return }
@@ -635,7 +808,7 @@ final class ListeningModel {
         var files = downloads.localFiles(now.id, partCount: now.detail.parts.count)
         // Streaming from a cached detail: its signed URLs may have expired, so try for fresh ones first.
         if files == nil, detailFetchedAt.map({ Date().timeIntervalSince($0) > Self.urlMaxAge }) ?? true {
-            await refreshDetail(now.id, moveToServer: false)
+            await refreshDetail(now.id)
             guard let refreshed = nowPlaying, refreshed.id == now.id else { return }
             now = refreshed
             files = downloads.localFiles(now.id, partCount: now.detail.parts.count)
@@ -663,30 +836,45 @@ final class ListeningModel {
     /// The audiobook again from the server (after the owner matched it to a
     /// book or asked for its ebook), keeping the place; quiet offline.
     func refreshAudiobook(_ id: Int) async {
-        await refreshDetail(id, moveToServer: false)
+        await refreshDetail(id)
     }
 
-    /// Fresh part URLs (and progress from other devices) from the server; quiet offline.
-    private func refreshDetail(_ id: Int, moveToServer: Bool) async {
+    /// Fresh part URLs and bookmarks from the server; quiet offline. For a
+    /// place check (`check`) also the server's place, if that is newer and
+    /// the listener hasn't chosen another since: the book is moved there,
+    /// playing or not, and what was held back is dropped. Without one it is never moved.
+    private func refreshDetail(_ id: Int, check: UUID? = nil) async {
+        let session = storeSession
         guard let client = app?.client, let offline = app?.store,
-              let fresh = try? await client.audiobook(id: id) else { return }
+              let fresh = try? await client.audiobook(id: id), storeSession == session else { return }
         await offline.save(fresh, as: Self.detailKey(id))
-        detailFetchedAt = Date()
+        var newer = check == nil ? nil : await newerPlace(id, server: fresh.summary.progress)
+        guard storeSession == session else { return }
+        if check != nil { placeAnsweredAt[id] = clock() }
+        if let check, placeChecks[id]?.id == check {
+            if let held = placeChecks.removeValue(forKey: id)?.held, newer == nil { save(held) }
+        } else {
+            newer = nil // the listener chose a place, or another answer settled it
+        }
+        refreshFromPlayer()
         guard var now = nowPlaying, now.id == id else { return }
+        detailFetchedAt = Date()
         let timeline = AudiobookTimeline.of(fresh)
         var position = now.positionMs
-        if moveToServer && !now.playing {
-            let local = await store?.latest(id)
-            let resolved = ListeningSync.resolve(local, fresh.summary.progress)
-            if !resolved.fromLocal { position = ListeningSync.startPosition(resolved, totalMs: timeline.totalMs) }
+        if let newer {
+            position = ListeningSync.startPosition(newer, totalMs: timeline.totalMs)
+            // As when it opens: a finished one shows the start and stays
+            // finished until played. Already playing, it is being listened to again.
+            now.finished = newer.finished && !isUnderway(now)
+            holdPosition = now.finished ? id : nil
+            knownPlace = ListeningSync.Place(audiobookId: id, positionMs: position, finished: now.finished)
         }
-        guard let latest = nowPlaying, latest.id == id else { return }
-        now = latest
         let moved = position != now.positionMs
         now.detail = fresh
         now.timeline = timeline
         now.bookmarks = fresh.bookmarks
         now.positionMs = position
+        if moved { now.sleep = SleepTimer.retarget(now.sleep, timeline, positionMs: position) }
         nowPlaying = now
         if moved, preparedFor == id, player.hasItems {
             let part = timeline.toPart(position)
@@ -698,7 +886,7 @@ final class ListeningModel {
     private func reloadParts(play: Bool) async {
         refreshFromPlayer()
         guard let now = nowPlaying else { return }
-        await refreshDetail(now.id, moveToServer: false)
+        await refreshDetail(now.id)
         preparedFor = nil
         await prepare(play: play)
     }
@@ -708,7 +896,7 @@ final class ListeningModel {
         guard playerMade, var now = nowPlaying, preparedFor == now.id, let position = player.position else { return }
         now.positionMs = now.timeline.toBook(position.part, position.offsetMs)
         now.playing = player.isPlaying
-        now.buffering = player.isBuffering
+        now.buffering = player.isBuffering || waitingToPlay?.id == now.id
         if now != nowPlaying { nowPlaying = now }
         samplePlayed(positionMs: now.positionMs, playing: now.playing)
     }
@@ -819,13 +1007,15 @@ final class ListeningModel {
     private func interruption(_ type: AVAudioSession.InterruptionType?, shouldResume: Bool) {
         switch type {
         case .began:
-            if nowPlaying?.playing == true { interrupted = true }
+            // About to play counts too: it must not start in the middle of the call.
+            if nowPlaying?.playing == true || waitingToPlay != nil { interrupted = true }
+            cancelWaitingToPlay()
             refreshFromPlayer()
             nowPlaying?.playing = false
             saveNow()
             showRemote()
         case .ended:
-            if interrupted && shouldResume { play() }
+            if interrupted && shouldResume { playAtOnce() }
             interrupted = false
         default:
             break

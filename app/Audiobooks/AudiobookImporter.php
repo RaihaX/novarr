@@ -100,7 +100,7 @@ class AudiobookImporter
                 $probes[$i] = AudiobookLibrary::soundOnly($file, $this->probe->probe($file));
             } catch (ProbeFailed $e) {
                 $who = $isFolder ? '“' . $entry['audio'][$i] . '”' : 'The file';
-                throw new ImportFailed("{$who} could not be read: " . rtrim($e->getMessage(), '.') . '.');
+                throw new ImportFailed("{$who} could not be read: " . rtrim($e->getMessage(), '.') . '.', $e->fileAtFault);
             }
         }
 
@@ -238,7 +238,7 @@ class AudiobookImporter
                 throw $e;
             }
 
-            throw new ImportFailed('The files could not be moved into the audiobooks library (' . $e->getMessage() . '). Check that ' . AudiobookLibrary::root() . ' is writable.');
+            throw new ImportFailed('The files could not be moved into the audiobooks library (' . $e->getMessage() . '). Check that ' . AudiobookLibrary::root() . ' is writable and has room.', false);
         }
 
         if ($isFolder && !$copy) {

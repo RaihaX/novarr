@@ -5,6 +5,10 @@ enum APIError: Error, Equatable, Sendable, LocalizedError {
     /// The request never got an HTTP response (no route, DNS, refused, offline…).
     case unreachable(String)
     case timedOut
+    /// The request was called off here (the screen went away, a newer request
+    /// replaced it). It says nothing about the server, so it is not a failure
+    /// to show, and never makes the server count as unreachable.
+    case cancelled
     case http(status: Int, message: String?)
     case decoding(String)
     case notNovarr
@@ -31,10 +35,11 @@ enum APIError: Error, Equatable, Sendable, LocalizedError {
         if let url = error as? URLError {
             switch url.code {
             case .timedOut: return .timedOut
-            case .cancelled: return .unreachable("The request was cancelled.")
+            case .cancelled: return .cancelled
             default: return .unreachable(url.localizedDescription)
             }
         }
+        if error is CancellationError { return .cancelled }
         if error is DecodingError { return .decoding(String(describing: error)) }
         return .unreachable(error.localizedDescription)
     }
@@ -89,7 +94,8 @@ enum APIError: Error, Equatable, Sendable, LocalizedError {
     /// Client errors (validation, unknown id) will never succeed, so they are dropped.
     var isRetryable: Bool {
         switch self {
-        case .unreachable, .timedOut: true
+        // Called off before the answer: it may or may not have arrived, so send it again.
+        case .unreachable, .timedOut, .cancelled: true
         case .http(let status, _): status >= 500 || status == 408 || status == 429
         case .rejected(let failure): failure.status >= 500 || failure.status == 408 || failure.status == 429
         case .invalidServerURL, .decoding, .notNovarr, .apiTooOld, .mangaChapter,
@@ -101,6 +107,7 @@ enum APIError: Error, Equatable, Sendable, LocalizedError {
     var failureTitle: String {
         switch self {
         case .unreachable, .timedOut, .invalidServerURL: "Can't reach your server"
+        case .cancelled: "Not loaded yet"
         case .http(401, _): "You're signed out"
         case .rejected(let failure) where failure.status == 401: "You're signed out"
         case .http, .rejected: "Server error"
@@ -117,6 +124,8 @@ enum APIError: Error, Equatable, Sendable, LocalizedError {
             "Couldn't reach the server. Check the address, that the server is running, and that this device is on the same network (or Tailscale)."
         case .timedOut:
             "The server took too long to answer."
+        case .cancelled:
+            "Stopped before the server answered. Try again."
         case .http(let status, let message):
             if status == 404 { "Not found on the server (404)." }
             else if status == 401 { "You've been signed out. Sign in again to continue." }

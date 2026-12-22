@@ -1,7 +1,7 @@
 import Foundation
 
-/// How long a chapter that is already saved on this device waits for the
-/// server before the saved copy is shown.
+/// How long a chapter (or an audiobook) that is already saved on this device
+/// waits for the server before the saved copy is shown.
 ///
 /// With no network at all a request fails at once, but with a network and no
 /// route to the server (Tailscale off, server down, weak signal) it hangs
@@ -11,6 +11,9 @@ import Foundation
 enum SavedCopyGrace {
     /// Seconds; the text and the manga reader share it.
     static let period: TimeInterval = 1.5
+    /// For a downloaded audiobook: longer, as the server's answer also says
+    /// where another device has listened to.
+    static let audiobookPeriod: TimeInterval = 3
 
     /// Runs `request` against the grace period. Returns its answer if it came
     /// in time and nil if the period ended first (the request is cancelled).

@@ -37,8 +37,9 @@ class WebSignInTest extends TestCase
         $this->assertStringNotContainsString('id="navbarNav"', $html);
         $this->assertStringNotContainsString('id="palette"', $html);
         $this->assertStringNotContainsString('class="tabbar"', $html);
-        // Signed out: the page tells its JS to empty the cached pages.
-        $this->assertStringContainsString('<meta name="novarr-signed" content="out">', $html);
+        // Nobody signed in: the page tells its JS to empty the cached pages
+        // (but not the downloads: nobody pressed Sign out).
+        $this->assertStringContainsString('<meta name="novarr-signed" content="none">', $html);
     }
 
     public function test_sign_in_regenerates_the_session_remembers_for_a_year_and_returns_to_the_intended_page(): void
@@ -121,6 +122,29 @@ class WebSignInTest extends TestCase
         $out = $this->withBrowser($cookies)->post('/logout');
         $out->assertRedirect(route('login'));
         $this->withBrowser($cookies)->get('/')->assertRedirect(route('login'));
+    }
+
+    public function test_only_pressing_sign_out_tells_the_page_to_clear_the_downloads_too(): void
+    {
+        $this->enableSignIn();
+        $this->makeReader();
+        $everything = '<meta name="novarr-signed" content="out">';
+        $pagesOnly = '<meta name="novarr-signed" content="none">';
+
+        // An expired session: a page redirects to sign-in without the mark.
+        $expired = $this->asNobody()->get('/stats');
+        $expired->assertRedirect(route('login'));
+        $this->withBrowser($this->cookiesOf($expired))->get('/login')->assertOk()
+            ->assertSee($pagesOnly, false)->assertDontSee($everything, false);
+
+        // Sign out pressed: marked once, on the sign-in page it leads to.
+        $cookies = $this->webSignIn('sam', self::READER_PASSWORD);
+        $out = $this->withBrowser($cookies)->post('/logout');
+        $out->assertRedirect(route('login'));
+        $after = $this->cookiesOf($out);
+        $this->withBrowser($after)->get('/login')->assertOk()
+            ->assertSee($everything, false)->assertDontSee($pagesOnly, false);
+        $this->withBrowser($after)->get('/login')->assertOk()->assertSee($pagesOnly, false);
     }
 
     public function test_a_disabled_account_cannot_sign_in_and_its_session_and_tokens_stop(): void

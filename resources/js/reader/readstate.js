@@ -3,6 +3,7 @@
 import { applyReadUi } from './footer.js';
 import { deviceHeaders } from '../device.js';
 import { markLocalWrite } from './latest-position.js';
+import { queuedMessage } from '../offline-queue-logic.js';
 
 /** "Mark to here" asks first when it would change more chapters than this. */
 export const READ_THROUGH_CONFIRM_OVER = 20;
@@ -27,8 +28,8 @@ export function initReadState(ctx) {
     const setReadUrl = (id) => `/chapters/${id}/read`;
     const readToggle = document.getElementById('readToggle');
 
-    // queuedFetch parks the write in IndexedDB if we're offline and replays it
-    // on reconnect. app.js always runs first (it is the earlier module), so
+    // queuedFetch parks the write in IndexedDB if we're offline (or the server
+    // is failing) and replays it later. app.js always runs first (it is the earlier module), so
     // the plain-fetch fallback only matters if app.js failed to load.
     function readFetch(url, body) {
         // A progress-endpoint write (the automatic read mark) is "reading here" for
@@ -111,7 +112,7 @@ export function initReadState(ctx) {
                 sections.slice(0, upTo + 1).forEach(s => setSectionRead(s.id, true));
                 window.Novarr.showToast(
                     data.queued
-                        ? 'Saved offline — earlier chapters sync when you reconnect.'
+                        ? queuedMessage(data.reason, 'Saved offline — earlier chapters sync when you reconnect.')
                         : readThroughMessage(data.marked),
                     data.queued ? 'info' : 'success'
                 );
@@ -135,7 +136,7 @@ export function initReadState(ctx) {
             if (data.success) {
                 setSectionRead(id, desired);
                 if (!desired) ctx.skipAutoMark?.(Number(id));
-                if (data.queued) window.Novarr.showToast('Saved offline — will sync when you reconnect.', 'info');
+                if (data.queued) window.Novarr.showToast(queuedMessage(data.reason), 'info');
             }
         } catch (err) {
             window.Novarr.showToast('Error: ' + err.message, 'danger');
@@ -161,7 +162,8 @@ export function initReadState(ctx) {
                 await readFetch(setReadUrl(cur.id), { read: true });
                 setSectionRead(cur.id, true);
             } catch (err) {
-                // Go on anyway: the mark is lost (queuedFetch keeps it only offline).
+                // Go on anyway: the server refused the mark for good (queuedFetch
+                // keeps it when offline, signed out or the server is failing).
             }
             ctx.visitAdjacent(url);
         });
@@ -179,7 +181,7 @@ export function initReadState(ctx) {
                     setSectionRead(cur.id, true);
                     window.Novarr.showToast(
                         data.queued
-                            ? 'Saved offline — will sync when you reconnect.'
+                            ? queuedMessage(data.reason)
                             : 'Marked read. The next chapter isn’t downloaded yet.',
                         data.queued ? 'info' : 'success'
                     );

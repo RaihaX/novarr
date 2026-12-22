@@ -19,6 +19,15 @@ struct CategoriesRoute: Hashable {}
 /// Settings › Home: which sections Home shows, and the tab the app starts on.
 struct HomeSettingsRoute: Hashable {}
 
+/// The Library pushed on another section's stack (Home's "Open the Library").
+struct LibraryRoute: Hashable {}
+
+/// The screens Settings opens. Routes, not links to a view, so an open one
+/// is part of the stack's path (`ScreenStack`).
+enum SettingsRoute: Hashable {
+    case reader, downloads, downloadedAudiobooks, fontLicences
+}
+
 /// The reader's own stats (Settings › Your stats, Home's stats card).
 struct StatsRoute: Hashable {}
 

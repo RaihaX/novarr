@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Audiobook;
+use App\AudiobookPart;
 use App\Audiobooks\AudiobookInbox;
 use App\Audiobooks\AudiobookLibrary;
 use App\Books\BookLibrary;
@@ -34,6 +35,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Support\EpubBuilder;
 use Tests\Support\FakeArchiveTool;
 use Tests\Support\FakeAudioProbe;
@@ -405,7 +407,11 @@ class DownloadsTest extends TestCase
 
     public function test_a_torrent_with_a_local_error_fails_and_a_stalled_download_fails(): void
     {
-        $torrent = $this->grab(['protocol' => 'torrent', 'client' => 'transmission', 'client_ref' => 'abc0']);
+        $request = $this->wantedRequest();
+        $wanted = app(WantedList::class)->addRequest($request);
+        $due = now()->addDays(3)->startOfSecond();
+        $wanted->forceFill(['next_search_at' => $due])->save();
+        $torrent = $this->grab(['protocol' => 'torrent', 'client' => 'transmission', 'client_ref' => 'abc0', 'novel_request_id' => $request->id]);
         $this->torrents['abc0'] = ['hashString' => 'abc0', 'name' => 'x', 'percentDone' => 0.4, 'leftUntilDone' => 5, 'status' => 4, 'error' => 3, 'errorString' => 'No space left on device'];
         $stalled = $this->grab(['client_ref' => '102', 'title' => 'Stalled', 'guid' => 'g-2', 'progress' => 10, 'progress_at' => now()->subHours(7)]);
         $this->nzbQueue[102] = ['NZBID' => 102, 'NZBName' => 'Stalled', 'Status' => 'DOWNLOADING', 'FileSizeMB' => 100, 'RemainingSizeMB' => 90];
@@ -413,9 +419,78 @@ class DownloadsTest extends TestCase
         $counts = app(DownloadPoller::class)->poll();
 
         $this->assertSame([], $counts['problems']);
+        $this->assertSame('failed', $torrent->fresh()->status);
         $this->assertSame('Transmission: No space left on device', $torrent->fresh()->error);
+        $this->assertEquals($due, $wanted->fresh()->next_search_at, "the client's disk, not the release: not searched again");
+        $this->assertSame(['Stalled'], DownloadBlock::pluck('title')->all(), 'only the stalled release is blocklisted');
         $this->assertSame('failed', $stalled->fresh()->status);
         $this->assertSame('No progress for 6 hours (stuck at 10%).', $stalled->fresh()->error);
+    }
+
+    public function test_time_queued_or_paused_does_not_count_as_a_stall(): void
+    {
+        $queued = $this->grab(['progress_at' => now()->subHours(20)]);
+        $paused = $this->grab(['client_ref' => '102', 'guid' => 'g-2', 'status' => 'downloading', 'progress' => 40, 'progress_at' => now()->subHours(20)]);
+        $waiting = $this->grab(['protocol' => 'torrent', 'client' => 'transmission', 'client_ref' => 'abc0', 'guid' => 'g-3', 'progress_at' => now()->subHours(20)]);
+        $this->nzbQueue[101] = ['NZBID' => 101, 'NZBName' => 'x', 'Status' => 'QUEUED', 'FileSizeMB' => 100, 'RemainingSizeMB' => 100];
+        $this->nzbQueue[102] = ['NZBID' => 102, 'NZBName' => 'y', 'Status' => 'PAUSED', 'FileSizeMB' => 100, 'RemainingSizeMB' => 60];
+        $this->torrents['abc0'] = ['hashString' => 'abc0', 'name' => 'z', 'percentDone' => 0, 'leftUntilDone' => 5, 'status' => 3, 'error' => 0];
+
+        $this->assertSame(0, app(DownloadPoller::class)->poll()['failed']);
+        $this->assertSame(['queued', 'downloading', 'queued'], [$queued->fresh()->status, $paused->fresh()->status, $waiting->fresh()->status]);
+
+        // They start: the six hours are counted from here.
+        $this->nzbQueue[101]['Status'] = $this->nzbQueue[102]['Status'] = 'DOWNLOADING';
+        $this->torrents['abc0']['status'] = 4;
+        $this->travel(5)->hours();
+        $this->assertSame(0, app(DownloadPoller::class)->poll()['failed']);
+        $this->travel(2)->hours();
+        $this->assertSame(3, app(DownloadPoller::class)->poll()['failed']);
+        $this->assertSame('No progress for 6 hours (stuck at 40%).', $paused->fresh()->error);
+    }
+
+    public function test_a_grab_the_client_does_not_list_is_failed_on_the_third_poll_only(): void
+    {
+        $grab = $this->grab(['status' => 'downloading', 'progress' => 10]);
+        $this->travel(1)->hours();
+
+        $this->assertSame([0, 0], [app(DownloadPoller::class)->poll()['failed'], app(DownloadPoller::class)->poll()['failed']]);
+        $this->assertSame(['downloading', 2], [$grab->fresh()->status, (int) $grab->fresh()->missing_polls]);
+        $this->assertSame(0, DownloadBlock::count());
+
+        $this->assertSame(1, app(DownloadPoller::class)->poll()['failed']);
+        $this->assertSame('NZBGet no longer has this download (removed from it?).', $grab->fresh()->error);
+    }
+
+    public function test_a_grab_that_shows_up_again_starts_the_count_over(): void
+    {
+        $grab = $this->grab(['status' => 'downloading', 'progress' => 10]);
+        $this->travel(1)->hours();
+        app(DownloadPoller::class)->poll();
+        app(DownloadPoller::class)->poll();
+
+        $this->nzbQueue[101] = ['NZBID' => 101, 'NZBName' => 'x', 'Status' => 'DOWNLOADING', 'FileSizeMB' => 100, 'RemainingSizeMB' => 80];
+        app(DownloadPoller::class)->poll();
+        $this->assertNull($grab->fresh()->missing_polls);
+
+        // Three quick polls ("Check now") within ten minutes of being listed are not enough.
+        $this->nzbQueue = [];
+        foreach ([1, 2, 3] as $poll) {
+            $this->assertSame(0, app(DownloadPoller::class)->poll()['failed'], "poll {$poll}");
+        }
+        $this->travel(11)->minutes();
+        $this->assertSame(1, app(DownloadPoller::class)->poll()['failed']);
+    }
+
+    public function test_a_poll_the_client_cannot_answer_is_not_a_missing_one(): void
+    {
+        $grab = $this->grab(['protocol' => 'torrent', 'client' => 'transmission', 'client_ref' => 'abc0', 'status' => 'downloading']);
+        $this->travel(1)->hours();
+        $this->transmissionDown = true;
+        foreach ([1, 2, 3, 4] as $_) {
+            app(DownloadPoller::class)->poll();
+        }
+        $this->assertSame(['downloading', null], [$grab->fresh()->status, $grab->fresh()->missing_polls]);
     }
 
     // --- A finished ebook ---------------------------------------------------------------
@@ -657,6 +732,57 @@ class DownloadsTest extends TestCase
         $this->assertNoWorkFolder();
     }
 
+    /** A packed ebook grab for a wanted request whose next search is days away: [grab, wanted row]. */
+    private function packedWanted(): array
+    {
+        $request = $this->wantedRequest();
+        $wanted = app(WantedList::class)->addRequest($request);
+        $wanted->forceFill(['next_search_at' => now()->addDays(3)])->save();
+        $this->packedDownload('Orchard', ['o.zip' => ['o.rar' => "Rar!\x1A\x07\x00volume"]]);
+
+        return [$this->grab(['novel_request_id' => $request->id, 'status' => 'completed', 'completed_path' => 'Orchard', 'completed_at' => now()]), $wanted];
+    }
+
+    #[TestWith(['folder', 'could not make a working folder'])]
+    #[TestWith(['tool', 'neither unar nor 7z is on the server'])]
+    #[TestWith(['full', 'could not write the unpacked files'])]
+    public function test_a_packed_ebook_novarr_cannot_unpack_does_not_blame_its_release(string $fault, string $reason): void
+    {
+        $this->app->instance(ArchiveTool::class, $tool = new FakeArchiveTool());
+        $tool->available = $fault !== 'tool';
+        $tool->failure = $fault === 'full' ? "Extracting o.epub\nwrite error: No space left on device" : null;
+        [$grab, $wanted] = $this->packedWanted();
+        if ($fault === 'folder') {
+            // A file where the work folders go: none can be made.
+            File::ensureDirectoryExists(dirname(PackedEpub::root()));
+            file_put_contents(PackedEpub::root(), 'x');
+        }
+
+        try {
+            $this->assertSame(DownloadGrab::STATUS_FAILED, app(BookDownloads::class)->import($grab));
+        } finally {
+            is_file(PackedEpub::root()) && unlink(PackedEpub::root());
+        }
+
+        $this->assertSame(0, DownloadBlock::count());
+        $this->assertTrue($wanted->fresh()->next_search_at->gt(now()->addDays(2)), 'not searched again');
+        $this->assertStringContainsString($reason, $grab->fresh()->error);
+        $this->assertNoWorkFolder();
+    }
+
+    public function test_a_packed_ebook_with_a_bad_archive_is_blocklisted_and_searched_again(): void
+    {
+        $this->app->instance(ArchiveTool::class, $tool = new FakeArchiveTool());
+        $tool->failure = 'o.rar: Corrupt header';
+        [$grab, $wanted] = $this->packedWanted();
+
+        $this->assertSame(DownloadGrab::STATUS_FAILED, app(BookDownloads::class)->import($grab));
+
+        $this->assertStringContainsString('Corrupt header', $grab->fresh()->error);
+        $this->assertSame($grab->title, DownloadBlock::sole()->title);
+        $this->assertTrue($wanted->fresh()->next_search_at->lte(now()), 'searched again');
+    }
+
     public function test_an_unreadable_packed_epub_fails_and_its_work_folder_goes(): void
     {
         $grab = $this->grab(['status' => 'completed', 'completed_path' => 'Broken', 'completed_at' => now()]);
@@ -856,6 +982,42 @@ class DownloadsTest extends TestCase
         $this->assertSame($book->id, Audiobook::sole()->novel_id);
         $this->assertSame('failed', $bad->fresh()->status);
         $this->assertStringStartsWith('Not imported:', $bad->fresh()->error);
+    }
+
+    public function test_an_audiobook_the_library_cannot_store_does_not_blame_its_release(): void
+    {
+        $wanted = app(WantedList::class)->monitorAudiobook($book = $this->book());
+        $due = now()->addDays(3)->startOfSecond();
+        $wanted->forceFill(['next_search_at' => $due])->save();
+        file_put_contents(AudiobookLibrary::inbox() . '/Good.m4b', FakeAudioProbe::audioFile(5000, ['title' => 'x']));
+        $grab = $this->grab(['kind' => 'audiobook', 'status' => 'completed', 'completed_path' => 'Good.m4b', 'novel_id' => $book->id]);
+        // As a full disk or a database error part way through does.
+        AudiobookPart::creating(fn() => throw new \RuntimeException('cannot copy Good.m4b'));
+
+        try {
+            app(AudiobookInbox::class)->scan();
+        } finally {
+            AudiobookPart::flushEventListeners();
+        }
+
+        $this->assertSame('failed', $grab->fresh()->status);
+        $this->assertStringContainsString('is writable and has room', $grab->fresh()->error);
+        $this->assertSame(0, DownloadBlock::count());
+        $this->assertEquals($due, $wanted->fresh()->next_search_at, 'not searched again');
+    }
+
+    public function test_an_audiobook_with_bad_files_is_blocklisted_and_searched_again(): void
+    {
+        $wanted = app(WantedList::class)->monitorAudiobook($book = $this->book());
+        $wanted->forceFill(['next_search_at' => now()->addDays(3)])->save();
+        file_put_contents(AudiobookLibrary::inbox() . '/Bad.mp3', FakeAudioProbe::audioFile(1000) . 'unreadable');
+        $grab = $this->grab(['kind' => 'audiobook', 'status' => 'completed', 'completed_path' => 'Bad.mp3', 'novel_id' => $book->id]);
+
+        app(AudiobookInbox::class)->scan();
+
+        $this->assertSame('failed', $grab->fresh()->status);
+        $this->assertSame($grab->title, DownloadBlock::sole()->title);
+        $this->assertTrue($wanted->fresh()->next_search_at->lte(now()), 'searched again');
     }
 
     // --- Automation ------------------------------------------------------------------------------

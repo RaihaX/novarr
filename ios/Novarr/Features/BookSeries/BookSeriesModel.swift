@@ -27,7 +27,7 @@ final class BookSeriesModel {
         defer { loading = false }
         let name = name
         let result = await app.load(Self.cacheKey(name)) { try await $0.bookSeries(name: name) }
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, !result.wasCancelled else { return }
         if let error = result.error, error.status == 404 {
             // Nothing (more) to show from the server: the members from the list stay.
             unreachable = false

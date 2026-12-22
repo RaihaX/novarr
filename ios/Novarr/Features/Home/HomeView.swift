@@ -212,7 +212,7 @@ struct HomeView: View {
                 if let openLibraryTab {
                     Button { openLibraryTab() } label: { openLibraryLabel }
                 } else {
-                    NavigationLink { LibraryView() } label: { openLibraryLabel }
+                    NavigationLink(value: LibraryRoute()) { openLibraryLabel }
                 }
             }
             .buttonStyle(.plain)
@@ -675,7 +675,7 @@ private struct FirstCategoryCard: View {
                 .foregroundStyle(.secondary)
             Group {
                 if hasOwn {
-                    NavigationLink { LibraryView() } label: {
+                    NavigationLink(value: LibraryRoute()) {
                         Label("Open the Library", systemImage: "tag")
                     }
                 } else {

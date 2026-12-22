@@ -8,7 +8,7 @@ import Observation
 /// Android's `MangaReaderViewModel` over `BaseReaderViewModel`.
 @MainActor
 @Observable
-final class MangaReaderModel {
+final class MangaReaderModel: OpenReader {
     let novelId: Int
     private(set) var chapterId: Int
     private(set) var pages: MangaPages?
@@ -34,6 +34,7 @@ final class MangaReaderModel {
 
     /// The progress-write rules (throttling, the read mark once).
     @ObservationIgnored private var tracker = ProgressTracker()
+    /// The wait before a position goes out, never the sending itself (`send`).
     @ObservationIgnored private var sendTask: Task<Void, Never>?
     @ObservationIgnored private let offersLatest: Bool
     @ObservationIgnored private var firstCheckStarted = false
@@ -55,6 +56,8 @@ final class MangaReaderModel {
     private var hold = PositionHold()
     @ObservationIgnored private var backgroundedAt: Date?
     @ObservationIgnored private var forcedProgress: (chapterId: Int, progress: Int)?
+    /// Taking the place of a reader that was open (`ReaderRoute.resumeAt`): the page it was at.
+    @ObservationIgnored private var resumeAt: (chapterId: Int, page: Int)?
     @ObservationIgnored private var server: URL?
 
     init(route: ReaderRoute) {
@@ -62,6 +65,16 @@ final class MangaReaderModel {
         chapterId = route.chapterId
         offersLatest = route.offerLatest
         chapters = ReaderChapterList(novelId: route.novelId)
+        resumeAt = route.resumeAt.map { (route.chapterId, $0) }
+    }
+
+    /// The chapter open now, at the page shown. The question about another
+    /// device's place isn't asked again once answered.
+    var place: ReaderRoute {
+        ReaderRoute(novelId: novelId, chapterId: chapterId,
+                    offerLatest: offersLatest && (!positionFetched || latestOffer != nil), manga: true,
+                    resumeAt: phase == .loaded && pages?.chapter.id == chapterId ? currentPage
+                        : resumeAt?.chapterId == chapterId ? resumeAt?.page : nil)
     }
 
     var pageCount: Int { pages?.pages.count ?? 0 }
@@ -108,6 +121,7 @@ final class MangaReaderModel {
     }
 
     func load(app: AppModel) async {
+        let before = phase
         phase = .loading
         isTracking = false
         tracker.reset(read: false, progress: nil)
@@ -147,6 +161,18 @@ final class MangaReaderModel {
             }
         }
         guard id == chapterId else { return } // the user moved on meanwhile
+        if failure == .cancelled {
+            // The screen went away while it loaded: back to what was shown,
+            // for the load that runs when it returns.
+            if before == .loaded, let pages, pages.chapter.id == id {
+                tracker.reset(read: pages.chapter.read, progress: pages.chapter.progress)
+                scrollRequest = ReaderModel.ScrollRequest(index: currentPage)
+                phase = before
+            } else {
+                phase = before == .loaded ? .idle : before
+            }
+            return
+        }
 
         isShowingCache = loaded == nil && cached != nil
         guard var chapter = loaded ?? cached else {
@@ -176,9 +202,12 @@ final class MangaReaderModel {
         }
         let progress = forced ?? chapter.chapter.progress
         var restore: Int?
-        if let progress, forced != nil || progress < 100 {
+        if forced == nil, let resumeAt, resumeAt.chapterId == id {
+            restore = min(max(resumeAt.page, 0), max(chapter.pages.count - 1, 0))
+        } else if let progress, forced != nil || progress < 100 {
             restore = MangaProgress.page(progress: progress, count: chapter.pages.count)
         }
+        resumeAt = nil
         pages = chapter
         chapters.opened(prev: chapter.prev, next: chapter.next)
         currentPage = restore ?? 0
@@ -245,15 +274,9 @@ final class MangaReaderModel {
         }
         switch tracker.moved(progress, now: Date(), holding: hold.isHolding) {
         case .sendNow:
-            sendTask?.cancel()
-            sendTask = Task { await sendPending(app: app) }
+            send(app: app)
         case .sendAfter(let delay):
-            sendTask?.cancel()
-            sendTask = Task {
-                try? await Task.sleep(for: .seconds(delay))
-                guard !Task.isCancelled else { return }
-                await sendPending(app: app)
-            }
+            send(after: delay, app: app)
         case .alreadyScheduled, .held:
             break
         }
@@ -312,8 +335,7 @@ final class MangaReaderModel {
         switch release {
         case .send:
             guard tracker.pending != nil else { return }
-            sendTask?.cancel()
-            sendTask = Task { await sendPending(app: app) }
+            send(app: app)
         case .discard: discardPending()
         case .keep: break
         }
@@ -323,6 +345,23 @@ final class MangaReaderModel {
         sendTask?.cancel()
         sendTask = nil
         tracker.discardPending()
+    }
+
+    /// Sends the unsent position, now or after `delay`. Only the wait can be
+    /// called off (`sendTask`); once it is over the send runs on its own, so
+    /// scrolling on never cuts off a position already on its way.
+    private func send(after delay: TimeInterval? = nil, app: AppModel) {
+        sendTask?.cancel()
+        sendTask = nil
+        guard let delay else {
+            Task { await sendPending(app: app) }
+            return
+        }
+        sendTask = Task {
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            Task { await sendPending(app: app) }
+        }
     }
 
     /// `force`: leaving says it goes out even though the prompt still holds.

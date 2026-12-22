@@ -104,21 +104,44 @@ struct ListeningSyncTests {
         #expect(await store.pendingCount() == 0)
     }
 
-    @Test func aPositionRecordedWhileSendingStaysPending() async {
+    @Test func aPositionRecordedWhileSendingGoesWithThatFlush() async {
         let store = store()
         await store.record(rec(1, 10, at: 1_000))
         let gate = Gate()
-        let flushing = Task { await store.flush { _ in await gate.wait() } }
+        let sent = Locked<[Int64]>([])
+        let flushing = Task {
+            await store.flush { record in
+                sent.mutate { $0.append(record.positionMs) }
+                await gate.wait()
+            }
+        }
         await gate.entered()
         // Newer than the one on the wire.
         await store.record(rec(1, 20, at: 2_000))
         // A second flush while one runs does nothing.
         #expect(await store.flush { _ in } == .busy)
         await gate.open()
-        _ = await flushing.value
-        #expect(await store.pending().map(\.positionMs) == [20])
-        #expect(await store.flush { _ in } == .drained(sent: 1, dropped: 0))
+        #expect(await flushing.value == .drained(sent: 2, dropped: 0))
+        #expect(sent.value == [10, 20])
         #expect(await store.pendingCount() == 0)
+    }
+
+    @Test func aFlushCalledOffKeepsThePosition() async {
+        let store = store()
+        await store.record(rec(1, 10, at: 1_000))
+        #expect(await store.flush { _ in throw CancellationError() } == .interrupted(sent: 0, remaining: 1))
+        #expect(await store.pending().map(\.positionMs) == [10])
+    }
+
+    @Test func aRefusedAudiobookDoesNotHoldUpTheOthers() async {
+        let store = store()
+        await store.record(rec(1, 10, at: 1_000))
+        await store.record(rec(2, 20, at: 2_000))
+        let outcome = await store.flush {
+            if $0.audiobookId == 1 { throw QueuedReply(status: 403, contentType: "text/html") }
+        }
+        #expect(outcome == .held(sent: 1, dropped: 0, remaining: 1))
+        #expect(await store.pending().map(\.audiobookId) == [1])
     }
 
     @Test func everythingSurvivesARestart() async {
