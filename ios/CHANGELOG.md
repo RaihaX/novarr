@@ -6,6 +6,11 @@ from `project.yml`, then a short list in plain English for readers.
 ## 2.15 (17)
 
 - Requests, and the pages of series, books, comics and audiobooks, have a "Details" line with links to the title's page on its catalogue (Comic Vine, NovelUpdates, Audible, Open Library, Hardcover and others), or a search there when Novarr doesn't know the exact page. They open in your browser.
+- Audiobooks: a book you paused picks up the newest place from your other devices before it plays.
+- A chapter or audiobook you downloaded opens within a few seconds when the server can't be reached, instead of waiting for it.
+- Reading and listening progress that couldn't be sent is kept and tried again for up to a day, and one save that fails no longer holds up the rest.
+- Scrolling a list no longer makes Novarr say the server can't be reached.
+- Turning or resizing the screen keeps the chapter you're reading and the screen you were on.
 
 ## 2.13 (15)
 

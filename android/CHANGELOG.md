@@ -10,6 +10,11 @@ missing or still says "Notes to come".
 ## 1.41 (42)
 
 - Requests, and the pages of series, books, comics and audiobooks, have a "Details" line with links to the title's page on its catalogue (Comic Vine, NovelUpdates, Audible, Open Library, Hardcover and others). They open in your browser. When Novarr doesn't know the exact page, the link searches the catalogue instead.
+- Audiobooks: a book you paused picks up the newest place from your other devices before it plays. Playing from a headset, the notification or the car no longer saves a place you never reached.
+- A chapter or audiobook you downloaded opens within a few seconds when the server can't be reached, instead of waiting for it.
+- Reading and listening progress that couldn't be sent is kept and tried again for up to a day, and one save that fails no longer holds up the rest.
+- Manga: turning the phone keeps your page.
+- "Clear cache" names the downloaded audiobooks it removes, and pauses a book playing from them first.
 
 ## 1.40 (41)
 
