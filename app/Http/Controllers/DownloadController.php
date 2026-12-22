@@ -581,7 +581,8 @@ class DownloadController extends Controller
      * What needs the owner (the "Needs you" tab, Sonarr's warnings and
      * manual import): audiobooks a download could not be matched to a book,
      * downloaded or uploaded books waiting for review, searches that found
-     * results but none clear enough to take by itself, failed downloads of
+     * results but none clear enough to take by itself (nothing downloaded
+     * yet, and the page says so), failed downloads of
      * the last week, and finished downloads not imported after 30 minutes.
      *
      * @return array<string, \Illuminate\Support\Collection>
@@ -598,7 +599,7 @@ class DownloadController extends Controller
             'review' => self::booksToCheck()
                 ->orderBy('id')->limit(50)->get()
                 ->each(fn($r) => $r->setAttribute('from_download', in_array((int) $r->id, array_map('intval', $grabbedRequests), true))),
-            'choice' => DownloadWanted::with(['request', 'novel'])->where('monitored', true)->where('needs_choice', true)->orderBy('id')->get(),
+            'choice' => DownloadWanted::with(['request.requester', 'novel', 'requester'])->where('monitored', true)->where('needs_choice', true)->orderBy('id')->get(),
             // Not those settled or dismissed (SettledFailures::open(), as attentionTotal()).
             'failed' => SettledFailures::open()->with(['request', 'novel'])->orderByDesc('updated_at')->limit(30)->get(),
             'stuck' => DownloadGrab::with(['request', 'novel'])->where('status', DownloadGrab::STATUS_COMPLETED)

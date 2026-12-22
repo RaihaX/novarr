@@ -79,18 +79,18 @@ class SearchWantedCommand extends Command
         $more = $rows->count() > 10 ? ' and ' . ($rows->count() - 10) . ' more' : '';
         $url = RequestNotifier::adminBase() . route('downloads.index', ['tab' => 'wanted'], false);
         $alert->send(
-            'Downloads need your choice (' . $rows->count() . ')',
-            "Novarr found results but no clear match to grab by itself for {$names}{$more}. Pick one on the Downloads page.",
+            'Not downloaded yet: pick a result (' . $rows->count() . ')',
+            "Nothing has been downloaded yet for {$names}{$more}: Novarr found results but no clear match to download by itself. Pick one on the Downloads page.",
             $url,
             [
                 'eyebrow' => 'Downloads',
-                'heading' => $rows->count() === 1 ? 'A download needs your choice' : $rows->count() . ' downloads need your choice',
+                'heading' => $rows->count() === 1 ? 'A wanted title needs your choice' : $rows->count() . ' wanted titles need your choice',
                 'tone' => 'warning',
-                'intro' => 'Novarr found results but no clear match to grab by itself. Pick the right result for each on the Downloads page.',
+                'intro' => 'Nothing has been downloaded for these yet. Novarr found results but no clear match to download by itself. Pick the right result for each on the Downloads page.',
                 'items' => $rows->take(10)->map(fn(DownloadWanted $r) => [
                     'title' => $r->title(),
                     'meta' => implode(' · ', array_filter([
-                        $r->kind === 'audiobook' ? 'Audiobook' : 'Book',
+                        match ($r->kind) { 'audiobook' => 'Audiobook', 'comic' => 'Comic', default => 'Book' },
                         $r->author(),
                         (int) $r->results_count > 0 ? number_format((int) $r->results_count) . ' ' . ((int) $r->results_count === 1 ? 'result' : 'results') : null,
                     ])),

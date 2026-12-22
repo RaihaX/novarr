@@ -273,7 +273,10 @@ class ComicDownloadsTest extends TestCase
         app(WantedList::class)->sync();
         DownloadWanted::where('kind', 'comic')->sole()->forceFill(['needs_choice' => true, 'results_count' => 4, 'last_searched_at' => now()])->save();
 
-        $page = $this->get(route('downloads.index'))->assertOk()->assertSee('Pick a result');
+        // The page says it is NOT downloaded (it read as a download that could not be matched), who asked and how many results wait.
+        $page = $this->get(route('downloads.index'))->assertOk()->assertSee('Not downloaded yet: pick a result');
+        $page->assertSee('Nothing has been downloaded for these.')->assertSee('4 results found, none a clear match. Nothing downloaded yet.');
+        $page->assertSee('asked for by ' . $request->requester->name)->assertSee('See the results')->assertDontSee('none clear enough to take by itself');
         $url = route('comics.manage', ['request' => $request->id]) . '#comicSearch';
         // Choose asks the page to run the search as it opens: the results are what there is to choose from.
         $choose = route('comics.manage', ['request' => $request->id, 'search' => 1]) . '#comicSearch';
