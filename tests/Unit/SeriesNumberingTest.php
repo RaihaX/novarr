@@ -249,4 +249,38 @@ class SeriesNumberingTest extends TestCase
         $this->assertSame([], SeriesPage::gaps($entries));
         $this->assertSame(['held' => 17, 'listed' => 17], SeriesPage::libraryLine($entries, []));
     }
+
+    public function test_works_that_sit_at_their_own_number_count_as_numbered_the_same(): void
+    {
+        // Star Trek: Voyager: the library's titles carry the series and the number, so the catalogue's
+        // are matched by position, and three books the library numbers otherwise are no other numbering.
+        $author = 'L.A. Graf';
+        $catalogue = [];
+        $units = [];
+        foreach (['Caretaker', 'The Escape', 'Ragnarok', 'Violations', 'Incident at Arbuk', 'The Murdered Sun', 'Ghost of a Chance', 'Cybersong'] as $n => $title) {
+            $catalogue[] = self::listed($n + 1, $title, [$author]);
+            if ($title !== 'The Murdered Sun') {
+                $units[] = self::work(sprintf('Star Trek: Voyager - %03d - %s', $n + 1, $title), (float) ($n + 1), $author);
+            }
+        }
+        foreach ([[34, 'Homecoming', 6.0], [27, 'Mosaic', 10.0], [39, 'Pathways', 19.0]] as [$position, $title, $number]) {
+            $catalogue[] = self::listed($position, $title, [$author]);
+            $units[] = self::work($title, $number, $author);
+        }
+        $units[] = self::work('Star Trek: Voyager - 020 - Seven of Nine', 20.0, $author);
+
+        [$assigned, $left, $librarys] = SeriesPage::assign($catalogue, $units);
+        $this->assertFalse($librarys);
+        // Seven by their number, three by their title; the 20th is on its own.
+        $this->assertCount(10, $assigned);
+        $this->assertSame([10], $left);
+        $shape = array_map(fn(array $e) => [$e['position'], $e['title'], $e['in_library']], SeriesPage::entries($catalogue, $units));
+        $this->assertContains([1.0, 'Caretaker', true], $shape);
+        $this->assertContains([6.0, 'The Murdered Sun', false], $shape);
+        $this->assertContains([34.0, 'Homecoming', true], $shape);
+
+        // On its own: two differ, none the same; five at their own number outweigh them, one does not.
+        $this->assertFalse(SeriesPage::followsLibraryNumbering([self::listed(1, 'A'), self::listed(2, 'B')], [self::work('A', 7.0), self::work('B', 9.0), self::work('C', 3.0)], [[0], [1]], [2], 5));
+        $this->assertTrue(SeriesPage::followsLibraryNumbering([self::listed(1, 'A'), self::listed(2, 'B')], [self::work('A', 7.0), self::work('B', 9.0), self::work('C', 3.0)], [[0], [1]], [2], 1));
+    }
 }
