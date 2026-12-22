@@ -18,8 +18,29 @@ object QueuedReply {
         DROP,
     }
 
-    /** How long a write refused by something other than Novarr is kept, so it can't hold up the rest for ever. */
+    /** How long, at least, a write refused by something other than Novarr is kept before it is given up. */
     const val FOREIGN_REFUSAL_LIMIT_MS = 24 * 60 * 60 * 1000L
+
+    /** And on how many separate flushes it must have been refused: a phone rarely used proves nothing by time alone. */
+    const val FOREIGN_REFUSAL_MIN_COUNT = 3
+
+    /** Refusals of one write by something other than Novarr: when the first was (device time), and how many. */
+    data class ForeignRefusals(val firstAt: Long, val count: Int) {
+        companion object {
+            /** As stored next to a write; files from before the count existed hold only the time (counted as one). */
+            fun of(firstAt: Long?, count: Int?): ForeignRefusals? = firstAt?.let { ForeignRefusals(it, count ?: 1) }
+        }
+    }
+
+    /**
+     * [before] and one more refusal, at [now]. A first refusal in the future
+     * means the device's clock was set back: the time runs from now again.
+     */
+    fun refusedAgain(before: ForeignRefusals?, now: Long): ForeignRefusals = when {
+        before == null -> ForeignRefusals(now, 1)
+        now < before.firstAt -> ForeignRefusals(now, before.count + 1)
+        else -> before.copy(count = before.count + 1)
+    }
 
     /** Whether Novarr itself sent this reply, by its Content-Type. */
     fun isNovarrs(contentType: String?): Boolean =
@@ -30,14 +51,15 @@ object QueuedReply {
         status in 200..299 && (status == 204 || isNovarrs(contentType))
 
     /**
-     * [firstForeignAt]: when this write was first refused by something other
-     * than Novarr, if ever. A 401 (signed out) is not decided here.
+     * [refusals]: this write's refusals by something other than Novarr, this
+     * reply included if it is one ([refusedAgain]). A 401 (signed out) is not
+     * decided here.
      */
-    fun decide(status: Int, contentType: String?, firstForeignAt: Long?, now: Long): Decision = when {
+    fun decide(status: Int, contentType: String?, refusals: ForeignRefusals?, now: Long): Decision = when {
         status in 200..299 -> if (isDelivered(status, contentType)) Decision.DELIVERED else Decision.RETRY_LATER
         status >= 500 || status == 408 || status == 429 -> Decision.RETRY_LATER
         isNovarrs(contentType) -> Decision.DROP
-        firstForeignAt != null && now - firstForeignAt >= FOREIGN_REFUSAL_LIMIT_MS -> Decision.DROP
+        refusals != null && refusals.count >= FOREIGN_REFUSAL_MIN_COUNT && now - refusals.firstAt >= FOREIGN_REFUSAL_LIMIT_MS -> Decision.DROP
         else -> Decision.RETRY_LATER
     }
 }

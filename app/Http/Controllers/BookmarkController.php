@@ -45,13 +45,27 @@ class BookmarkController extends Controller
         ]);
 
         $chapter = NovelChapter::findOrFail($data['chapter_id']);
+        $excerpt = trim($data['excerpt']);
+        $note = trim($data['note'] ?? '') ?: null;
+
+        // Sent twice (the page replays a save whose answer it never saw): the
+        // same passage in the same chapter is the same highlight, as in the
+        // apps' API (Api\V1\HighlightController), not a second copy.
+        $existing = Bookmark::where('user_id', $reader->id())->where('novel_chapter_id', $chapter->id)->where('excerpt', $excerpt)->orderBy('id')->first();
+        if ($existing !== null) {
+            if ($request->has('note') && $note !== $existing->note) {
+                $existing->update(['note' => $note]);
+            }
+
+            return response()->json(['success' => true, 'id' => $existing->id]);
+        }
 
         $bookmark = Bookmark::create([
             'user_id' => $reader->id(),
             'novel_id' => $chapter->novel_id,
             'novel_chapter_id' => $chapter->id,
-            'excerpt' => trim($data['excerpt']),
-            'note' => trim($data['note'] ?? '') ?: null,
+            'excerpt' => $excerpt,
+            'note' => $note,
         ]);
 
         return response()->json(['success' => true, 'id' => $bookmark->id]);

@@ -17,6 +17,8 @@ import au.com.atomicinsights.novarr.api.BulkReadRequest
 import au.com.atomicinsights.novarr.api.NovarrJson
 import au.com.atomicinsights.novarr.api.rethrowIfCancellation
 import au.com.atomicinsights.novarr.domain.QueuedReply
+import au.com.atomicinsights.novarr.domain.QueuedReply.ForeignRefusals
+import au.com.atomicinsights.novarr.domain.WriteOrder
 
 /** A write for the server (read state, or a new highlight), as sent. */
 @Serializable
@@ -88,6 +90,8 @@ data class PendingWrite(
      * HTML 403), device time; null: never. Absent in older queue files.
      */
     val foreignRefusalAt: Long? = null,
+    /** On how many flushes that has happened; null in older files (then 1 if there is a time). */
+    val foreignRefusals: Int? = null,
 ) {
     /** Milliseconds since this write was recorded, never negative. */
     fun age(now: Long): Long = (now - recordedAt).coerceAtLeast(0)
@@ -125,6 +129,14 @@ class WriteQueue(private val file: File, private val now: () -> Long = System::c
         /** Stopped at a retryable failure; the remaining writes stay queued. */
         data class Stalled(val sent: Int, val remaining: Int) : FlushOutcome()
 
+        /**
+         * Everything that could go went, but something between here and the
+         * server refused some writes ([QueuedReply]): they stay queued, with
+         * the later ones for the same chapters. The server itself may be
+         * perfectly reachable, so this says nothing about that.
+         */
+        data class Held(val sent: Int, val dropped: Int, val remaining: Int) : FlushOutcome()
+
         /** The sign-in is gone (401). Nothing is dropped: the writes wait for the next sign-in. */
         data class Unauthenticated(val sent: Int, val remaining: Int) : FlushOutcome()
 
@@ -153,36 +165,44 @@ class WriteQueue(private val file: File, private val now: () -> Long = System::c
 
     /**
      * Sends queued writes oldest-first, stopping at the first retryable
-     * failure (or a 401) so ordering is preserved.
+     * failure (or a 401) so ordering is preserved. A write refused by
+     * something other than Novarr stays, and the rest carry on past it
+     * except those for the same target ([WriteOrder]).
      */
     suspend fun flush(send: suspend (WriteKind, Long) -> Unit): FlushOutcome {
-        var total = flushOnce(send)
+        // Refused in this flush: tried once each, however many passes it takes.
+        val held = mutableSetOf<String>()
+        var total = flushOnce(held, send)
         // A write queued while this flush was finishing (after it found the
         // queue empty, before it let go) had its own flush turned away as
         // Busy: without another pass it would wait for the next trigger,
         // which may never come (the reader's last write, a read mark).
-        while (total is FlushOutcome.Drained && count() > 0) {
-            val again = flushOnce(send)
-            if (again !is FlushOutcome.Drained) {
-                return when (again) {
-                    is FlushOutcome.Stalled -> again.copy(sent = again.sent + total.sent)
-                    is FlushOutcome.Unauthenticated -> again.copy(sent = again.sent + total.sent)
-                    else -> total
-                }
+        while (WriteOrder.next(items(), held) != null) {
+            val (sent, dropped) = when (val done = total) {
+                is FlushOutcome.Drained -> done.sent to done.dropped
+                is FlushOutcome.Held -> done.sent to done.dropped
+                else -> return done
             }
-            total = FlushOutcome.Drained(total.sent + again.sent, total.dropped + again.dropped)
+            total = when (val again = flushOnce(held, send)) {
+                is FlushOutcome.Drained -> FlushOutcome.Drained(sent + again.sent, dropped + again.dropped)
+                is FlushOutcome.Held -> again.copy(sent = sent + again.sent, dropped = dropped + again.dropped)
+                is FlushOutcome.Stalled -> return again.copy(sent = again.sent + sent)
+                is FlushOutcome.Unauthenticated -> return again.copy(sent = again.sent + sent)
+                FlushOutcome.Busy -> return total
+            }
         }
         return total
     }
 
-    private suspend fun flushOnce(send: suspend (WriteKind, Long) -> Unit): FlushOutcome {
+    /** One pass over the queue; the ids of the writes refused by something other than Novarr go into [held]. */
+    private suspend fun flushOnce(held: MutableSet<String>, send: suspend (WriteKind, Long) -> Unit): FlushOutcome {
         if (!flushing.tryLock()) return FlushOutcome.Busy
         try {
             var sent = 0
             var dropped = 0
             while (true) {
                 currentCoroutineContext().ensureActive()
-                val next = lock.withLock { items.firstOrNull() } ?: break
+                val next = lock.withLock { WriteOrder.next(items, held) } ?: break
                 try {
                     // One write is sent and removed as a unit: a cancellation
                     // landing between the two would send it again later.
@@ -195,26 +215,30 @@ class WriteQueue(private val file: File, private val now: () -> Long = System::c
                     e.rethrowIfCancellation()
                     val error = ApiError.from(e)
                     if (error.isUnauthenticated) return FlushOutcome.Unauthenticated(sent, count())
-                    if (!isFinal(error, next)) return FlushOutcome.Stalled(sent, count())
-                    dropped++
-                    remove(next.id)
+                    if (error.isRetryable) return FlushOutcome.Stalled(sent, count())
+                    if (isFinal(error, next)) {
+                        dropped++
+                        remove(next.id)
+                    } else {
+                        held += next.id
+                    }
                 }
             }
-            return FlushOutcome.Drained(sent, dropped)
+            val remaining = count()
+            return if (held.isNotEmpty() && remaining > 0) FlushOutcome.Held(sent, dropped, remaining) else FlushOutcome.Drained(sent, dropped)
         } finally {
             flushing.unlock()
         }
     }
 
-    /** Whether [write], having failed with [error], will never be accepted; notes the first refusal that isn't Novarr's. */
+    /** Whether [write], refused with [error], will never be accepted; if it is kept, notes this refusal. */
     private suspend fun isFinal(error: ApiError, write: PendingWrite): Boolean {
         val at = now()
-        if (refusalIsFinal(error, write.foreignRefusalAt, at)) return true
-        if (!error.isRetryable && write.foreignRefusalAt == null) {
-            lock.withLock {
-                items.replaceAll { if (it.id == write.id) it.copy(foreignRefusalAt = at) else it }
-                persist()
-            }
+        val refusals = QueuedReply.refusedAgain(ForeignRefusals.of(write.foreignRefusalAt, write.foreignRefusals), at)
+        if (refusalIsFinal(error, refusals, at)) return true
+        lock.withLock {
+            items.replaceAll { if (it.id == write.id) it.copy(foreignRefusalAt = refusals.firstAt, foreignRefusals = refusals.count) else it }
+            persist()
         }
         return false
     }
@@ -241,14 +265,14 @@ class WriteQueue(private val file: File, private val now: () -> Long = System::c
 
 /**
  * Whether a queued write that failed with [error] should be given up
- * ([QueuedReply]; [firstForeignAt]: when something other than Novarr first
- * refused it). Both queues decide here.
+ * ([QueuedReply]; [refusals]: by something other than Novarr, with this one
+ * if it is one). Both queues decide here.
  */
-internal fun refusalIsFinal(error: ApiError, firstForeignAt: Long?, now: Long): Boolean {
+internal fun refusalIsFinal(error: ApiError, refusals: ForeignRefusals, now: Long): Boolean {
     if (error !is ApiError.Http) return !error.isRetryable
-    if (QueuedReply.decide(error.status, error.contentType, firstForeignAt, now) != QueuedReply.Decision.DROP) return false
+    if (QueuedReply.decide(error.status, error.contentType, refusals, now) != QueuedReply.Decision.DROP) return false
     if (!QueuedReply.isNovarrs(error.contentType)) {
-        Log.w("NovarrStore", "Dropped a queued write: refused for a day by something other than Novarr (HTTP ${error.status}, ${error.contentType})")
+        Log.w("NovarrStore", "Dropped a queued write: refused for a day or more by something other than Novarr (HTTP ${error.status}, ${error.contentType})")
     }
     return true
 }

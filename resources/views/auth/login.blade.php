@@ -4,7 +4,8 @@
 
 {{-- Always tells the page JS that nobody is signed in on this browser any
      more: the service worker's cached pages (another account's read flags)
-     are emptied before anyone signs in (layouts.app → novarr-signed). --}}
+     are emptied before anyone signs in (layouts.app → novarr-signed). The
+     reader's downloads go too only after they pressed Sign out. --}}
 @section('signed-out', '1')
 
 @php($turnstileKey = \App\Services\Turnstile::siteKeyFor(request()))

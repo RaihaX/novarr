@@ -28,6 +28,9 @@ struct PendingWrite: Codable, Sendable, Identifiable, Equatable {
     /// refused this write; see `QueuedReplyRule`. Never sent. Queues from
     /// before it decode it as nil.
     var foreignSince: Date? = nil
+    /// On how many flushes that has happened; nil with a `foreignSince` (a
+    /// queue from before the count) means once.
+    var foreignCount: Int? = nil
 
     /// Milliseconds since this write was recorded, never negative.
     func age(at now: Date) -> Int {
@@ -57,6 +60,61 @@ struct PendingWrite: Codable, Sendable, Identifiable, Equatable {
     }
 }
 
+/// Which writes must reach the server in the order they were made, so that
+/// one held back (refused by something other than Novarr) keeps only those
+/// behind it, not the whole queue. Pure, so it can be tested on its own.
+enum WriteOrder {
+    /// The oldest write that may go out now: not one of `refused` (this
+    /// flush), and not one for the same target as a write held back before
+    /// it. A write that waits holds back later ones for its own targets too.
+    static func next(in items: [PendingWrite], refused: Set<UUID>) -> PendingWrite? {
+        var held: [PendingWrite] = []
+        for item in items {
+            guard refused.contains(item.id) || held.contains(where: { sameTarget($0, item) }) else { return item }
+            held.append(item)
+        }
+        return nil
+    }
+
+    /// Whether the later of the two overwrites something the earlier one
+    /// wrote. When the queue can't tell (which chapters "up to here" covers,
+    /// a write without its series), they count as the same: waiting a little
+    /// longer is safe, arriving in the wrong order isn't.
+    static func sameTarget(_ a: PendingWrite, _ b: PendingWrite) -> Bool {
+        switch (target(a), target(b)) {
+        case (.highlight(let one), .highlight(let other)):
+            // The server keeps one highlight per passage of a chapter; it isn't read state.
+            return one.chapterId == other.chapterId && one.excerpt == other.excerpt
+        case (.highlight, _), (_, .highlight):
+            return false
+        case (.chapters(let one), .chapters(let other)):
+            return !one.isDisjoint(with: other)
+        case (.series(let one), .chapters), (.chapters, .series(let one)):
+            // The chapters' own series is on the write, when it is known.
+            let other = if case .chapters = target(a) { a.novelId } else { b.novelId }
+            return one == nil || other == nil || one == other
+        case (.series(let one), .series(let other)):
+            return one == nil || other == nil || one == other
+        }
+    }
+
+    private enum Target {
+        case chapters(Set<Int>)
+        /// Chapters of this series (nil: unknown), without saying which.
+        case series(Int?)
+        case highlight(HighlightDraft)
+    }
+
+    private static func target(_ write: PendingWrite) -> Target {
+        switch write.kind {
+        case .progress(let id, _, _), .setRead(let id, _), .lookupRead(let id): .chapters([id])
+        case .bulkRead(let request):
+            if request.scope == .ids { .chapters(Set(request.ids ?? [])) } else { .series(request.novelId ?? write.novelId) }
+        case .highlight(let draft): .highlight(draft)
+        }
+    }
+}
+
 /// A persistent FIFO of read-state writes (and new highlights). Every write goes through here:
 /// it is persisted first, then sent; it leaves the queue only when the server
 /// accepted it (or rejected it permanently), so nothing is lost offline.
@@ -66,6 +124,12 @@ actor WriteQueue {
         case drained(sent: Int, dropped: Int)
         /// Stopped at a retryable failure; the remaining writes stay queued.
         case stalled(sent: Int, remaining: Int)
+        /// Everything that could go out did. The remaining writes were refused
+        /// by something other than Novarr, or wait behind one that was
+        /// (`WriteOrder`): no sign that the server can't be reached.
+        case held(sent: Int, dropped: Int, remaining: Int)
+        /// The request was called off here, not failed; the remaining writes stay queued.
+        case interrupted(sent: Int, remaining: Int)
         /// The server said the sign-in is gone (401). Nothing is dropped: the
         /// remaining writes wait for the user to sign in again.
         case unauthenticated(sent: Int, remaining: Int)
@@ -109,9 +173,12 @@ actor WriteQueue {
     typealias Kind = PendingWrite.Kind
 
     /// Sends queued writes oldest-first through `send`, stopping at the first
-    /// retryable failure so ordering is preserved. `send` returns the answer
-    /// it got (`QueuedReplyRule` says what that means for the write) and
-    /// throws when there was none, or on a 401.
+    /// retryable failure so ordering is preserved. One refused by something
+    /// other than Novarr stays, with those that must wait behind it
+    /// (`WriteOrder`), and the others still go. The queue is read again after
+    /// every answer, so a write added meanwhile goes out too. `send` returns
+    /// the answer it got (`QueuedReplyRule` says what that means for the
+    /// write) and throws when there was none, or on a 401.
     func flush(send: @Sendable (PendingWrite.Kind, Int) async throws -> QueuedReply) async -> FlushOutcome {
         guard !isFlushing else { return .busy }
         isFlushing = true
@@ -119,17 +186,21 @@ actor WriteQueue {
 
         var sent = 0
         var dropped = 0
-        while let next = items.first {
+        var refused: Set<UUID> = []
+        while let next = WriteOrder.next(in: items, refused: refused) {
             do {
                 let reply = try await send(next.kind, next.age(at: now()))
                 switch QueuedReplyRule.decide(status: reply.status, contentType: reply.contentType,
-                                              foreignSince: next.foreignSince, now: now()) {
+                                              foreignSince: next.foreignSince, foreignCount: next.foreignCount,
+                                              now: now()) {
                 case .delivered:
                     sent += 1
                     remove(next.id)
-                case .retryLater(let foreignSince):
-                    noteForeign(next.id, since: foreignSince)
+                case .retryLater:
                     return .stalled(sent: sent, remaining: items.count)
+                case .hold(let foreignSince, let foreignCount):
+                    noteForeign(next.id, since: foreignSince, count: foreignCount)
+                    refused.insert(next.id)
                 case .drop:
                     log.error("Dropping a write refused with \(reply.status, privacy: .public) (\(reply.contentType ?? "no type", privacy: .public)): \(reply.message ?? "", privacy: .public)")
                     dropped += 1
@@ -137,6 +208,9 @@ actor WriteQueue {
                 }
             } catch {
                 let apiError = APIError.from(error)
+                if apiError == .cancelled {
+                    return .interrupted(sent: sent, remaining: items.count)
+                }
                 if apiError.isUnauthenticated {
                     return .unauthenticated(sent: sent, remaining: items.count)
                 }
@@ -148,7 +222,8 @@ actor WriteQueue {
                 remove(next.id)
             }
         }
-        return .drained(sent: sent, dropped: dropped)
+        return items.isEmpty ? .drained(sent: sent, dropped: dropped)
+            : .held(sent: sent, dropped: dropped, remaining: items.count)
     }
 
     func flush(using client: APIClient) async -> FlushOutcome {
@@ -178,11 +253,12 @@ actor WriteQueue {
         persist()
     }
 
-    /// Remembers on the write when it was first refused by something other than Novarr.
-    private func noteForeign(_ id: UUID, since: Date?) {
+    /// Remembers on the write when it was first refused by something other than Novarr, and how often.
+    private func noteForeign(_ id: UUID, since: Date, count: Int) {
         // It may have been superseded while it was on the wire.
-        guard let index = items.firstIndex(where: { $0.id == id }), items[index].foreignSince != since else { return }
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         items[index].foreignSince = since
+        items[index].foreignCount = count
         persist()
     }
 

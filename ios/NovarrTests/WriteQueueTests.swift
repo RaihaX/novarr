@@ -202,21 +202,22 @@ struct WriteQueueTests {
         #expect(await queue.flush(using: client) == .drained(sent: 0, dropped: 1))
     }
 
-    @Test func aProxysRefusalIsKeptForADayThenDropped() async {
+    @Test func aProxysRefusalIsDroppedAfterThreeRefusalsAndADay() async {
         let file = temporaryFile()
         let clock = TestClock()
         let first = clock.now
         let proxy = StubURLProtocol.client(contentType: "text/html") { _, _ in (403, Data("<html>Blocked</html>".utf8)) }
         let queue = WriteQueue(fileURL: file, now: { clock.now })
         await queue.enqueue(a)
-        #expect(await queue.flush(using: proxy) == .stalled(sent: 0, remaining: 1))
+        #expect(await queue.flush(using: proxy) == .held(sent: 0, dropped: 0, remaining: 1))
 
         // The first refusal is remembered across a relaunch, and a later one doesn't move it.
         clock.advance(24 * 3600 - 1)
         let reopened = WriteQueue(fileURL: file, now: { clock.now })
         #expect(await reopened.items.first?.foreignSince == first)
-        #expect(await reopened.flush(using: proxy) == .stalled(sent: 0, remaining: 1))
+        #expect(await reopened.flush(using: proxy) == .held(sent: 0, dropped: 0, remaining: 1))
         #expect(await reopened.items.first?.foreignSince == first)
+        #expect(await WriteQueue(fileURL: file).items.first?.foreignCount == 2)
 
         clock.advance(1)
         #expect(await reopened.flush(using: proxy) == .drained(sent: 0, dropped: 1))
@@ -227,9 +228,64 @@ struct WriteQueueTests {
         let queue = WriteQueue(fileURL: temporaryFile())
         await queue.enqueue(a)
         let proxy = StubURLProtocol.client(contentType: nil) { _, _ in (404, Data()) }
-        #expect(await queue.flush(using: proxy) == .stalled(sent: 0, remaining: 1))
+        #expect(await queue.flush(using: proxy) == .held(sent: 0, dropped: 0, remaining: 1))
         let novarr = StubURLProtocol.client { _, _ in (200, Data("{}".utf8)) }
         #expect(await queue.flush(using: novarr) == .drained(sent: 1, dropped: 0))
+    }
+
+    /// Refuses (as a proxy would) or delivers, by kind; what was delivered is kept.
+    private func flush(_ queue: WriteQueue, refusing refused: [PendingWrite.Kind],
+                       sent: Locked<[PendingWrite.Kind]>) async -> WriteQueue.FlushOutcome {
+        await queue.flush { kind, _ in
+            if refused.contains(kind) { return QueuedReply(status: 403, contentType: "text/html") }
+            sent.mutate { $0.append(kind) }
+            return QueuedReply(status: 200, contentType: "application/json")
+        }
+    }
+
+    @Test func oneRefusedWriteHoldsBackOnlyItsOwnChapter() async {
+        let queue = WriteQueue(fileURL: temporaryFile())
+        let refused = PendingWrite.Kind.setRead(chapterId: 1, read: true)
+        let sameChapter = PendingWrite.Kind.progress(chapterId: 1, progress: 30, read: false)
+        let overlapping = PendingWrite.Kind.bulkRead(BulkReadRequest(read: true, scope: .ids, ids: [1, 7]))
+        let behindTheBulk = PendingWrite.Kind.setRead(chapterId: 7, read: false)
+        let other = PendingWrite.Kind.bulkRead(BulkReadRequest(read: true, scope: .ids, ids: [8, 9]))
+        for kind in [refused, b, sameChapter, overlapping, behindTheBulk, other] { await queue.enqueue(kind, novelId: 4) }
+
+        let sent = Locked<[PendingWrite.Kind]>([])
+        #expect(await flush(queue, refusing: [refused], sent: sent) == .held(sent: 2, dropped: 0, remaining: 4))
+        #expect(sent.value == [b, other])
+        #expect(await queue.items.map(\.kind) == [refused, sameChapter, overlapping, behindTheBulk])
+
+        // Let through: the ones that waited go out in the order they were made.
+        #expect(await flush(queue, refusing: [], sent: sent) == .drained(sent: 4, dropped: 0))
+        #expect(sent.value == [b, other, refused, sameChapter, overlapping, behindTheBulk])
+    }
+
+    @Test func aWriteMadeDuringAFlushGoesOutWithIt() async {
+        let queue = WriteQueue(fileURL: temporaryFile())
+        await queue.enqueue(a)
+        let gate = Gate()
+        let flushing = Task {
+            await queue.flush { _, _ in
+                await gate.wait()
+                return QueuedReply(status: 204)
+            }
+        }
+        await gate.entered()
+        await queue.enqueue(b)
+        await gate.open()
+        #expect(await flushing.value == .drained(sent: 2, dropped: 0))
+    }
+
+    @Test func aFlushCalledOffKeepsTheWrite() async {
+        for error in [CancellationError(), URLError(.cancelled)] as [any Error] {
+            let queue = WriteQueue(fileURL: temporaryFile())
+            await queue.enqueue(a)
+            await queue.enqueue(b)
+            #expect(await queue.flush { _, _ in throw error } == .interrupted(sent: 0, remaining: 2))
+            #expect(await queue.items.map(\.kind) == [a, b])
+        }
     }
 
     @Test func a401IsStillASignInWhateverItsFormat() async {
@@ -244,6 +300,23 @@ struct WriteQueueTests {
     }
 
     // MARK: The file
+
+    /// Written before refusals were counted: a time alone stands for one.
+    @Test func aQueueFileWithoutTheCountStillLoads() async throws {
+        let file = temporaryFile()
+        try write(#"""
+        [{"id":"6F0E3B0A-9B1C-4C8E-9A53-0D7C1D5B8A11","recordedAt":1800000000000,"foreignSince":1800000000000,
+          "kind":{"setRead":{"chapterId":1,"read":true}}}]
+        """#, to: file)
+        let queue = WriteQueue(fileURL: file, now: { Date(timeIntervalSince1970: 1_800_000_000 + 3 * 24 * 3600) })
+        #expect(await queue.items.first?.foreignSince != nil)
+        #expect(await queue.items.first?.foreignCount == nil)
+        let sent = Locked<[PendingWrite.Kind]>([])
+        // The second refusal, days later: kept. The third is the last.
+        #expect(await flush(queue, refusing: [a], sent: sent) == .held(sent: 0, dropped: 0, remaining: 1))
+        #expect(await queue.items.first?.foreignCount == 2)
+        #expect(await flush(queue, refusing: [a], sent: sent) == .drained(sent: 0, dropped: 1))
+    }
 
     /// Written by 2.14: no `foreignSince`.
     @Test func aQueueFileFromTheLastReleaseStillLoads() async throws {
@@ -312,18 +385,18 @@ struct WriteQueueTests {
 struct QueuedReplyRuleTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
-    private func decide(_ status: Int, _ type: String?, since: Date? = nil) -> QueuedReplyRule.Decision {
-        QueuedReplyRule.decide(status: status, contentType: type, foreignSince: since, now: now)
+    private func decide(_ status: Int, _ type: String?, since: Date? = nil, count: Int? = nil) -> QueuedReplyRule.Decision {
+        QueuedReplyRule.decide(status: status, contentType: type, foreignSince: since, foreignCount: count, now: now)
     }
 
     @Test func aSuccessCountsOnlyWhenItIsNovarrs() {
         #expect(decide(200, "application/json") == .delivered)
         #expect(decide(201, "Application/JSON; charset=UTF-8") == .delivered)
         #expect(decide(204, nil) == .delivered)
-        #expect(decide(200, "text/html") == .retryLater(foreignSince: nil))
-        #expect(decide(200, nil) == .retryLater(foreignSince: nil))
+        #expect(decide(200, "text/html") == .retryLater)
+        #expect(decide(200, nil) == .retryLater)
         // However long ago a proxy first refused it: a success page never drops it.
-        #expect(decide(200, "text/html", since: .distantPast) == .retryLater(foreignSince: .distantPast))
+        #expect(decide(200, "text/html", since: .distantPast, count: 9) == .retryLater)
     }
 
     @Test func novarrsRefusalDropsAtOnce() {
@@ -333,25 +406,82 @@ struct QueuedReplyRuleTests {
 
     @Test func passingTroubleIsRetriedInAnyFormat() {
         for status in [401, 408, 429, 500, 502, 503, 530] {
-            #expect(decide(status, "application/json") == .retryLater(foreignSince: nil))
-            #expect(decide(status, "text/html", since: .distantPast) == .retryLater(foreignSince: .distantPast))
+            #expect(decide(status, "application/json") == .retryLater)
+            #expect(decide(status, "text/html", since: .distantPast, count: 9) == .retryLater)
         }
     }
 
-    @Test func aForeignRefusalIsKeptForADay() {
-        #expect(decide(403, "text/html") == .retryLater(foreignSince: now))
-        #expect(decide(404, nil) == .retryLater(foreignSince: now))
+    @Test func aForeignRefusalIsFinalOnlyAfterThreeAndADay() {
+        #expect(decide(403, "text/html") == .hold(foreignSince: now, foreignCount: 1))
+        #expect(decide(404, nil) == .hold(foreignSince: now, foreignCount: 1))
+        // The second, over three days: the device was offline in between.
+        let days = now.addingTimeInterval(-3 * 24 * 3600)
+        #expect(decide(403, "text/html", since: days, count: 1) == .hold(foreignSince: days, foreignCount: 2))
+        #expect(decide(403, "text/html", since: days) == .hold(foreignSince: days, foreignCount: 2)) // from before the count
+        // The third within an hour, and just short of a day.
+        let hour = now.addingTimeInterval(-3600)
+        #expect(decide(403, "text/html", since: hour, count: 2) == .hold(foreignSince: hour, foreignCount: 3))
         let recent = now.addingTimeInterval(-24 * 3600 + 1)
-        #expect(decide(403, "text/html", since: recent) == .retryLater(foreignSince: recent))
-        #expect(decide(403, "text/html", since: now.addingTimeInterval(-24 * 3600)) == .drop)
-        // The clock was set back since the first one.
-        #expect(decide(403, "text/html", since: now.addingTimeInterval(9_999)) == .retryLater(foreignSince: now))
+        #expect(decide(403, "text/html", since: recent, count: 8) == .hold(foreignSince: recent, foreignCount: 9))
+        // The third, a day on.
+        #expect(decide(403, "text/html", since: now.addingTimeInterval(-24 * 3600), count: 2) == .drop)
+        // The clock was set back since the first one: the day starts again.
+        #expect(decide(403, "text/html", since: now.addingTimeInterval(9_999), count: 5)
+            == .hold(foreignSince: now, foreignCount: 6))
     }
 
     @Test func jsonIsRecognisedByItsMediaType() {
         #expect(QueuedReplyRule.isJSON("application/vnd.api+json"))
         #expect(!QueuedReplyRule.isJSON("text/html; note=application/json"))
         #expect(!QueuedReplyRule.isJSON(""))
+    }
+}
+
+@Suite("Which writes wait for one another")
+struct WriteOrderTests {
+    private func write(_ kind: PendingWrite.Kind, novel: Int? = 4) -> PendingWrite {
+        PendingWrite(id: UUID(), kind: kind, recordedAt: Date(timeIntervalSince1970: 0), novelId: novel)
+    }
+
+    private func highlight(_ chapterId: Int, _ excerpt: String, note: String? = nil) throws -> PendingWrite {
+        write(.highlight(try #require(HighlightDraft(chapterId: chapterId, excerpt: excerpt, note: note))))
+    }
+
+    @Test func progressReadAndLookUpMarksGoByChapter() {
+        let progress = write(.progress(chapterId: 1, progress: 5, read: false))
+        #expect(WriteOrder.sameTarget(progress, write(.setRead(chapterId: 1, read: true))))
+        #expect(WriteOrder.sameTarget(progress, write(.lookupRead(chapterId: 1))))
+        #expect(!WriteOrder.sameTarget(progress, write(.setRead(chapterId: 2, read: true))))
+    }
+
+    @Test func aBulkMarkGoesByEveryChapterItMayCover() {
+        let one = write(.setRead(chapterId: 1, read: true))
+        let ids = write(.bulkRead(BulkReadRequest(read: true, scope: .ids, ids: [1, 2])))
+        #expect(WriteOrder.sameTarget(one, ids) && WriteOrder.sameTarget(ids, one))
+        #expect(!WriteOrder.sameTarget(write(.setRead(chapterId: 3, read: true)), ids))
+        // "Up to here": which chapters isn't known, so any of the series.
+        let upTo = write(.bulkRead(.upTo(9, novelId: 4, read: true)))
+        #expect(WriteOrder.sameTarget(one, upTo) && WriteOrder.sameTarget(upTo, ids))
+        #expect(WriteOrder.sameTarget(write(.setRead(chapterId: 1, read: true), novel: nil), upTo))
+        #expect(!WriteOrder.sameTarget(write(.setRead(chapterId: 1, read: true), novel: 5), upTo))
+        #expect(!WriteOrder.sameTarget(write(.bulkRead(.upTo(9, novelId: 5, read: true)), novel: 5), upTo))
+    }
+
+    @Test func aHighlightGoesByItsPassage() throws {
+        let first = try highlight(1, "A line")
+        #expect(WriteOrder.sameTarget(first, try highlight(1, "A line", note: "noted")))
+        #expect(!WriteOrder.sameTarget(first, try highlight(1, "Another")))
+        #expect(!WriteOrder.sameTarget(first, write(.setRead(chapterId: 1, read: true))))
+    }
+
+    @Test func theNextWriteIsTheOldestThatNeedNotWait() {
+        let items = [write(.setRead(chapterId: 1, read: true)),
+                     write(.bulkRead(BulkReadRequest(read: true, scope: .ids, ids: [1, 2]))),
+                     write(.setRead(chapterId: 2, read: false)), // behind the bulk mark, which waits itself
+                     write(.setRead(chapterId: 3, read: true))]
+        #expect(WriteOrder.next(in: items, refused: []) == items[0])
+        #expect(WriteOrder.next(in: items, refused: [items[0].id]) == items[3])
+        #expect(WriteOrder.next(in: items, refused: [items[0].id, items[3].id]) == nil)
     }
 }
 

@@ -104,8 +104,11 @@ class EpubHtml
 
     /**
      * XHTML first (what an ePub must hold); a document that is not well
-     * formed is read as HTML instead. External entities are never loaded:
-     * no LIBXML_NOENT, and LIBXML_NONET forbids network access.
+     * formed is read as HTML instead, and so is one that declares entities
+     * of its own (XmlGuard: expanding them could fill the memory; the HTML
+     * parser ignores the declarations and knows &nbsp; and the like).
+     * External entities are never loaded: no LIBXML_NOENT, and
+     * LIBXML_NONET forbids network access.
      */
     private static function load(string $xhtml): ?DOMDocument
     {
@@ -115,15 +118,19 @@ class EpubHtml
 
         $previous = libxml_use_internal_errors(true);
         try {
-            $doc = new DOMDocument();
-            if (@$doc->loadXML($xhtml, LIBXML_NONET | LIBXML_COMPACT | LIBXML_PARSEHUGE)) {
-                return $doc;
+            if (XmlGuard::declaresEntities($xhtml)) {
+                $xhtml = XmlGuard::withoutDoctype($xhtml);
+            } else {
+                $doc = new DOMDocument();
+                if (@$doc->loadXML($xhtml, LIBXML_NONET | LIBXML_COMPACT)) {
+                    return $doc;
+                }
             }
 
             $doc = new DOMDocument();
             // The XML declaration (if any) is replaced so libxml reads UTF-8.
             $html = preg_replace('/^\s*<\?xml[^>]*\?>/', '', $xhtml) ?? $xhtml;
-            if (@$doc->loadHTML('<?xml encoding="UTF-8">' . $html, LIBXML_NONET | LIBXML_COMPACT | LIBXML_PARSEHUGE)) {
+            if (@$doc->loadHTML('<?xml encoding="UTF-8">' . $html, LIBXML_NONET | LIBXML_COMPACT)) {
                 return $doc;
             }
 

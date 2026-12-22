@@ -1,5 +1,22 @@
 import SwiftUI
 
+extension View {
+    /// The screens Settings opens itself (the other areas register their own).
+    func settingsDestinations() -> some View {
+        navigationDestination(for: SettingsRoute.self) { route in
+            switch route {
+            case .reader:
+                Form { ReaderSettingsForm() }
+                    .navigationTitle("Reader")
+                    .navigationBarTitleDisplayMode(.inline)
+            case .downloads: DownloadsView()
+            case .downloadedAudiobooks: DownloadedAudiobooksView()
+            case .fontLicences: FontLicencesView()
+            }
+        }
+    }
+}
+
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @State private var showConnect = false
@@ -67,11 +84,7 @@ struct SettingsView: View {
             }
 
             Section {
-                NavigationLink {
-                    Form { ReaderSettingsForm() }
-                        .navigationTitle("Reader")
-                        .navigationBarTitleDisplayMode(.inline)
-                } label: {
+                NavigationLink(value: SettingsRoute.reader) {
                     Label("Reader appearance", systemImage: "textformat.size")
                 }
             } header: {
@@ -79,9 +92,7 @@ struct SettingsView: View {
             }
 
             Section {
-                NavigationLink {
-                    DownloadsView()
-                } label: {
+                NavigationLink(value: SettingsRoute.downloads) {
                     LabeledContent {
                         Text(offlineBytes.map(\.byteString) ?? "…")
                     } label: {
@@ -121,9 +132,7 @@ struct SettingsView: View {
                 if let meta = app.serverMeta {
                     LabeledContent("API version", value: "v\(meta.apiVersion)")
                 }
-                NavigationLink {
-                    FontLicencesView()
-                } label: {
+                NavigationLink(value: SettingsRoute.fontLicences) {
                     Text("Font licences")
                 }
             }

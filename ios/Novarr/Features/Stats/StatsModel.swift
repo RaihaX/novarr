@@ -32,7 +32,7 @@ final class StatsModel {
         }
         let result = await app.load(.stats(wanted)) { try await $0.stats(range: wanted) }
         // A newer request (another range) owns the screen now.
-        guard token == loadToken else { return }
+        guard token == loadToken, !result.wasCancelled else { return }
         if let value = result.value { stats = value }
         fromCache = result.fromCache
         failure = result.value != nil ? nil : StatsFormat.failureMessage(result.error)

@@ -7,7 +7,9 @@ struct NovelView: View {
     @State private var synopsisExpanded = false
     @State private var confirmRemove = false
     @State private var bulkConfirmation: BulkReadRequest?
-    /// "Continue reading": pushed through `navigationDestination(item:)`.
+    @Environment(ScreenStack.self) private var stack: ScreenStack?
+    /// "Continue reading" where there is no section's stack to push it on
+    /// (the full player's own): pushed through `navigationDestination(item:)`.
     @State private var openReader: ReaderRoute?
     @Environment(\.openURL) private var openURL
 
@@ -165,7 +167,8 @@ struct NovelView: View {
             // A real button (not an invisible link) so VoiceOver can activate
             // it; the destination is pushed on this stack.
             Button {
-                openReader = model.readerRoute(chapterId: resume)
+                let route = model.readerRoute(chapterId: resume)
+                if let stack { stack.path.append(route) } else { openReader = route }
             } label: {
                 Text(model.hasStarted ? "Continue reading" : "Start reading")
                     .font(.ui(.headline))

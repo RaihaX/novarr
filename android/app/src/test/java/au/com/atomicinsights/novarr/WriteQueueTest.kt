@@ -202,15 +202,142 @@ class WriteQueueTest {
         val f = file()
         queue(f).apply {
             enqueue(WriteKind.Progress(5, 40, false))
-            assertEquals(FlushOutcome.Stalled(0, 1), flushTo(403, "text/html", "<html>Blocked</html>"))
+            assertEquals(FlushOutcome.Held(0, 0, 1), flushTo(403, "text/html", "<html>Blocked</html>"))
         }
         // The time of the first refusal survives a relaunch, and later refusals don't move it.
         clock += QueuedReply.FOREIGN_REFUSAL_LIMIT_MS - 1
         val reopened = queue(f)
-        assertEquals(FlushOutcome.Stalled(0, 1), reopened.flushTo(403, "text/html", "<html>Blocked</html>"))
+        assertEquals(FlushOutcome.Held(0, 0, 1), reopened.flushTo(403, "text/html", "<html>Blocked</html>"))
         assertEquals(1_000_000L, reopened.items().single().foreignRefusalAt)
         clock += 1
         assertEquals(FlushOutcome.Drained(0, 1), reopened.flushTo(403, "text/html", "<html>Blocked</html>"))
+    }
+
+    private val blocked = ApiError.Http(403, null, contentType = "text/html")
+
+    /** Flushes with every write for a chapter in [refused] turned away by a proxy; what was delivered. */
+    private suspend fun WriteQueue.flushPast(vararg refused: Int): Pair<FlushOutcome, List<WriteKind>> {
+        val sent = mutableListOf<WriteKind>()
+        val outcome = flush { kind, _ ->
+            val chapter = (kind as? WriteKind.Progress)?.chapterId ?: (kind as? WriteKind.SetRead)?.chapterId
+            if (refused.any { it == chapter }) throw blocked
+            sent += kind
+        }
+        return outcome to sent
+    }
+
+    @Test
+    fun aRefusedWriteDoesNotHoldUpOtherChapters() = runTest {
+        val q = queue()
+        q.enqueue(WriteKind.Progress(5, 40, false), novelId = 1)
+        q.enqueue(WriteKind.Progress(6, 100, true), novelId = 1)
+        q.enqueue(WriteKind.SetRead(7, true), novelId = 1)
+        val (outcome, sent) = q.flushPast(5)
+        assertEquals(listOf(WriteKind.Progress(6, 100, true), WriteKind.SetRead(7, true)), sent)
+        // Not Stalled: that means the server can't be reached.
+        assertEquals(FlushOutcome.Held(sent = 2, dropped = 0, remaining = 1), outcome)
+        assertEquals(1, q.items().single().foreignRefusals)
+    }
+
+    @Test
+    fun laterWritesForTheSameChapterWaitBehindIt() = runTest {
+        val q = queue()
+        q.enqueue(WriteKind.Progress(5, 100, true), novelId = 1)
+        q.enqueue(WriteKind.SetRead(5, false), novelId = 1)
+        q.enqueue(WriteKind.SetRead(6, true), novelId = 1)
+        var calls = 0
+        val outcome = q.flush { kind, _ ->
+            calls++
+            // Only the first write is refused; the second must not even be tried.
+            if (kind is WriteKind.Progress) throw blocked
+        }
+        assertEquals(2, calls)
+        assertEquals(FlushOutcome.Held(1, 0, 2), outcome)
+        assertEquals(listOf(WriteKind.Progress(5, 100, true), WriteKind.SetRead(5, false)), q.items().map { it.kind })
+        // Let through, they go in order.
+        assertEquals(q.items().map { it.kind }, q.flushPast().second)
+    }
+
+    @Test
+    fun aBulkMarkOverAHeldChapterWaitsToo() = runTest {
+        val q = queue()
+        val bulk = WriteKind.BulkRead(BulkReadRequest.all(1, true))
+        val other = WriteKind.BulkRead(BulkReadRequest.all(2, true))
+        q.enqueue(WriteKind.Progress(5, 40, false), novelId = 1)
+        q.enqueue(bulk, novelId = 1)
+        q.enqueue(other, novelId = 2)
+        q.enqueue(WriteKind.SetRead(6, false), novelId = 1)
+        val (outcome, sent) = q.flushPast(5)
+        assertEquals(listOf<WriteKind>(other), sent)
+        assertEquals(FlushOutcome.Held(1, 0, 3), outcome)
+    }
+
+    @Test
+    fun anUnreachableServerStillStopsAFlushThatHeldSomething() = runTest {
+        val q = queue()
+        for (chapter in 5..7) q.enqueue(WriteKind.SetRead(chapter, true), novelId = 1)
+        var calls = 0
+        val outcome = q.flush { _, _ -> if (++calls == 1) throw blocked else throw ApiError.Unreachable("offline") }
+        assertEquals(2, calls)
+        assertEquals(FlushOutcome.Stalled(0, 3), outcome)
+        assertEquals(FlushOutcome.Stalled(0, 3), q.flush { _, _ -> throw ApiError.Http(503, null, contentType = "application/json") })
+    }
+
+    @Test
+    fun aWriteQueuedWhileAFlushRunsGoesOutPastAHeldOneCountedOnce() = runTest {
+        val q = queue()
+        q.enqueue(WriteKind.SetRead(5, true), novelId = 1)
+        val outcome = q.flush { kind, _ ->
+            if ((kind as WriteKind.SetRead).chapterId == 5) {
+                q.enqueue(WriteKind.SetRead(6, true), novelId = 1)
+                throw blocked
+            }
+        }
+        assertEquals(FlushOutcome.Held(1, 0, 1), outcome)
+        assertEquals(1, q.items().single().foreignRefusals)
+    }
+
+    @Test
+    fun givingUpTakesThreeRefusalsAndADay() = runTest {
+        val f = file()
+        val day = QueuedReply.FOREIGN_REFUSAL_LIMIT_MS
+        queue(f).enqueue(WriteKind.SetRead(5, true), novelId = 1)
+        suspend fun refused() = queue(f).flushPast(5).first
+        // Twice over three days: kept.
+        assertEquals(FlushOutcome.Held(0, 0, 1), refused())
+        clock += 3 * day
+        assertEquals(FlushOutcome.Held(0, 0, 1), refused())
+        assertEquals(2, queue(f).items().single().foreignRefusals)
+        // The clock is set back before the first: counted from now, so the third refusal isn't enough yet.
+        clock = 500_000L
+        assertEquals(FlushOutcome.Held(0, 0, 1), refused())
+        assertEquals(500_000L, queue(f).items().single().foreignRefusalAt)
+        clock += day - 1
+        assertEquals(FlushOutcome.Held(0, 0, 1), refused())
+        clock += 1
+        assertEquals(FlushOutcome.Drained(0, 1), refused())
+    }
+
+    @Test
+    fun threeRefusalsWithinAnHourKeepTheWrite() = runTest {
+        val q = queue()
+        q.enqueue(WriteKind.SetRead(5, true), novelId = 1)
+        repeat(3) {
+            assertEquals(FlushOutcome.Held(0, 0, 1), q.flushPast(5).first)
+            clock += 20 * 60_000
+        }
+    }
+
+    @Test
+    fun aRefusalStoredWithoutACountIsOne() = runTest {
+        val f = file()
+        f.writeText("""[{"id":"a","kind":{"type":"set_read","chapterId":5,"read":true},"recordedAt":900000,"foreignRefusalAt":950000}]""")
+        clock += 2 * QueuedReply.FOREIGN_REFUSAL_LIMIT_MS
+        val q = queue(f)
+        assertNull(q.items().single().foreignRefusals)
+        assertEquals(FlushOutcome.Held(0, 0, 1), q.flushPast(5).first)
+        assertEquals(950_000L to 2, q.items().single().let { it.foreignRefusalAt to it.foreignRefusals })
+        assertEquals(FlushOutcome.Drained(0, 1), q.flushPast(5).first)
     }
 
     @Test

@@ -76,6 +76,10 @@ return [
     | max_upload_mb      largest ePub accepted (PHP's upload_max_filesize and
     |                    post_max_size, and nginx's client_max_body_size, must
     |                    allow it too).
+    | max_text_mb        the most text an ePub may unpack to (all its reading
+    | max_documents      documents together), and how many documents it may
+    |                    have: a small file made to unpack to gigabytes is
+    |                    refused instead of filling the memory.
     | lookup             fill what an ePub leaves out (description, genres,
     |                    cover) from Google Books and Open Library. Off: only
     |                    the ePub's own metadata is used.
@@ -97,6 +101,8 @@ return [
             ? null
             : (str_starts_with($calibrePath, '/') ? $calibrePath : base_path($calibrePath)),
         'max_upload_mb' => (int) env('NOVARR_BOOKS_MAX_UPLOAD_MB', 50),
+        'max_text_mb' => (int) env('NOVARR_BOOKS_MAX_TEXT_MB', 128) ?: 128,
+        'max_documents' => (int) env('NOVARR_BOOKS_MAX_DOCUMENTS', 10000) ?: 10000,
         // Uploaded books one reader may have waiting for the owner's approval
         // (title requests have their own limit, requests.max_pending_per_reader).
         'max_pending_uploads' => (int) env('NOVARR_BOOKS_MAX_PENDING_UPLOADS', 50),
@@ -412,7 +418,9 @@ return [
     | max_age_days      usenet posts older than this are not grabbed alone (0 = any age).
     | must_not_contain  words that rule a release out of automatic grabs.
     | stall_hours       a download whose progress does not move for this long
-    |                   is failed, blocklisted and replaced (0 = never).
+    |                   while the client is downloading it (time queued or
+    |                   paused does not count) is failed, blocklisted and
+    |                   replaced (0 = never).
     |
     */
     'downloads' => [

@@ -3,7 +3,7 @@ import Observation
 
 @MainActor
 @Observable
-final class ReaderModel {
+final class ReaderModel: OpenReader {
     let novelId: Int
     private(set) var chapterId: Int
     private(set) var content: ChapterContent?
@@ -41,6 +41,7 @@ final class ReaderModel {
 
     /// The progress-write rules (throttling, the read mark once).
     @ObservationIgnored private var tracker = ProgressTracker()
+    /// The wait before a position goes out, never the sending itself (`send`).
     @ObservationIgnored private var sendTask: Task<Void, Never>?
     /// The end of the chapter is on screen: positions are not reported (a
     /// fling past the end keeps moving the top line, and those moves must
@@ -72,6 +73,8 @@ final class ReaderModel {
     @ObservationIgnored private var backgroundedAt: Date?
     /// "Go to latest" into another chapter: restore here, ignoring local progress.
     @ObservationIgnored private var forcedProgress: (chapterId: Int, progress: Int)?
+    /// Taking the place of a reader that was open (`ReaderRoute.resumeAt`): the offset it was at.
+    @ObservationIgnored private var resumeAt: (chapterId: Int, offset: Int)?
     /// Opened from a highlight: the chapter opens at its passage, as a
     /// look-up (`PositionHold.startLookup`). Cleared on moving on.
     @ObservationIgnored private var lookupHighlight: Highlight?
@@ -120,10 +123,21 @@ final class ReaderModel {
         chapterId = route.chapterId
         offersLatest = route.offerLatest
         chapters = ReaderChapterList(novelId: route.novelId)
+        resumeAt = route.resumeAt.map { (route.chapterId, $0) }
         if let highlight = route.highlight, highlight.chapterId == route.chapterId {
             lookupHighlight = highlight
             hold.startLookup()
         }
+    }
+
+    /// The chapter open now, at the line on top. A look-up stays one; the
+    /// question about another device's place isn't asked again once answered.
+    var place: ReaderRoute {
+        ReaderRoute(novelId: novelId, chapterId: chapterId,
+                    offerLatest: offersLatest && (!positionFetched || latestOffer != nil),
+                    highlight: hold.lookup ? lookupHighlight : nil, manga: isMangaChapter,
+                    resumeAt: phase == .loaded && content?.id == chapterId ? anchorOffset
+                        : resumeAt?.chapterId == chapterId ? resumeAt?.offset : nil)
     }
 
     var paragraphCount: Int { content?.paragraphs.count ?? 0 }
@@ -150,6 +164,7 @@ final class ReaderModel {
     // MARK: Loading
 
     func load(app: AppModel) async {
+        let before = phase
         phase = .loading
         isTracking = false
         atEnd = false
@@ -191,6 +206,17 @@ final class ReaderModel {
             }
         }
         guard id == chapterId else { return } // the user moved on meanwhile
+        if failure == .cancelled {
+            // The screen went away while it loaded: back to what was shown,
+            // for the load that runs when it returns.
+            if before == .loaded, let content, content.id == id {
+                tracker.reset(read: content.read, progress: content.readProgress)
+                phase = before
+            } else {
+                phase = before == .loaded ? .idle : before
+            }
+            return
+        }
 
         if loaded == nil, let cached {
             loaded = cached
@@ -222,12 +248,15 @@ final class ReaderModel {
         }
         let offsets = TextOffsets(paragraphs: loaded.paragraphs)
         let count = loaded.paragraphs.count
-        // Where to open: "Go to latest", a highlight's passage, the end (paging
-        // back), else the saved progress. A highlight not found in the text
+        // Where to open: "Go to latest", where the reader this one replaces
+        // was, a highlight's passage, the end (paging back), else the saved
+        // progress. A highlight not found in the text
         // falls back to the saved progress.
         var anchor: Int?
         if let forced {
             anchor = LatestPosition.paragraphIndex(progress: forced, paragraphCount: count).map(offsets.paragraphStart)
+        } else if let resumeAt, resumeAt.chapterId == id {
+            anchor = min(max(resumeAt.offset, 0), max(offsets.total - 1, 0))
         } else if let lookupHighlight, lookupHighlight.chapterId == id,
                   let found = HighlightMatcher.locate(lookupHighlight.excerpt, in: loaded.paragraphs) {
             anchor = offsets.paragraphStart(found.start.paragraph) + found.start.offset
@@ -238,6 +267,7 @@ final class ReaderModel {
             anchor = LatestPosition.paragraphIndex(progress: progress, paragraphCount: count).map(offsets.paragraphStart)
         }
         openAtEndId = nil
+        resumeAt = nil
         self.offsets = offsets
         anchorOffset = anchor ?? 0
         content = loaded
@@ -675,15 +705,9 @@ final class ReaderModel {
         }
         switch tracker.moved(progress, now: Date(), holding: hold.isHolding) {
         case .sendNow:
-            sendTask?.cancel()
-            sendTask = Task { await sendPending(app: app) }
+            send(app: app)
         case .sendAfter(let delay):
-            sendTask?.cancel()
-            sendTask = Task {
-                try? await Task.sleep(for: .seconds(delay))
-                guard !Task.isCancelled else { return }
-                await sendPending(app: app)
-            }
+            send(after: delay, app: app)
         case .alreadyScheduled, .held:
             break
         }
@@ -755,8 +779,7 @@ final class ReaderModel {
         switch release {
         case .send:
             guard tracker.pending != nil else { return }
-            sendTask?.cancel()
-            sendTask = Task { await sendPending(app: app) }
+            send(app: app)
         case .discard: discardPending()
         case .keep: break
         }
@@ -766,6 +789,23 @@ final class ReaderModel {
         sendTask?.cancel()
         sendTask = nil
         tracker.discardPending()
+    }
+
+    /// Sends the unsent position, now or after `delay`. Only the wait can be
+    /// called off (`sendTask`); once it is over the send runs on its own, so
+    /// scrolling on never cuts off a position already on its way.
+    private func send(after delay: TimeInterval? = nil, app: AppModel) {
+        sendTask?.cancel()
+        sendTask = nil
+        guard let delay else {
+            Task { await sendPending(app: app) }
+            return
+        }
+        sendTask = Task {
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            Task { await sendPending(app: app) }
+        }
     }
 
     /// `force`: leaving says it goes out even though the prompt still holds.

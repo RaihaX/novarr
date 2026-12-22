@@ -6,13 +6,20 @@
  *     ask the service worker to pre-cache every chapter page + cover. A record
  *     of what's downloaded lives in IndexedDB so the offline library can render
  *     with no connection.
- *  2. Queue read-state writes (mark read / mark-to-here) made while offline and
- *     replay them when the connection returns. iOS Safari has no Background
- *     Sync, so the flush is driven from the page on `online` + next app open.
+ *  2. Queue read-state writes (mark read / mark-to-here) and highlights made
+ *     while offline, or while the server is failing, and replay them later.
+ *     iOS Safari has no Background Sync, so the flush is driven from the page:
+ *     on `online`, each page visit, the page shown again, and after a write
+ *     that got through (offline-queue-logic.js).
  */
 
 import { deviceHeaders } from './device.js';
 import { runDownload, mergeChapters, downloadNotice } from './offline-download-logic.js';
+import { accountCachePlan } from './account-caches-logic.js';
+import {
+    shouldFlush, createReplayRun, refusalMessage, QUEUED_OFFLINE, QUEUED_SIGNED_OUT, QUEUED_SERVER,
+} from './offline-queue-logic.js';
+import { pageReaderId } from './reader-storage.js';
 
 const DB_NAME = 'novarr-offline';
 const DB_VERSION = 1;
@@ -225,9 +232,11 @@ export async function storageStatus() {
     return { usage, quota, persistence };
 }
 
-export const getLibrary = () => idbGetAll('novels');
-export const getNovel = (id) => idbGet('novels', id);
-export const isDownloaded = (id) => idbGet('novels', id).then((r) => !!r);
+// Each waits for settleAccount(): a page's inline script may ask before
+// `turbo:load`, and must not be shown another reader's downloads.
+export const getLibrary = () => settleAccount().then(() => idbGetAll('novels'));
+export const getNovel = (id) => settleAccount().then(() => idbGet('novels', id));
+export const isDownloaded = (id) => getNovel(id).then((r) => !!r);
 
 // ---- Accounts: whose queue, and clearing on sign-in / sign-out ----
 
@@ -264,35 +273,83 @@ const readerTag = () => {
 };
 
 /**
- * Signed in or out on this browser: the service worker's page caches and
- * the offline downloads hold HTML with the previous account's read flags,
- * so they go (and the Downloads list with them). Queued writes stay: each
- * is tagged with its reader and replays only for them. Device cookies stay.
+ * Empty the service worker's page caches, which hold HTML with an account's
+ * read flags, and with `downloads` the offline downloads and their list too
+ * (accountCachePlan says when). Queued writes stay: each is tagged with its
+ * reader and replays only for them. Device cookies stay. Resolves to whether
+ * everything asked for was cleared.
  *
  * The page cache also held the app shell (Home, Downloads, "You're offline"),
  * which the worker otherwise stores only when it is installed: ask for it
  * again, or an offline launch would have nothing to show.
  */
-export async function clearAccountCaches() {
+export async function clearAccountCaches({ downloads = true } = {}) {
+    let cleared = true;
     try {
         if (typeof caches !== 'undefined') {
             const names = await caches.keys();
             await Promise.all(names
-                .filter((n) => /^novarr-v\d+-pages$/.test(n) || /^novarr-(v\d+-)?offline$/.test(n))
+                .filter((n) => /^novarr-v\d+-pages$/.test(n) || (downloads && /^novarr-(v\d+-)?offline$/.test(n)))
                 .map((n) => caches.delete(n)));
         }
     } catch (e) {
         // Cache Storage unavailable: nothing cached to clear.
+        cleared = false;
     }
-    try {
-        await idbReq('novels', 'readwrite', (os) => os.clear());
-    } catch (e) {
-        // No IndexedDB: no download records.
+    if (downloads) {
+        try {
+            await idbReq('novels', 'readwrite', (os) => os.clear());
+        } catch (e) {
+            // No IndexedDB: no download records.
+            cleared = false;
+        }
     }
     // Not awaited: the worker may still be installing (the first visit), and
     // the queue replay waits for this function.
     postToWorker({ type: 'PRECACHE_SHELL' }).catch(() => {});
+    return cleared;
 }
+
+/** localStorage key: the id of the reader this browser's downloads belong to. */
+export const DOWNLOADS_READER_KEY = 'novarr_downloads_reader';
+
+function downloadsReader() {
+    try {
+        return localStorage.getItem(DOWNLOADS_READER_KEY);
+    } catch (e) {
+        return null;
+    }
+}
+
+function rememberDownloadsReader(id) {
+    try {
+        if (id === null) localStorage.removeItem(DOWNLOADS_READER_KEY);
+        else localStorage.setItem(DOWNLOADS_READER_KEY, id);
+    } catch (e) {
+        // Blocked storage: the downloads' reader stays unknown.
+    }
+}
+
+let settling = Promise.resolve();
+
+/**
+ * Clear what the reader on this page must not see (accountCachePlan), then
+ * remember whose downloads are left. `signed` is the page's novarr-signed
+ * value; without it only the reader is compared. One at a time. A clear that
+ * failed leaves the old reader remembered, so the next page tries again.
+ */
+export function settleAccount(signed = null) {
+    const reader = pageReaderId();
+    settling = settling.then(async () => {
+        const plan = accountCachePlan({ signed, reader, remembered: downloadsReader() });
+        const done = !plan.pages || await clearAccountCaches({ downloads: plan.downloads });
+        if (done || !plan.downloads) rememberDownloadsReader(plan.remember);
+    }).catch(() => {});
+    return settling;
+}
+
+/** The page's novarr-signed value (layouts/app.blade.php), null without one. */
+const signedMark = () => globalThis.document?.querySelector?.('meta[name="novarr-signed"]')?.getAttribute('content') ?? null;
 
 // ---- Public: read-state sync queue ----
 
@@ -369,9 +426,10 @@ let enqueueChain = Promise.resolve();
  * queued in between); a read mark identical to one already queued, with
  * nothing touching that chapter queued after it, is not added twice.
  * Everything else keeps plain queue order. Serialised so two quick saves
- * can't both miss each other.
+ * can't both miss each other. `reason` (why it was not delivered) is passed
+ * on to the caller, for the message (queuedMessage).
  */
-function enqueue(url, method, body) {
+function enqueue(url, method, body, reason) {
     const reader = currentReader();
     const tag = readerTag();
     const run = enqueueChain.then(async () => {
@@ -401,7 +459,7 @@ function enqueue(url, method, body) {
     enqueueChain = run.catch(() => {});
     return run.then(() => {
         emitQueueSize();
-        return { success: true, queued: true };
+        return { success: true, queued: true, reason };
     });
 }
 
@@ -419,15 +477,16 @@ export function replayBody(item, now = Date.now()) {
 }
 
 /**
- * Fetch a read-state write, queuing it for later replay if we're offline.
- * Resolves with the server JSON, or `{ success: true, queued: true }` when it
- * was parked in the offline queue. Only network failures are queued — an
- * HTTP error response means the server saw the request, so replaying it
- * later would not help.
+ * Fetch a read-state write (or a highlight), queuing it for later replay if
+ * it can't be delivered now: offline, signed out, or a passing server failure
+ * (isRetryableStatus). Resolves with the server JSON, or `{ success: true,
+ * queued: true, reason }` when it was parked in the offline queue. Any other
+ * HTTP error rejects — replaying it later would not help — with the server's
+ * message and the `status` on the error.
  */
 export async function queuedFetch(url, { method = 'POST', body = null } = {}) {
     if (!navigator.onLine) {
-        return enqueue(url, method, body);
+        return enqueue(url, method, body, QUEUED_OFFLINE);
     }
     // This browser's device rides on every write (the server's "latest
     // position"); a replay below sends it again from the same browser.
@@ -442,23 +501,37 @@ export async function queuedFetch(url, { method = 'POST', body = null } = {}) {
         });
     } catch (err) {
         // fetch() only rejects on a network failure (incl. "online" lie-fi).
-        return enqueue(url, method, body);
+        return enqueue(url, method, body, QUEUED_OFFLINE);
     }
     // Signed out meanwhile (sign-in on): keep the write for when this
     // reader signs in again rather than lose it.
-    if (res.status === 401) return enqueue(url, method, body);
-    if (!res.ok) throw new Error('HTTP ' + res.status);
+    if (res.status === 401) return enqueue(url, method, body, QUEUED_SIGNED_OUT);
+    if (isRetryableStatus(res.status)) return enqueue(url, method, body, QUEUED_SERVER);
+    if (!res.ok) {
+        let data = null;
+        try {
+            data = await res.json();
+        } catch (e) {
+            // Not JSON: the status will do.
+        }
+        throw Object.assign(new Error(refusalMessage(res.status, data)), { status: res.status });
+    }
+    // The server is taking writes: send what is still waiting, too.
+    autoFlush('write');
     return res.json();
 }
 
 /**
- * Should a replayed request that got this HTTP status be retried later?
+ * Should a write that got this HTTP status be (re)tried later?
  * 5xx (server trouble), 408 (timeout) and 429 (rate limited) are transient;
  * any other 4xx will never succeed (deleted chapter, validation error…).
  */
 export function isRetryableStatus(status) {
     return status >= 500 || status === 408 || status === 429;
 }
+
+/** When the last replay stalled on passing failures; null when it did not. */
+let stalledAt = null;
 
 async function replayQueue() {
     if (!navigator.onLine) return 0;
@@ -468,6 +541,7 @@ async function replayQueue() {
     const items = (await idbGetAll('queue')).filter((item) => belongsTo(item, reader));
     const now = Date.now();
     let flushed = 0;
+    const run = createReplayRun();
     for (const item of items) {
         if (!item.ts || now - item.ts > QUEUE_TTL_MS) {
             console.warn('[offline] dropping expired queued request', item.method, item.url);
@@ -485,28 +559,36 @@ async function replayQueue() {
                 body: body ? JSON.stringify(body) : undefined,
             });
         } catch (err) {
+            run.next('network');
             break; // network gone again — keep the rest for the next flush
         }
         if (res.ok) {
             await idbDelete('queue', item.id);
             flushed += 1;
+            run.next('done');
         } else if (res.status === 401) {
             break; // signed out: keep this and the rest until they sign in again
         } else if (isRetryableStatus(res.status)) {
-            break; // server trouble — retry this (and keep order) later
+            // Kept for a later flush. The ones behind it still get their
+            // turn (the server orders marks and positions by their `age`),
+            // unless the server is failing altogether.
+            if (!run.next('retry')) break;
         } else {
             console.warn(`[offline] dropping queued request rejected with HTTP ${res.status}`, item.method, item.url);
             await idbDelete('queue', item.id);
+            run.next('done');
         }
     }
+    stalledAt = run.stalled() ? Date.now() : null;
     return flushed;
 }
 
 let inFlight = null;
 
 /**
- * Replay this reader's queued writes in order. Network failures, 5xx and 401
- * (signed out) stop the replay (kept for later); other 4xx responses and
+ * Replay this reader's queued writes in order. A network failure, two server
+ * failures in a row and 401 (signed out) stop the replay (kept for later); a
+ * single server failure is stepped over and kept; other 4xx responses and
  * entries older than 30 days are dropped. Concurrent calls share one in-flight replay, and when the Web
  * Locks API exists only one tab replays at a time, so nothing is sent twice.
  */
@@ -530,6 +612,16 @@ export function flushQueue() {
     return inFlight;
 }
 
+/**
+ * Replay the queue if shouldFlush() says this is a moment for it (`trigger`
+ * as there). flushQueue() itself is the explicit way and never waits.
+ */
+export async function autoFlush(trigger) {
+    const size = await offlineQueueSize();
+    const go = shouldFlush({ trigger, running: inFlight !== null, size, stalledAt, now: Date.now() });
+    return go ? flushQueue() : 0;
+}
+
 let initialised = false;
 
 /** Wire up automatic queue flushing. Safe to call once per page load. */
@@ -541,14 +633,16 @@ export function initOffline() {
     window.Novarr = window.Novarr || {};
     window.Novarr.offlineQueueSize = offlineQueueSize;
     window.Novarr.storageStatus = storageStatus;
-    // Just signed in or out (layouts/app.blade.php): drop the cached pages
-    // of the previous account before anything replays or caches anew.
-    const signed = typeof document !== 'undefined' && document.querySelector?.('meta[name="novarr-signed"]');
-    const ready = signed ? clearAccountCaches() : Promise.resolve();
-    ready.finally(() => flushQueue());
-    window.addEventListener('online', () => flushQueue());
-    // The login page reached by a Turbo visit (no full load): same clear.
-    document.addEventListener?.('turbo:load', () => {
-        if (document.querySelector('meta[name="novarr-signed"]')) clearAccountCaches();
+    // Just signed in or out, or someone else here now (layouts/app.blade.php):
+    // drop the previous account's copies before anything replays or caches anew.
+    const visited = () => settleAccount(signedMark()).then(() => autoFlush('load'));
+    visited();
+    window.addEventListener('online', () => autoFlush('online'));
+    // The same for a page reached by a Turbo visit (no full load).
+    document.addEventListener?.('turbo:load', visited);
+    // The server may have come back while the device stayed online: no event
+    // says so, but the reader returning to the page is a good time to try.
+    document.addEventListener?.('visibilitychange', () => {
+        if (document.visibilityState === 'visible') autoFlush('visible');
     });
 }

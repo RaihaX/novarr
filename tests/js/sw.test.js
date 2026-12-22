@@ -529,3 +529,56 @@ test('the CSRF token is left to the network: never answered from or stored in a 
     assert.equal(res, undefined);
     assert.equal(waits.length, 0);
 });
+
+// ---- The server answers with an error (a deploy, the tunnel down) ----
+
+const down = (status = 503) => new Response('<title>down</title>', { status, headers: { 'content-type': 'text/html' } });
+
+test('a server error serves the downloaded copy, before an auto-cached one', async () => {
+    const fc = fakeCaches();
+    await seed(fc, 'novarr-v7-pages', [['/chapters/5', html('<title>visited</title>')]]);
+    await seed(fc, 'novarr-offline', [['/chapters/5', html('<title>downloaded</title>')]]);
+    for (const status of [500, 502, 503, 504, 522]) {
+        const handlers = loadWorker({ caches: fc.api, fetch: async () => down(status) });
+        const { res } = await navigate(handlers, '/chapters/5');
+        assert.equal(res.status, 200, String(status));
+        assert.match(await res.text(), /downloaded/);
+    }
+});
+
+test('a server error serves the auto-cached page when nothing was downloaded', async () => {
+    const fc = fakeCaches();
+    await seed(fc, 'novarr-v7-pages', [['/chapters/5', html('<title>visited</title>')]]);
+    const handlers = loadWorker({ caches: fc.api, fetch: async () => down() });
+    const { res } = await navigate(handlers, '/chapters/5');
+    assert.match(await res.text(), /visited/);
+    const kept = await (await fc.api.open('novarr-v7-pages')).match(abs('/chapters/5'));
+    assert.match(await kept.text(), /visited/, 'the error did not replace the copy');
+});
+
+test('a server error with no copy is shown as it is, not as the offline page, and never cached', async () => {
+    const fc = fakeCaches();
+    await seed(fc, 'novarr-v7-pages', [['/offline', html('<title>offline</title>')]]);
+    const error = down();
+    const handlers = loadWorker({ caches: fc.api, fetch: async () => error });
+    for (const path of ['/chapters/5', '/library', '/settings']) {
+        const { res } = await navigate(handlers, path);
+        assert.equal(res, error);
+    }
+    await dispatchFetch(handlers, '/build/assets/app-Z.js');
+    await dispatchFetch(handlers, '/icon-9.png');
+    await dispatchFetch(handlers, '/storage/covers/9.jpg');
+    await post(handlers, { type: 'CACHE_URLS', job: 'j', urls: ['/chapters/6'] });
+    await post(handlers, { type: 'PRECACHE_SHELL' });
+    const stored = [...fc.store.keys()].flatMap((name) => fc.paths(name));
+    assert.deepEqual(stored, ['/offline']);
+});
+
+test('a working server and a 4xx are answered from the network, copy or not', async () => {
+    const fc = fakeCaches();
+    await seed(fc, 'novarr-offline', [['/chapters/5', html('<title>downloaded</title>')]]);
+    const ok = loadWorker({ caches: fc.api, fetch: async () => html('<title>fresh</title>') });
+    assert.match(await (await navigate(ok, '/chapters/5')).res.text(), /fresh/);
+    const gone = loadWorker({ caches: fc.api, fetch: async () => down(404) });
+    assert.equal((await navigate(gone, '/chapters/5')).res.status, 404);
+});

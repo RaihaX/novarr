@@ -1,4 +1,6 @@
 import Foundation
+import Testing
+import UIKit
 @testable import Novarr
 
 final class BundleToken {}
@@ -33,6 +35,50 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     /// Thrown by a handler to leave the request hanging, like a server there is no route to.
     struct NoAnswer: Error {}
 
+    /// Thrown by a handler to answer only when the test says so (`release`).
+    final class Held: Error, @unchecked Sendable {
+        private let lock = NSLock()
+        private let status: Int
+        private let body: Data
+        private var released = false
+        private var delivered = false
+        private var stopped = false
+        private var deliver: ((Int, Data) -> Void)?
+
+        init(status: Int = 200, body: String = "{}") {
+            self.status = status
+            self.body = Data(body.utf8)
+        }
+
+        /// The request was called off before its answer.
+        var wasCancelled: Bool { lock.withLock { stopped } }
+
+        func release() {
+            lock.withLock { released = true }
+            answer()
+        }
+
+        fileprivate func onRelease(_ deliver: @escaping (Int, Data) -> Void) {
+            lock.withLock {
+                self.deliver = deliver
+                delivered = false // thrown for another request: that one is answered too
+            }
+            answer()
+        }
+
+        private func answer() {
+            let now: ((Int, Data) -> Void)? = lock.withLock {
+                guard released, !delivered, !stopped, let deliver else { return nil }
+                delivered = true
+                return deliver
+            }
+            now?(status, body)
+        }
+
+        fileprivate func stop() { lock.withLock { if !delivered { stopped = true } } }
+    }
+    private var held: Held?
+
     /// Returns a client whose requests go to `handler`.
     static func client(device: DeviceIdentity? = nil, token: String? = nil,
                        contentType: String? = "application/json",
@@ -66,13 +112,17 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         }
         do {
             let (status, body) = try stub.handler(request, Self.body(of: request))
-            guard let response = HTTPURLResponse(
-                url: url, statusCode: status, httpVersion: "HTTP/1.1",
-                headerFields: stub.contentType.map { ["Content-Type": $0] })
-            else { throw URLError(.badServerResponse) }
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: body)
-            client?.urlProtocolDidFinishLoading(self)
+            try answer(url, status, body, contentType: stub.contentType)
+        } catch let held as Held {
+            // The answer goes out on this (URLSession's) thread, as the protocol asks.
+            let loop = CFRunLoopGetCurrent()
+            self.held = held
+            held.onRelease { status, body in
+                CFRunLoopPerformBlock(loop, CFRunLoopMode.commonModes.rawValue) {
+                    try? self.answer(url, status, body, contentType: stub.contentType)
+                }
+                CFRunLoopWakeUp(loop)
+            }
         } catch is NoAnswer {
             // Nothing: the request waits until it is cancelled or times out.
         } catch {
@@ -80,7 +130,16 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         }
     }
 
-    override func stopLoading() {}
+    private func answer(_ url: URL, _ status: Int, _ body: Data, contentType: String?) throws {
+        guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
+                                             headerFields: contentType.map { ["Content-Type": $0] })
+        else { throw URLError(.badServerResponse) }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() { held?.stop() }
 
     /// URLSession hands protocols the body as a stream, not `httpBody`.
     private static func body(of request: URLRequest) -> Data? {
@@ -97,6 +156,16 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         }
         return data
     }
+}
+
+/// The app's window scene. The tests can start before the simulator has connected it.
+@MainActor
+func windowScene() async throws -> UIWindowScene {
+    for _ in 0..<200 {
+        if let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first { return scene }
+        try await Task.sleep(for: .milliseconds(50))
+    }
+    return try #require(nil as UIWindowScene?, "the simulator never connected a window scene")
 }
 
 /// A controllable clock for the write queue.

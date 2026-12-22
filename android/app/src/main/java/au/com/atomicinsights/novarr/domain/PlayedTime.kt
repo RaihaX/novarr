@@ -108,6 +108,9 @@ class PlayMeter(private val maxGapMs: Long = PlayedTime.MAX_GAP_MS) {
         audiobookId = null
     }
 
+    /** Time collected since the last [take], in ms. */
+    val collectedMs: Long get() = credits.values.sum()
+
     /** The credits collected since the last take (ms per audiobook), cleared. */
     fun take(): Map<Int, Long> {
         val taken = credits.toMap()

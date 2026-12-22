@@ -4,6 +4,7 @@ struct ReaderView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
+    @Environment(ScreenStack.self) private var stack: ScreenStack?
     @State private var model: ReaderModel
     private let route: ReaderRoute
     /// Set once the chapter turned out to be manga: the manga reader takes over.
@@ -78,7 +79,9 @@ struct ReaderView: View {
         // on a light app hid the title).
         .onAppear { AppAppearance.applyToWindows(theme.interfaceStyle(app: appAppearance)) }
         .onChange(of: theme) { _, value in AppAppearance.applyToWindows(value.interfaceStyle(app: appAppearance)) }
-        .onDisappear { AppAppearance.applyToWindows(appAppearance.interfaceStyle) }
+        .onDisappear {
+            if stack?.hasReplaced(model) != true { AppAppearance.applyToWindows(appAppearance.interfaceStyle) }
+        }
         .navigationTitle(model.content?.label ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
@@ -111,6 +114,7 @@ struct ReaderView: View {
                 await model.saveHighlight(excerpt: excerpt, note: note, app: app)
             }
         }
+        .onAppear { stack?.opened(model) }
         .task { await model.load(app: app) }
         #if DEBUG
         .task(id: model.phase) {
@@ -129,7 +133,7 @@ struct ReaderView: View {
             if statusLine { await model.loadChapterListIfMissing(app: app) }
         }
         .onDisappear {
-            setScreenAwake(false)
+            if stack?.hasReplaced(model) != true { setScreenAwake(false) }
             Task { await model.leave(app: app) }
         }
         // A check found chapters after this one: offer "Next chapter" without reloading the page.

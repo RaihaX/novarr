@@ -2,7 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Comics\ComicInbox;
 use App\Comics\ComicLibrary;
+use App\Comics\PageExtractor;
+use App\Comics\ShellPageExtractor;
+use App\DownloadBlock;
 use App\DownloadGrab;
 use App\DownloadWanted;
 use App\Downloads\DownloadProfile;
@@ -17,10 +21,13 @@ use App\Novel;
 use App\NovelRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
+use Tests\Support\FakeArchiveTool;
+use Tests\Support\FakePageExtractor;
 use Tests\Support\UsesAccounts;
 use Tests\TestCase;
 
@@ -356,5 +363,84 @@ class ComicDownloadsTest extends TestCase
         $this->assertSame([], $mismatch);
         $this->assertSame([], \App\Downloads\ReleaseRanking::comicMismatch('[Group] Saga v01 (2012) (Digital) cbz', 'Saga'));
         $this->assertArrayHasKey('a different series', \App\Downloads\ReleaseRanking::comicMismatch('Before Watchmen 07', 'Watchmen'));
+    }
+
+    /** A finished comic grab for a wanted request, in the inbox as $bytes; its next search is days away. */
+    private function finishedComic(string $bytes, string $name = 'Saga v01.cbr'): array
+    {
+        config(['novarr.comics.settle_seconds' => 0]);
+        $request = $this->comicRequest();
+        $wanted = app(WantedList::class)->addRequest($request);
+        $wanted->forceFill(['next_search_at' => now()->addDays(3)])->save();
+        file_put_contents(ComicLibrary::inbox() . '/' . $name, $bytes);
+        $grab = DownloadGrab::create([
+            'kind' => 'comic', 'protocol' => 'usenet', 'client' => 'nzbget', 'client_ref' => '101', 'title' => 'Saga v01 (2012) cbr',
+            'size' => 1000, 'indexer' => 'NZBgeek', 'status' => 'completed', 'guid' => 'g-1', 'user_id' => $this->owner()->id,
+            'progress_at' => now(), 'completed_at' => now(), 'completed_path' => $name, 'novel_request_id' => $request->id,
+        ]);
+
+        return [$grab, $wanted];
+    }
+
+    private function assertReleaseNotBlamed(DownloadGrab $grab, DownloadWanted $wanted, string $reason): void
+    {
+        $this->assertSame('failed', $grab->fresh()->status);
+        $this->assertStringContainsString($reason, $grab->fresh()->error);
+        $this->assertSame(0, DownloadBlock::count());
+        $this->assertTrue($wanted->fresh()->next_search_at->gt(now()->addDays(2)), 'not searched again');
+    }
+
+    public function test_a_comic_the_disk_cannot_take_does_not_blame_its_release(): void
+    {
+        $this->app->instance(PageExtractor::class, new FakePageExtractor());
+        [$grab, $wanted] = $this->finishedComic('FAKE:2');
+        // A database error while its pages are stored; a disk that is full fails the same way.
+        DB::listen(function ($query) {
+            if (str_contains($query->sql, 'insert into') && str_contains($query->sql, 'chapter_pages')) {
+                throw new \RuntimeException('server has gone away');
+            }
+        });
+
+        app(ComicInbox::class)->scan();
+
+        $this->assertReleaseNotBlamed($grab, $wanted, 'The pages could not be stored');
+    }
+
+    public function test_a_comic_the_unpacker_has_no_room_for_does_not_blame_its_release(): void
+    {
+        $tool = new FakeArchiveTool();
+        $tool->failure = 'ERROR: No space left on device';
+        $this->app->instance(PageExtractor::class, new ShellPageExtractor($tool));
+        [$grab, $wanted] = $this->finishedComic("Rar!\x1A\x07\x01\x00");
+
+        app(ComicInbox::class)->scan();
+
+        $this->assertReleaseNotBlamed($grab, $wanted, 'is the disk full?');
+    }
+
+    public function test_a_comic_whose_tool_is_missing_does_not_blame_its_release(): void
+    {
+        $extractor = new FakePageExtractor();
+        $extractor->missing = 'CBR / CB7 files need unar or 7z on the server.';
+        $this->app->instance(PageExtractor::class, $extractor);
+        [$grab, $wanted] = $this->finishedComic('FAKE:2');
+
+        app(ComicInbox::class)->scan();
+
+        $this->assertReleaseNotBlamed($grab, $wanted, 'need unar or 7z');
+    }
+
+    public function test_a_damaged_comic_is_blocklisted_and_searched_again(): void
+    {
+        $tool = new FakeArchiveTool();
+        $tool->failure = 'Data is corrupted';
+        $this->app->instance(PageExtractor::class, new ShellPageExtractor($tool));
+        [$grab, $wanted] = $this->finishedComic("Rar!\x1A\x07\x01\x00");
+
+        app(ComicInbox::class)->scan();
+
+        $this->assertStringContainsString('damaged', $grab->fresh()->error);
+        $this->assertSame($grab->title, DownloadBlock::sole()->title);
+        $this->assertTrue($wanted->fresh()->next_search_at->lte(now()), 'searched again');
     }
 }

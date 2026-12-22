@@ -19,10 +19,14 @@ use Illuminate\Support\Facades\Log;
  *                         the torrent's name, its top file or folder)
  *   failed                NZBGet's history says FAILURE / DELETED…,
  *                         Transmission reports a local error (3: disk full,
- *                         no permission), the client no longer has it, or
- *                         its progress has not moved for stall_hours (6);
+ *                         no permission), the client no longer has it
+ *                         (MISSING_POLLS polls in a row), or its progress
+ *                         has not moved for stall_hours (6) of downloading
+ *                         (time queued or paused does not count);
  *                         a failed grab is blocklisted and its wanted item
- *                         searched again (App\Downloads\FailedDownloads)
+ *                         searched again (App\Downloads\FailedDownloads);
+ *                         not for Transmission's local error, which is its
+ *                         machine's problem, not the release's
  *
  * Then every completed ebook is taken into the review queue
  * (App\Downloads\BookDownloads). Completed audiobooks wait for
@@ -34,8 +38,11 @@ use Illuminate\Support\Facades\Log;
  */
 class DownloadPoller
 {
-    /** A grab its client has never heard of after this long is failed (seconds). */
+    /** A grab its client has not listed for this long (seconds)… */
     public const MISSING_AFTER = 600;
+
+    /** …and in this many polls in a row is failed: a client that has just restarted may not list it yet. */
+    public const MISSING_POLLS = 3;
 
     private const LOCK = 'downloads_poll';
 
@@ -122,7 +129,7 @@ class DownloadPoller
                     'completed_path' => $name !== '' ? mb_substr(basename($name), 0, 500) : $grab->completed_path,
                     // Rough: what is left at the server's current speed.
                     'eta_seconds' => !$waiting && $rate > 0 ? (int) min(4294967295, round($left / $rate)) : null,
-                ], $counts);
+                ], strtoupper((string) ($group['Status'] ?? '')) === 'DOWNLOADING', $counts);
 
                 continue;
             }
@@ -158,7 +165,7 @@ class DownloadPoller
             }
             $name = trim((string) ($torrent['name'] ?? ''));
             if ((int) ($torrent['error'] ?? 0) === Transmission::ERROR_LOCAL) {
-                $grab->forceFill(['polled_at' => now()])->fail('Transmission: ' . (trim((string) ($torrent['errorString'] ?? '')) ?: 'the download stopped with an error.'));
+                $grab->forceFill(['polled_at' => now()])->fail('Transmission: ' . (trim((string) ($torrent['errorString'] ?? '')) ?: 'the download stopped with an error.'), false);
                 $counts['failed']++;
 
                 continue;
@@ -179,20 +186,24 @@ class DownloadPoller
                 // A tracker's complaint (error 1–2) is shown, the download goes on.
                 'error' => (int) ($torrent['error'] ?? 0) > 0 ? mb_substr((string) ($torrent['errorString'] ?? ''), 0, 1000) : null,
                 'eta_seconds' => $eta >= 0 ? $eta : null,
-            ], $counts);
+            ], (int) ($torrent['status'] ?? 0) === 4, $counts);
         }
     }
 
     /**
      * Save a grab's progress; one whose progress has not moved for
-     * novarr.downloads.stall_hours is failed (blocklisted, replaced).
+     * novarr.downloads.stall_hours is failed (blocklisted, replaced). Only
+     * time the client spends downloading it ($downloading) counts: while it
+     * is queued behind others, paused (by hand, or by a full disk) or being
+     * unpacked the clock is moved along, so the hours start when it
+     * (re)starts.
      */
-    private function progress(DownloadGrab $grab, array $fields, array &$counts): void
+    private function progress(DownloadGrab $grab, array $fields, bool $downloading, array &$counts): void
     {
-        if ((int) $fields['progress'] > (int) $grab->progress || $grab->progress_at === null) {
+        if (!$downloading || (int) $fields['progress'] > (int) $grab->progress || $grab->progress_at === null) {
             $fields['progress_at'] = now();
         }
-        $grab->forceFill($fields + ['polled_at' => now()])->save();
+        $grab->forceFill($fields + ['polled_at' => now(), 'missing_polls' => null])->save();
 
         $stall = (float) config('novarr.downloads.stall_hours', 6);
         $since = $grab->progress_at ?? $grab->created_at;
@@ -213,15 +224,22 @@ class DownloadPoller
             'eta_seconds' => null,
             'error' => null,
             'polled_at' => now(),
+            'missing_polls' => null,
         ])->save();
         \App\DownloadEvent::log(\App\DownloadEvent::COMPLETED, $grab->title, 'In the inbox as “' . $grab->completed_path . '”.', $grab);
         Log::info('Download finished', ['grab' => $grab->id, 'name' => $grab->completed_path]);
     }
 
-    /** The client does not have it (any more): failed once it has had time to show up. */
+    /**
+     * The client does not list it (any more): failed once that has lasted
+     * MISSING_POLLS polls and MISSING_AFTER seconds since it was last listed
+     * (polled_at, which a poll without it leaves alone), or since the grab.
+     */
     private function missing(DownloadGrab $grab, string $client, array &$counts): void
     {
-        if ($grab->created_at !== null && $grab->created_at->diffInSeconds(now()) < self::MISSING_AFTER) {
+        $grab->forceFill(['missing_polls' => min(65535, (int) $grab->missing_polls + 1)])->save();
+        $since = $grab->polled_at ?? $grab->created_at;
+        if ($grab->missing_polls < self::MISSING_POLLS || ($since !== null && $since->diffInSeconds(now()) < self::MISSING_AFTER)) {
             return;
         }
         $grab->forceFill(['polled_at' => now()])->fail("{$client} no longer has this download (removed from it?).");

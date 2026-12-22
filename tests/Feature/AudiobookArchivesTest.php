@@ -6,6 +6,7 @@ use App\Audiobook;
 use App\Audiobooks\AudiobookInbox;
 use App\Audiobooks\AudiobookLibrary;
 use App\Audiobooks\PackedAudiobook;
+use App\DownloadBlock;
 use App\DownloadGrab;
 use App\Support\ArchiveTool;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -197,5 +198,43 @@ class AudiobookArchivesTest extends TestCase
         $this->scan();
 
         $this->assertDirectoryDoesNotExist($stale);
+    }
+
+    private function packedGrab(string $name): DownloadGrab
+    {
+        return DownloadGrab::create([
+            'kind' => 'audiobook', 'protocol' => 'usenet', 'client' => 'nzbget', 'client_ref' => '101',
+            'title' => $name, 'size' => 1000, 'indexer' => 'X', 'status' => 'completed', 'guid' => 'g-' . $name,
+            'user_id' => $this->owner()->id, 'progress_at' => now(), 'completed_path' => $name, 'completed_at' => now(),
+        ]);
+    }
+
+    public function test_a_full_disk_or_a_missing_tool_does_not_blame_the_release(): void
+    {
+        $this->archive('Full.rar');
+        $full = $this->packedGrab('Full.rar');
+        $this->tool->failure = "Extracting book.m4b\nwrite error: No space left on device";
+        $this->scan();
+        $this->assertSame('Not imported: ' . PackedAudiobook::NOT_WRITTEN, $full->fresh()->error);
+
+        $this->archive('Tool.rar');
+        $tool = $this->packedGrab('Tool.rar');
+        $this->tool->available = false;
+        $this->scan();
+        $this->assertSame('Not imported: ' . PackedAudiobook::NO_TOOL, $tool->fresh()->error);
+
+        $this->assertSame(0, DownloadBlock::count());
+    }
+
+    public function test_a_bad_archive_is_the_releases_fault(): void
+    {
+        $this->archive('Locked.rar');
+        $grab = $this->packedGrab('Locked.rar');
+        $this->tool->failure = 'This archive requires a password to unpack.';
+
+        $this->scan();
+
+        $this->assertSame('Not imported: ' . PackedAudiobook::PASSWORD, $grab->fresh()->error);
+        $this->assertSame('Locked.rar', DownloadBlock::sole()->title);
     }
 }

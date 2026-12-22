@@ -8,6 +8,10 @@ struct Loaded<Value: Sendable>: Sendable {
     var value: Value?
     var fromCache: Bool
     var error: APIError?
+
+    /// The screen went away (or a refresh was called off) before the answer:
+    /// what is shown stays as it is, with no error and no "offline" label.
+    var wasCancelled: Bool { error == .cancelled }
 }
 
 /// App-wide state: the configured server, who is signed in to it, its client,
@@ -478,6 +482,7 @@ final class AppModel {
 
     /// Fetches from the server and caches the result; if the server can't be
     /// reached, returns the cached copy (marked `fromCache`) with the error.
+    /// A load that was called off returns neither (`wasCancelled`).
     func load<Value: Codable & Sendable>(
         _ key: OfflineStore.Key,
         fetch: @Sendable (APIClient) async throws -> Value
@@ -492,6 +497,7 @@ final class AppModel {
             return Loaded(value: value, fromCache: false, error: nil)
         } catch {
             let apiError = APIError.from(error)
+            guard apiError != .cancelled else { return Loaded(value: nil, fromCache: false, error: apiError) }
             noteFailure(apiError)
             let cached = await store.load(Value.self, as: key)
             return Loaded(value: cached, fromCache: cached != nil, error: apiError)
@@ -531,8 +537,15 @@ final class AppModel {
     }
 
     /// Sends the queued writes; nil when there was nothing to send (or no session).
+    /// The sending runs in a task of its own: a caller that is cancelled (the
+    /// reader scrolled on, a screen went away) never cuts off a request that
+    /// is already on its way. It still waits for the end here.
     @discardableResult
     func flushWrites() async -> WriteQueue.FlushOutcome? {
+        await Task { await sendQueuedWrites() }.value
+    }
+
+    private func sendQueuedWrites() async -> WriteQueue.FlushOutcome? {
         guard let queue, let client else { return nil }
         guard await queue.count > 0 else {
             if self.queue === queue { pendingWrites = 0 }
@@ -546,8 +559,19 @@ final class AppModel {
         case .drained(let sent, _) where sent > 0:
             noteSuccess()
             readStateRevision += 1
+        case .held(let sent, _, _):
+            // Refused by something in between, for those writes only: no
+            // sign that the server can't be reached. They are still tried again.
+            if sent > 0 {
+                noteSuccess()
+                readStateRevision += 1
+            }
+            retryUnsentWrites()
         case .stalled:
             isReachable = false
+            retryUnsentWrites()
+        case .interrupted:
+            // Says nothing about the server; the writes left go with the next try.
             retryUnsentWrites()
         case .unauthenticated:
             // The client already reported it; the writes stay queued on disk.
@@ -609,7 +633,7 @@ final class AppModel {
         }
     }
 
-    /// A flush stalled (timeout, 5xx, offline): try again with backoff while
+    /// A flush left writes behind (timeout, 5xx, offline, refused on the way): try again with backoff while
     /// the app is in the foreground, until the queue is empty. Without it a
     /// stalled write waited for the next write, the app coming back to the
     /// foreground, or a network change.
@@ -624,7 +648,7 @@ final class AppModel {
                 do { try await pause(Self.writeRetryDelay(attempt: attempt)) } catch { return }
                 guard let self, !Task.isCancelled, self.isActive else { return }
                 switch await self.flushWrites() {
-                case .stalled: attempt += 1
+                case .stalled, .held, .interrupted: attempt += 1
                 case .busy: continue // another flush is on it; look again after the same wait
                 default:
                     // Sent, nothing left, or signed out: nothing to retry.

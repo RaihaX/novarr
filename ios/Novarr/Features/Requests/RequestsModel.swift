@@ -883,6 +883,7 @@ final class RequestsModel {
             app?.noteSuccess()
         } catch {
             let api = APIError.from(error)
+            guard api != .cancelled else { return }
             app?.noteFailure(api)
             listsFailure = Requests.message(api)
         }

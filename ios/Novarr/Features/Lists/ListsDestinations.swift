@@ -14,6 +14,9 @@ extension View {
         .navigationDestination(for: CategoriesRoute.self) { _ in
             ManageCategoriesView()
         }
+        .navigationDestination(for: LibraryRoute.self) { _ in
+            LibraryView()
+        }
         .navigationDestination(for: HomeSettingsRoute.self) { _ in
             HomeSettingsView()
         }

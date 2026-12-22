@@ -273,6 +273,24 @@ test('progress: debounced, never lower on open, last page marks read once', asyn
     restoreGlobals();
 });
 
+test('progress: a page that was only queued is not taken as saved', async () => {
+    const sent = fakeGlobals();
+    let queued = true;
+    window.Novarr.queuedFetch = (url, opts) => { sent.push(opts.body); return Promise.resolve({ success: true, queued }); };
+    const p = createProgress({ chapterId: 7, url: '/p', stored: 10, read: false, count: 10, signal: new AbortController().signal, storage: storage() });
+    p.pageShown(4);
+    p.flush();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(p.serverPct, 10);
+    queued = false;
+    p.pageShown(4);
+    p.flush();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(sent, [{ progress: 40 }, { progress: 40 }]);
+    assert.equal(p.serverPct, 40);
+    restoreGlobals();
+});
+
 test('progress: a re-read of a finished chapter never lowers it; vertical holds the last page at 99', () => {
     const sent = fakeGlobals();
     const signal = new AbortController().signal;

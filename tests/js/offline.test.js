@@ -29,6 +29,7 @@ function objectStore(name) {
         getAll: () => request(() => [...data.values()].sort((a, b) => a.id - b.id)),
         delete: (k) => request(() => { data.delete(k); }),
         count: () => request(() => data.size),
+        clear: () => request(() => data.clear()),
     };
 }
 
@@ -80,6 +81,7 @@ const local = new Map();
 globalThis.localStorage = {
     getItem: (k) => (local.has(k) ? local.get(k) : null),
     setItem: (k, v) => { local.set(k, String(v)); },
+    removeItem: (k) => { local.delete(k); },
 };
 
 beforeEach(() => {
@@ -100,17 +102,32 @@ test('4xx entries are dropped, the rest replay', async () => {
     assert.equal(queue().length, 0);
 });
 
-test('5xx stops the replay and keeps the entry and everything after it', async () => {
+test('one write the server keeps failing on is kept, and does not hold up the ones behind it', async () => {
     await seed([{ url: '/a' }, { url: '/err' }, { url: '/b' }]);
     responder = (url) => (url === '/err' ? { ok: false, status: 503 } : { ok: true, status: 200 });
+    assert.equal(await offline.flushQueue(), 2);
+    assert.deepEqual(queue().map((i) => i.url), ['/err']);
+    // Others got through, so the next automatic replay does not wait.
+    fetched.length = 0;
+    await offline.autoFlush('load');
+    assert.deepEqual(fetched, ['/err']);
+});
+
+test('two 5xx in a row stop the replay and keep everything from there on', async () => {
+    await seed([{ url: '/a' }, { url: '/err1' }, { url: '/err2' }, { url: '/b' }]);
+    responder = (url) => (url.startsWith('/err') ? { ok: false, status: 503 } : { ok: true, status: 200 });
     assert.equal(await offline.flushQueue(), 1);
-    assert.deepEqual(queue().map((i) => i.url), ['/err', '/b']);
+    assert.deepEqual(fetched, ['/a', '/err1', '/err2']);
+    assert.deepEqual(queue().map((i) => i.url), ['/err1', '/err2', '/b']);
+    await offline.autoFlush('load');
+    assert.equal(fetched.length, 3, 'stalled: the next automatic replay waits');
 });
 
 test('a network failure stops the replay', async () => {
     await seed([{ url: '/a' }, { url: '/b' }]);
     responder = () => { throw new TypeError('Failed to fetch'); };
     assert.equal(await offline.flushQueue(), 0);
+    assert.deepEqual(fetched, ['/a']);
     assert.equal(queue().length, 2);
 });
 
@@ -143,7 +160,7 @@ test('queuedFetch parks the write when the network fails', async () => {
     await seed([]);
     responder = () => { throw new TypeError('Failed to fetch'); };
     const res = await offline.queuedFetch('/chapters/1/toggle-read');
-    assert.deepEqual(res, { success: true, queued: true });
+    assert.deepEqual(res, { success: true, queued: true, reason: 'offline' });
     assert.equal(queue().length, 1);
     assert.equal(offline.isRetryableStatus(500), true);
     assert.equal(offline.isRetryableStatus(419), false);
@@ -401,7 +418,7 @@ test('an online write answered 401 is queued, not lost', async () => {
     responder = () => ({ ok: false, status: 401 });
     try {
         const res = await offline.queuedFetch('/chapters/5/progress', { body: { read: true } });
-        assert.deepEqual(res, { success: true, queued: true });
+        assert.deepEqual(res, { success: true, queued: true, reason: 'signed-out' });
         assert.deepEqual(queue().map((i) => [i.url, i.reader]), [['/chapters/5/progress', '7']]);
     } finally {
         leavePage();
@@ -510,3 +527,158 @@ test('belongsTo: no page context keeps the old, unfiltered behaviour', () => {
     assert.equal(offline.belongsTo({}, { id: '2', owner: false }), false);
     assert.equal(offline.belongsTo({ reader: '2' }, 'guest'), false);
 });
+
+// ---- A passing server failure queues the write ----
+
+test('an online write answered 408, 429 or 5xx is queued, not lost', async () => {
+    for (const status of [408, 429, 500, 502, 503, 504, 522]) {
+        await seed([]);
+        responder = () => ({ ok: false, status });
+        const res = await offline.queuedFetch('/chapters/5/read', { body: { read: true } });
+        assert.deepEqual(res, { success: true, queued: true, reason: 'server' }, String(status));
+        assert.deepEqual(queue().map((i) => [i.url, i.body]), [['/chapters/5/read', { read: true }]]);
+    }
+});
+
+test('an online write refused for good rejects and is not queued', async () => {
+    await seed([]);
+    for (const status of [404, 419, 422]) {
+        responder = () => ({ ok: false, status });
+        await assert.rejects(offline.queuedFetch('/bookmarks', { body: { excerpt: 'x' } }), /HTTP/);
+    }
+    assert.equal(queue().length, 0);
+});
+
+const settle = () => new Promise((r) => setTimeout(r, 80));
+
+test('a write that gets through sends the waiting queue; a stalled replay is not repeated at once', async (t) => {
+    let now = Date.now();
+    t.mock.method(Date, 'now', () => now);
+    await seed([{ url: '/a' }]);
+    await offline.queuedFetch('/chapters/5/progress', { body: { progress: 12 } });
+    await settle();
+    assert.deepEqual(fetched, ['/chapters/5/progress', '/a']);
+    assert.equal(queue().length, 0);
+
+    // The server fails: one attempt, then none for 30 seconds.
+    await seed([{ url: '/b', ts: now }]);
+    fetched.length = 0;
+    responder = () => ({ ok: false, status: 503 });
+    await offline.autoFlush('load');
+    await offline.autoFlush('visible');
+    assert.deepEqual(fetched, ['/b']);
+    // The connection coming back, or an explicit flush, does not wait.
+    await offline.autoFlush('online');
+    await offline.flushQueue();
+    assert.equal(fetched.length, 3);
+
+    now += 30_000;
+    responder = () => ({ ok: true, status: 200 });
+    assert.equal(await offline.autoFlush('load'), 1);
+    assert.equal(queue().length, 0);
+});
+
+test('a refused write rejects with the status and the server\'s message, if it gave one', async () => {
+    await seed([]);
+    const refusal = async (reply) => {
+        responder = () => ({ ok: false, ...reply });
+        return offline.queuedFetch('/bookmarks', { body: { excerpt: 'x' } }).then(() => null, (e) => [e.status, e.message]);
+    };
+    assert.deepEqual(await refusal({ status: 422, json: async () => ({ message: 'The note is too long.' }) }), [422, 'The note is too long.']);
+    assert.deepEqual(await refusal({ status: 403, json: async () => { throw new SyntaxError('<!doctype'); } }), [403, 'HTTP 403']);
+});
+
+// ---- Whose downloads ----
+
+test('downloads outlive an expired session, and go on Sign out or for another reader', async () => {
+    await seed([]);
+    local.clear();
+    const names = new Set();
+    globalThis.caches = { keys: async () => [...names], delete: async (n) => names.delete(n) };
+    const reset = () => {
+        ['novarr-v7-pages', 'novarr-offline'].forEach((n) => names.add(n));
+        stores.get('novels').set(3, { id: 3, name: 'Downloaded' });
+    };
+    const owner = () => localStorage.getItem(offline.DOWNLOADS_READER_KEY);
+    try {
+        reset();
+        asPage({ id: 7, owner: false });           // first load with this rule
+        await offline.settleAccount();
+        assert.deepEqual([...names], ['novarr-v7-pages', 'novarr-offline']);
+        assert.equal(owner(), '7');
+
+        asPage('guest');                            // expired: the sign-in page
+        await offline.settleAccount('none');
+        assert.deepEqual([...names], ['novarr-offline']);
+        asPage({ id: 7, owner: false });           // the same reader is back
+        await offline.settleAccount('in');
+        assert.equal((await offline.getLibrary()).length, 1);
+
+        // Another reader: a page's script asking first already sees nothing.
+        asPage({ id: 9, owner: false });
+        assert.deepEqual(await offline.getLibrary(), []);
+        assert.deepEqual([...names], []);
+        assert.equal(owner(), '9');
+
+        reset();
+        asPage('guest');                            // Sign out pressed
+        await offline.settleAccount('out');
+        assert.deepEqual([...names], []);
+        assert.equal(stores.get('novels').size, 0);
+        assert.equal(owner(), null);
+
+        // A wipe that failed is tried again on the next page.
+        asPage({ id: 7, owner: false });
+        await offline.settleAccount();
+        reset();
+        const working = caches.keys;
+        caches.keys = async () => { throw new Error('unavailable'); };
+        asPage({ id: 9, owner: false });
+        await offline.settleAccount();
+        assert.equal(owner(), '7');
+        caches.keys = working;
+        await offline.settleAccount();
+        assert.deepEqual([...names], []);
+        assert.equal(owner(), '9');
+    } finally {
+        leavePage();
+        delete globalThis.caches;
+    }
+});
+
+test('a page load, a Turbo visit and coming back to the page each send the queue', async () => {
+    const handlers = {};
+    globalThis.document = {
+        querySelector: () => null,
+        visibilityState: 'visible',
+        addEventListener: (type, fn) => { handlers[type] = fn; },
+    };
+    asPageOn(globalThis.document, 7);
+    try {
+        await seed([{ url: '/first', reader: '7' }]);
+        offline.initOffline();
+        await settle();
+        assert.deepEqual(fetched, ['/first']);
+        for (const type of ['turbo:load', 'visibilitychange']) {
+            fetched.length = 0;
+            await seed([{ url: `/${type}`, reader: '7' }]);
+            handlers[type]();
+            await settle();
+            assert.deepEqual(fetched, [`/${type}`]);
+        }
+        fetched.length = 0;
+        await seed([{ url: '/hidden', reader: '7' }]);
+        document.visibilityState = 'hidden';
+        handlers.visibilitychange();
+        await settle();
+        assert.deepEqual(fetched, []);
+    } finally {
+        leavePage();
+    }
+});
+
+/** Give a fake document reader `id`'s meta tag. */
+function asPageOn(doc, id) {
+    doc.querySelector = (sel) => (sel === 'meta[name="novarr-reader"]'
+        ? { getAttribute: (a) => (a === 'content' ? String(id) : '0') } : null);
+}

@@ -65,7 +65,7 @@ final class ListsModel {
             }
         }
         let result = await app.load(.lists) { try await $0.lists() }
-        guard app.sessionID == session else { return }
+        guard app.sessionID == session, !result.wasCancelled else { return }
         // Changes still on their way stay shown on top of the fresh copy.
         if let lists = result.value, !result.fromCache {
             state.lists = ReadingLists.applyingInFlight(lists, state.inFlight)

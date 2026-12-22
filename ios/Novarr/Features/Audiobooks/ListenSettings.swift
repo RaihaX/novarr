@@ -18,9 +18,7 @@ struct SettingsListenSection: View {
                 }
                 Toggle("Download audiobooks on Wi-Fi only", isOn: $listening.prefs.wifiOnlyDownloads)
                 Toggle("Upload audiobooks on Wi-Fi only", isOn: $listening.prefs.wifiOnlyUploads)
-                NavigationLink {
-                    DownloadedAudiobooksView()
-                } label: {
+                NavigationLink(value: SettingsRoute.downloadedAudiobooks) {
                     LabeledContent("Downloaded audiobooks") {
                         let bytes = listening.downloads.totalBytes()
                         Text(bytes > 0 ? bytes.byteString : "None")

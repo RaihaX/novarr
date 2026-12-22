@@ -87,6 +87,7 @@ import coil3.compose.SubcomposeAsyncImage
 import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import au.com.atomicinsights.novarr.api.ApiError
 import au.com.atomicinsights.novarr.api.ChapterRef
 import au.com.atomicinsights.novarr.api.MangaPage
@@ -96,6 +97,7 @@ import au.com.atomicinsights.novarr.app.AppModel
 import au.com.atomicinsights.novarr.domain.LatestPosition
 import au.com.atomicinsights.novarr.domain.ReadingMode
 import au.com.atomicinsights.novarr.domain.SavedCopyGrace
+import au.com.atomicinsights.novarr.domain.ShownPage
 import au.com.atomicinsights.novarr.store.ReaderTheme
 import au.com.atomicinsights.novarr.ui.ReaderRoute
 import au.com.atomicinsights.novarr.ui.components.CenteredNote
@@ -212,6 +214,13 @@ class MangaReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateH
 
     /** The image to load: the downloaded copy, else the pre-signed URL exactly as the API gave it. */
     fun model(page: MangaPage): Any = localFiles[page.page] ?: page.url
+
+    /** The page a layout being created starts on: the one asked for, or, on a re-created screen, the one it was on. */
+    fun startPage(): Int = ShownPage.start(waitingRequest?.index, currentPage, itemCount)
+
+    /** The page asked for and not gone to yet, if any (it counts as gone to from here on). */
+    fun takeRequestedPage(): Int? =
+        takeScrollRequest()?.let { ShownPage.start(it.index, currentPage, itemCount) }?.also { currentPage = it }
 
     /** The last page counts as the end of the chapter (the read mark), not as a position. */
     fun pageShown(index: Int) {
@@ -368,9 +377,9 @@ private fun seriesLabel(mode: ReadingMode): String = when (mode) {
 @Composable
 private fun PagedChapter(pages: MangaPages, model: MangaReaderViewModel, colors: ReaderColors, onTap: () -> Unit, onOpen: (ChapterRef) -> Unit) {
     val count = pages.pages.size
-    val pager = rememberPagerState(initialPage = model.scrollRequest?.index?.coerceIn(0, count - 1) ?: 0) { count + 1 }
+    val pager = rememberPagerState(initialPage = remember(pages.chapter.id) { model.startPage() }) { count + 1 }
     LaunchedEffect(pages.chapter.id, model.scrollRequest) {
-        model.scrollRequest?.let { pager.scrollToPage(it.index.coerceIn(0, count - 1)) }
+        model.takeRequestedPage()?.let { pager.scrollToPage(it) }
         if (!model.tracking) {
             delay(600)
             model.tracking = true
@@ -454,7 +463,7 @@ private fun PagedChapter(pages: MangaPages, model: MangaReaderViewModel, colors:
 @Composable
 private fun VerticalChapter(pages: MangaPages, model: MangaReaderViewModel, colors: ReaderColors, onTap: () -> Unit, onOpen: (ChapterRef) -> Unit) {
     val count = pages.pages.size
-    val list = rememberLazyListState(initialFirstVisibleItemIndex = model.scrollRequest?.index?.coerceIn(0, count - 1) ?: 0)
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = remember(pages.chapter.id) { model.startPage() })
     val zoom = remember(pages.chapter.id) { ZoomState(maxScale = 3f) }
     val eink = LocalEink.current
     // Page keys: a screen at a time, less a strip so the reader keeps their place; past the end, the next chapter.
@@ -470,20 +479,24 @@ private fun VerticalChapter(pages: MangaPages, model: MangaReaderViewModel, colo
             }
         }
     }
+    // The page to report; null until the strip is laid out (a re-created one would report the end as a lower page).
+    fun shownPage(): Int? {
+        val info = list.layoutInfo
+        if (info.visibleItemsInfo.isEmpty()) return null
+        val last = info.visibleItemsInfo.firstOrNull { it.index == count - 1 }
+        return ShownPage.vertical(list.firstVisibleItemIndex, last?.let { it.offset + it.size }, info.viewportEndOffset, count)
+    }
     LaunchedEffect(pages.chapter.id, model.scrollRequest) {
-        model.scrollRequest?.let { list.scrollToItem(it.index.coerceIn(0, count - 1)) }
+        model.takeRequestedPage()?.let { list.scrollToItem(it) }
         if (!model.tracking) {
             delay(600)
             model.tracking = true
+            // Reported again, now that it counts: an end already on screen would otherwise never mark the chapter read.
+            shownPage()?.let(model::pageShown)
         }
     }
     LaunchedEffect(pages.chapter.id) {
-        snapshotFlow {
-            // The last page counts as seen once its bottom edge is on screen.
-            val info = list.layoutInfo
-            val last = info.visibleItemsInfo.firstOrNull { it.index == count - 1 }
-            if (last != null && last.offset + last.size <= info.viewportEndOffset + 4) count - 1 else list.firstVisibleItemIndex.coerceAtMost(count - 1)
-        }.distinctUntilChanged().collect { model.pageShown(it) }
+        snapshotFlow { shownPage() }.filterNotNull().distinctUntilChanged().collect { model.pageShown(it) }
     }
     LazyColumn(
         state = list,

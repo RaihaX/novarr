@@ -2,7 +2,7 @@
 // endpoint the text reader uses, with the same delivery: debounced while
 // reading, a beacon when the page goes away (pagehide / hidden tab), and
 // window.Novarr.queuedFetch otherwise, which parks the write in the offline
-// queue when there is no connection.
+// queue when there is no connection or the server is failing.
 //
 // A look-up open (`?lookup=1`, a full-text search hit) is checking a page,
 // not reading there: no page percents are posted and it is not a local write
@@ -60,7 +60,8 @@ export function createProgress({ chapterId, url, stored, read, count, signal, st
     // mark (markRead) is not held: it is reading, sent as it happens.
     let holds = 0;
 
-    function send(body, onPageHide = false) {
+    /** `onQueued` runs if the write was parked in the offline queue instead of delivered. */
+    function send(body, onPageHide = false, onQueued = () => {}) {
         if (signal.aborted) return;
         if (!lookup) onWrite();
         if (onPageHide && navigator.sendBeacon && navigator.onLine !== false) {
@@ -72,7 +73,7 @@ export function createProgress({ chapterId, url, stored, read, count, signal, st
         }
         const q = window.Novarr?.queuedFetch;
         if (q) {
-            q(url, { method: 'POST', body }).catch(() => {});
+            q(url, { method: 'POST', body }).then((data) => { if (data?.queued) onQueued(); }).catch(() => {});
             return;
         }
         // app.js failed to load: a plain fetch (progress is CSRF-exempt).
@@ -89,8 +90,11 @@ export function createProgress({ chapterId, url, stored, read, count, signal, st
         if (pending === null || holds > 0) return;
         const pct = pending;
         pending = null;
+        const before = serverPct;
         serverPct = pct;
-        send({ progress: pct }, onPageHide);
+        // Queued: the server does not have it yet, so the next page shown
+        // must not be skipped as already saved.
+        send({ progress: pct }, onPageHide, () => { if (serverPct === pct) serverPct = before; });
     }
 
     /**

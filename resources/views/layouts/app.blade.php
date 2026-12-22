@@ -16,9 +16,12 @@
     <meta name="novarr-reader" content="{{ $readerId }}" data-owner="{{ $readerIsOwner ? '1' : '0' }}">
     @endif
     {{-- Just signed in or out: cached pages hold the previous account's read
-         flags, so the page JS empties the service worker's page caches. --}}
+         flags, so the page JS empties the service worker's page caches.
+         "in": just signed in; "out": Sign out was pressed (downloads go too);
+         "none": the sign-in pages reached any other way, such as an expired
+         session (downloads stay). See resources/js/account-caches-logic.js. --}}
     @if(session(\App\Http\Controllers\Auth\LoginController::FLASH_SIGNED) || View::hasSection('signed-out'))
-    <meta name="novarr-signed" content="{{ session(\App\Http\Controllers\Auth\LoginController::FLASH_SIGNED) ?: 'out' }}">
+    <meta name="novarr-signed" content="{{ session(\App\Http\Controllers\Auth\LoginController::FLASH_SIGNED) ?: 'none' }}">
     @endif
     {{-- Inline page scripts bind listeners; cached snapshot restores would revive dead DOM --}}
     <meta name="turbo-cache-control" content="no-cache">
