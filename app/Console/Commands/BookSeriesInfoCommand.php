@@ -15,6 +15,8 @@ use Illuminate\Console\Command;
  *   books:series-info                 a row per series, then Hardcover for at most
  *                                     --limit series never asked or asked 30+ days ago
  *   books:series-info --series="Name" that series only (asked even when fresh)
+ *   books:series-info --all           every series, also those asked in the last 30 days
+ *                                     (--limit is ignored; --series wins over it)
  *   books:series-info --dry-run       say what would be asked, ask and change nothing
  *
  * Runs nightly (routes/console.php); a series page opened before its
@@ -26,6 +28,7 @@ class BookSeriesInfoCommand extends Command
     protected $signature = 'books:series-info
         {--series= : Refresh this series only}
         {--limit=40 : Series asked of Hardcover in this run}
+        {--all : Ask about every series again, also those asked in the last 30 days}
         {--dry-run : List what would be asked without asking or saving}';
 
     protected $description = 'Keep a row per book series and fill it from Hardcover (description, books, reading order)';
@@ -52,6 +55,8 @@ class BookSeriesInfoCommand extends Command
                 return self::FAILURE;
             }
             $rows = collect([$info]);
+        } elseif ($this->option('all')) {
+            $rows = SeriesCatalogue::all();
         } else {
             $rows = SeriesCatalogue::due(max(0, (int) $this->option('limit')));
         }
