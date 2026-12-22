@@ -8,15 +8,20 @@ use App\AudiobookChapter;
 use App\AudiobookPart;
 use App\Audiobooks\AudiobookLanguage;
 use App\Audiobooks\ListeningProgress;
+use App\Services\CatalogueLinks;
 use App\Support\SignedUrls;
 
 /**
  * JSON shapes of the audiobooks API (the audiobooks contract, v1):
  *
  *   Summary  {id, novel_id, title, author, narrator, cover_url, duration_ms, progress, series, series_index, language, foreign_language, status, ebook_asked}
- *   Detail   Summary + {description, year, size_bytes, parts, chapters, bookmarks, series, series_index, asin, language, foreign_language}
+ *   Detail   Summary + {description, year, size_bytes, parts, chapters, bookmarks, series, series_index, asin, language, foreign_language, catalogue_links}
  *            (status and ebook_asked stay where the summary has them)
  *   progress null | {position_ms, finished, updated_at}
+ *
+ * catalogue_links is [{catalogue, label, url, exact, kind}]: its Audible
+ * page, or a search there (exact false) without an ASIN (App\Services\
+ * CatalogueLinks).
  *
  * series / series_index are the effective BOOK series (Audiobook::
  * effectiveSeries()): its book's, else the audiobook's own.
@@ -116,7 +121,7 @@ class AudiobookPresenter
 
         $series = $audiobook->effectiveSeries();
 
-        // The detail keeps its shape: the summary's keys, then these (series last, with the asin).
+        // The detail keeps its shape: the summary's keys, then these (catalogue_links last).
         return array_diff_key(static::summary($audiobook, $progress), ['series' => 1, 'series_index' => 1, 'language' => 1, 'foreign_language' => 1]) + [
             'description' => $audiobook->description ?: null,
             'year' => $audiobook->year !== null ? (int) $audiobook->year : null,
@@ -130,6 +135,7 @@ class AudiobookPresenter
             'asin' => $audiobook->asin ?: null,
             'language' => $audiobook->language ?: null,
             'foreign_language' => static::foreignLanguage($audiobook),
+            'catalogue_links' => CatalogueLinks::forAudiobook($audiobook),
         ];
     }
 

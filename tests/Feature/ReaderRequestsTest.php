@@ -150,7 +150,7 @@ class ReaderRequestsTest extends TestCase
         $this->assertSame(['id', 'title', 'author', 'cover_url', 'description', 'medium', 'note', 'link', 'status', 'decline_reason',
             'requested_by', 'novel_id', 'created_at', 'decided_at', 'available_at', 'candidates', 'candidates_ranked_at', 'can_decide', 'can_cancel',
             'also_wanted_by', 'mine', 'followers', 'review_url', 'wanted', 'requested_categories', 'audiobook_id',
-            'release_date', 'unreleased', 'release_date_by_owner', 'library_novel_id'],
+            'release_date', 'unreleased', 'release_date_by_owner', 'library_novel_id', 'catalogue_links'],
             array_keys($response->json('request')));
         $this->assertFalse($response->json('joined'));
         $this->assertSame(0, $response->json('request.also_wanted_by'));
@@ -331,6 +331,25 @@ class ReaderRequestsTest extends TestCase
         // Someone else's request is not found for a reader.
         $theirs = NovelRequest::where('title', 'Theirs')->value('id');
         $this->asToken($this->readerToken)->getJson("/api/v1/requests/{$theirs}")->assertNotFound();
+    }
+
+    public function test_a_request_links_its_sources_and_a_search_for_the_owner_and_the_search_for_a_reader(): void
+    {
+        $id = $this->requestSolo()->assertStatus(201)->json('request.id');
+
+        // The admin view, alone and in the list: the pages it was made from, then the catalogue's search (no source is the catalogue).
+        $owner = $this->asToken($this->ownerToken)->getJson("/api/v1/requests/{$id}")->assertOk()->json('request.catalogue_links');
+        $this->assertSame([
+            ['catalogue' => 'source', 'label' => 'manga-b.test', 'url' => 'https://manga-b.test/solo', 'exact' => true, 'kind' => 'source'],
+            ['catalogue' => 'source', 'label' => 'manga-a.test', 'url' => 'https://manga-a.test/solo', 'exact' => true, 'kind' => 'source'],
+            ['catalogue' => 'mangaupdates', 'label' => 'Search MangaUpdates', 'url' => 'https://www.mangaupdates.com/site/search/result?search=Solo%20Leveling', 'exact' => false, 'kind' => 'catalogue'],
+        ], $owner);
+        $this->assertSame($owner, $this->asToken($this->ownerToken)->getJson('/api/v1/requests?scope=all')->assertOk()->json('requests.0.catalogue_links'));
+
+        // The reader's: never a source, so that search alone.
+        $reader = $this->asToken($this->readerToken)->getJson("/api/v1/requests/{$id}")->assertOk()->json('request.catalogue_links');
+        $this->assertSame(array_slice($owner, -1), $reader);
+        $this->assertSame($reader, $this->asToken($this->readerToken)->getJson('/api/v1/requests')->assertOk()->json('requests.0.catalogue_links'));
     }
 
     public function test_cancel_rules(): void

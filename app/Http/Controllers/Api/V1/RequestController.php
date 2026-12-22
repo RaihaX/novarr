@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Novel;
 use App\NovelRequest;
 use App\NovelRequestFollower;
+use App\Services\CatalogueLinks;
 use App\Services\ReadingLists;
 use App\Services\Requests\RequestBrowse;
 use App\Services\Requests\RequestCategories;
@@ -101,9 +102,11 @@ class RequestController extends Controller
 
         // The owner's list says which wanted books the library already has (one library query, none without such a request).
         $libraryBooks = $admin ? app(Requests::class)->libraryBooksFor($pageRows) : [];
+        // Their catalogue pages (two queries at most: the series and audiobooks they became).
+        $catalogueLinks = CatalogueLinks::forRequests($pageRows, $admin);
 
         return response()->json([
-            'requests' => $pageRows->map(fn(NovelRequest $r) => RequestPresenter::request($r, $user, $admin, $requesters, $followers, $categories, $libraryBooks))->values()->all(),
+            'requests' => $pageRows->map(fn(NovelRequest $r) => RequestPresenter::request($r, $user, $admin, $requesters, $followers, $categories, $libraryBooks, $catalogueLinks))->values()->all(),
             'page' => $page,
             'has_more' => $rows->count() > self::PER_PAGE,
             'can_decide' => $admin,
@@ -178,8 +181,11 @@ class RequestController extends Controller
      * any medium), and whether the request is pending with that day still
      * ahead ("Coming soon": nothing is searched for or grabbed for it before
      * that day, automatically or by the owner, who changes the day with
-     * Release date; it does not count towards pending_limit). A book result's audiobook request takes the book's date. Last,
-     * release_date_by_owner (bool): the owner set the date by hand.
+     * Release date; it does not count towards pending_limit). A book result's audiobook request takes the book's date. Then
+     * release_date_by_owner (bool): the owner set the date by hand. Last,
+     * catalogue_links [{catalogue, label, url, exact, kind}]: the pages of
+     * the record it was made from; with no catalogue page, a search (exact
+     * false) is the last one.
      *
      * The audiobook in_library refusal (and a book result's audiobook
      * flags) match an audiobook by title only when its author (its book's,

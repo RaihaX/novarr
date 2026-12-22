@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\RequestCoverController;
 use App\NovelRequest;
 use App\NovelRequestFollower;
+use App\Services\CatalogueLinks;
 use App\Services\Discover;
 use App\Services\ReadingLists;
 use App\Audiobooks\AudiobookLibrary;
@@ -307,19 +308,25 @@ class RequestPresenter
      * unreleased (NovelRequest::isUnreleased(): pending and that day still
      * ahead, "Coming soon": nothing is searched for or downloaded before
      * it). Then release_date_by_owner (bool): the owner set (or cleared)
-     * the date by hand, and no lookup changes it. Last, library_novel_id
+     * the date by hand, and no lookup changes it. Then library_novel_id
      * (admin; null otherwise): the library's book a pending book request
      * asked for by title already names (Requests::libraryBooksFor()), so
      * the owner can close it with approve {novel_id} instead of finding an
      * ePub; $libraryBooks from that method for a page (read here when not
-     * given).
+     * given). Last, catalogue_links: [{catalogue, label, url, exact, kind}],
+     * the pages of the exact record it was made from; with no catalogue
+     * page among them, a search (exact false) is the last one (App\Services\
+     * CatalogueLinks; links of kind "source" in the admin view only);
+     * $catalogueLinks from CatalogueLinks::forRequests() for a page (read
+     * here when not given).
      *
      * review_url (admin): where the owner deals with it — an uploaded or
      * wanted book's review page; a pending audiobook request's search on
      * the audiobooks page (it is added when its audiobook arrives).
      */
-    public static function request(NovelRequest $request, User $viewer, bool $admin, array $requesters = [], ?array $followers = null, ?array $categories = null, ?array $libraryBooks = null): array
+    public static function request(NovelRequest $request, User $viewer, bool $admin, array $requesters = [], ?array $followers = null, ?array $categories = null, ?array $libraryBooks = null, ?array $catalogueLinks = null): array
     {
+        $catalogueLinks ??= [(int) $request->id => CatalogueLinks::forRequest($request, $admin)];
         $libraryBooks ??= $admin ? app(Requests::class)->libraryBooksFor([$request]) : [];
         $categories ??= RequestCategories::forReader((int) $viewer->id, [(int) $request->id]);
         $followers ??= static::followers(collect([$request]));
@@ -369,6 +376,7 @@ class RequestPresenter
             'unreleased' => $request->isUnreleased(),
             'release_date_by_owner' => (bool) $request->release_date_by_owner,
             'library_novel_id' => $admin ? ($libraryBooks[(int) $request->id] ?? null) : null,
+            'catalogue_links' => $catalogueLinks[(int) $request->id] ?? [],
         ];
     }
 

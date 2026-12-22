@@ -60,7 +60,7 @@ import {
     pendingUsedLine, showsReviewLink, libraryBookId, libraryBookBody, orderCandidates, defaultCandidate, selectable, candidateDetail,
     rankingInProgress, relativeTime, oldestFirst, decidedOnly,
     isFollower, mineAction, alsoWantedLine,
-    openLink, reviewLabel,
+    openLink, reviewLabel, catalogueLinks,
     MINE_PAGE, MINE_FILTERS, mineCounts, defaultMineFilter, mineFilterLabel, mineView, mineEmptyLine, cancelQuestion,
     unreleasedLine, audiobookChoices, preselectedAudiobook, audiobookApproveError,
     visibleMineFilters, reviewGroups, releaseDateSummary, canUseCatalogueDate,
@@ -267,6 +267,7 @@ export function initRequestsPage() {
         if (req.status !== 'pending' && req.decided_at) parts.push(`decided ${relativeTime(req.decided_at)}`);
         meta.textContent = parts.join(' · ');
         if (!parts.length) meta.remove();
+        renderCatalogueLinks(row, req);
 
         const detail = row.querySelector('.req-row-detail');
         if (status.detail) detail.textContent = `Reason: ${status.detail}`;
@@ -687,6 +688,24 @@ export function initRequestsPage() {
             reviewEl.append(head);
             soon.forEach((req) => reviewEl.append(rowFor(req)));
         }
+    }
+
+    /** "Details: Hardcover ↗ · …": the request's own catalogue pages, on every row kind; no line without any. */
+    function renderCatalogueLinks(row, req) {
+        const p = row.querySelector('.req-row-catalogue');
+        const links = catalogueLinks(req);
+        if (!links.length) { p.remove(); return; }
+        p.append(el('span', 'req-row-label', 'Details: '));
+        links.forEach(({ label, url }, i) => {
+            if (i > 0) p.append(' · ');
+            const a = el('a', 'req-open-link', `${label} ↗`);
+            a.href = url;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            a.setAttribute('referrerpolicy', 'no-referrer');
+            a.setAttribute('aria-label', `${label}: ${req.title} (opens in a new tab)`);
+            p.append(a);
+        });
     }
 
     /** The reader's link: plain text, and an explicit "Open link" (new tab, no referrer). Never fetched. */

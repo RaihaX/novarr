@@ -39,7 +39,7 @@
 @endphp
 <div class="series-page" data-series="{{ $series['name'] }}">
     {{-- No description: the source line and Edit sit just under the header, with no empty space above them. --}}
-    <header class="page-head series-head @if($description === '' && ($isOwner || $ownersList)) is-tight @endif">
+    <header class="page-head series-head @if($description === '' && ($isOwner || $ownersList || $catalogueLinks !== [])) is-tight @endif">
         <div class="page-head-titles">
             <span class="page-head-kicker">Book series</span>
             <h1 class="page-title mb-0" id="seriesTitle">{{ $series['name'] }}</h1>
@@ -70,7 +70,7 @@
         </div>
     </header>
 
-    @if($description !== '' || $isOwner || $ownersList)
+    @if($description !== '' || $isOwner || $ownersList || $catalogueLinks !== [])
         <section class="series-about" aria-label="About the series">
             @if($description !== '')
                 <div class="series-description" id="seriesDescription" @if($longDescription) data-series-clamp @endif>
@@ -82,9 +82,13 @@
             @endif
             @if($fromHardcover)
                 @php $ownersWords = $series['info']?->description_edited_at !== null; @endphp
-                <p class="series-source" id="seriesSource">From <a href="{{ $series['url'] }}" rel="noopener" target="_blank">Hardcover</a>{{ $ownersWords ? ' · description by the owner' : '' }}{{ $ownersList ? ' · book list by the owner' : '' }}</p>
+                <p class="series-source" id="seriesSource">From <a href="{{ $series['url'] }}" rel="noopener noreferrer" target="_blank">Hardcover</a>{{ $ownersWords ? ' · description by the owner' : '' }}{{ $ownersList ? ' · book list by the owner' : '' }}</p>
             @elseif($ownersList)
                 <p class="series-source" id="seriesListSource">Book list by the owner</p>
+            @endif
+            {{-- No Hardcover page of its own: a search there, for every reader (App\Services\CatalogueLinks). --}}
+            @if($catalogueLinks !== [])
+                <p class="series-source" id="seriesCatalogue">@foreach($catalogueLinks as $link)@if(!$loop->first) · @endif<a href="{{ $link['url'] }}" target="_blank" rel="noopener noreferrer">{{ $link['label'] }} ↗<span class="visually-hidden"> (opens in a new tab)</span></a>@endforeach</p>
             @endif
             @if($isOwner)
                 <details class="series-edit" id="seriesEditDescription">

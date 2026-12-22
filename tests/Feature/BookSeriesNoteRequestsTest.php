@@ -239,7 +239,7 @@ class BookSeriesNoteRequestsTest extends TestCase
         $this->assertSame($book->id, $list[$have->id]['library_novel_id']);
         $this->assertNull($list[$other->id]['library_novel_id']);
         $this->assertNull($list[$missing->id]['library_novel_id']);
-        $this->assertSame('library_novel_id', array_key_last($list[$have->id]), 'added last: older clients ignore it');
+        $this->assertSame(['library_novel_id', 'catalogue_links'], array_slice(array_keys($list[$have->id]), -2), 'added at the end: older clients ignore them');
 
         // The reader's own view never carries it.
         $mine = collect($this->asToken($this->readerToken)->getJson('/api/v1/requests')->assertOk()->json('requests'))->keyBy('id');

@@ -12,6 +12,7 @@ import {
     MEDIA, initialMedium, mediumNoun,
     MINE_PAGE, MINE_STALE_DAYS, MINE_FILTERS, mineGroup, inMineFilter, mineCounts, defaultMineFilter,
     mineFilterLabel, isStale, mineView, mineEmptyLine, searchBox, seriesLine,
+    catalogueLinks, MAX_CATALOGUE_LINKS,
 } from '../../resources/js/requests-logic.js';
 
 const NOW = Date.parse('2026-11-19T12:00:00Z');
@@ -415,4 +416,47 @@ test('the owner is told what happens for them, never what the owner will do', ()
     const counts = { all: 1, active: 1, ready: 0, soon: 0, declined: 0 };
     assert.equal(mineEmptyLine('ready', counts).body, 'Requests the owner adds appear here.');
     assert.doesNotMatch(mineEmptyLine('ready', counts, true).body, /owner/);
+});
+
+// ---- Catalogue links (Details: …) --------------------------------------------------
+
+test('catalogueLinks: the label, url and exact of each link, in order', () => {
+    assert.deepEqual(catalogueLinks({ catalogue_links: [
+        { catalogue: 'hardcover', label: 'Hardcover', url: 'https://hardcover.app/books/dune', exact: true, kind: 'catalogue' },
+        { catalogue: 'example', label: 'Example', url: 'http://example.test/dune', exact: 1, kind: 'source' },
+    ] }), [
+        { label: 'Hardcover', url: 'https://hardcover.app/books/dune', exact: true },
+        { label: 'Example', url: 'http://example.test/dune', exact: true },
+    ]);
+});
+
+test('catalogueLinks: a search link is not exact', () => {
+    const search = { label: 'Search Comic Vine', url: 'https://comicvine.gamespot.com/search/?q=Saga' };
+    assert.deepEqual(catalogueLinks({ catalogue_links: [{ ...search, exact: false }] }), [{ ...search, exact: false }]);
+    assert.deepEqual(catalogueLinks({ catalogue_links: [search] }), [{ ...search, exact: false }], 'exact missing: false');
+});
+
+test('catalogueLinks: unusable entries are dropped, the good ones kept', () => {
+    const url = 'https://example.test/1';
+    assert.deepEqual(catalogueLinks({ catalogue_links: [
+        { label: 'Bad', url: 'javascript:alert(1)', exact: true },
+        { label: 'Relative', url: '/novels/1', exact: true },
+        { label: 'No url', exact: true },
+        { url, exact: true },
+        { label: '', url, exact: true },
+        { label: 7, url, exact: true },
+        null,
+        { label: 'Good', url, exact: true },
+    ] }), [{ label: 'Good', url, exact: true }]);
+    for (const value of [undefined, null, 'https://example.test/1', { 0: { label: 'A', url } }]) {
+        assert.deepEqual(catalogueLinks({ catalogue_links: value }), []);
+    }
+    assert.deepEqual(catalogueLinks(null), []);
+});
+
+test('catalogueLinks: at most four, counted after the unusable ones', () => {
+    const good = [1, 2, 3, 4, 5].map((n) => ({ label: `L${n}`, url: `https://example.test/${n}`, exact: true }));
+    const links = catalogueLinks({ catalogue_links: [{ label: 'Bad', url: 'nope' }, ...good] });
+    assert.equal(MAX_CATALOGUE_LINKS, 4);
+    assert.deepEqual(links.map((l) => l.label), ['L1', 'L2', 'L3', 'L4']);
 });

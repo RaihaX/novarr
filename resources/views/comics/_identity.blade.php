@@ -22,7 +22,7 @@
             @endforeach
             @if($idLine['url'])
                 @if($idLine['parts'] !== [])<span class="nv-sep" aria-hidden="true">·</span>@endif
-                <a href="{{ $idLine['url'] }}" class="nv-meta-link" target="_blank" rel="noopener">Comic Vine ↗<span class="visually-hidden"> (opens in a new tab)</span></a>
+                <a href="{{ $idLine['url'] }}" class="nv-meta-link" target="_blank" rel="noopener noreferrer">Comic Vine ↗<span class="visually-hidden"> (opens in a new tab)</span></a>
             @endif
         </p>
         @if($isAdmin)

@@ -45,6 +45,8 @@
                 @if($detail['year']) · {{ $detail['year'] }}@endif
                 @include('audiobooks._language', ['language' => $audiobook->language, 'novelId' => $audiobook->novel_id])
                 @if($seriesLabel ?? null) · <a href="{{ route('series.show', ['name' => $seriesName]) }}" class="ab-series-link"><span data-ab-series>{{ $seriesLabel }}</span></a>@endif
+                {{-- Its Audible page, or a search there (App\Services\CatalogueLinks). --}}
+                @foreach($detail['catalogue_links'] as $link) · <a href="{{ $link['url'] }}" class="ab-series-link" target="_blank" rel="noopener noreferrer">{{ $link['label'] }} ↗<span class="visually-hidden"> (opens in a new tab)</span></a>@endforeach
             </p>
             {{-- The book it belongs to (the owner's Change book is under Manage). --}}
             @if(($book ?? null) !== null)

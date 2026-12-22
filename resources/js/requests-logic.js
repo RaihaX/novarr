@@ -565,6 +565,27 @@ export function openLink(request) {
     return null;
 }
 
+/** Catalogue links shown on one request row, at most. */
+export const MAX_CATALOGUE_LINKS = 4;
+
+/**
+ * The request's catalogue pages (the API's catalogue_links): [{label, url,
+ * exact}] in the server's order, at most MAX_CATALOGUE_LINKS. exact: false is
+ * a search, not the record itself (its label says so). An entry without a
+ * label, or whose url is not http(s), is dropped; [] when there are none.
+ */
+export function catalogueLinks(request) {
+    const links = request && request.catalogue_links;
+    if (!Array.isArray(links)) return [];
+    return links
+        .filter((link) => {
+            if (!link || typeof link.label !== 'string' || link.label.trim() === '') return false;
+            try { return ['http:', 'https:'].includes(new URL(link.url).protocol); } catch (_) { return false; }
+        })
+        .slice(0, MAX_CATALOGUE_LINKS)
+        .map(({ label, url, exact }) => ({ label, url, exact: Boolean(exact) }));
+}
+
 /**
  * The owner's link on a pending request with its own page (review_url):
  * an audiobook request's search on the audiobooks page, a wanted book's
