@@ -881,6 +881,28 @@ Build with the Gradle wrapper from `android/` (JDK 17 and the Android SDK; AGP 9
 
 **Two builds.** The app is built in two variants with the same package, version and signing key: **direct** (the APK above, which readers download from their server and which updates itself in the app) and **play** (an Android App Bundle for Google Play, which has no in-app updater, no update notifications and no permission to install apps, since Google Play updates it). `make release-android` builds the direct APK; `make bundle-play` builds the signed bundle at `android/app/build/outputs/bundle/playRelease/app-play-release.aab` (`DRY_RUN=1` prints what it would run) and uploads nothing.
 
+**Publishing to Google Play.** `scripts/play-publish.py` (Python 3 and the `openssl` command, nothing to install) publishes through the Play Developer API as a service account. Its key file stays outside the repository (`NOVARR_PLAY_KEY`; the package is `NOVARR_PLAY_PACKAGE`, else the `applicationId` in `android/app/build.gradle.kts`). `make release-play` builds the bundle and puts it on a track with that version's notes from `android/CHANGELOG.md` (Play allows 500 characters): `PLAY_TRACK` is `internal` (the default), `alpha` (the Play Console's "Closed testing - Alpha"), `beta` (open testing) or `production`, and `PLAY_STATUS` is `draft` (the default) or `completed`. `make play-listing` sends the store listing in `android/play/listing/<language>/` (title, short and full description, icon, feature graphic, screenshots), and `python3 scripts/play-publish.py check` prints what is on each track and changes nothing. `DRY_RUN=1` has Play check the change and then discards it; every command is one edit, kept whole or not at all. What the script cannot do is done in the Play Console:
+
+- **The first release of a track.** Until the app's first release has been rolled out Play takes only a `draft`, and a draft is not sent for review. Open it in the Console (the track → **Edit release** → **Next** → **Save**), then send everything waiting from **Publishing overview** (**Send changes for review**). After that, `PLAY_STATUS=completed` releases without the Console.
+- **App content**: the declarations listed below, and the sign-in for Google's reviewers.
+- **The store listing, when Play answers 403** to `make play-listing`: the service account is not allowed to edit the listing (it was not while the app was still a draft), so the texts and images are entered in the Console from the same files.
+
+A new personal developer account also has to run a closed test with at least 12 testers opted in for 14 days before Play lets it apply for production; the days count from when the testers have joined an approved release.
+
+**What Google Play has been told.** These answers live in the Play Console (App content), not in the repository, and have to stay true as the app changes:
+
+- **Foreground services**: `mediaPlayback` (the audiobook player) and `dataSync` (offline downloads and audiobook uploads; declared as network processing, "other"), each with a link to a short screen recording that shows the notification. A new `foregroundServiceType` in `AndroidManifest.xml` needs its own declaration and recording before the release that adds it.
+- **Data safety**: nothing is shared with anyone; what the app sends goes to the reader's own server and is declared as collected (personal info, audio files, files and docs, app activity, device or other IDs). "Encrypted in transit" is answered no, because the app also connects to plain `http://` servers on a home network. Deleting an account is explained at `/privacy#delete`.
+- **Privacy policy**: the server's public `/privacy` page (`NOVARR_PRIVACY_OPERATOR` / `NOVARR_PRIVACY_CONTACT`).
+- **The rest**: no ads, target audience 18 and over, the content rating questionnaire answered no throughout (Everyone / PEGI 3), category Books & Reference, and the icon and feature graphic declared as made with AI.
+
+**A sign-in for Google's reviewers.** Google signs in to an app that needs an account (App content → **Sign in details**), and Novarr has no server of its own to offer, so the reviewers need an address, a name and a password that work from anywhere without an emailed code. A second, small Novarr does this without letting them into the real library: its own checkout, database and web-server site on its own hostname, holding only public-domain books (Project Gutenberg ePubs, a LibriVox audiobook), with an owner account and one reader account for the reviewers. The sign-in details then name that address in their instructions.
+
+- **Its `.env`**: `NOVARR_AUTH=on`; `NOVARR_PUBLIC_HOSTS` empty, since a public host always asks for [the second step](#the-second-step-public-address), which a reviewer cannot pass; `MAIL_MAILER=log` and `QUEUE_CONNECTION=sync`; and `NOVARR_BOOKS_LOOKUP=false`, `NOVARR_BOOK_SOURCES=`, `NOVARR_AUDIOBOOK_SOURCES=`, `NOVARR_REQUESTS=false`, `NOVARR_REQUESTS_BROWSE=false`, `NOVARR_AUDIOBOOK_UPLOADS=false`, so that nothing is looked up, requested or uploaded. No scheduler and no queue worker.
+- **Its web server**: an empty `NOVARR_PUBLIC_HOSTS` also turns off the protections of a public address, so refuse requests that arrive from the internet (through the tunnel) outside `/api/`, `/storage/`, `/build/` and `/privacy`. The apps use nothing else, and the web sign-in and settings pages then answer on the home network only.
+- **Keep it running and up to date**: Google signs in again at later reviews, and the app expects a server about as new as itself. Update it by hand (`git pull`, `composer install`, the built assets, `migrate --force`); `deploy.sh` is written for the main installation's path.
+- The app still shows its request and upload buttons there; the server refuses them. The screen recordings for the foreground-service declaration can be served from the same instance (`storage/app/public`).
+
 ### KOReader plugin (`koreader/`)
 
 For a Kindle (jailbroken, with KOReader) or any other KOReader device (currently 1.16.0, the `version` in `koreader/novarr.koplugin/_meta.lua`). Copy `koreader/novarr.koplugin` into the device's `koreader/plugins/` folder once, enter the server address, and read. What it does:
@@ -1295,9 +1317,10 @@ tests/
 ├── fixtures/              # Saved source pages + expected JSON per adapter
 ├── js/                    # node --test suites: offline queue, service worker, palette, perf
 └── Support/FakeFetcher    # Network fake that fails any un-faked URL
-android/                   # Android app (Kotlin, Jetpack Compose; Gradle wrapper; CHANGELOG.md = release notes)
+android/                   # Android app (Kotlin, Jetpack Compose; Gradle wrapper; CHANGELOG.md = release notes;
+                           # play/listing = the Google Play store listing)
 cloudflare/books-inbox/    # Email Worker for books by email (worker.js, deploy.sh)
-scripts/                   # android-release-json.php, offsite-backup.sh + systemd/ units
+scripts/                   # android-release-json.php, play-publish.py (Google Play), offsite-backup.sh + systemd/ units
 ios/                       # iPhone/iPad app (SwiftUI; project.yml → Novarr.xcodeproj)
 koreader/                  # KOReader plugin: novarr.koplugin/ (served for Wi-Fi updates),
                            #   spec/ (unit tests), Makefile, README

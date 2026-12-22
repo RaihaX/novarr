@@ -64,7 +64,7 @@ help: ## Show this help message
 	@grep -E '^(artisan|queue-[a-z]+|maintenance-on|maintenance-off|storage-link|storage-permissions|key-generate):.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  $(CYAN)%-20s$(NC) %s\n", $$1, $$2}'
 	@echo ""
 	@echo "$(GREEN)Android App:$(NC)"
-	@grep -E '^(release-android|release-android-dry|announce-android|bundle-play):.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  $(CYAN)%-20s$(NC) %s\n", $$1, $$2}'
+	@grep -E '^(release-android|release-android-dry|announce-android|bundle-play|release-play|play-listing):.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  $(CYAN)%-20s$(NC) %s\n", $$1, $$2}'
 	@echo ""
 	@echo "$(YELLOW)Examples:$(NC)"
 	@echo "  make deploy                      # Build the image, start, migrate"
@@ -73,6 +73,7 @@ help: ## Show this help message
 	@echo "  make artisan CMD=\"migrate\"       # Run artisan command"
 	@echo "  make release-android-dry         # Show what release-android would build and copy"
 	@echo "  make bundle-play DRY_RUN=1       # Show what bundle-play would build"
+	@echo "  make release-play PLAY_TRACK=alpha DRY_RUN=1   # Have Google Play check the built bundle as a closed-test release, keep nothing"
 	@echo ""
 	@echo "Tests, linting, composer and yarn run on the host, not in the"
 	@echo "production image (it has no dev dependencies, composer or Node)."
