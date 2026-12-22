@@ -13,6 +13,8 @@
 // context with PublicKeyCredential); the server already hides it all on
 // plain-http addresses. Answers are JSON: {redirect} or {message, redirect?}.
 
+import { api } from './api.js';
+
 /** base64url (no padding) → ArrayBuffer. */
 export function b64urlToBuffer(value) {
     const b64 = String(value).replace(/-/g, '+').replace(/_/g, '/');
@@ -75,25 +77,7 @@ export function passkeysSupported(win = globalThis.window) {
     return Boolean(win && win.isSecureContext && win.PublicKeyCredential && win.navigator?.credentials);
 }
 
-async function postJSON(url, body = {}) {
-    const res = await fetch(url, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || '',
-        },
-        body: JSON.stringify(body),
-    });
-    let data = {};
-    try {
-        data = await res.json();
-    } catch (e) {
-        data = {};
-    }
-    return { ok: res.ok, status: res.status, data };
-}
+const postJSON = (url, body = {}) => api('POST', url, body);
 
 const NOT_DONE = 'The passkey was not used. Try again, or use another way.';
 

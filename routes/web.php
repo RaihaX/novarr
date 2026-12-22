@@ -32,6 +32,8 @@ $conditionalGet = 'cache.headers:private;max_age=0;etag';
 Route::get('/login', [\App\Http\Controllers\Auth\LoginController::class, 'show'])->name('login');
 Route::post('/login', [\App\Http\Controllers\Auth\LoginController::class, 'store'])->name('login.store');
 Route::post('/logout', [\App\Http\Controllers\Auth\LoginController::class, 'destroy'])->name('logout');
+// A fresh CSRF token for a tab left open longer than its session (resources/js/api.js)
+Route::get('/csrf-token', \App\Http\Controllers\CsrfTokenController::class)->name('csrf.token');
 // The second step after the password on the public address, and "Sign in
 // with a passkey" (public, throttled per address).
 Route::middleware('throttle:novarr-second-step')->group(function () {

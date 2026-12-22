@@ -24,6 +24,10 @@ struct PendingWrite: Codable, Sendable, Identifiable, Equatable {
     /// The series this write belongs to, when known (for the "latest position"
     /// check); never sent. Older persisted queues decode it as nil.
     var novelId: Int? = nil
+    /// When something other than Novarr (a proxy, a captive portal) first
+    /// refused this write; see `QueuedReplyRule`. Never sent. Queues from
+    /// before it decode it as nil.
+    var foreignSince: Date? = nil
 
     /// Milliseconds since this write was recorded, never negative.
     func age(at now: Date) -> Int {
@@ -78,9 +82,12 @@ actor WriteQueue {
     init(fileURL: URL, now: @escaping @Sendable () -> Date = { Date() }) {
         self.fileURL = fileURL
         self.now = now
-        if let data = try? Data(contentsOf: fileURL),
-           let stored = try? Self.decoder().decode([PendingWrite].self, from: data) {
-            items = stored
+        if let data = try? Data(contentsOf: fileURL) {
+            if let stored = try? Self.decoder().decode([PendingWrite].self, from: data) {
+                items = stored
+            } else {
+                CorruptFile.setAside(fileURL, now: now())
+            }
         }
     }
 
@@ -102,8 +109,10 @@ actor WriteQueue {
     typealias Kind = PendingWrite.Kind
 
     /// Sends queued writes oldest-first through `send`, stopping at the first
-    /// retryable failure so ordering is preserved.
-    func flush(send: @Sendable (PendingWrite.Kind, Int) async throws -> Void) async -> FlushOutcome {
+    /// retryable failure so ordering is preserved. `send` returns the answer
+    /// it got (`QueuedReplyRule` says what that means for the write) and
+    /// throws when there was none, or on a 401.
+    func flush(send: @Sendable (PendingWrite.Kind, Int) async throws -> QueuedReply) async -> FlushOutcome {
         guard !isFlushing else { return .busy }
         isFlushing = true
         defer { isFlushing = false }
@@ -112,9 +121,20 @@ actor WriteQueue {
         var dropped = 0
         while let next = items.first {
             do {
-                try await send(next.kind, next.age(at: now()))
-                sent += 1
-                remove(next.id)
+                let reply = try await send(next.kind, next.age(at: now()))
+                switch QueuedReplyRule.decide(status: reply.status, contentType: reply.contentType,
+                                              foreignSince: next.foreignSince, now: now()) {
+                case .delivered:
+                    sent += 1
+                    remove(next.id)
+                case .retryLater(let foreignSince):
+                    noteForeign(next.id, since: foreignSince)
+                    return .stalled(sent: sent, remaining: items.count)
+                case .drop:
+                    log.error("Dropping a write refused with \(reply.status, privacy: .public) (\(reply.contentType ?? "no type", privacy: .public)): \(reply.message ?? "", privacy: .public)")
+                    dropped += 1
+                    remove(next.id)
+                }
             } catch {
                 let apiError = APIError.from(error)
                 if apiError.isUnauthenticated {
@@ -155,6 +175,14 @@ actor WriteQueue {
 
     private func remove(_ id: UUID) {
         items.removeAll { $0.id == id }
+        persist()
+    }
+
+    /// Remembers on the write when it was first refused by something other than Novarr.
+    private func noteForeign(_ id: UUID, since: Date?) {
+        // It may have been superseded while it was on the wire.
+        guard let index = items.firstIndex(where: { $0.id == id }), items[index].foreignSince != since else { return }
+        items[index].foreignSince = since
         persist()
     }
 

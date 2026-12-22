@@ -12,6 +12,7 @@
  */
 
 import { deviceHeaders } from './device.js';
+import { runDownload, mergeChapters, downloadNotice } from './offline-download-logic.js';
 
 const DB_NAME = 'novarr-offline';
 const DB_VERSION = 1;
@@ -56,24 +57,18 @@ async function activeWorker() {
     return reg.active;
 }
 
-function sendUrlsToSw(type, urls, onProgress) {
-    return new Promise(async (resolve, reject) => {
-        const sw = await activeWorker();
-        if (!sw) {
-            reject(new Error('Offline storage is unavailable here.'));
-            return;
-        }
-        const onMsg = (e) => {
-            const d = e.data || {};
-            if (d.type === 'CACHE_PROGRESS' && onProgress) onProgress(d.done, d.total);
-            if (d.type === 'CACHE_COMPLETE') {
-                navigator.serviceWorker.removeEventListener('message', onMsg);
-                resolve(d.total);
-            }
-        };
-        navigator.serviceWorker.addEventListener('message', onMsg);
-        sw.postMessage({ type, urls });
-    });
+/** Post a message to the worker. Throws when there is none (plain http, blocked). */
+async function postToWorker(message) {
+    const sw = await activeWorker();
+    if (!sw) throw new Error('Offline storage is unavailable here.');
+    sw.postMessage(message);
+}
+
+function listenToWorker(handler) {
+    if (!('serviceWorker' in navigator)) return () => {};
+    const onMessage = (e) => handler(e.data);
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage);
 }
 
 // ---- Public: downloads / library ----
@@ -86,6 +81,9 @@ function sendUrlsToSw(type, urls, onProgress) {
  *   { scope: 'unread-next', limit: 100 }   the next N unread (reading order)
  *   { scope: 'range', from, to }           a chapter-number range
  * Downloads merge into any existing offline copy (union by chapter id).
+ * Resolves with the manifest plus savedCount, failedCount, cachedCount (all
+ * chapters now on the device), stopped (why it ended early, or null) and
+ * notice ({text, type}: what to tell the reader).
  */
 export async function downloadNovel(id, opts = {}, onProgress) {
     // Started before the first await, while the click's user activation is
@@ -112,28 +110,39 @@ export async function downloadNovel(id, opts = {}, onProgress) {
     urls.unshift(manifest.url);                 // the novel page itself
     if (manifest.cover) urls.push(manifest.cover);
 
-    await sendUrlsToSw('CACHE_URLS', urls, onProgress);
-
-    // Merge with any previously-downloaded chapters for this novel.
-    const existing = await idbGet('novels', id);
-    const byId = new Map();
-    (existing?.chapters || []).forEach((c) => byId.set(c.id, c));
-    manifest.chapters.forEach((c) => byId.set(c.id, c));
-    const merged = [...byId.values()].sort(
-        (a, b) => (a.book - b.book) || (parseFloat(a.chapter) - parseFloat(b.chapter))
-    );
-
-    await idbPut('novels', {
-        id: manifest.id,
-        name: manifest.name,
-        author: manifest.author,
-        cover: manifest.cover,
-        url: manifest.url,
-        chapters: merged,
-        chapterCount: merged.length,
-        downloadedAt: Date.now(),
+    const { stored, failed, stopped } = await runDownload({
+        urls, send: postToWorker, listen: listenToWorker, onProgress,
     });
-    return { ...manifest, addedCount: manifest.chapters.length, cachedCount: merged.length };
+
+    // Only what the worker says it stored is recorded as downloaded, merged
+    // with the chapters already downloaded before.
+    const existing = await idbGet('novels', id);
+    const merged = mergeChapters(existing?.chapters, manifest.chapters, { stored, failed });
+    if (merged.length) {
+        await idbPut('novels', {
+            id: manifest.id,
+            name: manifest.name,
+            author: manifest.author,
+            cover: manifest.cover,
+            url: manifest.url,
+            chapters: merged,
+            chapterCount: merged.length,
+            downloadedAt: Date.now(),
+        });
+    } else if (existing) {
+        await idbDelete('novels', id);
+    }
+
+    const savedCount = manifest.chapters.filter((c) => stored.has(c.url)).length;
+    const failedCount = manifest.chapters.length - savedCount;
+    return {
+        ...manifest,
+        savedCount,
+        failedCount,
+        stopped,
+        cachedCount: merged.length,
+        notice: downloadNotice({ saved: savedCount, failed: failedCount, total: merged.length, stopped }),
+    };
 }
 
 export async function removeNovel(id) {
@@ -259,6 +268,10 @@ const readerTag = () => {
  * the offline downloads hold HTML with the previous account's read flags,
  * so they go (and the Downloads list with them). Queued writes stay: each
  * is tagged with its reader and replays only for them. Device cookies stay.
+ *
+ * The page cache also held the app shell (Home, Downloads, "You're offline"),
+ * which the worker otherwise stores only when it is installed: ask for it
+ * again, or an offline launch would have nothing to show.
  */
 export async function clearAccountCaches() {
     try {
@@ -276,6 +289,9 @@ export async function clearAccountCaches() {
     } catch (e) {
         // No IndexedDB: no download records.
     }
+    // Not awaited: the worker may still be installing (the first visit), and
+    // the queue replay waits for this function.
+    postToWorker({ type: 'PRECACHE_SHELL' }).catch(() => {});
 }
 
 // ---- Public: read-state sync queue ----

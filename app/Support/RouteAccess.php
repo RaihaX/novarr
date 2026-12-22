@@ -120,6 +120,7 @@ final class RouteAccess
         'bookmarks.store',
         'bookmarks.destroy',
         // Own account
+        'csrf.token', // the session's CSRF token, for a long-open tab
         'account',
         'account.profile',
         'account.password',

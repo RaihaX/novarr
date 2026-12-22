@@ -19,8 +19,9 @@
  *  - The app shell (SHELL_PAGES: Home = the manifest start_url, Downloads,
  *    the offline page) is precached at install and refreshed on every
  *    successful online visit, in the page cache but exempt from its cap.
- *  - Explicit "Download for offline": the page posts CACHE_URLS and the
- *    worker pre-fetches a whole novel's chapters into OFFLINE_CACHE. That
+ *  - Explicit "Download for offline": the page posts CACHE_URLS, a batch at
+ *    a time, and the worker pre-fetches the novel's chapters into
+ *    OFFLINE_CACHE, reporting which it stored (offline-download-logic.js). That
  *    cache is NOT versioned and never trimmed — a service worker update must
  *    not delete what the reader chose to download.
  *  - Only GET requests are cached; POSTs (read marks, commands) always hit
@@ -28,7 +29,8 @@
  *  - Accounts (sign-in on): a redirected response (to /login) is never
  *    stored for a page, the shell or a download. Cached pages carry the
  *    signed-in reader's read flags, so the page script empties the page and
- *    download caches on sign-in and sign-out (offline.js clearAccountCaches).
+ *    download caches on sign-in and sign-out (offline.js clearAccountCaches)
+ *    and then posts PRECACHE_SHELL, so the shell is stored again.
  *
  * CACHE_VERSION is bumped by hand on any change here. It can't be derived from
  * the Vite manifest hash: this file is served as-is from public/ (no build
@@ -36,7 +38,7 @@
  * version computed at runtime would never trigger an update. Build assets are
  * kept in sync with the manifest by pruneBuildAssets() instead.
  */
-const CACHE_VERSION = 'novarr-v6';
+const CACHE_VERSION = 'novarr-v7';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const PAGE_CACHE = `${CACHE_VERSION}-pages`;
 // Covers are unversioned too, so a version bump doesn't throw away every
@@ -152,7 +154,8 @@ async function migrateLegacyOfflineCaches() {
 /**
  * Carry auto-cached chapter/novel pages from older page caches
  * (novarr-v3-pages…) into PAGE_CACHE — the most recently stored first, never
- * more than PAGE_CACHE_MAX in total.
+ * more than PAGE_CACHE_MAX in total. Shell pages come along unless install
+ * stored fresh ones (it may have run during a deploy's maintenance window).
  */
 async function migrateLegacyPageCaches() {
     const legacy = (await caches.keys()).filter(isLegacyPageCache);
@@ -161,12 +164,14 @@ async function migrateLegacyPageCaches() {
     for (const name of legacy) {
         try {
             const old = await caches.open(name);
-            const reqs = (await old.keys()).filter((req) => isAutoCachedPage(new URL(req.url)));
+            const stored = await old.keys();
+            const reqs = stored.filter((req) => isAutoCachedPage(new URL(req.url)));
+            const shell = stored.filter((req) => isShellPage(new URL(req.url)));
             // keys() is oldest → newest; keep the newest that still fit.
             // (Shell pages precached at install don't count against the cap.)
             const room = PAGE_CACHE_MAX - (await target.keys()).filter((req) => !isShellPage(new URL(req.url))).length;
             const keep = room > 0 ? reqs.slice(-room) : [];
-            for (const req of keep) {
+            for (const req of [...shell, ...keep]) {
                 if (await target.match(req)) continue;
                 const res = await old.match(req);
                 if (res) await target.put(req, res);
@@ -504,45 +509,79 @@ async function respondCover(event, request) {
 self.addEventListener('message', (event) => {
     const data = event.data || {};
     if (data.type === 'CACHE_URLS' && Array.isArray(data.urls)) {
-        event.waitUntil(cacheUrls(data.urls, event.source));
+        event.waitUntil(cacheUrls(data.urls, event.source, data.job));
+    } else if (data.type === 'PRECACHE_SHELL') {
+        event.waitUntil(precacheShell());
     } else if (data.type === 'REMOVE_URLS' && Array.isArray(data.urls)) {
         event.waitUntil(removeUrls(data.urls));
     }
 });
 
-async function cacheUrls(urls, client) {
-    const cache = await caches.open(OFFLINE_CACHE);
+/** Storage is full: every later put would fail the same way. */
+const isQuotaError = (e) => e?.name === 'QuotaExceededError';
+
+/**
+ * Store one batch of a download run. Every URL is answered with a
+ * CACHE_PROGRESS saying whether it is stored; CACHE_COMPLETE lists the
+ * stored ones, with a `reason` when the batch stopped early: 'signed-out'
+ * (a page redirected to /login) or 'storage' (no space left). Any other
+ * failure is that URL's own, and the batch goes on.
+ */
+async function cacheUrls(urls, client, job) {
     // /build files the downloaded pages load (the reader module, its CSS…):
     // they only reach the cache otherwise if a chapter was opened online, so
     // a novel downloaded on a fresh device would open offline unscripted.
-    // Each distinct asset is checked once per download run.
+    // Each distinct asset is checked once per batch.
     const seenAssets = new Set();
+    const stored = [];
+    let reason = null;
     let done = 0;
     for (const url of urls) {
+        let saved = false;
         try {
-            // Tagged so the server knows this is a background download, not
-            // the reader opening the chapter — it must not mark it read.
-            // (Offline, the cached page queues the read-mark when opened.)
-            const res = await fetch(url, {
-                credentials: 'same-origin',
-                headers: { 'X-Novarr-Fetch': 'offline' },
-            });
-            // Redirected: signed out meanwhile (sign-in on) — that is the
-            // login page, never a stand-in for the chapter.
-            if (res.ok && !res.redirected) {
-                await cache.put(url, res.clone());
-                await cacheBuildAssets(await referencedBuildAssets(res), seenAssets);
+            const cache = await caches.open(OFFLINE_CACHE);
+            const { pathname } = new URL(url, self.location.origin);
+            // A chapter already downloaded is not fetched again: "Try again"
+            // gets only what is missing. The novel's page and cover are
+            // refreshed each time.
+            const have = pathname.startsWith('/chapters/') ? await cache.match(url) : undefined;
+            if (have) {
+                saved = true;
+                await cacheBuildAssets(await referencedBuildAssets(have), seenAssets);
+            } else {
+                // Tagged so the server knows this is a background download, not
+                // the reader opening the chapter — it must not mark it read.
+                // (Offline, the cached page queues the read-mark when opened.)
+                const res = await fetch(url, {
+                    credentials: 'same-origin',
+                    headers: { 'X-Novarr-Fetch': 'offline' },
+                });
+                if (res.redirected) {
+                    // Signed out meanwhile (sign-in on): that is the login page,
+                    // never a stand-in for the chapter. (A cover is a public
+                    // file, so its redirect says nothing about signing in.)
+                    if (!isCover({ pathname })) reason = 'signed-out';
+                } else if (res.ok) {
+                    await cache.put(url, res.clone());
+                    saved = true;
+                    await cacheBuildAssets(await referencedBuildAssets(res), seenAssets);
+                }
             }
         } catch (e) {
-            // Skip failures; a partial download is still useful.
+            if (isQuotaError(e)) reason = 'storage';
         }
+        if (saved) stored.push(url);
         done += 1;
-        client?.postMessage({ type: 'CACHE_PROGRESS', done, total: urls.length });
+        client?.postMessage({ type: 'CACHE_PROGRESS', job, url, stored: saved, done, total: urls.length });
+        if (reason) break;
     }
-    client?.postMessage({ type: 'CACHE_COMPLETE', total: urls.length });
+    client?.postMessage({ type: 'CACHE_COMPLETE', job, stored, reason, total: urls.length });
 }
 
-/** Fetch into STATIC_CACHE the paths not cached yet (skipping any in `seen`). */
+/**
+ * Fetch into STATIC_CACHE the paths not cached yet (skipping any in `seen`).
+ * Throws only when storage is full.
+ */
 async function cacheBuildAssets(paths, seen) {
     const assets = await caches.open(STATIC_CACHE);
     for (const path of paths) {
@@ -553,6 +592,7 @@ async function cacheBuildAssets(paths, seen) {
             const res = await fetch(path, { credentials: 'same-origin' });
             if (res.ok) await assets.put(path, res);
         } catch (e) {
+            if (isQuotaError(e)) throw e;
             // Fetched again on first use online.
         }
     }

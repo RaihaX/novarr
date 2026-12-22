@@ -33,7 +33,7 @@ export function chromeDecision(s, y, { fromResize = false, now = 0, touch = fals
 }
 
 export function initProgress(ctx) {
-    const { state, signal, sections, root: readerEl } = ctx;
+    const { state, signal, sections, places, root: readerEl } = ctx;
 
     // Position is a percentage through the current chapter (device-independent),
     // stored locally for instant restore and synced to the server so another
@@ -92,7 +92,7 @@ export function initProgress(ctx) {
     // This browser's last progress write for the series, for the "latest
     // position" prompt's "local progress is newer" rule (latest-position.js).
     function noteWrite() {
-        try { markLocalWrite(localStorage, state.novelId); } catch (e) { /* storage blocked */ }
+        try { markLocalWrite(places, state.novelId); } catch (e) { /* storage blocked */ }
     }
 
     const progressFill = document.getElementById('readProgressFill');
@@ -110,8 +110,8 @@ export function initProgress(ctx) {
 
         clearTimeout(scrollSaveTimer);
         scrollSaveTimer = setTimeout(() => {
-            if (pct >= 98) localStorage.removeItem(posKey(cur.id));
-            else localStorage.setItem(posKey(cur.id), String(pct));
+            if (pct >= 98) places.removeItem(posKey(cur.id));
+            else places.setItem(posKey(cur.id), String(pct));
             if (!isLookupChapter(state, cur.id)) noteWrite();
         }, 250);
 
@@ -215,7 +215,7 @@ export function initProgress(ctx) {
     (function restorePosition() {
         const plan = ctx.latestPlan || {};
         const accepted = plan.accepted ?? null;
-        let pct = parseInt(localStorage.getItem(posKey(state.id)) || '', 10);
+        let pct = parseInt(places.getItem(posKey(state.id)) || '', 10);
         if (isNaN(pct) && !(plan.offer && plan.sameChapter)) pct = state.progress;
         const legacyPx = parseInt(localStorage.getItem('reader_scroll_' + state.id) || '0', 10);
         localStorage.removeItem('reader_scroll_' + state.id);

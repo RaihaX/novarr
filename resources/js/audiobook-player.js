@@ -34,12 +34,13 @@
 import { api, messageOf, networkMessage } from './api';
 import { confirmDialog } from './confirm';
 import { deviceHeaders } from './device';
+import { readerStorage } from './reader-storage';
 import {
     SPEEDS, SLEEP_END_OF_CHAPTER, totalDuration, clampPosition, partAt, positionOf, chapterAt,
     previousChapterTarget, nextChapterTarget, chapterSkipEnabled, skip, normalizeSpeed, startSleepTimer, sleepTimerDue,
     sleepRemaining, formatTime, resumePosition, progressBody, saveDue, sortBookmarks, bookmarkLabel, keyAction,
     playedClock, isActuallyPlaying, playedUpdate, playedTake, playedSettled,
-    MARK_UNREAD, MARK_FINISHED, markOffered, markBody, markUnreadNeedsConfirm,
+    MARK_UNREAD, MARK_FINISHED, markOffered, markBody, markUnreadNeedsConfirm, saveStreak, SAVE_FAILED_NOTICE,
 } from './audiobook-player-logic';
 
 const toast = (msg, type = 'info') => window.Novarr?.showToast?.(msg, type);
@@ -51,6 +52,11 @@ function storageGet(key) {
 }
 function storageSet(key, value) {
     try { window.localStorage.setItem(key, value); } catch { /* private window: fine */ }
+}
+
+/** This reader's places in this browser (null: storage blocked). */
+function placesStorage() {
+    try { return readerStorage(window.localStorage); } catch { return null; }
 }
 
 let active = null;
@@ -79,6 +85,11 @@ function createPlayer(root, book) {
     const chapters = [...(book.chapters || [])].sort((a, b) => a.start_ms - b.start_ms);
     const duration = totalDuration(parts) || book.duration_ms || 0;
     let bookmarks = sortBookmarks(book.bookmarks);
+    // Taken once, now: the last save on the way out is still this reader's.
+    const places = placesStorage();
+    const rememberPlace = (value) => {
+        try { places?.setItem(localKey(book.id), value); } catch { /* storage full: the server has it */ }
+    };
 
     const $ = (sel) => root.querySelector(sel);
     const audio = $('[data-ab-audio]');
@@ -115,6 +126,8 @@ function createPlayer(root, book) {
     let storedPos = Math.max(0, Number(book.progress?.position_ms) || 0);
     // A mark's write is out: no save may go (it could land after it with the old place).
     let marking = false;
+    // Whether the last answered save was refused (the reader is told once per streak).
+    let saveFailing = false;
     let inflightSave = null;
     let inflightKeepalive = null;
     const listeners = [];
@@ -251,7 +264,7 @@ function createPlayer(root, book) {
             body.finished = false;
         }
         lastSaved = { at: Date.now(), pos };
-        storageSet(localKey(book.id), JSON.stringify({ position_ms: pos, at: Date.now(), finished }));
+        rememberPlace(JSON.stringify({ position_ms: pos, at: Date.now(), finished }));
         try {
             if (keepalive) {
                 inflightKeepalive = fetch(`/api/v1/audiobooks/${book.id}/progress`, {
@@ -269,28 +282,26 @@ function createPlayer(root, book) {
                 }).then((res) => { played = playedSettled(played, sent, res.ok); }, () => { played = playedSettled(played, sent, false); });
                 return;
             }
-            const r = await apiWithDevice('PUT', `/api/v1/audiobooks/${book.id}/progress`, body);
+            const r = await putProgress(body);
             played = playedSettled(played, sent, r.ok);
             if (r.ok && r.data?.progress) storedPos = Math.max(0, Number(r.data.progress.position_ms) || 0);
-            if (!r.ok && r.status !== 422) say(messageOf(r, 'Your place could not be saved'));
+            noteSaveAnswer(r.status);
         } catch {
             // Offline: the local save keeps the place; the next save catches up (played_ms too).
             played = playedSettled(played, sent, false);
         }
     }
 
-    async function apiWithDevice(method, url, body) {
-        const headers = {
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest',
-            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || '',
-            ...deviceHeaders(),
-        };
-        const res = await fetch(url, { method, headers, credentials: 'same-origin', body: JSON.stringify(body) });
-        const data = await res.json().catch(() => ({}));
-        return { ok: res.ok, status: res.status, data };
+    // A refused save (signed out, page expired, server trouble) is said out
+    // loud: listening on would otherwise lose the place without a word. The
+    // toast is an alert, so screen readers hear it too.
+    function noteSaveAnswer(status) {
+        const next = saveStreak(saveFailing, status);
+        saveFailing = next.failing;
+        if (next.notify) toast(SAVE_FAILED_NOTICE, 'danger');
     }
+
+    const putProgress = (body) => api('PUT', `/api/v1/audiobooks/${book.id}/progress`, body, undefined, deviceHeaders());
 
     // --- Mark as unread / finished -----------------------------------------
 
@@ -317,11 +328,12 @@ function createPlayer(root, book) {
         await Promise.all([inflightSave, inflightKeepalive].map((p) => (p ? p.catch(() => {}) : null)));
         const body = markBody(kind, kind === MARK_FINISHED ? storedPos : 0, speed);
         try {
-            const r = await apiWithDevice('PUT', `/api/v1/audiobooks/${book.id}/progress`, body);
+            const r = await putProgress(body);
             if (!r.ok) {
                 toast(messageOf(r, kind === MARK_UNREAD ? 'It could not be marked as unread' : 'It could not be marked as finished'), 'danger');
                 return;
             }
+            noteSaveAnswer(r.status);
             applyMark(kind, r.data?.progress);
             const text = kind === MARK_UNREAD ? 'Marked as unread: it starts from the beginning.' : 'Marked as finished.';
             toast(text, 'success');
@@ -347,7 +359,7 @@ function createPlayer(root, book) {
         touched = false;
         const pos = unread ? 0 : position();
         lastSaved = { at: Date.now(), pos };
-        storageSet(localKey(book.id), JSON.stringify({ position_ms: unread ? 0 : storedPos, at: Date.now(), finished }));
+        rememberPlace(JSON.stringify({ position_ms: unread ? 0 : storedPos, at: Date.now(), finished }));
         render(pos);
         renderPlaying();
     }
@@ -588,7 +600,7 @@ function createPlayer(root, book) {
     // --- Start -------------------------------------------------------------
 
     let local = null;
-    try { local = JSON.parse(storageGet(localKey(book.id)) || 'null'); } catch { local = null; }
+    try { local = JSON.parse(places?.getItem(localKey(book.id)) || 'null'); } catch { local = null; }
     const resumeAt = resumePosition(book.progress, local, duration);
     const startAt = partAt(parts, resumeAt);
     partIndex = startAt.index;

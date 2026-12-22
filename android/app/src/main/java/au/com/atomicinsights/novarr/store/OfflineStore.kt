@@ -126,6 +126,9 @@ class OfflineStore(val root: File) {
         Unit
     }
 
+    /** Audiobooks with a folder here: a saved detail, a download, or one under way. */
+    suspend fun audiobookFolderIds(): List<Int> = io { File(root, "audiobooks").listFiles()?.mapNotNull { it.name.toIntOrNull() }.orEmpty() }
+
     /** Downloaded audiobooks, largest first. */
     suspend fun audiobookDownloads(): List<AudiobookDownload> = io {
         File(root, "audiobooks").listFiles()?.mapNotNull { it.name.toIntOrNull() }.orEmpty().mapNotNull { id ->
@@ -217,11 +220,12 @@ class OfflineStore(val root: File) {
     suspend fun offlineChaptersSize(): Long = downloads().sumOf { it.bytes }
 
     /**
-     * Removes everything cached for this (server, user) — lists and chapters —
-     * but never the unsynced write queue or the ownership marker.
+     * Removes everything cached for this (server, user) — lists, chapters and
+     * downloaded audiobooks — but never the unsynced write queue (nor a copy
+     * of it set aside as unreadable) or the ownership marker.
      */
     suspend fun clearAll() = io {
-        root.listFiles()?.filter { it.name !in KEEP }?.forEach { it.deleteRecursively() }
+        root.listFiles()?.filter { it.name !in KEEP && it.name.substringBefore(CORRUPT_SUFFIX) !in KEEP }?.forEach { it.deleteRecursively() }
         Unit
     }
 

@@ -420,14 +420,69 @@ test('a reader\'s queued position does not replace another reader\'s', async () 
     }
 });
 
+/** A service worker on navigator: `onMessage(message, reply)` for each post. */
+function fakeWorker(onMessage) {
+    const handlers = new Set();
+    const sent = [];
+    const reply = (data) => [...handlers].forEach((h) => h({ data }));
+    navigator.serviceWorker = {
+        ready: Promise.resolve({ active: { postMessage: (m) => { sent.push(m); onMessage(m, reply); } } }),
+        addEventListener: (type, h) => handlers.add(h),
+        removeEventListener: (type, h) => handlers.delete(h),
+    };
+    return { sent, remove: () => { delete navigator.serviceWorker; } };
+}
+
+test('downloadNovel records only the chapters the worker stored', async () => {
+    await seed([]);
+    const ch = (id) => ({ id, book: 0, chapter: String(id), label: `Chapter ${id}`, url: `/chapters/${id}` });
+    stores.get('novels').set(3, { id: 3, name: 'N', chapters: [ch(1)] });
+    responder = () => ({ ok: true, status: 200, json: async () => ({ id: 3, name: 'N', url: '/novels/3', cover: null, chapters: [ch(2), ch(3), ch(4)] }) });
+    const worker = fakeWorker(({ job, urls }, reply) => {
+        const stored = urls.filter((u) => u !== '/chapters/3');
+        urls.forEach((url) => reply({ type: 'CACHE_PROGRESS', job, url, stored: stored.includes(url) }));
+        reply({ type: 'CACHE_COMPLETE', job, stored, reason: null });
+    });
+    const progress = [];
+    try {
+        const r = await offline.downloadNovel(3, { scope: 'all' }, (done, total) => progress.push(`${done}/${total}`));
+        assert.deepEqual([r.savedCount, r.failedCount, r.cachedCount, r.stopped], [2, 1, 3, null]);
+        assert.equal(r.notice.text, 'Saved 2 of 3 chapters. Try again to get the rest.');
+        assert.deepEqual(progress, ['1/4', '2/4', '3/4', '4/4']);
+        const rec = stores.get('novels').get(3);
+        assert.deepEqual(rec.chapters.map((c) => c.id), [1, 2, 4]);
+        assert.equal(rec.chapterCount, 3);
+    } finally {
+        worker.remove();
+        stores.get('novels').clear();
+    }
+});
+
+test('a download that stored nothing leaves no record', async () => {
+    await seed([]);
+    responder = () => ({ ok: true, status: 200, json: async () => ({ id: 4, name: 'N', url: '/novels/4', cover: null, chapters: [{ id: 1, book: 0, chapter: '1', url: '/chapters/1' }] }) });
+    const worker = fakeWorker(({ job, urls }, reply) => {
+        reply({ type: 'CACHE_PROGRESS', job, url: urls[0], stored: false });
+        reply({ type: 'CACHE_COMPLETE', job, stored: [], reason: 'signed-out' });
+    });
+    try {
+        const r = await offline.downloadNovel(4);
+        assert.equal(r.stopped, 'signed-out');
+        assert.equal(stores.get('novels').has(4), false);
+    } finally {
+        worker.remove();
+    }
+});
+
 test('signing in or out empties the page caches and downloads, not the queue', async () => {
     await seed([{ url: '/a', reader: '7' }]);
     stores.get('novels').set(3, { id: 3, name: 'Downloaded' });
-    const names = new Set(['novarr-v6-pages', 'novarr-v6-static', 'novarr-offline', 'novarr-covers', 'novarr-v3-offline']);
+    const names = new Set(['novarr-v7-pages', 'novarr-v7-static', 'novarr-offline', 'novarr-covers', 'novarr-v3-offline']);
     globalThis.caches = {
         keys: async () => [...names],
         delete: async (n) => names.delete(n),
     };
+    const worker = fakeWorker((message) => { worker.namesThen = [...names]; assert.equal(message.type, 'PRECACHE_SHELL'); });
     // The fake store has no clear(); give it one for this test.
     const realTransaction = db.transaction;
     db.transaction = (name) => ({
@@ -435,10 +490,15 @@ test('signing in or out empties the page caches and downloads, not the queue', a
     });
     try {
         await offline.clearAccountCaches();
-        assert.deepEqual([...names].sort(), ['novarr-covers', 'novarr-v6-static']);
+        assert.deepEqual([...names].sort(), ['novarr-covers', 'novarr-v7-static']);
         assert.equal(stores.get('novels').size, 0);
         assert.equal(queue().length, 1);
+        // The shell went with the page cache: asked for again, afterwards.
+        await new Promise((r) => setTimeout(r, 5));
+        assert.equal(worker.sent.length, 1);
+        assert.ok(!worker.namesThen.includes('novarr-v7-pages'));
     } finally {
+        worker.remove();
         db.transaction = realTransaction;
         delete globalThis.caches;
     }

@@ -5,34 +5,10 @@
  * ./requests-logic.js.
  */
 import { Modal } from 'bootstrap';
+import { api, messageOf, networkMessage } from './api';
 import { showFieldError, clearFieldError, fieldErrorFrom } from './field-error';
 
-/** JSON API call with the session cookie: {ok, status, data, headers}. Throws only on network errors / abort. */
-export async function api(method, url, body, signal) {
-    const headers = {
-        Accept: 'application/json',
-        'X-Requested-With': 'XMLHttpRequest',
-        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || '',
-    };
-    const init = { method, headers, credentials: 'same-origin', signal };
-    if (body !== undefined) {
-        headers['Content-Type'] = 'application/json';
-        init.body = JSON.stringify(body);
-    }
-    const res = await fetch(url, init);
-    const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
-    return { ok: res.ok, status: res.status, data, headers: res.headers };
-}
-
-/** The API's message, or a fallback naming the status. */
-export function messageOf(r, fallback) {
-    return (r && r.data && typeof r.data.message === 'string' && r.data.message) || `${fallback} (${r ? r.status : 'network'}).`;
-}
-
-export function networkMessage(err, fallback) {
-    if (navigator.onLine === false) return 'You are offline. Try again when you have a connection.';
-    return err && err.message ? `${fallback}: ${err.message}` : fallback;
-}
+export { api, messageOf, networkMessage };
 
 export const sleep = (ms, signal) => new Promise((resolve, reject) => {
     const t = setTimeout(resolve, ms);

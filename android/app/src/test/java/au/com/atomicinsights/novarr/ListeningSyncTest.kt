@@ -123,7 +123,7 @@ class ListeningSyncTest {
         val store = ListeningStore(file())
         store.record(rec(1, 10, at = 1_000))
         store.record(rec(2, 10, at = 2_000))
-        val outcome = store.flush { if (it.audiobookId == 1) throw ApiError.Http(404, "gone") }
+        val outcome = store.flush { if (it.audiobookId == 1) throw ApiError.Http(404, "gone", contentType = "application/json") }
         assertEquals(FlushOutcome.Drained(1, 1), outcome)
         assertEquals(0, store.pendingCount())
     }

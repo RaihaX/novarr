@@ -4,6 +4,8 @@
 // /api/v1/novels/{id}/check starts the background check (the web session
 // signs the call in), then GET is polled until it settles.
 
+import { api, messageOf } from '../api.js';
+
 const POLL_MS = 3000;
 const GIVE_UP_MS = 30 * 60 * 1000;
 
@@ -28,23 +30,17 @@ export function initCheckNew(ctx) {
         setBusy(true);
         const N = window.Novarr;
         const url = `/api/v1/novels/${novelId}/check`;
-        const headers = {
-            'Accept': 'application/json',
-            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || '',
-        };
         try {
-            let res = await fetch(url, { method: 'POST', headers });
-            let data = await res.json().catch(() => ({}));
-            if (!res.ok) throw new Error(data.message || `Could not start the check (${res.status}).`);
-            let check = data.check || {};
+            let res = await api('POST', url);
+            if (!res.ok) throw new Error(messageOf(res, 'Could not start the check'));
+            let check = res.data.check || {};
             const deadline = Date.now() + GIVE_UP_MS;
             while (check.status === 'running' && Date.now() < deadline) {
                 await new Promise((r) => setTimeout(r, POLL_MS));
                 if (signal.aborted) return;   // left the page; the check carries on server-side
-                res = await fetch(url, { headers });
-                data = await res.json().catch(() => ({}));
-                if (!res.ok) throw new Error(data.message || `Could not read the check (${res.status}).`);
-                check = data.check || {};
+                res = await api('GET', url);
+                if (!res.ok) throw new Error(messageOf(res, 'Could not read the check'));
+                check = res.data.check || {};
             }
             if (signal.aborted) return;
             if (check.status === 'done') {

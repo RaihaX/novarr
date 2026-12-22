@@ -75,8 +75,10 @@ class StoreTest {
         assertEquals(55, store.chapter(10, 1)?.readProgress)
 
         store.writeQueueFile.writeText("[]")
+        val setAside = File(store.root, "pending-writes.json.corrupt-5").apply { writeText("[{") }
         store.clearAll()
         assertTrue(store.writeQueueFile.exists())
+        assertTrue(setAside.exists())
         assertNull(store.load(OfflineStore.Key.novels))
         assertEquals(emptySet<Int>(), store.cachedChapterIds(1))
     }

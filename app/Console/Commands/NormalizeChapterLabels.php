@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use Illuminate\Console\Command;
 use App\NovelChapter;
 use App\Novel;
+use App\Services\DuplicateChapters;
 
 /**
  * Tidy chapter labels into "Chapter N - Title" form.
@@ -13,8 +14,9 @@ use App\Novel;
  *  - The stored chapter number is authoritative. It is never floored and is
  *    only replaced when it is <= 0 (unknown) or --renumber is passed.
  *  - The URL is only a fallback source for a missing number, never an override.
- *  - Duplicate removal is opt-in (--dedupe) and scoped to (novel, book, chapter)
- *    among non-blacklisted rows.
+ *  - Duplicate removal is opt-in (--dedupe) and follows the series page's
+ *    rule: only real copies, not every row sharing a number
+ *    (App\Services\DuplicateChapters).
  *  - Spam removal only touches parenthesised or trailing whole phrases.
  */
 class NormalizeChapterLabels extends Command
@@ -22,7 +24,7 @@ class NormalizeChapterLabels extends Command
     protected $signature = 'novel:normalize_labels {novel=0}
                             {--dry-run : Preview changes without saving}
                             {--renumber : Re-derive chapter numbers from the label/URL even when a number is already stored}
-                            {--dedupe : Soft-delete duplicate rows sharing novel + book + chapter number}';
+                            {--dedupe : Remove extra copies of a chapter (same page, or same number and label)}';
 
     protected $description = 'Normalize chapter labels (and fill in missing chapter numbers) for proper sorting.';
 
@@ -111,6 +113,10 @@ class NormalizeChapterLabels extends Command
 
         if ($this->option('dedupe')) {
             $this->line('');
+            if ($dryRun && $updatedCount > 0) {
+                // A real run compares the rows after the updates above.
+                $this->line('Duplicates are compared by the labels and numbers as stored now; a real run updates them first and may find more or fewer.');
+            }
             $this->removeDuplicateChapters($novelId, $dryRun);
         }
 
@@ -126,90 +132,53 @@ class NormalizeChapterLabels extends Command
     }
 
     /**
-     * Soft-delete duplicate rows (same novel + book + chapter number) among
-     * live, non-blacklisted chapters. Only runs with --dedupe.
+     * Remove the extra copies of chapters, one series at a time
+     * (App\Services\DuplicateChapters). Only runs with --dedupe.
      */
     private function removeDuplicateChapters(int $novelId, bool $dryRun): void
     {
         $this->info('Checking for duplicate chapters...');
 
-        // SoftDeletes scope already excludes deleted_at IS NOT NULL.
-        $query = NovelChapter::query()
-            ->select('novel_id', 'book', 'chapter')
-            ->selectRaw('COUNT(*) as dup_count')
-            ->where('blacklist', 0)
-            ->groupBy('novel_id', 'book', 'chapter')
-            ->havingRaw('COUNT(*) > 1');
+        $duplicates = app(DuplicateChapters::class);
+        $removed = 0;
+        $left = 0;
 
-        if ($novelId !== 0) {
-            $query->where('novel_id', $novelId);
-        }
+        foreach ($duplicates->candidates($novelId !== 0 ? $novelId : null) as $id) {
+            $plan = $duplicates->plan($id);
+            // The plan is only for the output: remove() makes its own, inside
+            // its transaction, and its counts are what was really done.
+            $counts = $dryRun
+                ? ['removed' => count($plan['copies']), 'left' => $plan['left']]
+                : $duplicates->remove($id);
+            $removed += $counts['removed'];
+            $left += $counts['left'];
 
-        $duplicates = $query->get();
-
-        if ($duplicates->isEmpty()) {
-            $this->info('No duplicate chapters found.');
-            return;
-        }
-
-        $this->warn("Found {$duplicates->count()} chapter numbers with duplicates.");
-        $deletedCount = 0;
-
-        foreach ($duplicates as $dup) {
-            $rows = NovelChapter::where('novel_id', $dup->novel_id)
-                ->where('chapter', $dup->chapter)
-                ->where('blacklist', 0)
-                ->when($dup->book === null,
-                    fn($q) => $q->whereNull('book'),
-                    fn($q) => $q->where('book', $dup->book))
-                ->get();
-
-            [$keepId, $deleteIds] = self::planDuplicateRemoval($rows->map(fn($c) => [
-                'id' => $c->id,
-                'status' => (int) $c->status,
-                'url' => $c->url,
-            ])->all());
-
-            $keep = $rows->firstWhere('id', $keepId);
-
-            foreach ($rows->whereIn('id', $deleteIds) as $chapter) {
-                $deletedCount++;
-                $statusText = $chapter->status ? 'Downloaded' : 'Pending';
-                $urlNote = $chapter->url !== $keep->url ? ' [different URL]' : '';
+            foreach ($plan['copies'] as ['copy' => $copy, 'kept' => $kept, 'hide' => $hide]) {
+                $row = "Chapter {$copy->chapter} - {$copy->label} (" . self::statusText($copy) . ')'
+                    . ($hide ? ' [different URL]' : '');
                 if ($dryRun) {
-                    $this->line("Would delete: Chapter {$chapter->chapter} - {$chapter->label} ({$statusText}){$urlNote}");
-                    $this->info("  Keeping: #{$keep->id} {$keep->label} (" . ($keep->status ? 'Downloaded' : 'Pending') . ")");
+                    $this->line('Would ' . ($hide ? 'hide' : 'delete') . ": {$row}");
+                    $this->info("  Keeping: #{$kept->id} {$kept->label} (" . self::statusText($kept) . ')');
                 } else {
-                    $chapter->delete(); // Soft delete
-                    $this->warn("Deleted duplicate: Chapter {$chapter->chapter} - {$chapter->label}{$urlNote}");
+                    $this->warn(($hide ? 'Hid' : 'Deleted') . " duplicate: {$row}");
                 }
             }
         }
 
-        $this->info("Total duplicate chapters " . ($dryRun ? "to delete" : "deleted") . ": {$deletedCount}");
+        if ($removed === 0) {
+            $this->info('No duplicate chapters found.');
+        }
+        if ($left > 0) {
+            $this->info("Different chapters sharing a number, left alone: {$left}");
+        }
+        if ($removed > 0) {
+            $this->info('Total duplicate chapters ' . ($dryRun ? 'to remove' : 'removed') . ": {$removed}");
+        }
     }
 
-    /**
-     * Pick which of a group of duplicate rows to keep: a downloaded row
-     * (status=1) beats a pending one, then the lowest id wins.
-     *
-     * @param  array<int, array{id:int, status:int|bool, url:?string}>  $rows
-     * @return array{0: int|null, 1: int[]}  [keep id, ids to delete]
-     */
-    public static function planDuplicateRemoval(array $rows): array
+    private static function statusText(NovelChapter $chapter): string
     {
-        if (empty($rows)) {
-            return [null, []];
-        }
-
-        usort($rows, function ($a, $b) {
-            $byStatus = (int) (bool) $b['status'] <=> (int) (bool) $a['status'];
-            return $byStatus !== 0 ? $byStatus : $a['id'] <=> $b['id'];
-        });
-
-        $keep = array_shift($rows);
-
-        return [$keep['id'], array_map(fn($r) => $r['id'], $rows)];
+        return $chapter->status ? 'Downloaded' : 'Pending';
     }
 
     /**

@@ -180,6 +180,70 @@ struct PlayedTimeTests {
         // A stale answer is still an acknowledgement.
         #expect(await store.unacknowledgedPlayed(7) == 0)
     }
+
+    // Answers that aren't Novarr's
+
+    /// Sends everything pending in `store` through `client`, as the player does.
+    private func flush(_ store: ListeningStore, _ client: APIClient) async -> ListeningStore.FlushOutcome {
+        await store.flush { record in
+            _ = try await client.saveAudiobookProgress(id: record.audiobookId, positionMs: record.positionMs, speed: record.speed,
+                                                       finished: record.finished, recordedAt: ListeningSync.isoOf(record.recordedAt),
+                                                       playedMs: record.playedMs)
+        }
+    }
+
+    @Test func aCaptivePortalPageKeepsThePositionAndTheTime() async {
+        let file = temporaryFile(ListeningStore.fileName)
+        let store = store(file)
+        await store.record(rec(7, 4_000, at: 1_000), played: 45_000)
+        let portal = StubURLProtocol.client(contentType: "text/html") { _, _ in (200, Data("<html>Welcome</html>".utf8)) }
+        #expect(await flush(store, portal) == .stalled(sent: 0, remaining: 1))
+        let reopened = self.store(file)
+        #expect(await reopened.pending().map(\.playedMs) == [45_000])
+        #expect(await reopened.unacknowledgedPlayed(7) == 45_000)
+
+        // Novarr's own answer clears both.
+        let novarr = StubURLProtocol.client { _, _ in (200, Data(#"{"progress":{"position_ms":4000},"stale":false}"#.utf8)) }
+        #expect(await flush(reopened, novarr) == .drained(sent: 1, dropped: 0))
+        #expect(await reopened.pendingCount() == 0)
+        #expect(await reopened.unacknowledgedPlayed(7) == 0)
+    }
+
+    @Test func aProxysRefusalKeepsThePositionForADay() async {
+        let file = temporaryFile(ListeningStore.fileName)
+        let clock = TestClock()
+        let first = ListeningStore(fileURL: file, now: { clock.now })
+        await first.record(rec(7, 4_000, at: 1_000), played: 45_000)
+        let proxy = StubURLProtocol.client(contentType: "text/html") { _, _ in (403, Data("<html>Blocked</html>".utf8)) }
+        #expect(await flush(first, proxy) == .stalled(sent: 0, remaining: 1))
+        #expect(await first.unacknowledgedPlayed(7) == 45_000)
+
+        // Counted from the first refusal, across a relaunch.
+        clock.advance(24 * 3600 - 1)
+        let reopened = ListeningStore(fileURL: file, now: { clock.now })
+        #expect(await flush(reopened, proxy) == .stalled(sent: 0, remaining: 1))
+        clock.advance(1)
+        #expect(await flush(reopened, proxy) == .drained(sent: 0, dropped: 1))
+        // The time was never acknowledged: it goes with the next record.
+        #expect(await reopened.unacknowledgedPlayed(7) == 45_000)
+    }
+
+    @Test func novarrsOwnRefusalDropsThePosition() async {
+        let store = store()
+        await store.record(rec(7, 4_000, at: 1_000), played: 45_000)
+        let client = StubURLProtocol.client { _, _ in (422, Data(#"{"message":"Nope"}"#.utf8)) }
+        #expect(await flush(store, client) == .drained(sent: 0, dropped: 1))
+        #expect(await store.unacknowledgedPlayed(7) == 45_000)
+    }
+
+    @Test func aSignOutAnswerIsReportedAndKeepsThePosition() async {
+        let store = store()
+        await store.record(rec(7, 4_000, at: 1_000), played: 45_000)
+        let reported = PlayedBodies()
+        let client = StubURLProtocol.client(token: "tok", onUnauthorized: { _ in reported.add(Data()) }) { _, _ in (401, Data("{}".utf8)) }
+        #expect(await flush(store, client) == .unauthenticated(sent: 0, remaining: 1))
+        #expect(reported.first != nil)
+    }
 }
 
 actor PlayedRecorder {

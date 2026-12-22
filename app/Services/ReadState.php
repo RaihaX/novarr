@@ -218,9 +218,7 @@ class ReadState
         $userId = $this->userId($userId);
         $values = ['read_at' => now(), 'bulk' => false, 'manual' => $lookup] + ReadingClient::columnsOf($client);
 
-        $marked = DB::table(self::TABLE)->insertOrIgnore($this->row($chapter, $userId, $values)) > 0
-            || DB::table(self::TABLE)->where('user_id', $userId)->where('novel_chapter_id', $chapter->id)
-                ->whereNull('read_at')->update($values) > 0;
+        $marked = $this->markIfUnread($chapter, $userId, $values);
 
         $this->get($chapter, $userId);
         if ($marked) {
@@ -240,29 +238,29 @@ class ReadState
      * (manual = true: not reading activity, see ResumePoint). Unread clears
      * both. $client is stamped on a newly marked row (an already read one
      * keeps its stamp); unread clears the stamp.
+     *
+     * A mark older than the stored position time is stale (an offline mark
+     * delivered after the reader went on elsewhere): the row stays exactly
+     * as it is, and is returned like that.
      */
     public function setRead(NovelChapter $chapter, bool $read, CarbonInterface $recordedAt, ?int $userId = null, ?ReadingClient $client = null): ?ChapterRead
     {
         $userId = $this->userId($userId);
-        $current = $this->get($chapter, $userId);
 
         if ($read) {
             // A chapter marked read by hand, one at a time: reading that day.
             ReadingActivity::record($userId, (int) $chapter->novel_id, $recordedAt);
         }
-        $keep = $read && $current?->read_at !== null;
-        $values = [
-            'read_at' => $read ? ($current?->read_at ?? $recordedAt) : null,
-            'bulk' => $keep && (bool) $current->bulk,
-            'manual' => $read && (!$keep || (bool) $current->manual),
-            'progress' => $read ? 100 : null,
-            'progress_at' => $recordedAt,
-        ];
-        if (!$keep) {
-            $values += ReadingClient::columnsOf($read ? $client : null);
+        $position = ['progress' => $read ? 100 : null, 'progress_at' => $recordedAt];
+        $mark = [
+            'read_at' => $read ? $recordedAt : null,
+            'bulk' => false,
+            'manual' => $read,
+        ] + ReadingClient::columnsOf($read ? $client : null);
+
+        if ($this->putIfNotNewer($chapter, $userId, $recordedAt, $position + $mark, $read ? $position : $position + $mark)) {
+            CacheHelper::clearReaderCache($userId, [(int) $chapter->novel_id]);
         }
-        $this->put($chapter, $userId, $values);
-        CacheHelper::clearReaderCache($userId, [(int) $chapter->novel_id]);
 
         return $this->get($chapter, $userId);
     }
@@ -273,7 +271,9 @@ class ReadState
      * unread chapter is marked, dated $at: an offline read counts on the day
      * it happened). A position older than the
      * stored one is ignored (offline replays carry their own time); the
-     * read mark still applies. Returns whether the position was stale.
+     * read mark still applies. Returns whether the position was stale. The
+     * age check is part of the write itself (putIfNotNewer()), so of two
+     * simultaneous writes the older one never wins.
      *
      * A stored position is reading there, so the row stops being a hand
      * mark (manual = false). A read mark without a stored position is
@@ -312,39 +312,33 @@ class ReadState
             $progress = null;
         }
 
-        $values = [];
-        $stale = false;
-        if ($progress !== null) {
-            $storedAt = $current?->progress_at;
-            if (!$storedAt || !$at->lt($storedAt)) {
-                $values['progress'] = $progress;
-                $values['progress_at'] = $at;
-                $values['manual'] = false;
-            } else {
-                $stale = true;
-            }
-        }
         $markRead = ($markRead || ($finishMarksRead && $progress !== null && $progress >= self::FINISHED_PROGRESS))
             && $chapter->status && $current?->read_at === null;
-        if ($markRead) {
-            $values['read_at'] = $at;
-            $values['bulk'] = false;
-            $values['manual'] ??= $lookup;
-            $values += ReadingClient::columnsOf($client);
-        } elseif (isset($values['progress']) && $client !== null && $current?->read_at === null) {
+        $mark = ['read_at' => $at, 'bulk' => false] + ReadingClient::columnsOf($client);
+
+        $stored = false;
+        $stale = false;
+        if ($progress !== null) {
+            $position = ['progress' => $progress, 'progress_at' => $at, 'manual' => false];
             // A chapter opened but not finished yet: where it is being read
             // (the Readers page shows it until a chapter is read). A read
             // chapter keeps the stamp of where it was finished.
-            $values += ReadingClient::columnsOf($client);
+            $stamp = $client !== null ? ReadingClient::columnsOf($client) : [];
+            $stored = $this->putIfNotNewer($chapter, $userId, $at, $position + ($markRead ? $mark : $stamp), $position);
+            // Nothing changed is not proof of a newer row: MariaDB reports 0
+            // rows for a write that repeats what is stored.
+            $storedAt = $this->get($chapter, $userId)?->progress_at;
+            $stale = !$stored && $storedAt !== null && $at->lt($storedAt);
         }
-
-        if ($values !== []) {
-            $this->put($chapter, $userId, $values);
+        if ($markRead && !$stored) {
+            // No position went with it: the mark on its own.
+            $this->markIfUnread($chapter, $userId, $mark + ['manual' => $lookup]);
             $this->get($chapter, $userId);
         }
+
         if ($markRead) {
             CacheHelper::clearReaderCache($userId, [(int) $chapter->novel_id]);
-        } elseif (isset($values['progress'])) {
+        } elseif ($stored) {
             // A position decides where Continue resumes (ResumePoint).
             CacheHelper::clearResumeCache($userId, [(int) $chapter->novel_id]);
         }
@@ -364,6 +358,8 @@ class ReadState
      * already read are left exactly as they are (their date is kept).
      * Returns how many chapters changed. Every row marked read gets the
      * same $client stamp (who marked them, from where); unread clears it.
+     * A row with a position time later than $recordedAt is left as it is,
+     * as in setRead().
      */
     public function markMany(Builder $chapters, bool $read, CarbonInterface $recordedAt, bool $onlyUnread = false, ?int $userId = null, ?ReadingClient $client = null): int
     {
@@ -383,6 +379,7 @@ class ReadState
                 ->where('user_id', $userId)
                 ->whereIn('novel_chapter_id', (clone $base)->select('novel_chapters.id'))
                 ->when($onlyUnread, fn($q) => $q->whereNull('read_at'))
+                ->where($this->notNewerThan($values['progress_at']))
                 ->update($values);
 
             $inserted = DB::table(self::TABLE)->insertOrIgnoreUsing(
@@ -407,10 +404,42 @@ class ReadState
         return $count;
     }
 
-    /** Insert or update the reader's row for $chapter with $values. */
-    private function put(NovelChapter $chapter, int $userId, array $values): void
+    /**
+     * Write the reader's row for $chapter unless it holds a position time
+     * later than $at: $unread when the row is unread or missing, $read when
+     * it is already read. The age check and the write are one statement, so
+     * two racing writes cannot both win. Returns whether anything changed.
+     */
+    private function putIfNotNewer(NovelChapter $chapter, int $userId, CarbonInterface $at, array $unread, array $read): bool
     {
-        DB::table(self::TABLE)->upsert($this->row($chapter, $userId, $values), ['user_id', 'novel_chapter_id'], array_keys($values));
+        $rows = fn() => DB::table(self::TABLE)
+            ->where('user_id', $userId)
+            ->where('novel_chapter_id', $chapter->id)
+            ->where($this->notNewerThan($at));
+        // Read rows first: the second statement may turn an unread row into
+        // a read one, which the first must not see.
+        $update = fn() => $rows()->whereNotNull('read_at')->update($read)
+            + $rows()->whereNull('read_at')->update($unread) > 0;
+
+        return $update()
+            || DB::table(self::TABLE)->insertOrIgnore($this->row($chapter, $userId, $unread)) > 0
+            // A row that was there after all: newer (left alone again), the
+            // same, or created since the update by another write.
+            || $update();
+    }
+
+    /** Rows whose position was not recorded after $at. Equal is not newer: progress_at is stored to the second. */
+    private function notNewerThan(CarbonInterface $at): \Closure
+    {
+        return fn($q) => $q->whereNull('progress_at')->orWhere('progress_at', '<=', $at);
+    }
+
+    /** Write the read mark $values unless $chapter is already read. Returns whether it was marked. */
+    private function markIfUnread(NovelChapter $chapter, int $userId, array $values): bool
+    {
+        return DB::table(self::TABLE)->insertOrIgnore($this->row($chapter, $userId, $values)) > 0
+            || DB::table(self::TABLE)->where('user_id', $userId)->where('novel_chapter_id', $chapter->id)
+                ->whereNull('read_at')->update($values) > 0;
     }
 
     private function row(NovelChapter $chapter, int $userId, array $values): array
@@ -420,6 +449,61 @@ class ReadState
             'novel_id' => (int) $chapter->novel_id,
             'novel_chapter_id' => (int) $chapter->id,
         ] + $values;
+    }
+
+    /**
+     * Every reader's state of chapter $fromId becomes state of $toId, the
+     * other copy of the same chapter (DuplicateChapters). A reader with a
+     * row on both keeps one: read when either was, on the earlier date, at
+     * the position recorded last. Call it inside a transaction; the caller
+     * clears the caches of the returned readers.
+     *
+     * @return int[]
+     */
+    public function moveChapter(int $fromId, int $toId): array
+    {
+        $rows = fn(int $chapterId) => DB::table(self::TABLE)->where('novel_chapter_id', $chapterId);
+        $moving = $rows($fromId)->lockForUpdate()->get();
+        if ($moving->isEmpty()) {
+            return [];
+        }
+        $existing = $rows($toId)->whereIn('user_id', $moving->pluck('user_id'))->lockForUpdate()->get()->keyBy('user_id');
+
+        foreach ($moving as $from) {
+            $to = $existing->get($from->user_id);
+            if ($to === null) {
+                $rows($fromId)->where('user_id', $from->user_id)->update(['novel_chapter_id' => $toId]);
+                continue;
+            }
+            $rows($toId)->where('user_id', $from->user_id)->update($this->merged($to, $from));
+            $rows($fromId)->where('user_id', $from->user_id)->delete();
+        }
+
+        return $moving->pluck('user_id')->map(fn($id) => (int) $id)->all();
+    }
+
+    /** One reader's rows of two copies of a chapter as one (moveChapter()). $to wins a tie. */
+    private function merged(object $to, object $from): array
+    {
+        $place = $from->progress_at !== null && ($to->progress_at === null || $from->progress_at > $to->progress_at) ? $from : $to;
+        $read = $from->read_at !== null && ($to->read_at === null || $from->read_at < $to->read_at) ? $from : $to;
+        // The bulk flag and the client stamp belong to the read event; an
+        // unread chapter's stamp says where its position came from.
+        $stamp = $read->read_at !== null ? $read : $place;
+        // A hand mark only while neither row holds actual reading.
+        $reading = fn(object $r) => !$r->manual && ($r->read_at !== null || $r->progress !== null);
+
+        return [
+            'read_at' => $read->read_at,
+            'bulk' => $stamp->bulk,
+            'manual' => ($to->manual || $from->manual) && !$reading($to) && !$reading($from),
+            'progress' => $place->progress,
+            'progress_at' => $place->progress_at,
+            'ip' => $stamp->ip,
+            'device' => $stamp->device,
+            'client' => $stamp->client,
+            'public' => $stamp->public,
+        ];
     }
 
     // ---------------------------------------------------------------------

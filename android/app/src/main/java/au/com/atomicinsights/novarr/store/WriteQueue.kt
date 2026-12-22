@@ -1,5 +1,6 @@
 package au.com.atomicinsights.novarr.store
 
+import android.util.Log
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.NonCancellable
@@ -15,6 +16,7 @@ import au.com.atomicinsights.novarr.api.ApiError
 import au.com.atomicinsights.novarr.api.BulkReadRequest
 import au.com.atomicinsights.novarr.api.NovarrJson
 import au.com.atomicinsights.novarr.api.rethrowIfCancellation
+import au.com.atomicinsights.novarr.domain.QueuedReply
 
 /** A write for the server (read state, or a new highlight), as sent. */
 @Serializable
@@ -81,6 +83,11 @@ data class PendingWrite(
     val recordedAt: Long,
     /** The series this write belongs to (for the latest-position check); never sent. */
     val novelId: Int? = null,
+    /**
+     * When something other than Novarr first refused this write (a proxy's
+     * HTML 403), device time; null: never. Absent in older queue files.
+     */
+    val foreignRefusalAt: Long? = null,
 ) {
     /** Milliseconds since this write was recorded, never negative. */
     fun age(now: Long): Long = (now - recordedAt).coerceAtLeast(0)
@@ -188,7 +195,7 @@ class WriteQueue(private val file: File, private val now: () -> Long = System::c
                     e.rethrowIfCancellation()
                     val error = ApiError.from(e)
                     if (error.isUnauthenticated) return FlushOutcome.Unauthenticated(sent, count())
-                    if (error.isRetryable) return FlushOutcome.Stalled(sent, count())
+                    if (!isFinal(error, next)) return FlushOutcome.Stalled(sent, count())
                     dropped++
                     remove(next.id)
                 }
@@ -199,14 +206,26 @@ class WriteQueue(private val file: File, private val now: () -> Long = System::c
         }
     }
 
+    /** Whether [write], having failed with [error], will never be accepted; notes the first refusal that isn't Novarr's. */
+    private suspend fun isFinal(error: ApiError, write: PendingWrite): Boolean {
+        val at = now()
+        if (refusalIsFinal(error, write.foreignRefusalAt, at)) return true
+        if (!error.isRetryable && write.foreignRefusalAt == null) {
+            lock.withLock {
+                items.replaceAll { if (it.id == write.id) it.copy(foreignRefusalAt = at) else it }
+                persist()
+            }
+        }
+        return false
+    }
+
     private suspend fun remove(id: String) = lock.withLock {
         items.removeAll { it.id == id }
         persist()
     }
 
     private fun load(): MutableList<PendingWrite> =
-        runCatching { NovarrJson.decodeFromString(SERIALIZER, file.readText()).toMutableList() }
-            .getOrDefault(mutableListOf())
+        readOrSetAside(file) { NovarrJson.decodeFromString(SERIALIZER, it).toMutableList() } ?: mutableListOf()
 
     private fun persist() {
         runCatching {
@@ -217,6 +236,44 @@ class WriteQueue(private val file: File, private val now: () -> Long = System::c
 
     companion object {
         private val SERIALIZER = ListSerializer(PendingWrite.serializer())
+    }
+}
+
+/**
+ * Whether a queued write that failed with [error] should be given up
+ * ([QueuedReply]; [firstForeignAt]: when something other than Novarr first
+ * refused it). Both queues decide here.
+ */
+internal fun refusalIsFinal(error: ApiError, firstForeignAt: Long?, now: Long): Boolean {
+    if (error !is ApiError.Http) return !error.isRetryable
+    if (QueuedReply.decide(error.status, error.contentType, firstForeignAt, now) != QueuedReply.Decision.DROP) return false
+    if (!QueuedReply.isNovarrs(error.contentType)) {
+        Log.w("NovarrStore", "Dropped a queued write: refused for a day by something other than Novarr (HTTP ${error.status}, ${error.contentType})")
+    }
+    return true
+}
+
+/** Between a file's name and the time it was set aside as unreadable. */
+internal const val CORRUPT_SUFFIX = ".corrupt-"
+private const val CORRUPT_KEPT = 3
+
+/**
+ * [file] decoded, or null when there is none. One that can't be read is moved
+ * aside (the newest [CORRUPT_KEPT] are kept) rather than left to be
+ * overwritten by the next save: it holds what was never sent.
+ */
+internal fun <T : Any> readOrSetAside(file: File, now: Long = System.currentTimeMillis(), decode: (String) -> T): T? {
+    if (!file.exists()) return null
+    return runCatching { decode(file.readText()) }.getOrElse { e ->
+        val aside = File(file.parentFile, "${file.name}$CORRUPT_SUFFIX$now")
+        val moved = file.renameTo(aside) || runCatching { file.copyTo(aside, overwrite = true) }.isSuccess
+        Log.w("NovarrStore", "${file.name} can't be read; ${if (moved) "set aside as ${aside.name}" else "and couldn't be set aside"}", e)
+        file.parentFile?.listFiles().orEmpty()
+            .filter { it.name.startsWith(file.name + CORRUPT_SUFFIX) }
+            .sortedByDescending { it.name.substringAfterLast('-').toLongOrNull() ?: 0 }
+            .drop(CORRUPT_KEPT)
+            .forEach { it.delete() }
+        null
     }
 }
 

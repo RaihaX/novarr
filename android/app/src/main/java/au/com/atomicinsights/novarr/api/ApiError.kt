@@ -19,6 +19,7 @@ sealed class ApiError(message: String) : Exception(message) {
      * requests API's `search_busy`, `duplicate`, ...), [retryAfter] the raw
      * Retry-After header, and [body] the parsed JSON body for any extra
      * fields (`novel_id`, `duplicate`); all null when the server sent none.
+     * [contentType] tells Novarr's answer from a proxy's page (domain.QueuedReply).
      */
     data class Http(
         val status: Int,
@@ -26,6 +27,7 @@ sealed class ApiError(message: String) : Exception(message) {
         val code: String? = null,
         val retryAfter: String? = null,
         val body: JsonObject? = null,
+        val contentType: String? = null,
     ) : ApiError("HTTP $status")
     data class Decoding(val reason: String) : ApiError(reason)
     data object NotNovarr : ApiError("not novarr")

@@ -130,7 +130,7 @@ class PlayedTimeTest {
         store.record(rec(1, 200, at = 2_000), played = mapOf(1 to 1_000L))
         assertEquals(listOf(6_000L), store.pending().map { it.playedMs })
         // A refused write (not acknowledged) is dropped, its time is not.
-        store.flush { throw ApiError.Http(422, "no") }
+        store.flush { throw ApiError.Http(422, "no", contentType = "application/json") }
         assertEquals(6_000L, store.unacknowledgedPlayed(1))
     }
 

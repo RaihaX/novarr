@@ -133,6 +133,7 @@ import au.com.atomicinsights.novarr.domain.PageReaderRedirect
 import au.com.atomicinsights.novarr.domain.Pagination
 import au.com.atomicinsights.novarr.domain.ReadMark
 import au.com.atomicinsights.novarr.domain.ReadingStatus
+import au.com.atomicinsights.novarr.domain.SavedCopyGrace
 import au.com.atomicinsights.novarr.domain.TextOffsets
 import au.com.atomicinsights.novarr.domain.TextReadingMode
 import au.com.atomicinsights.novarr.store.OfflineStore
@@ -215,15 +216,22 @@ class TextReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateHa
         var failure: ApiError? = null
         if (session != null) {
             try {
-                var fresh = session.client.chapter(id)
-                app.noteSuccess()
-                if (fresh.novelId == 0) fresh = fresh.copy(novelId = novelId)
-                // Unsent local progress for this chapter is newer than what the server knows.
-                if (cached != null && app.hasUnsentWrite(id)) {
-                    fresh = fresh.copy(readProgress = cached.readProgress, read = fresh.read || cached.read)
+                // Asked before the request too: a write sent while the answer is on its way has left
+                // the queue by then, but the answer may still carry the place from before it.
+                val unsentBefore = cached != null && app.hasUnsentWrite(id)
+                // Null: no answer in time and a saved copy to show instead (not a failure).
+                val answer = SavedCopyGrace.answer(cached != null, SavedCopyGrace.CHAPTER_MS) { session.client.chapter(id) }
+                if (answer != null) {
+                    var fresh: ChapterContent = answer
+                    app.noteSuccess()
+                    if (fresh.novelId == 0) fresh = fresh.copy(novelId = novelId)
+                    // Unsent local progress for this chapter is newer than what the server knows.
+                    if (cached != null && (unsentBefore || app.hasUnsentWrite(id))) {
+                        fresh = fresh.copy(readProgress = cached.readProgress, read = fresh.read || cached.read)
+                    }
+                    session.store.saveChapter(fresh)
+                    loaded = fresh
                 }
-                session.store.saveChapter(fresh)
-                loaded = fresh
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
                 failure = ApiError.from(e)

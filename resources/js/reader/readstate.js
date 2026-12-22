@@ -36,7 +36,7 @@ export function initReadState(ctx) {
         // records it as this device's latest place); bulk marking is not (see
         // the contract). A look-up chapter's mark (`lookup`, see continuous.js) is not.
         if ((/\/progress$/.test(url) && !body?.lookup) || (/\/read$/.test(url) && body?.read === true)) {
-            try { markLocalWrite(localStorage, state.novelId); } catch (e) { /* storage blocked */ }
+            try { markLocalWrite(ctx.places, state.novelId); } catch (e) { /* storage blocked */ }
         }
         if (window.Novarr?.queuedFetch) {
             return window.Novarr.queuedFetch(url, { method: 'POST', body: body || null });

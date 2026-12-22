@@ -11,6 +11,7 @@
  * The decisions are in ./comic-upload-logic.js (tested); the transport is
  * the audiobook upload's.
  */
+import { api } from './api.js';
 import {
     selectComicFiles, needsTick, toSend, checkLine, isSettled, statusText, pollDelay, MAX_POLLS,
     planChunks, contentRange, shouldRetry, backoffDelay, MAX_ATTEMPTS, percent, formatBytes,
@@ -31,21 +32,13 @@ function csrf() {
     return document.querySelector('meta[name="csrf-token"]')?.content || '';
 }
 
+/** api(), with a network failure as an answer too (status 0). */
 async function apiJson(method, url, body) {
-    const headers = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': csrf() };
-    const init = { method, headers, credentials: 'same-origin' };
-    if (body !== undefined) {
-        headers['Content-Type'] = 'application/json';
-        init.body = JSON.stringify(body);
-    }
-    let res;
     try {
-        res = await fetch(url, init);
+        return await api(method, url, body);
     } catch {
         return { ok: false, status: 0, data: { message: navigator.onLine === false ? 'You are offline.' : 'The server could not be reached.' } };
     }
-    const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
-    return { ok: res.ok, status: res.status, data };
 }
 
 /** One chunk PUT with upload progress: resolves {status, data, retryAfter} (status -1: aborted). */

@@ -220,6 +220,22 @@ export function progressBody(positionMs, speed, finished, recordedAt, playedMs) 
     return body;
 }
 
+/** Shown when the server refuses to save the place. */
+export const SAVE_FAILED_NOTICE = "Your place isn't being saved. Reload the page to keep listening from here on your other devices.";
+
+/**
+ * A progress save was answered with `status`: {failing, notify}. `failing`
+ * is the streak to pass in with the next answer; `notify` is true only for
+ * the first refusal of a streak (a save goes out every 15 s). 422 is about
+ * that one position, not about saving, so it changes nothing. Being offline
+ * has no answer and never gets here: the next save catches up.
+ */
+export function saveStreak(failing, status) {
+    if (status >= 200 && status < 300) return { failing: false, notify: false };
+    if (status === 422) return { failing, notify: false };
+    return { failing: true, notify: !failing };
+}
+
 // --- Mark as unread / Mark as finished -------------------------------------
 //
 // Both are an ordinary progress PUT (the contract the phone apps share):

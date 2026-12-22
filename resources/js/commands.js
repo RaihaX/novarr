@@ -4,14 +4,7 @@
  * that previously lived inline in Blade templates.
  */
 
-const csrfToken = () =>
-    document.querySelector('meta[name="csrf-token"]')?.content ?? '';
-
-const jsonHeaders = () => ({
-    'X-CSRF-TOKEN': csrfToken(),
-    'Accept': 'application/json',
-    'Content-Type': 'application/json',
-});
+import { api } from './api';
 
 /**
  * Execute an artisan command via the web runner.
@@ -24,13 +17,9 @@ const jsonHeaders = () => ({
 export async function executeCommand(payload, { background = true } = {}) {
     const url = background ? '/commands/execute-async' : '/commands/execute';
 
-    const response = await fetch(url, {
-        method: 'POST',
-        headers: jsonHeaders(),
-        body: JSON.stringify(payload),
-    });
-
-    const data = await response.json();
+    const { ok, status, data } = await api('POST', url, payload);
+    // An error page instead of JSON: say so rather than return nothing.
+    if (!ok && !Object.keys(data).length) throw new Error(`HTTP ${status}`);
 
     if (background && data.success && data.job_id) {
         return pollJobStatus(data.job_id);

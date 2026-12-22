@@ -12,7 +12,7 @@
  *
  * ↑/↓ move, Enter opens, Tab / Shift+Tab jump between groups, Esc closes.
  * Novels and chapters come from GET /palette?q= (150 ms debounce); the rest
- * is matched here. Recent picks are remembered in localStorage.
+ * is matched here. Recent picks are remembered in localStorage, per reader.
  *
  * Markup: resources/views/partials/palette.blade.php (an .nv-sheet, so the
  * focus trap / inert / Esc plumbing is resources/js/modal.js).
@@ -20,6 +20,8 @@
  * The pure helpers (fuzzyScore, parseCommand, buildGroups …) touch no DOM
  * and are unit-tested in tests/js/palette.test.js.
  */
+
+import { readerStorage } from './reader-storage.js';
 
 export const RECENT_KEY = 'novarr_palette_recent';
 const RECENT_MAX = 6;
@@ -282,7 +284,7 @@ export function highlight(text, query) {
 
 function readRecents() {
     try {
-        const v = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
+        const v = JSON.parse(readerStorage(localStorage).getItem(RECENT_KEY) || '[]');
         return Array.isArray(v) ? v.filter((r) => r && r.id && r.title) : [];
     } catch (_) {
         return [];
@@ -290,7 +292,7 @@ function readRecents() {
 }
 
 function writeRecents(list) {
-    try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch (_) { /* ignore */ }
+    try { readerStorage(localStorage).setItem(RECENT_KEY, JSON.stringify(list)); } catch (_) { /* ignore */ }
 }
 
 const state = {

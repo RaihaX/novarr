@@ -30,9 +30,14 @@ import au.com.atomicinsights.novarr.domain.PlayedTime
  * at that moment, and an acknowledged send takes off what it carried, so
  * listening done offline arrives in full however many records were replaced.
  */
-class ListeningStore(private val file: File) {
+class ListeningStore(private val file: File, private val now: () -> Long = System::currentTimeMillis) {
     @Serializable
-    data class Entry(val record: ListeningRecord, val pending: Boolean)
+    data class Entry(
+        val record: ListeningRecord,
+        val pending: Boolean,
+        /** When something other than Novarr first refused [record], device time; null: never (absent in older files). */
+        val foreignRefusalAt: Long? = null,
+    )
 
     @Serializable
     data class Snapshot(
@@ -124,9 +129,12 @@ class ListeningStore(private val file: File) {
      * Sends every pending position, oldest first. A position recorded while
      * one was being sent stays pending (only the one sent is marked done).
      * Stops at a retryable failure or a 401, keeping the rest; a position the
-     * server refuses outright (a deleted audiobook) is dropped.
+     * server refuses outright (a deleted audiobook) is dropped. A refusal
+     * that isn't Novarr's (a proxy's HTML 403) keeps the position, for a day
+     * at most ([QueuedReply]), and goes on with the next: they are
+     * independent, so one that is blocked must not hold up the others.
      *
-     * Only a send that returned (any 2xx answer, stale or not) acknowledges
+     * Only a send that returned (Novarr's own 2xx, stale or not) acknowledges
      * the played time it carried; a failed or refused one leaves it counted.
      */
     suspend fun flush(send: suspend (ListeningRecord) -> Unit): FlushOutcome {
@@ -134,6 +142,7 @@ class ListeningStore(private val file: File) {
         try {
             var sent = 0
             var dropped = 0
+            var blocked = 0
             for (record in pending()) {
                 try {
                     withContext(NonCancellable) {
@@ -146,14 +155,30 @@ class ListeningStore(private val file: File) {
                     val error = ApiError.from(e)
                     if (error.isUnauthenticated) return FlushOutcome.Unauthenticated(sent, pendingCount())
                     if (error.isRetryable) return FlushOutcome.Stalled(sent, pendingCount())
-                    dropped++
-                    markSent(record)
+                    if (isFinal(error, record)) {
+                        dropped++
+                        markSent(record)
+                    } else {
+                        blocked++
+                    }
                 }
             }
-            return FlushOutcome.Drained(sent, dropped)
+            return if (blocked > 0) FlushOutcome.Stalled(sent, pendingCount()) else FlushOutcome.Drained(sent, dropped)
         } finally {
             flushing.unlock()
         }
+    }
+
+    /** Whether [record], refused with [error], will never be accepted; notes the first refusal that isn't Novarr's. */
+    private suspend fun isFinal(error: ApiError, record: ListeningRecord): Boolean = lock.withLock {
+        val since = state.entries.firstOrNull { it.record == record }?.foreignRefusalAt
+        val at = now()
+        if (refusalIsFinal(error, since, at)) return@withLock true
+        if (since == null) {
+            state = state.copy(entries = state.entries.map { if (it.record == record) it.copy(foreignRefusalAt = at) else it })
+            persist()
+        }
+        false
     }
 
     /**
@@ -177,7 +202,7 @@ class ListeningStore(private val file: File) {
     }
 
     private fun load(): Snapshot =
-        runCatching { NovarrJson.decodeFromString(Snapshot.serializer(), file.readText()) }.getOrDefault(Snapshot())
+        readOrSetAside(file) { NovarrJson.decodeFromString(Snapshot.serializer(), it) } ?: Snapshot()
 
     private fun persist() {
         runCatching {
