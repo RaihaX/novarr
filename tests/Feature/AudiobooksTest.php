@@ -40,7 +40,7 @@ class AudiobooksTest extends TestCase
 
     private const DETAIL_KEYS = [
         'id', 'novel_id', 'title', 'author', 'narrator', 'cover_url', 'duration_ms', 'progress', 'status', 'ebook_asked',
-        'description', 'year', 'size_bytes', 'parts', 'chapters', 'bookmarks', 'series', 'series_index', 'asin', 'language', 'foreign_language',
+        'description', 'year', 'size_bytes', 'parts', 'chapters', 'bookmarks', 'series', 'series_index', 'asin', 'language', 'foreign_language', 'catalogue_links',
     ];
 
     private const PART_KEYS = ['index', 'url', 'mime', 'duration_ms', 'start_ms', 'size_bytes'];
@@ -677,6 +677,20 @@ class AudiobooksTest extends TestCase
         $this->assertSame(['audiobooks'], array_keys($continue));
         $this->assertSame([$audiobook->id], array_column($continue['audiobooks'], 'id'));
         $this->assertSame(self::SUMMARY_KEYS, array_keys($continue['audiobooks'][0]));
+    }
+
+    public function test_the_detail_links_its_audible_page_or_a_search(): void
+    {
+        $audiobook = $this->imported('Lone Story', 'Ada Wren');
+        $links = $this->getJson("/api/v1/audiobooks/{$audiobook->id}")->assertOk()->json('audiobook.catalogue_links');
+        $this->assertSame([['Search Audible', false]], array_map(fn($l) => [$l['label'], $l['exact']], $links));
+
+        $audiobook->update(['asin' => 'B0ABCDEF12', 'audible_region' => 'uk']);
+        $this->assertSame([[
+            'catalogue' => 'audible', 'label' => 'Audible', 'url' => 'https://www.audible.co.uk/pd/B0ABCDEF12?ipRedirectOverride=true',
+            'exact' => true, 'kind' => 'catalogue',
+        ]], $this->getJson("/api/v1/audiobooks/{$audiobook->id}")->assertOk()->json('audiobook.catalogue_links'));
+        $this->assertArrayNotHasKey('catalogue_links', $this->getJson('/api/v1/audiobooks')->json('audiobooks.0'));
     }
 
     public function test_paging_has_more(): void

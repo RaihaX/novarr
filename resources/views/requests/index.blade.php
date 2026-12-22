@@ -178,6 +178,7 @@
                 <span class="badge req-status-badge"></span>
             </div>
             <p class="req-row-meta"></p>
+            <p class="req-row-catalogue"></p>
             <p class="req-row-joined"></p>
             <p class="req-row-also"></p>
             <p class="req-row-detail"></p>

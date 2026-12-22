@@ -57,6 +57,14 @@
     if ($originLabel = $data->originLabel()) $metaItems[] = ['text' => $originLabel];
     if ($data->group && $data->group->label) $metaItems[] = ['text' => $data->group->label];
     if ($data->language && $data->language->label) $metaItems[] = ['text' => $data->language->label];
+    // Its catalogue pages, or a search (App\Services\CatalogueLinks), nothing twice: a source's link is the
+    // source item above, an identified comic's Comic Vine page is in its identity line (comics._identity).
+    $linked = array_column($metaItems, 'href');
+    foreach ($catalogueLinks as $link) {
+        if ($link['kind'] === \App\Support\CatalogueLink::KIND_SOURCE || in_array($link['url'], $linked, true)) continue;
+        if ($comicIdentified && $link['exact'] && $link['catalogue'] === \App\Support\CatalogueLink::COMICVINE) continue;
+        $metaItems[] = ['href' => $link['url'], 'text' => $link['label'] . ' ↗', 'catalogue' => true];
+    }
 
     // The Book column only earns its space when some chapter is in a book.
     $showBookCol = $chapters->contains(fn($c) => (int) $c->book !== 0);
@@ -145,11 +153,14 @@
             <x-origin :novel="$data" class="nv-origin" />
             @foreach($metaItems as $item)
                 <span class="nv-sep" aria-hidden="true">·</span>
-                @isset($item['href'])
+                @if(!empty($item['catalogue']))
+                    {{-- A catalogue's page (every reader); the source's own link below is the owner's. --}}
+                    <a href="{{ $item['href'] }}" class="nv-meta-link" target="_blank" rel="noopener noreferrer">{{ $item['text'] }}<span class="visually-hidden"> (opens in a new tab)</span></a>
+                @elseif(isset($item['href']))
                     <a href="{{ $item['href'] }}" class="nv-meta-link" target="_blank" rel="noopener">{{ $item['text'] }}<span class="visually-hidden"> (source site, opens in a new tab)</span></a>
                 @else
                     <span>{{ $item['text'] }}</span>
-                @endisset
+                @endif
             @endforeach
         </p>
         {{-- A comic's Comic Vine run (App\Comics\ComicIdentity): the line, or the owner's "Which comic is this?". --}}

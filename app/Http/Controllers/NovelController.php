@@ -7,6 +7,7 @@ use App\NovelChapter;
 use App\Http\Helpers\CacheHelper;
 use App\Http\Helpers\LibraryMedium;
 use App\Console\Commands\GenerateePub;
+use App\Services\CatalogueLinks;
 use App\Services\DuplicateSeries;
 use App\Services\ReadState;
 use App\Services\ResumePoint;
@@ -1139,6 +1140,8 @@ class NovelController extends Controller
 
         return view('novels.show', [
             'data' => $data,
+            // Its catalogue pages, for the byline (sources for the owner only, as the view's $isAdmin).
+            'catalogueLinks' => CatalogueLinks::forNovel($data, \Illuminate\Support\Facades\Gate::allows('admin')),
             'series_books' => $seriesBooks,
             'series_name' => $listedSeries['name'] ?? $data->series,
             'series_index' => $listedSeries !== null ? $listedSeries['position'] : $data->series_index,

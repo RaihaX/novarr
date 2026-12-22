@@ -11,9 +11,11 @@ use App\Http\Controllers\NovelController;
 use App\Novel;
 use App\NovelChapter;
 use App\Scraping\SourceUnavailable;
+use App\Services\CatalogueLinks;
 use App\Services\ReadState;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Gate;
 
 /**
  * Read endpoints of the native app's API (v1): server identity, the whole
@@ -176,11 +178,20 @@ class LibraryController extends Controller
         return response()->json($out);
     }
 
-    /** GET /api/v1/novels/{id} — a summary plus synopsis, source and parked chapters. */
+    /**
+     * GET /api/v1/novels/{id} — a summary plus synopsis, source and parked
+     * chapters; last, catalogue_links [{catalogue, label, url, exact, kind}]:
+     * its pages on the catalogues; with no catalogue page, a search (exact
+     * false) is the last one (App\Services\CatalogueLinks; links of kind
+     * "source" for the owner only).
+     */
     public function show($id): JsonResponse
     {
-        $novel = Presenter::loadNovels([(int) $id], ['description', 'translator_url', 'source_fail_streak', 'source_recheck_at',
-            'publisher', 'start_year', 'comicvine_id', 'comicvine_issues', 'comicvine_candidates'])
+        // translator_url and the comicvine_* ones used below are among the links' columns.
+        $novel = Presenter::loadNovels([(int) $id], [
+            'description', 'source_fail_streak', 'source_recheck_at', 'publisher', 'start_year', 'comicvine_issues',
+            ...array_diff(CatalogueLinks::NOVEL_COLUMNS, Presenter::SUMMARY_COLUMNS),
+        ])
             ->get((int) $id);
         abort_if($novel === null, 404);
 
@@ -218,6 +229,7 @@ class LibraryController extends Controller
                 'comicvine_url' => \App\Comics\ComicIdentity::url($novel),
             ];
         }
+        $body['catalogue_links'] = CatalogueLinks::forNovel($novel, Gate::allows('admin'));
 
         return response()->json(['novel' => $body]);
     }

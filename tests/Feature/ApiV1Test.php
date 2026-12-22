@@ -425,7 +425,7 @@ class ApiV1Test extends TestCase
         $json = $this->getJson("/api/v1/novels/{$novel->id}")->assertOk()->json('novel');
 
         $this->assertSame(
-            $this->sorted(array_merge(self::SUMMARY_KEYS, ['description', 'source_url', 'source_unavailable', 'missing_issues'])),
+            $this->sorted(array_merge(self::SUMMARY_KEYS, ['description', 'source_url', 'source_unavailable', 'missing_issues', 'catalogue_links'])),
             $this->sorted(array_keys($json))
         );
         $this->assertSame("First line of the synopsis & more.\n\nSecond\npart here.", $json['description']);
@@ -441,6 +441,28 @@ class ApiV1Test extends TestCase
         $this->assertNull($json['resume_chapter_id']);
         // Not a comic: no missing issues, whatever its numbering.
         $this->assertSame([], $json['missing_issues']);
+    }
+
+    public function test_novel_detail_ends_with_its_catalogue_links(): void
+    {
+        $comic = $this->novel('Night Ferry', ['medium' => Novel::MEDIUM_COMIC, 'translator_url' => 'comic://night-ferry', 'comicvine_id' => 4711]);
+        $json = $this->getJson("/api/v1/novels/{$comic->id}")->assertOk()->json('novel');
+        $this->assertSame('catalogue_links', array_key_last($json), 'added last: older clients ignore it');
+        $this->assertSame([[
+            'catalogue' => 'comicvine', 'label' => 'Comic Vine', 'url' => 'https://comicvine.gamespot.com/volume/4050-4711/',
+            'exact' => true, 'kind' => 'catalogue',
+        ]], $json['catalogue_links']);
+
+        // Every column the links read is loaded: the trusted NovelUpdates page, then the source (sign-in off: the owner).
+        $novel = $this->novel('Linked Novel', [
+            'translator_url' => 'https://novelfire.net/book/linked', 'novelupdates_url' => 'https://www.novelupdates.com/series/linked/',
+            'novelupdates_match_score' => 1,
+        ]);
+        $links = $this->getJson("/api/v1/novels/{$novel->id}")->assertOk()->json('novel.catalogue_links');
+        $this->assertSame([['NovelUpdates', 'catalogue'], ['novelfire.net', 'source']], array_map(fn($l) => [$l['label'], $l['kind']], $links));
+
+        // Not in the list's summaries.
+        $this->assertArrayNotHasKey('catalogue_links', $this->getJson('/api/v1/novels')->assertOk()->json('novels.0'));
     }
 
     public function test_a_comics_detail_lists_its_missing_issues(): void

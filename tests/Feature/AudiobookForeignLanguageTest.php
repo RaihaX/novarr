@@ -242,10 +242,10 @@ class AudiobookForeignLanguageTest extends TestCase
         $this->assertStringContainsString('Found from its name', $page);
         $this->assertStringNotContainsString($badge, $this->get(route('audiobooks.show', $english->id))->getContent());
 
-        // The API: language, then its name when it is not the library's (the apps' tag), last.
+        // The API: language, then its name when it is not the library's (the apps' tag), before the catalogue links.
         $token = $this->tokenFor($this->owner());
         $detail = $this->asToken($token)->getJson("/api/v1/audiobooks/{$german->id}")->assertOk()->json('audiobook');
-        $this->assertSame(['language', 'foreign_language'], array_slice(array_keys($detail), -2));
+        $this->assertSame(['language', 'foreign_language', 'catalogue_links'], array_slice(array_keys($detail), -3));
         $this->assertSame('de', $detail['language']);
         $this->assertSame('German', $detail['foreign_language']);
         $english = $this->asToken($token)->getJson("/api/v1/audiobooks/{$english->id}")->assertOk()->json('audiobook');

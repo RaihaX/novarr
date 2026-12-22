@@ -8,6 +8,7 @@ use App\Books\SeriesCatalogue;
 use App\Books\SeriesList;
 use App\Books\SeriesPage;
 use App\BookSeriesInfo;
+use App\Services\CatalogueLinks;
 use App\Support\CurrentReader;
 use Illuminate\Http\Request;
 
@@ -46,6 +47,8 @@ class SeriesController extends Controller
             'reading' => NovelController::libraryReading()['reading'],
             'listening' => $progress->forMany(app(CurrentReader::class)->id(), $audiobookIds),
             'hardcover' => Hardcover::enabled(),
+            // Without a Hardcover page of its own (the "From Hardcover" line links that): a search there.
+            'catalogueLinks' => $series['url'] ? [] : CatalogueLinks::forSeries($series['name'], $series['author'] ?? null, $series['info'] ?? null),
         ]);
     }
 

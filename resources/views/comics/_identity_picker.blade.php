@@ -28,7 +28,7 @@
                             <span class="ab-row-meta nv-comic-why {{ $e['verdict'] === \App\Comics\ComicIdentity::AGREES ? 'is-ok' : 'is-off' }}">{{ $e['verdict'] === \App\Comics\ComicIdentity::AGREES ? '✓' : '✗' }} {{ ucfirst($e['text']) }}</span>
                         @endforeach
                         @if(!empty($c['url']))
-                            <a href="{{ $c['url'] }}" class="ab-row-meta nv-meta-link" target="_blank" rel="noopener">On Comic Vine ↗<span class="visually-hidden"> (opens in a new tab)</span></a>
+                            <a href="{{ $c['url'] }}" class="ab-row-meta nv-meta-link" target="_blank" rel="noopener noreferrer">On Comic Vine ↗<span class="visually-hidden"> (opens in a new tab)</span></a>
                         @endif
                     </div>
                     <div class="ab-row-actions">

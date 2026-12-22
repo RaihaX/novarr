@@ -214,7 +214,7 @@ class AudiobookLanguageTwinsTest extends TestCase
         $this->assertSame(['de', 'German'], [$list[$german->id]['language'], $list[$german->id]['foreign_language']]);
         $this->assertSame(['en', 'English'], [$list[$english->id]['language'], $list[$english->id]['foreign_language']]);
         $detail = $this->asToken($token)->getJson("/api/v1/audiobooks/{$english->id}")->assertOk()->json('audiobook');
-        $this->assertSame(['language', 'foreign_language'], array_slice(array_keys($detail), -2), 'the key keeps its name and place');
+        $this->assertSame(['language', 'foreign_language', 'catalogue_links'], array_slice(array_keys($detail), -3), 'the key keeps its name and place');
         $this->assertSame(['en', 'English'], [$detail['language'], $detail['foreign_language']]);
 
         // The novel payload's audiobooks; Listen still opens the English one.

@@ -73,10 +73,10 @@ class SourceLabelPagesTest extends TestCase
         $readerBrowser = $this->webSignIn($reader->username, self::READER_PASSWORD);
         $html = $this->withBrowser($readerBrowser)->get(route('novels.show', $lan->id))->assertOk()->getContent();
         $this->assertStringContainsString('<span>' . SourceLabel::LOCAL . '</span>', $html);
-        $this->assertStringNotContainsString('class="nv-meta-link"', $html);
         $this->assertStringNotContainsString('192.168.1.37', $html);
         $html = $this->withBrowser($readerBrowser)->get(route('novels.show', $public->id))->assertOk()->getContent();
         $this->assertStringContainsString('<span>novelfire.net</span>', $html);
-        $this->assertStringNotContainsString('class="nv-meta-link"', $html);
+        // Never the source's address (the byline's other links are catalogue pages: CatalogueLinkPagesTest).
+        $this->assertStringNotContainsString('novelfire.net/book/x', $html);
     }
 }
