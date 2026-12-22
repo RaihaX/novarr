@@ -84,7 +84,6 @@ class DefaultCoverGeneratorTest extends TestCase
         $image = imagecreatefrompng($path);
         // Top-right corner: ground only, well clear of the rule and the type.
         $rgb = imagecolorsforindex($image, imagecolorat($image, 1580, 20));
-        imagedestroy($image);
 
         $this->assertSame([0x12, 0x15, 0x1B], [$rgb['red'], $rgb['green'], $rgb['blue']]);
     }
@@ -116,7 +115,6 @@ class DefaultCoverGeneratorTest extends TestCase
         $bar4 = $this->markPixel($image, 9, 26.5);     // inside bar 4 (x 5–13, y 24.5–28.5)
         $gap = $this->markPixel($image, 18.5, 16.75);  // where the old diagonal spine ran
         $rightOfBar4 = $this->markPixel($image, 20, 26.5);
-        imagedestroy($image);
 
         $this->assertSame([0x64, 0x70, 0xFF], $bar1Left);
         // Flat fill, no gradient: both ends of the bar are the same colour.
@@ -134,7 +132,6 @@ class DefaultCoverGeneratorTest extends TestCase
 
         $bar4 = $this->markPixel($image, 9, 26.5);
         $gap = $this->markPixel($image, 18.5, 16.75);
-        imagedestroy($image);
 
         $this->assertSame([0xC9, 0x8A, 0x00], $bar4);
         $this->assertSame([0xF7, 0xF8, 0xFA], $gap);

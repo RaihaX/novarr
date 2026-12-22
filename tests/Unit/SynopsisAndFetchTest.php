@@ -39,11 +39,9 @@ class SynopsisAndFetchTest extends TestCase
 
     private function cleanSynopsis(?string $html, string $name = 'Some Novel'): ?string
     {
-        $controller = (new \ReflectionClass(NovelController::class))->newInstanceWithoutConstructor();
         $method = new \ReflectionMethod(NovelController::class, 'cleanSynopsis');
-        $method->setAccessible(true);
 
-        return $method->invoke($controller, $html, $name);
+        return $method->invoke(null, $html, $name);
     }
 
     public function testCleanSynopsisSanitises(): void

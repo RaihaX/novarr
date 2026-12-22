@@ -29,18 +29,25 @@ permissions:
 
 jobs:
   test:
-    name: Tests (${{ matrix.db }})
+    name: Tests (PHP ${{ matrix.php }}, ${{ matrix.db }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
           # The suite as developers run it: phpunit.xml's sqlite :memory:.
-          - db: sqlite
+          # PHP 8.3 is what the production server runs.
+          - php: '8.3'
+            db: sqlite
             experimental: false
           # Same suite against the production engine, so migrations and the
           # raw SQL run on MariaDB.
-          - db: mariadb
+          - php: '8.3'
+            db: mariadb
+            experimental: false
+          # The PHP version of the Docker image (Dockerfile's final stage).
+          - php: '8.5'
+            db: sqlite
             experimental: false
     continue-on-error: ${{ matrix.experimental }}
 
@@ -69,27 +76,27 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # Same extensions as the Dockerfile's final stage, plus sqlite for the
       # default test connection.
-      - name: Set up PHP 8.3
+      - name: Set up PHP ${{ matrix.php }}
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.3'
+          php-version: ${{ matrix.php }}
           extensions: pdo_mysql, pdo_sqlite, sqlite3, mbstring, xml, curl, zip, gd, intl, bcmath, opcache, pcntl, sockets, redis
           coverage: none
           tools: composer:v2
 
       - name: Install PHP dependencies
-        uses: ramsey/composer-install@v3
+        uses: ramsey/composer-install@4.0.0
         with:
           composer-options: --no-interaction --prefer-dist
 
       # Node 22: `node --test` expands the tests/js/*.test.js glob itself from
       # Node 21 on (the script quotes it so the shell does not).
       - name: Set up Node 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: yarn
@@ -131,16 +138,16 @@ jobs:
         run: php artisan test --fail-on-incomplete
 
       - name: JS tests
-        if: matrix.db == 'sqlite'
+        if: matrix.db == 'sqlite' && matrix.php == '8.3'
         run: yarn test:js
 
       - name: composer audit (advisory)
-        if: matrix.db == 'sqlite'
+        if: matrix.db == 'sqlite' && matrix.php == '8.3'
         continue-on-error: true
         run: composer audit --locked
 
       - name: yarn audit (advisory)
-        if: matrix.db == 'sqlite'
+        if: matrix.db == 'sqlite' && matrix.php == '8.3'
         continue-on-error: true
         run: yarn audit --groups dependencies devDependencies
 
@@ -160,7 +167,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Build and start the stack
         run: NOVARR_PORT=8080 docker compose up -d --build
@@ -221,7 +228,7 @@ jobs:
       packages: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Lowercase the image name
         id: img
@@ -230,15 +237,15 @@ jobs:
       # arm64 is built under emulation here; the stack job above has already
       # built and booted it natively.
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
         with:
           platforms: arm64
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Log in to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -246,7 +253,7 @@ jobs:
 
       - name: Docker metadata (tags & labels)
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ${{ steps.img.outputs.name }}
           tags: |
@@ -255,7 +262,7 @@ jobs:
             type=sha,format=short
 
       - name: Build and push
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           platforms: linux/amd64,linux/arm64

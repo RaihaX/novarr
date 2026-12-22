@@ -12,10 +12,23 @@
             <directory suffix="Test.php">./tests/Unit</directory>
         </testsuite>
     </testsuites>
-    <source>
+    <!-- Deprecations raised inside vendor code (e.g. Laravel 12's container
+         calling spl_object_hash() on PHP 8.6) are not ours to fix, so they are
+         not reported. Every folder of our own PHP is listed: a file outside
+         <include> counts as third-party, and its deprecations would be hidden. -->
+    <source ignoreIndirectDeprecations="true">
         <include>
             <directory suffix=".php">./app</directory>
+            <directory suffix=".php">./bootstrap</directory>
+            <directory suffix=".php">./config</directory>
+            <directory suffix=".php">./database</directory>
+            <directory suffix=".php">./routes</directory>
+            <directory suffix=".php">./scripts</directory>
+            <directory suffix=".php">./tests</directory>
         </include>
+        <exclude>
+            <directory>./bootstrap/cache</directory>
+        </exclude>
     </source>
     <php>
         <!-- The whole suite peaks just under PHP's default 128M; headroom so

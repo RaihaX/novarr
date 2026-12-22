@@ -143,15 +143,12 @@ class DefaultCoverGenerator
 
         $dir = dirname($destPath);
         if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
-            imagedestroy($canvas);
             throw new RuntimeException("Unable to create cover directory {$dir}");
         }
 
         $written = $format === 'png'
             ? imagepng($canvas, $destPath, 6)
             : imagejpeg($canvas, $destPath, 92);
-
-        imagedestroy($canvas);
 
         if (!$written) {
             throw new RuntimeException("Unable to write cover image to {$destPath}");
@@ -389,7 +386,6 @@ class DefaultCoverGenerator
 
         imagealphablending($canvas, true);
         imagecopyresampled($canvas, $mark, $x, $y, 0, 0, $size, $size, $n, $n);
-        imagedestroy($mark);
     }
 
     /**

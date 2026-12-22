@@ -49,7 +49,7 @@ class BookCoversTest extends TestCase
         mt_srand($w * 7 + $h);
         for ($y = 0; $y < $h; $y += 4) {
             for ($x = 0; $x < $w; $x += 4) {
-                $c = imagecolorallocate($im, ($x * 255 / $w + mt_rand(0, 80)) % 256, ($y * 255 / $h + mt_rand(0, 80)) % 256, mt_rand(0, 255));
+                $c = imagecolorallocate($im, (int) ($x * 255 / $w + mt_rand(0, 80)) % 256, (int) ($y * 255 / $h + mt_rand(0, 80)) % 256, mt_rand(0, 255));
                 imagefilledrectangle($im, $x, $y, $x + 3, $y + 3, $c);
             }
         }

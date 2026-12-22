@@ -21,7 +21,8 @@ class AuthHistoryController extends Controller
     public function index(Request $request)
     {
         $userId = $request->integer('user') ?: null;
-        $group = isset(AuthEvent::GROUPS[$request->query('group')]) ? (string) $request->query('group') : null;
+        $group = $request->query('group');
+        $group = is_string($group) && isset(AuthEvent::GROUPS[$group]) ? $group : null;
 
         $events = AuthEvent::query()
             ->when($userId !== null, fn($q) => $q->where(fn($q) => $q->where('user_id', $userId)->orWhere('actor_user_id', $userId)))

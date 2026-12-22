@@ -170,7 +170,7 @@ class AuthEvent extends Model
 
     public function scopeGroup(Builder $query, ?string $group): Builder
     {
-        return isset(self::GROUPS[$group]) ? $query->whereIn('event', self::GROUPS[$group]) : $query;
+        return $group !== null && isset(self::GROUPS[$group]) ? $query->whereIn('event', self::GROUPS[$group]) : $query;
     }
 
     /** The event in plain words. */

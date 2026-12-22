@@ -32,7 +32,7 @@ class ApiV1DiscoverTest extends TestCase
         Cache::flush();
     }
 
-    private function upstream(array $rows = null, bool $failing = false): void
+    private function upstream(?array $rows = null, bool $failing = false): void
     {
         $rows ??= [
             ['novel_id' => 'shadow-slave', 'novel_name' => 'Shadow Slave', 'novel_author' => 'Guiltythree', 'novel_desc' => '<p>Growing up in poverty.</p><p>Sunny &amp; co.</p>', 'novel_status' => 0, 'totalChapter' => 3207],

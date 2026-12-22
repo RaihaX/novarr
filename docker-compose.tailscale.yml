@@ -126,7 +126,10 @@ services:
     restart: unless-stopped
 
   mysql:
-    image: mysql:8.0
+    # 8.4 is the long-term release (8.0 reached end of life in April 2026).
+    # A volume made by 8.0 is upgraded in place the first time 8.4 starts on
+    # it, and cannot go back to 8.0 afterwards: back up first (DOCKER.md).
+    image: mysql:8.4
     environment:
       MYSQL_DATABASE: novarr
       MYSQL_USER: novarr
@@ -153,7 +156,9 @@ services:
     restart: unless-stopped
 
   flaresolverr:
-    image: ghcr.io/flaresolverr/flaresolverr:latest
+    # A fixed release, so a pull never changes the solver unannounced. If
+    # Cloudflare-protected sites stop loading, try a newer tag first.
+    image: ghcr.io/flaresolverr/flaresolverr:v3.5.2
     environment:
       LOG_LEVEL: info
     restart: unless-stopped
