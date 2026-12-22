@@ -937,6 +937,13 @@ class DownloadsTest extends TestCase
         Artisan::call('downloads:search-wanted');
         Mail::assertSent(AdminAlertMail::class, 1);
         Mail::assertSent(AdminAlertMail::class, fn($m) => str_contains($m->body, '“The Quiet Orchard”') && str_ends_with((string) $m->url, '/downloads?tab=wanted'));
+        // The email says nothing is downloaded yet (it is not "a download" that waits).
+        Mail::assertSent(AdminAlertMail::class, fn($m) => $m->details['heading'] === 'A wanted title needs your choice'
+            && str_starts_with($m->subjectLine, 'Not downloaded yet: pick a result') && str_starts_with($m->body, 'Nothing has been downloaded yet for')
+            && str_starts_with($m->details['intro'], 'Nothing has been downloaded for these yet.'));
+        // So does its line on the Downloads page.
+        $this->get(route('downloads.index'))->assertOk()->assertSee('Not downloaded yet: pick a result')
+            ->assertSee('3 results found, none a clear match. Nothing downloaded yet.')->assertSee('Ebook · Ada Wren · asked for by ' . $this->reader->name);
         Mail::assertSent(AdminAlertMail::class, fn($m) => $m->details['button'] === 'Pick a result' && count($m->details['items']) === 1
             && $m->details['items'][0]['title'] === 'The Quiet Orchard' && str_contains($m->render(), 'data-mail-item'));
 

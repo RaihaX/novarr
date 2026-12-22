@@ -69,11 +69,12 @@
 <section aria-labelledby="attentionTitle" class="dl-attention">
     <h2 class="panel-title visually-hidden" id="attentionTitle">Needs you</h2>
     @if(\App\Http\Controllers\DownloadController::attentionCount($attention) === 0)
-        <x-empty id="attentionEmpty" icon="check" title="Nothing needs you">Downloads are matched and added by themselves; anything Novarr is unsure about shows up here.</x-empty>
+        <x-empty id="attentionEmpty" icon="check" title="Nothing needs you">Novarr searches, downloads and adds by itself. Anything it is unsure about shows up here, with a line saying whether it has been downloaded yet.</x-empty>
     @endif
 
     @if($attention['uploads']->isNotEmpty())
         <h3 class="dl-attention-head">Audiobooks to approve <span class="count-chip">{{ $attention['uploads']->count() }}</span></h3>
+        <p class="form-text">Uploaded by readers and checked by Novarr. Listen to a sample, then approve or decline each one.</p>
         <ul class="dl-grabs" id="audiobookUploadsToApprove">
             @foreach($attention['uploads'] as $u)
                 @php $uProbe = (array) ($u->probe ?? []); @endphp
@@ -91,6 +92,7 @@
 
     @if($attention['unmatched']->isNotEmpty())
         <h3 class="dl-attention-head">Audiobooks to match <span class="count-chip">{{ $attention['unmatched']->count() }}</span></h3>
+        <p class="form-text">These audiobooks are already on the server, but Novarr could not tell which book each one belongs to.</p>
         <ul class="dl-grabs">
             @foreach($attention['unmatched'] as $a)
                 <li class="dl-grab">
@@ -107,13 +109,14 @@
 
     @if($attention['review']->isNotEmpty())
         <h3 class="dl-attention-head" id="booksToCheck">Books to check and add <span class="count-chip">{{ $attention['review']->count() }}</span></h3>
+        <p class="form-text">These files are already on the server, downloaded by Novarr or uploaded by a reader. Check each one is the right book before it joins the library.</p>
         <ul class="dl-grabs">
             @foreach($attention['review'] as $r)
                 <li class="dl-grab">
                     <div class="dl-grab-body">
                         <span class="dl-grab-title">{{ $r->title }}</span>
                         <span class="dl-grab-meta">{{ $r->author ?: 'Unknown author' }} · {{ $r->from_download ? 'downloaded' : 'uploaded by ' . ($r->requester?->name ?? 'a reader') }} · {{ $r->created_at?->diffForHumans() }}</span>
-                        <span class="dl-grab-status">{{ $r->from_download ? 'Downloaded — check it is the right book' : 'Waiting for your review' }}</span>
+                        <span class="dl-grab-status">{{ $r->from_download ? 'Downloaded: check it is the right book' : 'Waiting for your review' }}</span>
                     </div>
                     <a class="btn btn-sm btn-primary" href="{{ route('books.review', $r->id) }}">Review and match</a>
                 </li>
@@ -121,19 +124,34 @@
         </ul>
     @endif
 
+    {{-- Wanted titles whose search found results but no clear match: NOTHING is
+         downloaded for these yet, which every line here says (they were read
+         as downloads that could not be matched). --}}
     @if($attention['choice']->isNotEmpty())
-        <h3 class="dl-attention-head">Pick a result <span class="count-chip">{{ $attention['choice']->count() }}</span></h3>
-        <ul class="dl-grabs">
+        <h3 class="dl-attention-head" id="needsChoice">Not downloaded yet: pick a result <span class="count-chip">{{ $attention['choice']->count() }}</span></h3>
+        <p class="form-text">Nothing has been downloaded for these. Novarr searched for each one and found results, but none was a clear enough match to download by itself, so it is waiting for you to pick the right one.</p>
+        <ul class="dl-grabs" id="needsChoiceList">
             @foreach($attention['choice'] as $w)
                 {{-- Where its interactive search is (DownloadWanted::pageUrl(): a comic request's is Manage comics, not the Books review). --}}
-                @php $url = $w->chooseUrl() ?? ($w->novel ? route('novels.show', $w->novel->id) : null); @endphp
+                @php
+                    $url = $w->chooseUrl() ?? ($w->novel ? route('novels.show', $w->novel->id) : null);
+                    $wTitle = $w->title() !== '(gone)' ? $w->title() : 'Wanted #' . $w->id;
+                    $found = (int) $w->results_count;
+                    // Who asked: the request's reader, or (a book's "want the audiobook") the row's own.
+                    $asker = $w->request?->requester ?? $w->requester;
+                @endphp
                 <li class="dl-grab">
                     <div class="dl-grab-body">
-                        <span class="dl-grab-title">{{ $w->request?->title ?? $w->novel?->name ?? 'Wanted #' . $w->id }}</span>
-                        <span class="dl-grab-meta">{{ \App\Downloads\Downloads::kindLabel($w->kind) }} · last searched {{ $w->last_searched_at?->diffForHumans() ?? 'never' }}</span>
-                        <span class="dl-grab-status">Results found, none clear enough to take by itself. Choose runs the search and lists them.</span>
+                        <span class="dl-grab-title">{{ $wTitle }}</span>
+                        <span class="dl-grab-meta">{{ \App\Downloads\Downloads::kindLabel($w->kind) }}{{ $w->author() ? ' · ' . $w->author() : '' }}@if($asker) · asked for by {{ $asker->name }}@endif · {{ $w->last_searched_at ? 'searched ' . $w->last_searched_at->diffForHumans() : 'not searched yet' }}</span>
+                        <span class="dl-grab-status">
+                            @if($w->isSeriesIssues()) More than one series of this name was found, so Novarr did not guess. Nothing downloaded yet.
+                            @elseif($found > 0) {{ number_format($found) }} {{ \Illuminate\Support\Str::plural('result', $found) }} found, none a clear match. Nothing downloaded yet.
+                            @else Results found, none a clear match. Nothing downloaded yet.
+                            @endif
+                        </span>
                     </div>
-                    @if($url)<a class="btn btn-sm btn-primary" href="{{ $url }}">Choose</a>@endif
+                    @if($url)<a class="btn btn-sm btn-primary" href="{{ $url }}">See the results<span class="visually-hidden">: {{ $wTitle }}</span></a>@endif
                 </li>
             @endforeach
         </ul>
@@ -141,6 +159,7 @@
 
     @if($attention['stuck']->isNotEmpty())
         <h3 class="dl-attention-head">Finished but not imported <span class="count-chip">{{ $attention['stuck']->count() }}</span></h3>
+        <p class="form-text">Downloaded, but still not added to the library after 30 minutes.</p>
         <ul class="dl-grabs">
             @foreach($attention['stuck'] as $grab)
                 <li class="dl-grab">

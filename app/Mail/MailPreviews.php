@@ -78,12 +78,12 @@ final class MailPreviews
                 ],
             )),
             'alert-choice' => $p('Owner alerts', 'Downloads: need your choice', fn() => new AdminAlertMail(
-                'Downloads need your choice (3)',
-                'Novarr found results but no clear match to grab by itself for “Dune”, “Hyperion” (audiobook), “Piranesi”. Pick one on the Downloads page.',
+                'Not downloaded yet: pick a result (3)',
+                'Nothing has been downloaded yet for “Dune”, “Hyperion” (audiobook), “Piranesi”: Novarr found results but no clear match to download by itself. Pick one on the Downloads page.',
                 "{$base}/downloads?tab=wanted",
                 [
-                    'eyebrow' => 'Downloads', 'heading' => '3 downloads need your choice', 'tone' => 'warning',
-                    'intro' => 'Novarr found results but no clear match to grab by itself. Pick the right result for each on the Downloads page.',
+                    'eyebrow' => 'Downloads', 'heading' => '3 wanted titles need your choice', 'tone' => 'warning',
+                    'intro' => 'Nothing has been downloaded for these yet. Novarr found results but no clear match to download by itself. Pick the right result for each on the Downloads page.',
                     'items' => [
                         ['title' => 'Dune', 'meta' => 'Book · Frank Herbert · 7 results', 'status' => 'Pick one', 'tone' => 'warning', 'cover' => self::cover('Dune', 35)],
                         ['title' => 'Hyperion', 'meta' => 'Audiobook · Dan Simmons · 2 results', 'status' => 'Pick one', 'tone' => 'warning', 'cover' => self::cover('Hyperion', 200)],
