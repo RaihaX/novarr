@@ -6,6 +6,7 @@ use App\Audiobook;
 use App\Audiobooks\ListeningProgress;
 use App\Books\SeriesPage;
 use App\Http\Controllers\Controller;
+use App\Services\CatalogueLinks;
 use App\Support\CurrentReader;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -21,10 +22,14 @@ use Illuminate\Http\Request;
  *   {series: {name, author, description, books_count, completed, in_library, source, url,
  *             entries: [{position, title, author, year, cover_url, in_library,
  *                        novel, audiobooks, request_query}],
- *             missing_numbers: [{from, to, count}]}}
+ *             missing_numbers: [{from, to, count}],
+ *             catalogue_links: [{catalogue, label, url, exact, kind}]}}
  *
  * missing_numbers: the whole numbers from 1 to the highest on the page no
- * entry holds, as runs (SeriesPage::gaps()); [] when none.
+ * entry holds, as runs (SeriesPage::gaps()); [] when none. Last,
+ * catalogue_links: the series' own Hardcover page (the same address as
+ * url), or a search there (exact false) when it has none
+ * (App\Services\CatalogueLinks::forSeries()).
  *
  * 404 {message} when the library has no work of that series; 422 without a name.
  * A series never checked against the catalogue is queued for it (never asked here).
@@ -79,6 +84,8 @@ class SeriesController extends Controller
                 'to' => (int) $g['to'],
                 'count' => (int) $g['count'],
             ], $series['gaps']),
+            // Its Hardcover page, or a search there: what the website's series page links.
+            'catalogue_links' => CatalogueLinks::forSeries($series['name'], $series['author'] ?? null, $series['info'] ?? null),
         ];
     }
 }

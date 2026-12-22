@@ -378,21 +378,25 @@ struct NovelDetail: Codable, Hashable, Sendable, Identifiable {
     var sourceUnavailable: SourceUnavailable?
     /// A comic's skipped issue numbers, ascending (empty when none, or an older server).
     var missingIssues: [MissingIssues] = []
+    /// Its pages on the catalogues (empty when none, or an older server); shown by `CatalogueLinks.shown`.
+    var catalogueLinks: [CatalogueLink] = []
 
     var id: Int { summary.id }
 
     private enum ExtraKeys: String, CodingKey {
-        case description, sourceUrl, altNames, sourceUnavailable, missingIssues
+        case description, sourceUrl, altNames, sourceUnavailable, missingIssues, catalogueLinks
     }
 
     init(summary: NovelSummary, description: String? = nil, sourceUrl: URL? = nil,
-         altNames: [String] = [], sourceUnavailable: SourceUnavailable? = nil, missingIssues: [MissingIssues] = []) {
+         altNames: [String] = [], sourceUnavailable: SourceUnavailable? = nil, missingIssues: [MissingIssues] = [],
+         catalogueLinks: [CatalogueLink] = []) {
         self.summary = summary
         self.description = description
         self.sourceUrl = sourceUrl
         self.altNames = altNames
         self.sourceUnavailable = sourceUnavailable
         self.missingIssues = missingIssues
+        self.catalogueLinks = catalogueLinks
     }
 
     init(from decoder: Decoder) throws {
@@ -403,6 +407,7 @@ struct NovelDetail: Codable, Hashable, Sendable, Identifiable {
         altNames = c.lossyArray(String.self, .altNames)
         sourceUnavailable = try? c.decodeIfPresent(SourceUnavailable.self, forKey: .sourceUnavailable)
         missingIssues = c.lossyArray(MissingIssues.self, .missingIssues)
+        catalogueLinks = c.lossyArray(CatalogueLink.self, .catalogueLinks)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -413,6 +418,7 @@ struct NovelDetail: Codable, Hashable, Sendable, Identifiable {
         try c.encode(altNames, forKey: .altNames)
         try c.encodeIfPresent(sourceUnavailable, forKey: .sourceUnavailable)
         if !missingIssues.isEmpty { try c.encode(missingIssues, forKey: .missingIssues) }
+        if !catalogueLinks.isEmpty { try c.encode(catalogueLinks, forKey: .catalogueLinks) }
     }
 }
 

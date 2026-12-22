@@ -1,6 +1,7 @@
 package au.com.atomicinsights.novarr.ui.series
 
 import au.com.atomicinsights.novarr.domain.TitleClamp
+import au.com.atomicinsights.novarr.ui.components.CatalogueLinksLine
 import au.com.atomicinsights.novarr.ui.components.ClampedTitle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -226,6 +227,7 @@ private fun BookSeriesHeader(page: BookSeries.Page, modifier: Modifier = Modifie
                 }
             }
         }
+        CatalogueLinksLine(page.catalogueLinks)
     }
 }
 

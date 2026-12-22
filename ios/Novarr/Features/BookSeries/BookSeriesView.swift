@@ -84,6 +84,7 @@ struct BookSeriesView: View {
                 }
                 .padding(.top, 4)
             }
+            CatalogueLinksLine(detail.catalogueLinks)
         }
         .padding(.top, 8)
     }

@@ -235,6 +235,7 @@ private struct PlayerBody: View {
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
             }
+            CatalogueLinksLine(now.detail.catalogueLinks, alignment: .center)
             if let ebookAsked = matchPrompt {
                 AudiobookMatchPrompt(ebookAsked: ebookAsked, open: openMatch)
             }

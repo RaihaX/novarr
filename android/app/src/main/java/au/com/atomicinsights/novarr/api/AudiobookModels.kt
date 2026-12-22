@@ -134,6 +134,8 @@ data class AudiobookExtras(
     @Serializable(with = AudiobookPartList::class) val parts: List<AudiobookPart> = emptyList(),
     @Serializable(with = AudiobookChapterList::class) val chapters: List<AudiobookChapter> = emptyList(),
     @Serializable(with = AudiobookBookmarkList::class) val bookmarks: List<AudiobookBookmark> = emptyList(),
+    /** The audiobook's pages on its catalogues ("Details"); empty when there are none or on an older server. */
+    @SerialName("catalogue_links") @Serializable(with = CatalogueLinkList::class) val catalogueLinks: List<CatalogueLink> = emptyList(),
 )
 
 /** `GET /audiobooks/{id}`: Summary + extras, flattened in one JSON object. */

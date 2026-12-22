@@ -7,6 +7,10 @@ with the APK (the update prompt in the app, the download page and the
 "new version" email show it) and refuses to release while the section is
 missing or still says "Notes to come".
 
+## 1.41 (42)
+
+- Requests, and the pages of series, books, comics and audiobooks, have a "Details" line with links to the title's page on its catalogue (Comic Vine, NovelUpdates, Audible, Open Library, Hardcover and others). They open in your browser. When Novarr doesn't know the exact page, the link searches the catalogue instead.
+
 ## 1.40 (41)
 
 - Reading: "Jump to latest" now takes you to the furthest place you have read on any of your other devices, even if another device opened an older chapter since.

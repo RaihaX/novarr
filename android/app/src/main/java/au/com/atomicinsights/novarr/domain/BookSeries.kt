@@ -4,6 +4,7 @@ import java.math.BigDecimal
 import java.util.Locale
 import au.com.atomicinsights.novarr.api.AudiobookSummary
 import au.com.atomicinsights.novarr.api.BookSeriesDetail
+import au.com.atomicinsights.novarr.api.CatalogueLink
 import au.com.atomicinsights.novarr.api.NovelSummary
 
 /**
@@ -126,6 +127,8 @@ object BookSeries {
         val completed: Boolean? = null,
         val inLibrary: Int = 0,
         val rows: List<Row> = emptyList(),
+        /** The series' catalogue pages, as sent; none until the server has answered. */
+        val catalogueLinks: List<CatalogueLink> = emptyList(),
     )
 
     /** The page from `GET /series`, in the server's order. [name]: the name it was opened with, if the answer has none. */
@@ -157,6 +160,7 @@ object BookSeries {
             completed = detail.completed,
             inLibrary = detail.inLibrary ?: rows.count { it.inLibrary },
             rows = rows,
+            catalogueLinks = detail.catalogueLinks,
         )
     }
 

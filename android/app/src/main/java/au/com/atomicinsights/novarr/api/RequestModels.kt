@@ -245,6 +245,8 @@ data class ReaderRequest(
      * audiobooks); null otherwise or on an older server.
      */
     @SerialName("review_url") @Serializable(with = LooseString::class) val reviewUrl: String? = null,
+    /** The title's pages on its catalogues ("Details"); empty when there are none or on an older server. */
+    @SerialName("catalogue_links") @Serializable(with = CatalogueLinkList::class) val catalogueLinks: List<CatalogueLink> = emptyList(),
 ) {
     val isManga: Boolean get() = medium == "manga"
 

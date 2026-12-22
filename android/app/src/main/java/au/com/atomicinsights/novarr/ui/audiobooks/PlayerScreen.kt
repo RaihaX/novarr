@@ -114,6 +114,7 @@ import au.com.atomicinsights.novarr.domain.AudiobookMarks
 import au.com.atomicinsights.novarr.domain.BigButton
 import au.com.atomicinsights.novarr.domain.PlayerSliders
 import au.com.atomicinsights.novarr.domain.TitleClamp
+import au.com.atomicinsights.novarr.ui.components.CatalogueLinksLine
 import au.com.atomicinsights.novarr.ui.components.ClampedTitle
 import au.com.atomicinsights.novarr.domain.ListeningSync
 import au.com.atomicinsights.novarr.domain.SleepTimer
@@ -379,6 +380,7 @@ private fun PlayerBody(
         listOfNotNull(summary.authorOrNull, summary.narratorOrNull?.let { "read by $it" }).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 2)
         }
+        CatalogueLinksLine(now.detail.extras.catalogueLinks, centered = true)
         onMatch?.let { MatchRow(summary.ebookAsked, it) }
         timeline.chapterAt(position)?.let { chapter ->
             Text(

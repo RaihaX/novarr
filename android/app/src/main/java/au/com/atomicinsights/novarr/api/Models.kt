@@ -311,6 +311,8 @@ data class NovelExtras(
     /** A comic's runs of issues not in the library, ascending (absent on an older server: none). */
     @Serializable(with = MissingIssueRunList::class)
     @SerialName("missing_issues") val missingIssues: List<MissingIssueRun> = emptyList(),
+    /** The title's pages on its catalogues ("Details"); empty when there are none or on an older server. */
+    @SerialName("catalogue_links") @Serializable(with = CatalogueLinkList::class) val catalogueLinks: List<CatalogueLink> = emptyList(),
 )
 
 /** One run of missing issues: `from`..`to` (one issue when equal), [count] of them. */

@@ -3,6 +3,10 @@
 Newest first. Each section is `## <MARKETING_VERSION> (<CURRENT_PROJECT_VERSION>)`
 from `project.yml`, then a short list in plain English for readers.
 
+## 2.15 (17)
+
+- Requests, and the pages of series, books, comics and audiobooks, have a "Details" line with links to the title's page on its catalogue (Comic Vine, NovelUpdates, Audible, Open Library, Hardcover and others), or a search there when Novarr doesn't know the exact page. They open in your browser.
+
 ## 2.13 (15)
 
 - Reading: a "Jump to latest" button at the top of the reader takes you to where you last read the book, on any device, without waiting for the "read on another device" banner. It says so when you're already there.

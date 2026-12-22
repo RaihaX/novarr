@@ -564,8 +564,10 @@ class BookSeriesPageTest extends TestCase
 
         $json = $this->getJson('/api/v1/series?name=skyward')->assertOk()->json('series');
 
-        $this->assertSame(['name', 'author', 'description', 'books_count', 'completed', 'in_library', 'source', 'url', 'entries', 'missing_numbers'], array_keys($json));
+        $this->assertSame(['name', 'author', 'description', 'books_count', 'completed', 'in_library', 'source', 'url', 'entries', 'missing_numbers', 'catalogue_links'], array_keys($json));
         $this->assertSame([], $json['missing_numbers']);
+        // Its own Hardcover page, the address of url: the exact record, not a search.
+        $this->assertSame([['catalogue' => 'hardcover', 'label' => 'Hardcover', 'url' => $json['url'], 'exact' => true, 'kind' => 'catalogue']], $json['catalogue_links']);
         $this->assertSame(['Skyward', 'Brandon Sanderson', null, 4, true, 3, 'hardcover', 'https://hardcover.app/series/skyward-brandon-sanderson'],
             [$json['name'], $json['author'], $json['description'], $json['books_count'], $json['completed'], $json['in_library'], $json['source'], $json['url']]);
         $this->assertCount(8, $json['entries']);
@@ -612,6 +614,8 @@ class BookSeriesPageTest extends TestCase
         $json = $this->getJson('/api/v1/series?name=the%20crowns')->assertOk()->json('series');
         $this->assertSame(['The Crowns', 'Jane Doe', null, null, null, 2, null, null],
             [$json['name'], $json['author'], $json['description'], $json['books_count'], $json['completed'], $json['in_library'], $json['source'], $json['url']]);
+        // Never checked against Hardcover: a search there for its name, labelled as one.
+        $this->assertSame([['catalogue' => 'hardcover', 'label' => 'Search Hardcover', 'url' => 'https://hardcover.app/search?q=The%20Crowns', 'exact' => false, 'kind' => 'catalogue']], $json['catalogue_links']);
         $this->assertSame(['Hollow Crown', 'Second Crown'], array_column($json['entries'], 'title'));
         $this->assertSame($book->id, $json['entries'][0]['novel']['id']);
         $this->assertNull($json['entries'][1]['novel']);

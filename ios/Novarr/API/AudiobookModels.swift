@@ -294,16 +294,21 @@ struct AudiobookDetail: Codable, Hashable, Sendable, Identifiable {
     /// Sorted by start.
     var chapters: [AudiobookChapter]
     var bookmarks: [AudiobookBookmark]
+    /// Its pages on the catalogues (empty when none, or an older server); shown by `CatalogueLinks.shown`.
+    var catalogueLinks: [CatalogueLink]
 
     var id: Int { summary.id }
 
     /// The language to show when it isn't the library's (flattened into the summary).
     var foreignLanguage: String? { summary.foreignLanguage }
 
-    private enum ExtraKeys: String, CodingKey { case description, year, sizeBytes, parts, chapters, bookmarks }
+    private enum ExtraKeys: String, CodingKey {
+        case description, year, sizeBytes, parts, chapters, bookmarks, catalogueLinks
+    }
 
     init(summary: AudiobookSummary, description: String? = nil, year: String? = nil, sizeBytes: Int64 = 0,
-         parts: [AudiobookPart] = [], chapters: [AudiobookChapter] = [], bookmarks: [AudiobookBookmark] = []) {
+         parts: [AudiobookPart] = [], chapters: [AudiobookChapter] = [], bookmarks: [AudiobookBookmark] = [],
+         catalogueLinks: [CatalogueLink] = []) {
         self.summary = summary
         self.description = description
         self.year = year
@@ -311,6 +316,7 @@ struct AudiobookDetail: Codable, Hashable, Sendable, Identifiable {
         self.parts = parts.sorted { $0.index < $1.index }
         self.chapters = chapters.sorted { $0.startMs < $1.startMs }
         self.bookmarks = bookmarks
+        self.catalogueLinks = catalogueLinks
     }
 
     init(from decoder: Decoder) throws {
@@ -322,6 +328,7 @@ struct AudiobookDetail: Codable, Hashable, Sendable, Identifiable {
         parts = c.lossyArray(AudiobookPart.self, .parts).sorted { $0.index < $1.index }
         chapters = c.lossyArray(AudiobookChapter.self, .chapters).sorted { $0.startMs < $1.startMs }
         bookmarks = c.lossyArray(AudiobookBookmark.self, .bookmarks)
+        catalogueLinks = c.lossyArray(CatalogueLink.self, .catalogueLinks)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -333,6 +340,7 @@ struct AudiobookDetail: Codable, Hashable, Sendable, Identifiable {
         try c.encode(parts, forKey: .parts)
         try c.encode(chapters, forKey: .chapters)
         try c.encode(bookmarks, forKey: .bookmarks)
+        if !catalogueLinks.isEmpty { try c.encode(catalogueLinks, forKey: .catalogueLinks) }
     }
 }
 
