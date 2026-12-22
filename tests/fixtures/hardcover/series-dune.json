@@ -1,0 +1,3652 @@
+{
+ "data": {
+  "series": [
+   {
+    "id": 1150,
+    "name": "Dune",
+    "slug": "dune",
+    "description": null,
+    "books_count": 18,
+    "primary_books_count": 6,
+    "is_completed": true,
+    "author": {
+     "name": "Frank Herbert"
+    },
+    "book_series": [
+     {
+      "position": 0,
+      "details": "les origines 1",
+      "featured": false,
+      "book": {
+       "id": 2617941,
+       "title": "La Communauté des sœurs",
+       "slug": "la-communaute-des-soeurs",
+       "release_year": 2012,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": 266174,
+       "image": null,
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Brian Herbert"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Kevin J. Anderson"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Patrick Dusoulier"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 0,
+      "details": "",
+      "featured": false,
+      "book": {
+       "id": 2865555,
+       "title": "The Road to Dune",
+       "slug": "the-road-to-dune-e6ce5c08-fa3a-4061-86ec-d3fa430a4a7c",
+       "release_year": null,
+       "users_count": 5,
+       "compilation": false,
+       "canonical_id": 496360,
+       "image": null,
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Kevin J. Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1",
+      "featured": false,
+      "book": {
+       "id": 2215129,
+       "title": "Xứ Cát",
+       "slug": "x-cat",
+       "release_year": 1965,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 312460,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/1448499/f4b77edde7e38add12da8d3b0c192958c65ce7d8.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Trần Tiễn Cao Đăng"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1",
+      "featured": false,
+      "book": {
+       "id": 2266486,
+       "title": "Arakis",
+       "slug": "arakis",
+       "release_year": 1965,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 312460,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/1999464/10245de5edecd9260246cca63a2659728929742c.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Zoran Živković"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1",
+      "featured": false,
+      "book": {
+       "id": 2180694,
+       "title": "Дюн",
+       "slug": "1965-39417dd0-aa8d-43ac-9b9b-cecdbb11cd00",
+       "release_year": 1965,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 312460,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/1681069/0d3341c427ec58ecb1a5a0c48c9d9be16a394b21.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Виолета Чушкова"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1-3",
+      "featured": true,
+      "book": {
+       "id": 2750242,
+       "title": "Frank Herbert The Great Dune Trilogy",
+       "slug": "frank-herbert-the-great-dune-trilogy",
+       "release_year": 1965,
+       "users_count": 3,
+       "compilation": true,
+       "canonical_id": null,
+       "image": null,
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1-2",
+      "featured": true,
+      "book": {
+       "id": 2224647,
+       "title": "Dune, Volumul 2",
+       "slug": "dune-volumul-2",
+       "release_year": 1965,
+       "users_count": 1,
+       "compilation": true,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/1855039/c5c97bd01bf7f41d118f40bf99410dc4b44f85e9.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Ion Doru Brana"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1-3",
+      "featured": true,
+      "book": {
+       "id": 2914425,
+       "title": "Dune Trilogy Box Set",
+       "slug": "dune-trilogy-box-set",
+       "release_year": 1965,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": null,
+       "image": null,
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1, part 2/2",
+      "featured": true,
+      "book": {
+       "id": 2790166,
+       "title": "Dune 1.2",
+       "slug": "dune-12",
+       "release_year": 1965,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/4016092/d2fbded58043ac6714c19a9b8d976910aa6a0751.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1-6",
+      "featured": true,
+      "book": {
+       "id": 490427,
+       "title": "Frank Herbert's Dune Saga Collection",
+       "slug": "frank-herberts-dune-saga-collection",
+       "release_year": 2012,
+       "users_count": 122,
+       "compilation": true,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/editions/30437683/711210702671754-lf.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1-4",
+      "featured": true,
+      "book": {
+       "id": 1923182,
+       "title": "Dune Series 1 to 4 Book : 4 Books Collection Set",
+       "slug": "dune-series-1-to-4-book",
+       "release_year": null,
+       "users_count": 2,
+       "compilation": true,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32073245/e6ea706532acdab0cb641a4e2185730e58478bc4.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1, part 2/2",
+      "featured": true,
+      "book": {
+       "id": 1886843,
+       "title": "Dune 2",
+       "slug": "dune-2-1965",
+       "release_year": 1965,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 427393,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/410390/879ea63da4ab377a327e0aa88e370c48db239a97.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1-5",
+      "featured": true,
+      "book": {
+       "id": 1356611,
+       "title": "Dune Series (5 book collection)",
+       "slug": "dune-series-5-book-collection",
+       "release_year": null,
+       "users_count": 16,
+       "compilation": true,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/31381572/eae23df11dbb42adab43c27e956b32cc22af9407.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Contributor",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1",
+      "featured": true,
+      "book": {
+       "id": 312460,
+       "title": "Dune",
+       "slug": "dune",
+       "release_year": 1965,
+       "users_count": 17923,
+       "compilation": false,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/6216483/16b2e7f2-d173-46d4-932c-8c5158ea5eff.jpg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1",
+      "featured": false,
+      "book": {
+       "id": 1922580,
+       "title": "Дюна",
+       "slug": "1965-917a8f84-36a0-4510-865b-d0c2b0a20e64",
+       "release_year": 1965,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 312460,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32286950/57efc5cd05678911cc4c9076dd5213b89d49968f.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Юрий Соколов"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1",
+      "featured": false,
+      "book": {
+       "id": 1978672,
+       "title": "沙丘",
+       "slug": "2017-9119f89e-1aeb-4cac-9b16-02314294ea92",
+       "release_year": 2017,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 312460,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32142348/62f43470-eb7b-48bf-a508-d18bc1953f02.jpg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1",
+      "featured": true,
+      "book": {
+       "id": 2591561,
+       "title": "Dune: Parte II",
+       "slug": "dune-parte-ii",
+       "release_year": 2018,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": 2466960,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32893873/e55924d9-0ae1-4993-8955-4fdb2aa0c3e7.jpg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1",
+      "featured": false,
+      "book": {
+       "id": 1937733,
+       "title": "تلماسه",
+       "slug": "2018-1637ef4a-321d-440a-bae4-54a2623d61b0",
+       "release_year": 2018,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 312460,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32091352/1907283f-273a-47d8-9719-e01c01a1c0d5.jpg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "مهیار فروتن‌فر"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1-5",
+      "featured": true,
+      "book": {
+       "id": 1990440,
+       "title": "Dune Collection, 5 Vols.",
+       "slug": "dune-collection-5-vols",
+       "release_year": 1982,
+       "users_count": 1,
+       "compilation": true,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32157238/697a13163b9ba6c9aa28d39c4d05932ef4441c94.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1, part 2/2",
+      "featured": true,
+      "book": {
+       "id": 2341212,
+       "title": "Дюн II",
+       "slug": "ii-1989",
+       "release_year": 1989,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 2466960,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32567425/c82b17eb-0a48-4977-b3b9-de150f34ffb9.jpg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Виолета Чушкова"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1-6",
+      "featured": true,
+      "book": {
+       "id": 2420666,
+       "title": "Frank Herbert 6-book Collection: The Book of Frank Herbert; The Worlds of Frank Herbert; The Santaroga Barrier; Direct Descent; The Eyes of Heisenberg; Destination:Void",
+       "slug": "frank-herbert-6-book-collection",
+       "release_year": 2012,
+       "users_count": 1,
+       "compilation": true,
+       "canonical_id": null,
+       "image": null,
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1",
+      "featured": false,
+      "book": {
+       "id": 3176387,
+       "title": "Dune",
+       "slug": "dune-d31ceef1-c952-441d-b13c-5873b3138b6d",
+       "release_year": 1965,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/4846057/5e4d3f93c1710d841f22acc935338e28d149379a.png"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1-3",
+      "featured": true,
+      "book": {
+       "id": 435136,
+       "title": "The Great Dune Trilogy",
+       "slug": "the-great-dune-trilogy",
+       "release_year": 1965,
+       "users_count": 367,
+       "compilation": true,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/31066671/3c13f4086d60aa47402b3cee975f1cbf434177f1.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1",
+      "featured": false,
+      "book": {
+       "id": 2327113,
+       "title": "A Dűne",
+       "slug": "a-dune",
+       "release_year": 1965,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 312460,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/2167631/2c7dab69e7926631f6bc0b5e74e25fc0c79a6a17.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1",
+      "featured": false,
+      "book": {
+       "id": 928748,
+       "title": "Dune",
+       "slug": "dune-2014",
+       "release_year": 1965,
+       "users_count": 7,
+       "compilation": false,
+       "canonical_id": 312460,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/4297384/d17c3100d66bff31f7efd225299081483f06d47c.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Gianpaolo Cossato"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Sandro Sandrelli"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1",
+      "featured": false,
+      "book": {
+       "id": 3035176,
+       "title": "Dyyni : Dyyni, Muad'Dib, Profeetta",
+       "slug": "dyyni-dyyni-muaddib-profeetta",
+       "release_year": 1965,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/4379213/1b6fdb2a5538ac659c9c22a53cfb6e22881e09ae.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Anja Toivonen"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Ari Koskinen"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1",
+      "featured": false,
+      "book": {
+       "id": 3194097,
+       "title": "Dune",
+       "slug": "dune-91dc8b84-5ba9-43a0-9a5f-3fd12f54cf25",
+       "release_year": 1965,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/4907768/6fadce394ec9c7478328fb21e0725c753b035406.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1-8",
+      "featured": true,
+      "book": {
+       "id": 1990444,
+       "title": "Frank Herbert Dune Series Collection Set",
+       "slug": "frank-herbert-dune-series-collection-set",
+       "release_year": 2019,
+       "users_count": 0,
+       "compilation": true,
+       "canonical_id": 490427,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32157242/19491b77d6bdce1a3ceaa94aab0a8b548d141bce.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1,
+      "details": "1",
+      "featured": false,
+      "book": {
+       "id": 1019684,
+       "title": "Duna",
+       "slug": "duna-f74a686e-d19a-4a66-b507-a5fbf0559511",
+       "release_year": 1965,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 312460,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/31044225/727ec0f71155be89cc00c66fd525d1b39c77f3a8.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Maria do Carmo Zanini"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Maria do Carmo Zanini"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1.1,
+      "details": "1.1",
+      "featured": false,
+      "book": {
+       "id": 2466959,
+       "title": "Dune: Part 1 of 2",
+       "slug": "dune-part-1-of-2",
+       "release_year": 1987,
+       "users_count": 15,
+       "compilation": false,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/3272710/9a0ffea84f2415f5d2ed371c66ea5a3501e91f6e.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1.1,
+      "details": "1.1",
+      "featured": false,
+      "book": {
+       "id": 2466925,
+       "title": "Arakis",
+       "slug": "arakis-1965",
+       "release_year": 1965,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/1999464/10245de5edecd9260246cca63a2659728929742c.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Zoran Živković"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1.2,
+      "details": "1.2",
+      "featured": false,
+      "book": {
+       "id": 2480915,
+       "title": "Muad Dib",
+       "slug": "muad-dib-1997",
+       "release_year": 1997,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": 2466926,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32770703/89bebd97-d321-4ad3-a9e2-14d4280493ad.jpg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "András Békés"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1.2,
+      "details": "1.2",
+      "featured": false,
+      "book": {
+       "id": 2466960,
+       "title": "Dune: Part 2 of 2",
+       "slug": "dune-part-2-of-2",
+       "release_year": 1989,
+       "users_count": 8,
+       "compilation": false,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32752472/c05bc5d6-d4c0-43b8-a12b-10fe937efe12.jpg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1.2,
+      "details": "1.2",
+      "featured": true,
+      "book": {
+       "id": 2591568,
+       "title": "Dune: Parte I",
+       "slug": "dune-parte-i",
+       "release_year": 2018,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32893880/11c06ce0-e74d-4cbd-a039-3cebb9b48a69.jpg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1.2,
+      "details": "1.2",
+      "featured": false,
+      "book": {
+       "id": 2466926,
+       "title": "Muad Dib",
+       "slug": "muad-dib",
+       "release_year": 1979,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32752429/eed243cc-9b8c-4e7c-b32a-499d5187e5a0.jpg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Zoran Živković"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 1.3,
+      "details": "1.3",
+      "featured": false,
+      "book": {
+       "id": 2266487,
+       "title": "The Prophet",
+       "slug": "the-prophet-1965",
+       "release_year": 1965,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/1999460/e8fca67a4779d4ca741c7d721a1d2a0ff7f3a2db.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Zoran Živković"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2,
+      "details": "2",
+      "featured": false,
+      "book": {
+       "id": 2646214,
+       "title": "El mesías de Dune",
+       "slug": "el-mesias-de-dune-1969",
+       "release_year": 1969,
+       "users_count": 2,
+       "compilation": false,
+       "canonical_id": 427393,
+       "image": null,
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Patrick Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2,
+      "details": "2",
+      "featured": false,
+      "book": {
+       "id": 2215123,
+       "title": "Cứu Tinh Xứ Cát",
+       "slug": "c-u-tinh-x-cat",
+       "release_year": 1969,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 427393,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/1823656/674781f466ce4af7f9317c22940bf434e16831f1.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Tâm Thủy"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2,
+      "details": "2",
+      "featured": false,
+      "book": {
+       "id": 2575872,
+       "title": "Dune: Ο Μεσσίας του Ντιουν",
+       "slug": "dune-1969",
+       "release_year": 1969,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": 427393,
+       "image": null,
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Φωκίων Χαροκόπος"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2,
+      "details": "2",
+      "featured": false,
+      "book": {
+       "id": 2104359,
+       "title": "Spasiteľ Duny",
+       "slug": "spasitel-duny-1969",
+       "release_year": 1969,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 427393,
+       "image": null,
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2,
+      "details": "2",
+      "featured": false,
+      "book": {
+       "id": 3156213,
+       "title": "Dune Messiah",
+       "slug": "dune-messiah-f9b5689d-0227-4ff8-a6e8-64cc31313952",
+       "release_year": 1969,
+       "users_count": 4,
+       "compilation": false,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/4788345/b500dbe6db963872a289c6226876f4f72228b4fd.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2,
+      "details": "2",
+      "featured": false,
+      "book": {
+       "id": 3035178,
+       "title": "Dyynin messias",
+       "slug": "dyynin-messias",
+       "release_year": 1969,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 427393,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/4379221/886af87bbe3977ff34755464e240ef6559476f2f.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Hilkka Pekkanen"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2,
+      "details": "2-3",
+      "featured": true,
+      "book": {
+       "id": 1342920,
+       "title": "Dune Messiah & Children Of Dune",
+       "slug": "dune-messiah-children-of-dune",
+       "release_year": 1979,
+       "users_count": 20,
+       "compilation": true,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/30447905/6d851bf44e17931a76477d73a0a689ae13324034.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2,
+      "details": "2",
+      "featured": false,
+      "book": {
+       "id": 2113596,
+       "title": "Duin Messias",
+       "slug": "duin-messias",
+       "release_year": 1969,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 427393,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/1416209/0e3d791a77925b9d486c4813ddcef01f302219c5.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "M.K. Stuyter"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2,
+      "details": "2",
+      "featured": false,
+      "book": {
+       "id": 1909731,
+       "title": "Der Herr des Wüstenplaneten",
+       "slug": "der-herr-des-wustenplaneten-1969",
+       "release_year": 1969,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 427393,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32057109/6e29dad99a6597cfd4bb28293fe38522ca959c4f.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2,
+      "details": "2-3",
+      "featured": true,
+      "book": {
+       "id": 2046503,
+       "title": "Мессия Дюны. Дети Дюны",
+       "slug": "1979-308b063a-3047-4394-879e-4c47e7c5d754",
+       "release_year": 1979,
+       "users_count": 0,
+       "compilation": true,
+       "canonical_id": 1342920,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/1128319/27e05b46fdd9256ed691b0944a0bf94caa8300d0.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2,
+      "details": "2",
+      "featured": false,
+      "book": {
+       "id": 2467698,
+       "title": "Mesijas",
+       "slug": "mesijas",
+       "release_year": 1969,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 427393,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/2661620/2889cceb9e463b8146263b9ac91fbf265b70f58a.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Matas Geležauskas"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2,
+      "details": "2",
+      "featured": false,
+      "book": {
+       "id": 2117856,
+       "title": "A Dűne messiása",
+       "slug": "a-dune-messiasa",
+       "release_year": 1969,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 427393,
+       "image": null,
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2,
+      "details": "2",
+      "featured": false,
+      "book": {
+       "id": 2329612,
+       "title": "Messias",
+       "slug": "messias-2009",
+       "release_year": 2009,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 427393,
+       "image": null,
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2,
+      "details": "2",
+      "featured": false,
+      "book": {
+       "id": 1978670,
+       "title": "沙丘救世主",
+       "slug": "2017-c38c37a6-7424-4b0d-ad96-e6f2c7daa020",
+       "release_year": 2017,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 427393,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32142346/f46a1dbc-3ed4-4e68-8121-4828acbae4c7.jpg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "苏益群"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2,
+      "details": "2",
+      "featured": true,
+      "book": {
+       "id": 427393,
+       "title": "Dune Messiah",
+       "slug": "dune-messiah",
+       "release_year": 1969,
+       "users_count": 6324,
+       "compilation": false,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/24211570/08ad8362f4da9c08a76f6d08aeab822336b97c35.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2,
+      "details": "2",
+      "featured": false,
+      "book": {
+       "id": 1937730,
+       "title": "مسیحای تلماسه",
+       "slug": "1969-be488df6-7c01-4995-9419-2555ac1327ae",
+       "release_year": 1969,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 427393,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32091348/a4904f2ce68123b2bbece261be4992cb1d522557.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "مهیار فروتن‌فر"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2,
+      "details": "2",
+      "featured": false,
+      "book": {
+       "id": 928743,
+       "title": "Messia di Dune",
+       "slug": "messia-di-dune-1984",
+       "release_year": 1969,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 427393,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/30953889/30a14f4b30fac3d1e14a46b90d635a59eb63195f.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Sandro Sandrelli"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Gianpaolo Cossato"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2,
+      "details": "2",
+      "featured": false,
+      "book": {
+       "id": 2015536,
+       "title": "Mantuitorul Dunei",
+       "slug": "mantuitorul-dunei-1969",
+       "release_year": 1969,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 427393,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/976207/928225aafa5261f03fb54747b74e86dce1ab036c.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2.1,
+      "details": "2.1",
+      "featured": false,
+      "book": {
+       "id": 2341214,
+       "title": "Dune Messiah (1 of 2)",
+       "slug": "dune-messiah-1-of-2",
+       "release_year": 1999,
+       "users_count": 2,
+       "compilation": false,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32597626/5a50e4c1-f337-4814-bdff-67e61129fdb5.jpg"
+       },
+       "contributions": [
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Любомир Николов-Нарви"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 2.2,
+      "details": "2.2",
+      "featured": false,
+      "book": {
+       "id": 2341217,
+       "title": "Dune Messiah (2 of 2)",
+       "slug": "dune-messiah-2-of-2",
+       "release_year": 1992,
+       "users_count": 4,
+       "compilation": false,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32597630/8aecbc06-71e9-4943-882f-d66e62c7f7f6.jpg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Любомир Николов-Нарви"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 3,
+      "details": "3",
+      "featured": true,
+      "book": {
+       "id": 427314,
+       "title": "Children of Dune",
+       "slug": "children-of-dune",
+       "release_year": 1976,
+       "users_count": 4266,
+       "compilation": false,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/30825973/a2fec259-e3b1-4d17-8755-2bbe0af30ca9.jpg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 3,
+      "details": "3",
+      "featured": false,
+      "book": {
+       "id": 745394,
+       "title": "Dune Çocukları",
+       "slug": "dune-cocuklari",
+       "release_year": 1976,
+       "users_count": 7,
+       "compilation": false,
+       "canonical_id": 427314,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/4044400/0accb6b4f98b5244eb9aeb19e0deeb2218ad690f.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Dost Körpe"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 3,
+      "details": "3",
+      "featured": false,
+      "book": {
+       "id": 1978669,
+       "title": "沙丘3：沙丘之子",
+       "slug": "3-c8381b24-bc09-41e7-bc88-6d14c90e4b45",
+       "release_year": 2017,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 427314,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32142345/8720e452-1542-44b4-b278-f810c277433b.jpg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 3,
+      "details": "3",
+      "featured": false,
+      "book": {
+       "id": 1937726,
+       "title": "فرزندان تلماسه",
+       "slug": "1976-62ba0efd-2b3c-40ed-b64b-db2393ed6b24",
+       "release_year": 1976,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 427314,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/652311/d07d55c3f8c122a396daabcf9da9163ab140e1e9.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "حسین شهرابی"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 3,
+      "details": "3-4",
+      "featured": false,
+      "book": {
+       "id": 1565614,
+       "title": "Children of Dune. God Emporer of Dune",
+       "slug": "children-of-dune-god-emporer-of-dune",
+       "release_year": 2004,
+       "users_count": 5,
+       "compilation": true,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/61596629/f8ade7085d0d23eae0c55e317fea3b534a6182e7.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 3,
+      "details": "3",
+      "featured": false,
+      "book": {
+       "id": 2992887,
+       "title": "Children of Dune",
+       "slug": "children-of-dune-24897fce-1605-42fb-91b3-36c366bd4478",
+       "release_year": 1976,
+       "users_count": 2,
+       "compilation": false,
+       "canonical_id": 427314,
+       "image": null,
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Illustrator",
+         "author": {
+          "name": "Hilary Clarcq"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 3,
+      "details": "3",
+      "featured": false,
+      "book": {
+       "id": 2113611,
+       "title": "Kinderen van Duin",
+       "slug": "kinderen-van-duin",
+       "release_year": 1976,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 427314,
+       "image": null,
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 3,
+      "details": "3",
+      "featured": false,
+      "book": {
+       "id": 2121638,
+       "title": "Dune'un Çocukları",
+       "slug": "duneun-cocuklari",
+       "release_year": 1976,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 427314,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/1448849/4cc29756e354d2b7d22c33ca3038aa993e18061d.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Deniz Vural"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Arzu Taşçıoğlu"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 3,
+      "details": "3",
+      "featured": false,
+      "book": {
+       "id": 2857700,
+       "title": "Τα παιδιά του Ντιουν",
+       "slug": "1976-61b8b4af-705f-420b-9c2e-df3388f2af3f",
+       "release_year": 1976,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/4127797/b47854ca90cfd8e6699d2ecd210fd08537ec5634.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Νικήτας Τουρβάς"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 3,
+      "details": "3",
+      "featured": false,
+      "book": {
+       "id": 3035175,
+       "title": "Dyynin lapset",
+       "slug": "dyynin-lapset",
+       "release_year": 1976,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/4379212/1115cc3010d971264c36db431601be3fcde2326d.png"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Natasha Vilokkinen"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 3,
+      "details": "3",
+      "featured": false,
+      "book": {
+       "id": 2252615,
+       "title": "Kinderen van Dune",
+       "slug": "kinderen-van-dune",
+       "release_year": 1976,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 427314,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32489018/27cb338878d3a0acde9b3b2fc7383448387095b0.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 3,
+      "details": "3",
+      "featured": false,
+      "book": {
+       "id": 2266482,
+       "title": "Deca Arakisa",
+       "slug": "deca-arakisa",
+       "release_year": 1976,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 2467004,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/1999566/cd2dfc768b18ad4385ec133d3d145d5cfe00e79f.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Vuk Perišić"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 3,
+      "details": "3",
+      "featured": false,
+      "book": {
+       "id": 2377422,
+       "title": "Children of Dune",
+       "slug": "children-of-dune-1976",
+       "release_year": 1976,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 427314,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/6613849/0d3a64e916c466c950f5e87c6c9708582cbff14c.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 3,
+      "details": "3",
+      "featured": false,
+      "book": {
+       "id": 2575876,
+       "title": "Dune: Τα Παιδιά του Ντιουν",
+       "slug": "dune-1976",
+       "release_year": 1976,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": 427314,
+       "image": null,
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Νικήτας Τουρβάς"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 3,
+      "details": "3",
+      "featured": false,
+      "book": {
+       "id": 2640797,
+       "title": "Le Cycle De Dune, La Maison Des Meres",
+       "slug": "le-cycle-de-dune-la-maison-des-meres-1976",
+       "release_year": 1976,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": 427314,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32946535/3bd9d30f-3818-4d99-9d32-02086b2bd6f1.jpg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 3,
+      "details": "3",
+      "featured": false,
+      "book": {
+       "id": 2648236,
+       "title": "Children Of Dune",
+       "slug": "children-of-dune-63623b7e-cd7f-4722-9cd9-a597382ad3d5",
+       "release_year": 1976,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": 427314,
+       "image": null,
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Patrick Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 3,
+      "details": "3",
+      "featured": false,
+      "book": {
+       "id": 2117906,
+       "title": "A Dűne gyermekei",
+       "slug": "a-dune-gyermekei",
+       "release_year": 1976,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": 427314,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/3127347/1a4617ce3f6a3a8604994cb6bad30671225ae7fe.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 3,
+      "details": "3",
+      "featured": false,
+      "book": {
+       "id": 2641718,
+       "title": "A Dűne gyermekei",
+       "slug": "a-dune-gyermekei-1976",
+       "release_year": 1976,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": 427314,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/3127347/1a4617ce3f6a3a8604994cb6bad30671225ae7fe.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 3,
+      "details": "3",
+      "featured": false,
+      "book": {
+       "id": 2689360,
+       "title": "Children of Dune",
+       "slug": "children-of-dune-23e21763-945a-4832-8982-078d9b8b4093",
+       "release_year": null,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 427314,
+       "image": null,
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Herbert"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Pé"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 3,
+      "details": "3",
+      "featured": false,
+      "book": {
+       "id": 2485637,
+       "title": "Dune: Τα Παιδιά του Ντιουν",
+       "slug": "dune-d8222389-560a-4d2d-86b0-39d5920bb11d",
+       "release_year": 1976,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 427314,
+       "image": null,
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Νικήτας Τουρβάς"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 3.1,
+      "details": "3.1",
+      "featured": false,
+      "book": {
+       "id": 2467004,
+       "title": "Children of Dune (1 of 2)",
+       "slug": "children-of-dune-1-of-2",
+       "release_year": 1976,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32752539/c7ca8a82-6651-46a4-a7ef-02df5cb63533.jpg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 3.2,
+      "details": "3.2",
+      "featured": false,
+      "book": {
+       "id": 2266490,
+       "title": "Children of Dune (2 of 2)",
+       "slug": "children-of-dune-2-of-2",
+       "release_year": 1976,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32506477/357d1c14-8d52-43b2-9fd9-004640d4acb7.jpg"
+       },
+       "contributions": [
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Zoran Živković"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 4,
+      "details": "4",
+      "featured": true,
+      "book": {
+       "id": 427363,
+       "title": "God Emperor of Dune",
+       "slug": "god-emperor-of-dune",
+       "release_year": 1981,
+       "users_count": 3056,
+       "compilation": false,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/30542666/b90d2d32426e5bf180573b4e97421db3307c93e0.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 4,
+      "details": "4",
+      "featured": false,
+      "book": {
+       "id": 2646213,
+       "title": "Dios emperador de Dune",
+       "slug": "dios-emperador-de-dune-1981",
+       "release_year": 1981,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": 427363,
+       "image": null,
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Patrick Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 4,
+      "details": "4-6",
+      "featured": true,
+      "book": {
+       "id": 648397,
+       "title": "The Second Great Dune Trilogy",
+       "slug": "the-second-great-dune-trilogy",
+       "release_year": 1965,
+       "users_count": 36,
+       "compilation": true,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/30628088/6244080bf53cbb53c7a1cee364a92116415fc094.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 4,
+      "details": "4",
+      "featured": false,
+      "book": {
+       "id": 2798908,
+       "title": "DUNE IV: Der Gottkaiser des Wüstenplaneten",
+       "slug": "dune-iv",
+       "release_year": 1981,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": 427363,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/33122509/76c3edfe-ea0a-4f10-870d-c472374d96b9.jpg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Narrator",
+         "author": {
+          "name": "Marianne Rosenberg"
+         }
+        },
+        {
+         "contribution": "Narrator",
+         "author": {
+          "name": "Simon Jäger"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 4,
+      "details": "4",
+      "featured": false,
+      "book": {
+       "id": 1978667,
+       "title": "沙丘4: 沙丘神帝",
+       "slug": "4-god-emperor-of-dune-2018",
+       "release_year": 2018,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 427363,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32142343/7bb6780d-9e06-4da2-a74c-63d373e4438a.jpg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "劉未央"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 4,
+      "details": "4",
+      "featured": false,
+      "book": {
+       "id": 2121639,
+       "title": "Dune'un İmparator Tanrısı",
+       "slug": "duneun-imparator-tanrisi",
+       "release_year": 1981,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 427363,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32322676/df6c64b6a5b93a4efdc07c102ca4080460245bb3.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Süha Sertabiboğlu"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 4,
+      "details": "4",
+      "featured": false,
+      "book": {
+       "id": 2885345,
+       "title": "Dune - Tome 4 L'Empereur-Dieu de Dune",
+       "slug": "dune-tome-4-lempereur-dieu-de-dune",
+       "release_year": 1981,
+       "users_count": 5,
+       "compilation": false,
+       "canonical_id": 427363,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/4173769/010522d3d14117cb9fa0320b97e34b3cdebf88b4.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Guy Abadia"
+         }
+        },
+        {
+         "contribution": "Contributor",
+         "author": {
+          "name": "Charlotte Volper"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 4,
+      "details": "4",
+      "featured": false,
+      "book": {
+       "id": 2086171,
+       "title": "God-Keizer op Duin",
+       "slug": "god-keizer-op-duin",
+       "release_year": 1981,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 427363,
+       "image": null,
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 4,
+      "details": "4",
+      "featured": false,
+      "book": {
+       "id": 745395,
+       "title": "Dune Tanrı İmparatoru",
+       "slug": "dune-tanri-imparatoru",
+       "release_year": 1981,
+       "users_count": 5,
+       "compilation": false,
+       "canonical_id": 427363,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/4065893/fe300725bebbed4b50d36c1f0626db3e2b8bfd70.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Editor",
+         "author": {
+          "name": "Yosun Erdemli"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Dost Körpe"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 4.1,
+      "details": "4.1",
+      "featured": false,
+      "book": {
+       "id": 2467006,
+       "title": "God Emperor of Dune (1 of 2)",
+       "slug": "god-emperor-of-dune-1-of-2",
+       "release_year": 1996,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32752554/b980e70f-f9bd-4a41-bc82-db181a10284c.jpg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Александър Бояджиев"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 4.2,
+      "details": "4.2",
+      "featured": false,
+      "book": {
+       "id": 2467007,
+       "title": "God Emperor of Dune (2 of 2)",
+       "slug": "god-emperor-of-dune-2-of-2",
+       "release_year": 1996,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32752555/48b4aee4-6327-4583-a898-959ca0af0b25.jpg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Александър Бояджиев"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 5,
+      "details": "5",
+      "featured": false,
+      "book": {
+       "id": 2015840,
+       "title": "Dune: Ereticii Dunei",
+       "slug": "dune-ereticii-dunei",
+       "release_year": 1984,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 235277,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32188394/b663169f01052653376656bbc8e429fa800b0916.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Ion Doru Brana"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 5,
+      "details": "5",
+      "featured": true,
+      "book": {
+       "id": 235277,
+       "title": "Heretics of Dune",
+       "slug": "heretics-of-dune",
+       "release_year": 1984,
+       "users_count": 2370,
+       "compilation": false,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/34012594/456aa8e348ebe788a666073fce75256b5550286f.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 5,
+      "details": "5",
+      "featured": false,
+      "book": {
+       "id": 2646215,
+       "title": "Herejes de Dune",
+       "slug": "herejes-de-dune-1984",
+       "release_year": 1984,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": 235277,
+       "image": null,
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Patrick Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 5,
+      "details": "5",
+      "featured": false,
+      "book": {
+       "id": 2121648,
+       "title": "Dune'un Kafirleri",
+       "slug": "duneun-kafirleri",
+       "release_year": 1984,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 235277,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/1448720/c1fee6cd5ddaea40ab461d7c98a81db06030aab9.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Süha Sertabiboğlu"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 5,
+      "details": "5",
+      "featured": false,
+      "book": {
+       "id": 2329611,
+       "title": "Ketters van Duin",
+       "slug": "ketters-van-duin",
+       "release_year": 1984,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 235277,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32582879/8a0cb630c4e1c3228662729e154169b6ce1bbdfd.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "M.K. Stuyter"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 5,
+      "details": "5-6",
+      "featured": true,
+      "book": {
+       "id": 1565612,
+       "title": "Еретиците на Дюн. Домът на Ордена",
+       "slug": "2004-512e9a54-1411-4dbf-a08f-adbc405dbe80",
+       "release_year": 2004,
+       "users_count": 1,
+       "compilation": true,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/61596627/a93e9d70944bd216a2d23fecc951ca1da69526e5.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 5,
+      "details": "5",
+      "featured": false,
+      "book": {
+       "id": 2418121,
+       "title": "כופרי חולית",
+       "slug": "1984-0f65a514-689b-4d31-ab82-ef67532b82bd",
+       "release_year": 1984,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 235277,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/2493859/9a221aeafbd03f9ad42d2bb097adf6e01208ca33.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "פרנק הרברט"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Emanuel Lottem"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Emanuel Lottem"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 5,
+      "details": "5",
+      "featured": false,
+      "book": {
+       "id": 2442655,
+       "title": "Єретики Дюни",
+       "slug": "1984-f6acef1f-dbd9-4596-b527-a8373f18def9",
+       "release_year": 1984,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 235277,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/2560371/c5a92caeb65105fb910460f7331e82faf6bf640f.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Наталія Михаловська"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 5,
+      "details": "5",
+      "featured": false,
+      "book": {
+       "id": 2014155,
+       "title": "Dune Sapkınları",
+       "slug": "dune-sapkinlari",
+       "release_year": 1984,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 235277,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/968138/2de44f95c943cc636f72e70608046fe05bec2c07.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Dost Körpe"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 5,
+      "details": "5",
+      "featured": false,
+      "book": {
+       "id": 2001942,
+       "title": "Heretycy Diuny",
+       "slug": "heretycy-diuny",
+       "release_year": 1984,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 235277,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32170609/864c12ce1615691351ce917475fc840ff0eea043.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Illustrator",
+         "author": {
+          "name": "Wojciech Siudmiak"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Marek Michowski"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 5,
+      "details": "5-8",
+      "featured": true,
+      "book": {
+       "id": 1990442,
+       "title": "Dune Series 5 to 8 Book : 4 Books Collection Set",
+       "slug": "dune-series-5-to-8-book",
+       "release_year": null,
+       "users_count": 1,
+       "compilation": true,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32157240/8360157e267a733a4c3878d062e45e9b840ad399.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Kevin J. Anderson"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 5,
+      "details": "5",
+      "featured": false,
+      "book": {
+       "id": 2919147,
+       "title": "Hereges de Duna",
+       "slug": "hereges-de-duna-1211d2d3-ad96-4b74-8cce-5f56dae4ff43",
+       "release_year": null,
+       "users_count": 2,
+       "compilation": false,
+       "canonical_id": 235277,
+       "image": null,
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Christiane Almeida"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Marcos Fernando de Barros Lima"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 6,
+      "details": "6",
+      "featured": true,
+      "book": {
+       "id": 439821,
+       "title": "Chapterhouse: Dune",
+       "slug": "chapterhouse-dune",
+       "release_year": 1985,
+       "users_count": 2080,
+       "compilation": false,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/31893320/efffef4e8411170a641893fa6b705ae35f3b7455.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 6,
+      "details": "6",
+      "featured": false,
+      "book": {
+       "id": 2126168,
+       "title": "La rifondazione di Dune",
+       "slug": "la-rifondazione-di-dune-1985",
+       "release_year": 1985,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 439821,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32328488/c7c7339e532e0d8f6d21eb675786b55782dda666.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Gianpaolo Cossato"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Sandro Sandrelli"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 6,
+      "details": "6",
+      "featured": false,
+      "book": {
+       "id": 928724,
+       "title": "La rifondazione di Dune",
+       "slug": "la-rifondazione-di-dune",
+       "release_year": 1985,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 439821,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/4297387/b27d604c7ac4d443c49dc27a17c1cdab72b1b980.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Gianpaolo Cossato"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Sandro Sandrelli"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 6,
+      "details": "6",
+      "featured": false,
+      "book": {
+       "id": 2214461,
+       "title": "Casa do Capítulo: Duna",
+       "slug": "casa-do-capitulo",
+       "release_year": 1985,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 439821,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/1820707/c92c7876e97dc316e921628bccfb222bb06c5046.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Translation",
+         "author": {
+          "name": "Elsa T.S. Vieira"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 6,
+      "details": "6",
+      "featured": false,
+      "book": {
+       "id": 2113691,
+       "title": "Herdeiras de Duna",
+       "slug": "herdeiras-de-duna-1985",
+       "release_year": 1985,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 439821,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/1416854/5ba917ec06c4c7a51240fa555e4d9be7d7628fff.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 6,
+      "details": "6",
+      "featured": false,
+      "book": {
+       "id": 2086242,
+       "title": "Duin Kapittel",
+       "slug": "duin-kapittel",
+       "release_year": 1985,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 439821,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32277927/19eb498c6b4976cdd35277f0d21e9d83acc315f4.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "M.K. Stuyter"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 6,
+      "details": "6",
+      "featured": false,
+      "book": {
+       "id": 2014154,
+       "title": "Dune Rahibeler Meclisi",
+       "slug": "dune-rahibeler-meclisi",
+       "release_year": 1985,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 439821,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32186107/cafc0402b34b01990e739dca963ec9d4815b1fb9.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Dost Körpe"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 7,
+      "details": "7",
+      "featured": false,
+      "book": {
+       "id": 2455981,
+       "title": "Hunters Of Dune",
+       "slug": "hunters-of-dune-2006",
+       "release_year": 2006,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 439865,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/6807449/7522267-L.jpg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Brian Herbert"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Kevin J. Anderson"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 7,
+      "details": "7",
+      "featured": false,
+      "book": {
+       "id": 2343340,
+       "title": "Łowcy Diuny",
+       "slug": "lowcy-diuny",
+       "release_year": 2006,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 439865,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32600175/38faa86dce661594b17ee881ddccb0e80232d364.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Illustrator",
+         "author": {
+          "name": "Wojciech Siudmiak"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Brian Herbert"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Kevin J. Anderson"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Andrzej Jankowski"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 7,
+      "details": "7",
+      "featured": false,
+      "book": {
+       "id": 2730157,
+       "title": "I cacciatori di Dune",
+       "slug": "i-cacciatori-di-dune",
+       "release_year": null,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": 439865,
+       "image": null,
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Brian Herbert, Kevin J. Anderson"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Annarita Guarnieri"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 8,
+      "details": "1-5",
+      "featured": true,
+      "book": {
+       "id": 1709525,
+       "title": "The Dune Audio Collection",
+       "slug": "the-dune-audio-collection",
+       "release_year": 2007,
+       "users_count": 7,
+       "compilation": true,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/61375489/dfb4b983c6abbba13340dff5165c87fd163c232b.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 8,
+      "details": "8",
+      "featured": false,
+      "book": {
+       "id": 2343341,
+       "title": "Czerwie Diuny",
+       "slug": "czerwie-diuny",
+       "release_year": 2007,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 446812,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32600176/76a94afd875b533fdcce036b19407eec93b10cf9.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Illustrator",
+         "author": {
+          "name": "Wojciech Siudmiak"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Brian Herbert"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Kevin J. Anderson"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Andrzej Jankowski"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": 8,
+      "details": "8",
+      "featured": false,
+      "book": {
+       "id": 2730155,
+       "title": "I vermi della sabbia di Dune",
+       "slug": "i-vermi-della-sabbia-di-dune",
+       "release_year": null,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": 446812,
+       "image": null,
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Brian Herbert, Kevin J. Anderson"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": null,
+      "details": null,
+      "featured": false,
+      "book": {
+       "id": 2947904,
+       "title": "Jagers van Duin",
+       "slug": "jagers-van-duin",
+       "release_year": 2006,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": 439865,
+       "image": null,
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Brian Herbert"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Kevin J. Anderson"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": null,
+      "details": null,
+      "featured": false,
+      "book": {
+       "id": 2947508,
+       "title": "Zandwormen van Duin",
+       "slug": "zandwormen-van-duin",
+       "release_year": 2007,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": 446812,
+       "image": null,
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Brian Herbert"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Kevin J. Anderson"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Lia Belt"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": null,
+      "details": null,
+      "featured": true,
+      "book": {
+       "id": 3077356,
+       "title": "A Dűne I.",
+       "slug": "a-dune-i",
+       "release_year": 1965,
+       "users_count": 4,
+       "compilation": false,
+       "canonical_id": 2466959,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/4507547/5905ae2bfdd7e8609b84749fa1aa65b9fb7685cc.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "András Békés"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": null,
+      "details": null,
+      "featured": false,
+      "book": {
+       "id": 2117872,
+       "title": "A Dűne ösvényei",
+       "slug": "a-dune-osvenyei",
+       "release_year": 2005,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": 496360,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/1433494/a6970db1969c9c9c7aa7b58d89a21139ee433f87.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": null,
+      "details": null,
+      "featured": false,
+      "book": {
+       "id": 3170929,
+       "title": "Dune: Book One in the Dune Chronicles",
+       "slug": "dune-book-one-in-the-dune-chronicles-book-one-in-the-dune-chronicles",
+       "release_year": null,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 312460,
+       "image": null,
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Herbert"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Pé"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": null,
+      "details": null,
+      "featured": true,
+      "book": {
+       "id": 3113962,
+       "title": "დიუნი I",
+       "slug": "i-1965",
+       "release_year": 1965,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": 2466959,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/4637590/b06ff062efcf3f2ffb1c121344ff3e91e1c8bd72.png"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "ნინო ბარძიმიშვილი"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": null,
+      "details": null,
+      "featured": false,
+      "book": {
+       "id": 446812,
+       "title": "Sandworms of Dune",
+       "slug": "sandworms-of-dune",
+       "release_year": 2007,
+       "users_count": 533,
+       "compilation": false,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/40675432/288c164875c4b3ba0b0b0f6a93ba75c579645dae.jpeg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Brian Herbert"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Kevin J. Anderson"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": null,
+      "details": null,
+      "featured": true,
+      "book": {
+       "id": 3113966,
+       "title": "დიუნი II",
+       "slug": "ii-1965",
+       "release_year": 1965,
+       "users_count": 1,
+       "compilation": false,
+       "canonical_id": 2466960,
+       "image": {
+        "url": "https://assets.hardcover.app/external_data/4637595/df77ebaf095c879540f85dd66812c70553d25513.png"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Herbert"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "ნინო ბარძიმიშვილი"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": null,
+      "details": null,
+      "featured": false,
+      "book": {
+       "id": 439865,
+       "title": "Hunters of Dune",
+       "slug": "hunters-of-dune",
+       "release_year": 2006,
+       "users_count": 561,
+       "compilation": false,
+       "canonical_id": null,
+       "image": {
+        "url": "https://assets.hardcover.app/editions/21284957/775ff358-059b-472e-b2db-279d7da47fc2.jpg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Brian Herbert"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Kevin J. Anderson"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "position": null,
+      "details": null,
+      "featured": false,
+      "book": {
+       "id": 2560476,
+       "title": "La Route de Dune",
+       "slug": "la-route-de-dune",
+       "release_year": 2010,
+       "users_count": 0,
+       "compilation": false,
+       "canonical_id": 496360,
+       "image": {
+        "url": "https://assets.hardcover.app/edition/32858753/082e0e66-bb83-4466-8a38-b2be163e583d.jpg"
+       },
+       "contributions": [
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Frank Patrick Herbert"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Brian Herbert"
+         }
+        },
+        {
+         "contribution": "Author",
+         "author": {
+          "name": "Kevin J. Anderson"
+         }
+        },
+        {
+         "contribution": "Translator",
+         "author": {
+          "name": "Michel Demuth"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "id": 7346,
+    "name": "Dune",
+    "slug": "dune-7346",
+    "description": null,
+    "books_count": 0,
+    "primary_books_count": 0,
+    "is_completed": null,
+    "author": null,
+    "book_series": []
+   },
+   {
+    "id": 278867,
+    "name": "Dune",
+    "slug": "dune-herbert",
+    "description": null,
+    "books_count": 0,
+    "primary_books_count": null,
+    "is_completed": null,
+    "author": {
+     "name": "Herbert"
+    },
+    "book_series": []
+   }
+  ]
+ }
+}

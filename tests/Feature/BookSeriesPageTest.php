@@ -185,7 +185,8 @@ class BookSeriesPageTest extends TestCase
         $this->assertSame(999, $info->hardcover_id);
         $this->assertSame('https://hardcover.app/series/skyward-brandon-sanderson', $info->hardcoverUrl());
         $this->assertNotNull($info->checked_at);
-        $this->assertSame(['En Defensa del Elíseo', 'Skyward', 'Starsight', 'Sunreach', 'ReDawn', 'Cytonic', 'Evershore', 'Hyperthief', 'Defiant'],
+        // Not "En Defensa del Elíseo" (0.5): the prequel's Spanish edition, with 3 readers on Hardcover.
+        $this->assertSame(['Skyward', 'Starsight', 'Sunreach', 'ReDawn', 'Cytonic', 'Evershore', 'Hyperthief', 'Defiant'],
             array_column($info->entries, 'title'));
         Http::assertSent(fn(HttpRequest $r) => $r->data()['variables'] === ['name' => 'Skyward'] && str_contains($r->data()['query'], '{_eq: $name}'));
     }
@@ -326,15 +327,15 @@ class BookSeriesPageTest extends TestCase
         // One basis: the rows shown. The catalogue's "4 books" (its main books) is not beside it.
         $this->assertStringNotContainsString('<span class="mono-num">4</span> books', $html);
         $this->assertStringContainsString('<span title="Publication status: complete">Complete</span>', $html);
-        $this->assertStringContainsString('<span id="seriesHeld"><span class="mono-num">3</span> of <span class="mono-num">9</span> in your library</span>', $html);
-        $this->assertStringContainsString('<span id="seriesMissing"><span class="mono-num">6</span> not in your library</span>', $html);
+        $this->assertStringContainsString('<span id="seriesHeld"><span class="mono-num">3</span> of <span class="mono-num">8</span> in your library</span>', $html);
+        $this->assertStringContainsString('<span id="seriesMissing"><span class="mono-num">5</span> not in your library</span>', $html);
         $this->assertStringContainsString('Spensa wants to fly.', $html);
         $this->assertStringContainsString('From <a href="https://hardcover.app/series/skyward-brandon-sanderson"', $html);
 
-        // Nine entries in order; Starsight is the library's audiobook; Defiant is missing.
-        $this->assertSame(9, substr_count($html, 'data-entry'));
+        // Eight entries in order; Starsight is the library's audiobook; Defiant is missing.
+        $this->assertSame(8, substr_count($html, 'data-entry'));
         $this->assertSame(3, substr_count($html, 'class="series-entry is-owned"'));
-        $this->assertSame(6, substr_count($html, 'class="series-entry is-missing"'));
+        $this->assertSame(5, substr_count($html, 'class="series-entry is-missing"'));
         $this->assertStringContainsString('<span class="series-entry-number mono-num" >2.1</span>', $html);
         $request = route('requests.index', ['medium' => 'book', 'q' => 'Defiant Brandon Sanderson']);
         $this->assertStringContainsString('href="' . e($request) . '" class="btn btn-secondary btn-sm series-request" data-request', $html);
@@ -567,12 +568,12 @@ class BookSeriesPageTest extends TestCase
         $this->assertSame([], $json['missing_numbers']);
         $this->assertSame(['Skyward', 'Brandon Sanderson', null, 4, true, 3, 'hardcover', 'https://hardcover.app/series/skyward-brandon-sanderson'],
             [$json['name'], $json['author'], $json['description'], $json['books_count'], $json['completed'], $json['in_library'], $json['source'], $json['url']]);
-        $this->assertCount(9, $json['entries']);
+        $this->assertCount(8, $json['entries']);
         $keys = ['position', 'title', 'author', 'year', 'cover_url', 'in_library', 'novel', 'audiobooks', 'request_query'];
         foreach ($json['entries'] as $entry) {
             $this->assertSame($keys, array_keys($entry));
         }
-        [$elysium, $skyward, $starsight] = $json['entries'];
+        [$skyward, $starsight, $sunreach] = $json['entries'];
 
         // The book and its audiobook: exactly the list endpoints' summaries.
         $novels = collect($this->getJson('/api/v1/novels?medium=book')->json('novels'))->keyBy('id');
@@ -593,11 +594,11 @@ class BookSeriesPageTest extends TestCase
         $this->assertSame(['Skyward', 2], [$audiobooks[$lib['starsightAudio']->id]['series'], $audiobooks[$lib['starsightAudio']->id]['series_index']]);
 
         // Missing: what to search for.
-        $this->assertFalse($elysium['in_library']);
-        $this->assertEquals(0.5, $elysium['position']);
-        $this->assertNull($elysium['novel']);
-        $this->assertSame([], $elysium['audiobooks']);
-        $this->assertSame('En Defensa del Elíseo Brandon Sanderson', $elysium['request_query']);
+        $this->assertFalse($sunreach['in_library']);
+        $this->assertEquals(2.1, $sunreach['position']);
+        $this->assertNull($sunreach['novel']);
+        $this->assertSame([], $sunreach['audiobooks']);
+        $this->assertSame('Sunreach Brandon Sanderson', $sunreach['request_query']);
         $this->assertSame('Defiant Brandon Sanderson', end($json['entries'])['request_query']);
         $this->assertStringStartsWith('https://', (string) end($json['entries'])['cover_url']);
     }
@@ -1101,7 +1102,7 @@ class BookSeriesPageTest extends TestCase
         $this->assertTrue(app(SeriesCatalogue::class)->refresh($info));
         $info->refresh();
         $this->assertSame(4, $info->books_count);
-        $this->assertCount(9, $info->entries);
+        $this->assertCount(8, $info->entries);
 
         // Clearing Hardcover's list (not the owner's) leaves its book count; without Hardcover the word is shorter.
         config(['novarr.books.hardcover_token' => '']);

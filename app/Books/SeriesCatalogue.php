@@ -29,10 +29,32 @@ class SeriesCatalogue
     /** Days before a checked series is asked again. */
     public const STALE_DAYS = 30;
 
-    /** The fields read of a series and its reading order (verified against the live API). */
+    /**
+     * Rows of a series' book_series asked for at most. Hardcover lists every
+     * edition of every book there (124 for Dune, 285 for Discworld), so a
+     * low limit cuts the reading order short.
+     */
+    public const ROWS = 500;
+
+    /**
+     * An entry between two whole numbers is left out when the series'
+     * most read book has more than this many times its readers on
+     * Hardcover (users_count): "Le Donjon Rouge", half of A Game of Thrones
+     * in French at 1.2, has 13 readers to the book's 12,063, where a real
+     * novella has one in 200 at the least (The Tranquility Wars, 14 to
+     * Rendezvous with Rama's 2,871).
+     */
+    public const HARDLY_READ = 400;
+
+    /**
+     * The fields read of a series and its reading order (verified against
+     * the live API). `canonical_id` is the real book a duplicate or an
+     * edition stands for, `contribution` the role of a contributor
+     * ("Author", "Translator"): readingOrder() needs both.
+     */
     private const SERIES_FIELDS = 'id name slug description books_count primary_books_count is_completed author { name }
-    book_series(order_by: {position: asc}, limit: 60) { position details featured
-      book { id title slug release_year users_count compilation image { url } contributions { author { name } } } }';
+    book_series(order_by: {position: asc}, limit: ' . self::ROWS . ') { position details featured
+      book { id title slug release_year users_count compilation canonical_id image { url } contributions { contribution author { name } } } }';
 
     /** The series of exactly that name (`_eq`: case-sensitive), most books first. */
     private const QUERY_BY_NAME = 'query ($name: String!) { series(where: {name: {_eq: $name}}, order_by: {books_count: desc}, limit: 3) { '
@@ -622,16 +644,35 @@ class SeriesCatalogue
 
     /**
      * Hardcover's book_series as a reading order. Hardcover lists every
-     * edition at its position (translations, box sets: seven books at
-     * "1" for Skyward), so:
-     *   - a compilation (box set) is dropped unless the library has it;
-     *   - an entry without a position is dropped unless the library has it;
-     *   - per position one book: the one the library has (same title and
-     *     author: SeriesWorks::sameWork()), else the one most Hardcover
-     *     readers have (users_count; ties: Hardcover's order);
-     *   - novellas (0.5, 2.1 …) stay, in position order; unpositioned
-     *     ones the library has come last.
-     * Pure.
+     * edition of every book (translations, box sets, split volumes: seven
+     * books at "1" for Skyward), so:
+     *   - the rows are grouped into works: a duplicate or an edition joins
+     *     the book its canonical_id names (works());
+     *   - a work is shown as the edition the library has (same title and
+     *     author: SeriesWorks::sameWork(); when a row has the library work's
+     *     whole title, word for word, only such a row is it: the library's
+     *     "Dune" is not "Dune: Ereticii Dunei"; the canonical book when it
+     *     is one of several the library has: "Hunters of Dune", not its
+     *     duplicate "Hunters Of Dune"), else as the canonical book, else as
+     *     its most read edition that is not a translation;
+     *   - a work stands at the canonical book's position, else at the one
+     *     most of its editions have;
+     *   - a compilation (box set) and a work without a position are dropped
+     *     unless the library has them;
+     *   - per position one work: the library's, else an original (neither a
+     *     translation nor a duplicate), else the one most Hardcover readers
+     *     have (users_count; ties: Hardcover's order);
+     *   - a position between two whole numbers (0.5, 2.1 …) is a novella's:
+     *     a translation the library lacks is dropped there, so is a work
+     *     hardly anyone has (HARDLY_READ), and so is a part of a main book
+     *     split in volumes (isPartTitle() and the main book's title, or a
+     *     title that begins with it: "Dune: Part 1 of 2", "The Way of
+     *     Kings, Part 1", "A Storm of Swords, Part 1: Steel and Snow")
+     *     unless the library holds that very part;
+     *   - the entries are in position order; the unpositioned works the
+     *     library has come last, without those already listed by title.
+     * An answer without canonical_id or contribution counts as having no
+     * duplicates and no known translations. Pure.
      *
      * @param  list<array>  $bookSeries  Hardcover's, in position order
      * @param  list<array{titles: list<string>, authors: list<string>, series_index: ?float}>  $library
@@ -639,8 +680,102 @@ class SeriesCatalogue
      */
     public static function readingOrder(array $bookSeries, array $library): array
     {
-        $byPosition = [];
+        $main = [];
+        $between = [];
         $loose = [];
+        $works = static::works($bookSeries, $library);
+        $mostRead = $works === [] ? 0 : max(array_column($works, 'users'));
+        foreach ($works as $work) {
+            $position = $work['position'];
+            if (($work['compilation'] || $position === null) && !$work['has']) {
+                continue;
+            }
+            if ($position === null) {
+                $loose[] = $work;
+            } elseif (abs($position - round($position)) > 0.005) {
+                $between[] = $work;
+            } else {
+                $main[] = $work;
+            }
+        }
+
+        // The main books first: whether a work between them is a part of one depends on them.
+        $main = static::onePerPosition($main);
+        $mainTitles = [];
+        foreach ($main as $work) {
+            $mainTitles[SeriesPage::titleWords($work['title'])] = true;
+        }
+        $held = [];
+        foreach ($library as $ours) {
+            foreach ($ours['titles'] as $title) {
+                $held[SeriesPage::titleWords((string) $title)] = true;
+            }
+        }
+        $between = array_filter($between, function (array $work) use ($mainTitles, $held, $mostRead) {
+            // A translation, or an edition hardly anyone has (a split volume under its own foreign title).
+            if (!$work['has'] && ($work['translation'] || $work['users'] * self::HARDLY_READ < $mostRead)) {
+                return false;
+            }
+            $words = SeriesPage::titleWords($work['title']);
+            $isPart = static::isPartTitle($work['title']) && (
+                isset($mainTitles[SeriesPage::titleWords(BookLookup::cleanTitle($work['title']))])
+                || array_filter(array_keys($mainTitles), fn($main) => str_starts_with($words, $main . ' ')) !== []
+            );
+
+            return !$isPart || isset($held[$words]);
+        });
+
+        $listed = array_merge($main, static::onePerPosition($between));
+        usort($listed, fn(array $a, array $b) => $a['position'] <=> $b['position']);
+        $titles = [];
+        foreach ($listed as $work) {
+            $titles[SeriesPage::titleWords($work['title'])] = true;
+        }
+        $loose = array_filter($loose, fn(array $work) => !isset($titles[SeriesPage::titleWords($work['title'])]));
+
+        return array_map(function (array $work) {
+            $book = $work['book'];
+            $year = $book['release_year'] ?? null;
+
+            return [
+                'position' => $work['position'],
+                'title' => $work['title'],
+                'authors' => $work['authors'],
+                'year' => is_numeric($year) && (int) $year > 0 ? (int) $year : null,
+                'cover_url' => Hardcover::image($book),
+                'hardcover_book_id' => (int) $book['id'],
+                'hardcover_slug' => trim((string) ($book['slug'] ?? '')),
+            ];
+        }, array_merge($listed, array_values($loose)));
+    }
+
+    /**
+     * Whether a title names one part of a split book: "Part 1 of 2",
+     * "(2 of 2)", "1/2", "Parte I", "Vol. 2". Pure.
+     */
+    public static function isPartTitle(string $title): bool
+    {
+        return preg_match('/\b\d+\s*(?:of|\/)\s*\d+\b/iu', $title) === 1
+            // A Roman numeral stands apart from the word ("Parte I"; "Bandit" and "Partim" are words).
+            || preg_match('/\b(?:part|parte|partie|teil|deel|pt|vol|volume|tome|tomo|band)(?:\.?\s*\d+|\.?\s+[ivxlcdm]+)\b/iu', $title) === 1;
+    }
+
+    /**
+     * Hardcover's book_series rows grouped into works, in the order of each
+     * one's first row (readingOrder() states the rules). Rows without a
+     * title or a book id are skipped. Pure.
+     *
+     * @return list<array{book: array, title: string, authors: list<string>, position: ?float, has: bool, users: int, compilation: bool, translation: bool, original: bool, order: int}>
+     */
+    private static function works(array $bookSeries, array $library): array
+    {
+        // Which rows are which of the library's works. BookLookup compares titles without their
+        // subtitle, so the library's "Dune" is also "Dune: Ereticii Dunei" (Heretics of Dune in
+        // Romanian): a work with a row of its whole title, word for word, is that row only.
+        $library = array_values($library);
+        $ourTitles = array_map(fn(array $work) => array_map([SeriesPage::class, 'titleWords'], array_map('strval', $work['titles'])), $library);
+        $rows = [];
+        $exact = [];
         foreach (array_values($bookSeries) as $order => $item) {
             $book = is_array($item) ? ($item['book'] ?? null) : null;
             $title = is_array($book) ? trim((string) ($book['title'] ?? '')) : '';
@@ -648,42 +783,115 @@ class SeriesCatalogue
                 continue;
             }
             $authors = array_values(array_map([static::class, 'squash'], Hardcover::authors($book)));
-            $has = false;
-            foreach ($library as $work) {
+            $words = SeriesPage::titleWords($title);
+            $ours = [];
+            foreach ($library as $k => $work) {
                 if (SeriesWorks::sameWork([$title], $authors, $work)) {
+                    $ours[] = $k;
+                    $exact[$k] = ($exact[$k] ?? false) || in_array($words, $ourTitles[$k], true);
+                }
+            }
+            $rows[$order] = ['item' => $item, 'book' => $book, 'title' => $title, 'authors' => $authors, 'words' => $words, 'ours' => $ours];
+        }
+
+        $groups = [];
+        foreach ($rows as $order => $row) {
+            ['item' => $item, 'book' => $book, 'title' => $title, 'authors' => $authors] = $row;
+            $has = false;
+            foreach ($row['ours'] as $k) {
+                if (!$exact[$k] || in_array($row['words'], $ourTitles[$k], true)) {
                     $has = true;
                     break;
                 }
             }
-            $position = BookSeries::index($item['position'] ?? null);
-            if ((!empty($book['compilation']) || $position === null) && !$has) {
-                continue;
-            }
-            $year = $book['release_year'] ?? null;
-            $entry = [
-                'position' => $position,
+            $canonical = $book['canonical_id'] ?? null;
+            $canonical = is_numeric($canonical) && (int) $canonical > 0 ? (int) $canonical : null;
+            $groups[$canonical ?? (int) $book['id']][] = [
+                'book' => $book,
                 'title' => $title,
                 'authors' => $authors,
-                'year' => is_numeric($year) && (int) $year > 0 ? (int) $year : null,
-                'cover_url' => Hardcover::image($book),
-                'hardcover_book_id' => (int) $book['id'],
-                'hardcover_slug' => trim((string) ($book['slug'] ?? '')),
+                'position' => BookSeries::index($item['position'] ?? null),
+                'has' => $has,
+                'users' => (int) ($book['users_count'] ?? 0),
+                'translation' => static::isTranslation($book),
+                'duplicate' => $canonical !== null,
+                'order' => $order,
             ];
-            $rank = [$has ? 1 : 0, (int) ($book['users_count'] ?? 0), -$order];
-            if ($position === null) {
-                $loose[] = $entry;
-                continue;
+        }
+
+        $works = [];
+        foreach ($groups as $id => $rows) {
+            $canonical = null;
+            $face = null;
+            $best = null;
+            $votes = [];
+            foreach ($rows as $row) {
+                if ((int) $row['book']['id'] === $id) {
+                    $canonical ??= $row;
+                }
+                if ($row['has'] && ($face === null || (int) $row['book']['id'] === $id)) {
+                    $face = $row;   // the first row the library has; the canonical book itself when it is one of them
+                }
+                $rank = [$row['translation'] ? 0 : 1, $row['users'], -$row['order']];
+                if ($best === null || $rank > $best['rank']) {
+                    $best = ['rank' => $rank, 'row' => $row];
+                }
+                if ($row['position'] !== null) {
+                    $at = BookSeries::formatIndex($row['position']);
+                    $votes[$at] = ['n' => ($votes[$at]['n'] ?? 0) + 1, 'position' => $row['position']];
+                }
             }
-            $at = BookSeries::formatIndex($position);
+            $has = $face !== null;
+            $face ??= $canonical ?? $best['row'];
+            usort($votes, fn(array $a, array $b) => ($b['n'] <=> $a['n']) ?: ($a['position'] <=> $b['position']));
+
+            $works[] = [
+                'book' => $face['book'],
+                'title' => $face['title'],
+                'authors' => $face['authors'],
+                'position' => $canonical['position'] ?? $votes[0]['position'] ?? null,
+                'has' => $has,
+                'users' => max(array_column($rows, 'users')),
+                'compilation' => !empty($face['book']['compilation']),
+                'translation' => $face['translation'],
+                'original' => !$face['translation'] && !$face['duplicate'],
+                'order' => $rows[0]['order'],
+            ];
+        }
+
+        return $works;
+    }
+
+    /**
+     * The best work of each position (readingOrder() states the rank). Pure.
+     *
+     * @param  array<array>  $works  works() with a position
+     * @return list<array>
+     */
+    private static function onePerPosition(array $works): array
+    {
+        $byPosition = [];
+        foreach ($works as $work) {
+            $at = BookSeries::formatIndex($work['position']);
+            $rank = [$work['has'] ? 1 : 0, $work['original'] ? 1 : 0, $work['users'], -$work['order']];
             if (!isset($byPosition[$at]) || $rank > $byPosition[$at]['rank']) {
-                $byPosition[$at] = ['rank' => $rank, 'entry' => $entry];
+                $byPosition[$at] = ['rank' => $rank, 'work' => $work];
             }
         }
 
-        $entries = array_map(fn(array $p) => $p['entry'], array_values($byPosition));
-        usort($entries, fn(array $a, array $b) => $a['position'] <=> $b['position']);
+        return array_column($byPosition, 'work');
+    }
 
-        return array_merge($entries, $loose);
+    /** Whether one of a Hardcover book's contributors translated it ("Translator", "Translation"). */
+    private static function isTranslation(array $book): bool
+    {
+        foreach ((array) ($book['contributions'] ?? []) as $c) {
+            if (is_array($c) && str_starts_with(mb_strtolower(trim((string) ($c['contribution'] ?? ''))), 'translat')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -700,6 +908,21 @@ class SeriesCatalogue
             ->orderBy('checked_at')
             ->orderBy('id')
             ->limit(max(0, $limit))
+            ->get();
+    }
+
+    /**
+     * Every row, in due()'s order: never checked, then the oldest check
+     * first (`books:series-info --all`).
+     *
+     * @return \Illuminate\Database\Eloquent\Collection<int, BookSeriesInfo>
+     */
+    public static function all()
+    {
+        return BookSeriesInfo::query()
+            ->orderByRaw('CASE WHEN checked_at IS NULL THEN 0 ELSE 1 END')
+            ->orderBy('checked_at')
+            ->orderBy('id')
             ->get();
     }
 

@@ -32,14 +32,30 @@ use Illuminate\Support\Facades\Log;
  *      in the same order (titleNumbers(): "Mak'to'ran (3)" is "Mak'to'ran
  *      3", not "Mak'to'ran 4"), +0.25 when the work's number in the series
  *      is the entry's position; ties: the first entry;
+ *  1b. else, for an entry no work matched, it is the only work with the
+ *      entry's whole title, word for word, and the two name an author of
+ *      the same surname (sameWholeTitle(): Hardcover's "The Road to Dune"
+ *      is by a "Kevin J. Herbert");
  *   2. else, for an entry no work matched by title, its number in the
  *      series is the entry's position and its authors do not contradict
  *      the entry's (AuthorNames::compatible()).
  * An entry takes one book (a second one is listed on its own) and any
  * number of audiobooks.
  *
- * Entries are in series order: SeriesCard::compare's (unnumbered first,
- * then the number, then the title).
+ * A row the catalogue lists is numbered by the catalogue, unless the page
+ * follows the library's numbering (followsLibraryNumbering()): most of the
+ * works matched by title are numbered differently from their entries, and
+ * the library has numbered works the catalogue does not list. "Dune" in the
+ * library is 17 books in story order (Dune is 7, Dune Messiah 9), while the
+ * catalogue lists nine from 0 to 8 (Dune is 1, Dune Messiah 2): on one page
+ * the two numberings would put two books at 1 and leave 7 and 9 as gaps.
+ * There a catalogue row takes the number of the work it holds, a row the
+ * library lacks has none, and rule 2 is not used: the library's number 4
+ * (House Atreides) is not the catalogue's (God Emperor of Dune).
+ *
+ * Entries are in series order, by the number each row has on the page:
+ * unnumbered first, then the number, then the catalogue's rows in its order
+ * before the library's own.
  *
  * Gaps (gaps()) are the whole numbers from 1 to the highest number on the
  * page that no row holds, in the library or in the catalogue's list, as
@@ -205,7 +221,11 @@ final class SeriesPage
 
     /**
      * The catalogue's entries with the library's works matched in, and the
-     * works it does not list added: the page's rows in series order.
+     * works it does not list added: the page's rows in series order. A
+     * catalogue row has the catalogue's position, or, when the page follows
+     * the library's numbering, that of the first of its works with a number
+     * (Dune is 7, not 1) and none when there is no such work. Its title,
+     * authors, year and catalogue cover are the catalogue's either way.
      *
      * @param  list<array>  $catalogue  BookSeriesInfo::entries
      * @param  list<array>  $units  SeriesWorks::units()
@@ -214,18 +234,26 @@ final class SeriesPage
     public static function entries(array $catalogue, array $units): array
     {
         $catalogue = array_values(array_filter($catalogue, fn($e) => is_array($e) && trim((string) ($e['title'] ?? '')) !== ''));
-        [$assigned, $left] = static::assign($catalogue, $units);
+        [$assigned, $left, $librarysNumbers] = static::assign($catalogue, $units);
 
         $entries = [];
         foreach ($catalogue as $i => $c) {
             $authors = array_values(array_filter(array_map('strval', (array) ($c['authors'] ?? []))));
+            $works = array_map(fn(int $u) => $units[$u], $assigned[$i] ?? []);
+            $position = BookSeries::index($c['position'] ?? null);
+            if ($librarysNumbers) {
+                $position = null;
+                foreach ($works as $work) {
+                    $position ??= $work['series_index'];
+                }
+            }
             $entries[] = static::entry(
-                BookSeries::index($c['position'] ?? null),
+                $position,
                 trim((string) $c['title']),
                 $authors,
                 is_numeric($c['year'] ?? null) ? (int) $c['year'] : null,
                 is_string($c['cover_url'] ?? null) ? $c['cover_url'] : null,
-                array_map(fn(int $u) => $units[$u], $assigned[$i] ?? []),
+                $works,
                 true,
             );
         }
@@ -403,18 +431,22 @@ final class SeriesPage
     }
 
     /**
-     * Which works are which catalogue entries (the class comment's rules).
-     * Pure.
+     * Which works are which catalogue entries (the class comment's rules),
+     * and whether the page follows the library's numbering, decided once
+     * the titles are matched: the positions are then not comparable, and no
+     * work is matched by its number. Pure.
      *
      * @param  list<array{title: string, authors?: list<string>, position?: mixed}>  $catalogue
      * @param  list<array{novel: ?Novel, titles: list<string>, authors: list<string>, series_index: ?float}>  $units
-     * @return array{0: array<int, list<int>>, 1: list<int>}  entry index => unit indexes; the units left over
+     * @return array{0: array<int, list<int>>, 1: list<int>, 2: bool}
+     *   entry index => unit indexes; the units left over; follows the library's numbering
      */
     public static function assign(array $catalogue, array $units): array
     {
         $assigned = [];
         $hasBook = [];
         $left = [];
+        $unlisted = [];   // the left-over units no entry's title is (a second copy of a listed book is not one)
         // 1. By title and author: each unit to its most similar entry.
         foreach ($units as $u => $unit) {
             $best = null;
@@ -450,6 +482,19 @@ final class SeriesPage
                 continue;
             }
             $left[] = $u;
+            if ($best === null) {
+                $unlisted[] = $u;
+            }
+        }
+        // 1b. The same whole title where the catalogue's record names another author of the same surname.
+        foreach (static::sameWholeTitle($catalogue, $units, $assigned, $unlisted) as $i => $u) {
+            $assigned[$i][] = $u;
+            $hasBook[$i] = $units[$u]['novel'] !== null;
+            $left = array_values(array_diff($left, [$u]));
+            $unlisted = array_values(array_diff($unlisted, [$u]));
+        }
+        if (static::followsLibraryNumbering($catalogue, $units, $assigned, $unlisted)) {
+            return [$assigned, $left, true];
         }
         // 2. An entry no title matched: the work at its position.
         foreach ($catalogue as $i => $c) {
@@ -475,7 +520,96 @@ final class SeriesPage
             }
         }
 
-        return [$assigned, array_values($left)];
+        return [$assigned, array_values($left), false];
+    }
+
+    /**
+     * Rule 1b: the entries no work matched whose whole title, word for word
+     * (titleWords()), is a title of exactly one unlisted work, when no other
+     * entry has that title and the two name an author of the same surname.
+     * Hardcover's record of "The Road to Dune" names a "Kevin J. Herbert"
+     * (Frank Herbert, Brian Herbert and Kevin J. Anderson wrote it): the
+     * same book. "Exile" by Kevin Emerson is not Glynn Stewart's "Exile".
+     * Pure.
+     *
+     * @param  list<array{title: string, authors?: list<string>}>  $catalogue
+     * @param  list<array{titles: list<string>, authors: list<string>}>  $units
+     * @param  array<int, list<int>>  $assigned  entry index => unit indexes, by title and author
+     * @param  list<int>  $unlisted  the units no entry's title is
+     * @return array<int, int>  entry index => unit index
+     */
+    public static function sameWholeTitle(array $catalogue, array $units, array $assigned, array $unlisted): array
+    {
+        $entriesOf = [];
+        foreach ($catalogue as $i => $c) {
+            $entriesOf[static::titleWords((string) ($c['title'] ?? ''))][] = $i;
+        }
+        $surnames = fn(array $authors) => array_column(AuthorNames::people(implode('; ', array_map('strval', $authors))), 'surname');
+
+        $found = [];
+        $taken = [];
+        foreach ($entriesOf as $words => $entries) {
+            if ($words === '' || count($entries) !== 1 || isset($assigned[$entries[0]])) {
+                continue;
+            }
+            $works = array_values(array_filter($unlisted, fn(int $u) => !isset($taken[$u])
+                && in_array($words, array_map([static::class, 'titleWords'], $units[$u]['titles']), true)));
+            if (count($works) !== 1) {
+                continue;
+            }
+            $theirs = $surnames((array) ($catalogue[$entries[0]]['authors'] ?? []));
+            if (array_intersect($surnames($units[$works[0]]['authors']), $theirs) === []) {
+                continue;
+            }
+            $found[$entries[0]] = $works[0];
+            $taken[$works[0]] = true;
+        }
+
+        return $found;
+    }
+
+    /**
+     * Whether the page takes the library's numbers over the catalogue's,
+     * from the works matched by title and author: at least two are numbered
+     * differently from their entry (Dune is the library's 7 and the
+     * catalogue's 1), they are more than those numbered the same, and a work
+     * the catalogue does not list has a number (House Atreides, 4), so the
+     * two numberings would be mixed on one page. A work or an entry without
+     * a number counts on neither side; a second copy of a listed book is not
+     * a work the catalogue does not list. Pure.
+     *
+     * @param  list<array{position?: mixed}>  $catalogue
+     * @param  list<array{series_index: ?float}>  $units
+     * @param  array<int, list<int>>  $assigned  entry index => unit indexes, by title and author
+     * @param  list<int>  $unlisted  the units no entry's title is
+     */
+    public static function followsLibraryNumbering(array $catalogue, array $units, array $assigned, array $unlisted): bool
+    {
+        $same = 0;
+        $different = 0;
+        foreach ($assigned as $i => $works) {
+            $position = BookSeries::index($catalogue[$i]['position'] ?? null);
+            if ($position === null) {
+                continue;
+            }
+            foreach ($works as $u) {
+                $number = $units[$u]['series_index'];
+                if ($number === null) {
+                    continue;
+                }
+                abs($number - $position) > 0.001 ? $different++ : $same++;
+            }
+        }
+        if ($different < 2 || $different <= $same) {
+            return false;
+        }
+        foreach ($unlisted as $u) {
+            if ($units[$u]['series_index'] !== null) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

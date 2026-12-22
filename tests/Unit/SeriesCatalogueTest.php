@@ -77,8 +77,8 @@ class SeriesCatalogueTest extends TestCase
         $skyward = self::fixture()[0];
         $order = SeriesCatalogue::readingOrder($skyward['book_series'], []);
 
+        // "En Defensa del Elíseo" (0.5, the prequel in Spanish, 3 readers) is hardly read: not listed.
         $this->assertSame([
-            [0.5, 'En Defensa del Elíseo'],
             [1.0, 'Skyward'],
             [2.0, 'Starsight'],
             [2.1, 'Sunreach'],
@@ -89,7 +89,7 @@ class SeriesCatalogueTest extends TestCase
             [4.0, 'Defiant'],
         ], array_map(fn(array $e) => [$e['position'], $e['title']], $order));
 
-        $skywardEntry = $order[1];
+        $skywardEntry = $order[0];
         $this->assertSame(['Brandon Sanderson'], $skywardEntry['authors']);
         $this->assertSame(2018, $skywardEntry['year']);
         $this->assertSame(427749, $skywardEntry['hardcover_book_id']);
