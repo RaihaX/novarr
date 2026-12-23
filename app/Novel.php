@@ -132,6 +132,9 @@ class Novel extends Model
         // A dead series address moved (App\Scraping\SeriesRehome).
         'rehome_checked_at' => 'datetime',
         'rehomed_at' => 'datetime',
+        // Whether Open Library has a page for the ISBN (`books:check-isbn`).
+        'isbn_known' => 'boolean',
+        'isbn_checked_at' => 'datetime',
     ];
 
     public function chapters(): HasMany
@@ -171,6 +174,15 @@ class Novel extends Model
         static::created(function (self $novel) {
             if ($novel->isComic()) {
                 \App\Jobs\IdentifyComic::queueFor($novel);
+            }
+        });
+        // What Open Library said was about the old ISBN: the new one is asked
+        // about on the next `books:check-isbn`. (An update that skips the
+        // model's events clears the two itself, as BackfillBookIsbn does.)
+        static::updating(function (self $novel) {
+            if ($novel->isDirty('isbn')) {
+                $novel->isbn_known = null;
+                $novel->isbn_checked_at = null;
             }
         });
         static::updated(function (self $novel) {
