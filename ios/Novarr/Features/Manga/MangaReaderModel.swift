@@ -14,6 +14,8 @@ final class MangaReaderModel: OpenReader {
     private(set) var pages: MangaPages?
     private(set) var phase: LoadPhase = .idle
     private(set) var isShowingCache = false
+    /// The saved copy's label, as in the text reader (`ReaderModel.retry`).
+    let retry = SavedCopyRetry()
     /// Downloaded page images of the open chapter, by page number.
     private(set) var localFiles: [Int: URL] = [:]
     /// The page shown (0-based; the later one of two side by side), for "3 / 12" and the slider.
@@ -150,6 +152,8 @@ final class MangaReaderModel: OpenReader {
     }
 
     func load(app: AppModel) async {
+        retry.began(app)
+        defer { retry.ended() }
         let before = phase
         phase = .loading
         isTracking = false
@@ -204,6 +208,7 @@ final class MangaReaderModel: OpenReader {
         }
 
         isShowingCache = loaded == nil && cached != nil
+        retry.fetchFailed = failure != nil
         guard var chapter = loaded ?? cached else {
             phase = .failed(failure?.localizedDescription ?? "This chapter isn't available.")
             await evaluateLatestOffer(app: app)

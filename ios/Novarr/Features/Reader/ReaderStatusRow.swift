@@ -29,6 +29,39 @@ struct ReaderStatusText: Equatable {
     }
 }
 
+/// The place in the book between the bottom bar's buttons: "Chapter 12 of 323 · 45%",
+/// or just "45%" while the chapter count isn't known. In two lines (`stacked`)
+/// where the bar has no room for one: a phone held upright, which cut it
+/// ("Chapte…"). Pure, for tests.
+enum ReaderPositionText {
+    /// How the bar of a reader `readerWidth` wide shows it.
+    struct Fit: Equatable {
+        var stacked: Bool
+        var width: CGFloat
+    }
+
+    /// `scale`: Dynamic Type's, 1 at the default size. The width is the same
+    /// whatever the text says: the bar doesn't give an item that grows (the
+    /// chapter count comes in later) its new room. Nil: no room beside the
+    /// buttons, which would be pushed out of the bar.
+    static func fit(readerWidth: CGFloat, scale: CGFloat) -> Fit? {
+        let stacked = readerWidth < 480
+        // "Chapter 1234 of 2345 · 100%", or "of 2345 · 100%".
+        let wanted: CGFloat = (stacked ? 90 : 168) * scale
+        // The bar's four buttons and the gaps between them and at its ends.
+        let room = readerWidth - 302
+        guard room >= 60 else { return nil }
+        return Fit(stacked: stacked, width: min(wanted, room))
+    }
+
+    static func lines(number: Int?, count: Int?, percent: Int, stacked: Bool) -> [String] {
+        guard let number, let count else { return ["\(percent)%"] }
+        return stacked
+            ? ["Chapter \(number)", "of \(count) · \(percent)%"]
+            : ["Chapter \(number) of \(count) · \(percent)%"]
+    }
+}
+
 /// The time of day without seconds, in the device's 12/24-hour setting and
 /// locale. `TimelineView(.everyMinute)` redraws it on the minute only, and
 /// not at all while the reader is off screen.

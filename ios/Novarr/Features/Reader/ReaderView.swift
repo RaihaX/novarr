@@ -14,6 +14,7 @@ struct ReaderView: View {
     @State private var showChapters = false
     @State private var highlightRequest: HighlightRequest?
     @State private var showReadAloud = false
+    @State private var readerWidth: CGFloat = 0
     /// The read-aloud bar's height: the page's text ends above it.
     @State private var readAloudHeight = ReadAloudBar.height
 
@@ -30,6 +31,7 @@ struct ReaderView: View {
     @AppStorage(AppAppearance.defaultsKey) private var appAppearance = AppAppearance.dark
     /// Scales the chosen size with the system Dynamic Type setting.
     @ScaledMetric(relativeTo: .body) private var dynamicBody: CGFloat = 17
+    @ScaledMetric(relativeTo: .caption) private var captionScale: CGFloat = 1
 
     init(route: ReaderRoute) {
         var route = route
@@ -81,6 +83,7 @@ struct ReaderView: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { readAloudHeight = $0 }
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { readerWidth = $0 }
         .modifier(ThemeScheme(scheme: theme.colorScheme))
         // The window follows a themed reader (light or dark) while it is
         // shown, so the navigation title, bar buttons and status bar stay
@@ -201,6 +204,7 @@ struct ReaderView: View {
                     columnWidth: width.maxWidth, margin: margins.padding, statusLine: statusLine,
                     keysActive: !showSettings && !showChapters && !showReadAloud && highlightRequest == nil,
                     bottomRoom: isReadingAloud ? readAloudHeight : 0,
+                    controlsShown: !chromeHidden,
                     onToggleChrome: { chromeHidden.toggle() },
                     onTurn: { chromeHidden = true },
                     onLongPress: { index in
@@ -225,10 +229,13 @@ struct ReaderView: View {
         // position or page carried over from the one before.
         .id(ChapterSurface(chapterId: content.id, mode: mode))
         .overlay(alignment: .top) {
-            if model.isShowingCache && !chromeHidden {
+            if !chromeHidden, SavedCopy.showsOfflinePill(showingSaved: model.isShowingCache,
+                                                         fetchFailed: model.retry.fetchFailed, reachable: app.isReachable) {
                 OfflinePill(text: "Offline · saved copy").padding(.top, 6)
             }
         }
+        // Only the label: the chapter stays as it is (`retry`).
+        .reloadsSavedCopy(model.retry, showingSaved: model.isShowingCache) { model.retry.fetchFailed = false }
     }
 
     private struct ChapterSurface: Hashable {
@@ -414,36 +421,18 @@ struct ReaderView: View {
             .disabled(model.isCheckingLatest)
             .accessibilityHint("Goes to where this book was last read, on any device.")
         }
-        ToolbarItemGroup(placement: .bottomBar) {
+        ToolbarItem(placement: .bottomBar) {
             Button {
                 if let prev = model.content?.prev { Task { await model.go(to: prev, app: app) } }
             } label: {
                 Label("Previous chapter", systemImage: "chevron.left")
             }
             .disabled(model.content?.prev == nil)
-            Spacer()
-            // Chapters left of the position, Reading settings right of it: the bar stays balanced.
-            if model.chapters.offered {
-                Button {
-                    showChapters = true
-                } label: {
-                    Label("Chapters", systemImage: "list.bullet")
-                }
-            }
-            if let position = positionLabel {
-                Text(position)
-                    .font(.ui(.caption).monospacedDigit())
-                    .foregroundStyle(theme.secondaryText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .accessibilityLabel(positionAccessibilityLabel ?? position)
-            }
-            Button {
-                showSettings = true
-            } label: {
-                Label("Reading settings", systemImage: "textformat.size")
-            }
-            Spacer()
+        }
+        bottomBarSpace
+        ToolbarItem(placement: .bottomBar) { bottomBarMiddle }
+        bottomBarSpace
+        ToolbarItem(placement: .bottomBar) {
             Button {
                 if let next = model.content?.next { Task { await model.go(to: next, app: app) } }
             } label: {
@@ -451,6 +440,54 @@ struct ReaderView: View {
             }
             .disabled(model.content?.next == nil)
         }
+    }
+
+    @ToolbarContentBuilder
+    private var bottomBarSpace: some ToolbarContent {
+        if #available(iOS 26.0, *) {
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+        } else {
+            ToolbarItem(placement: .bottomBar) { Spacer() }
+        }
+    }
+
+    /// Chapters left of the position, Reading settings right of it: the bar
+    /// stays balanced. One item, laid out here: the bar cut the position
+    /// when it was one of its own.
+    private var bottomBarMiddle: some View {
+        HStack(spacing: 4) {
+            if model.chapters.offered {
+                Button {
+                    showChapters = true
+                } label: {
+                    Label("Chapters", systemImage: "list.bullet")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+            }
+            if let fit = positionFit, let lines = positionLines(stacked: fit.stacked) {
+                VStack(spacing: 1) {
+                    ForEach(lines, id: \.self) { Text($0) }
+                }
+                .font(.ui(.caption).monospacedDigit())
+                .foregroundStyle(theme.secondaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                // Two lines of larger text would be taller than the bar.
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                .frame(width: fit.width)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(positionAccessibilityLabel ?? lines.joined(separator: " "))
+            }
+            Button {
+                showSettings = true
+            } label: {
+                Label("Reading settings", systemImage: "textformat.size")
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+        }
+        .labelStyle(.iconOnly)
     }
 }
 
@@ -461,12 +498,17 @@ extension ReaderView {
         return model.chapters.bookTitle ?? ""
     }
 
-    /// "Chapter 12 of 323 · 45%", or just "45%" when the chapter count isn't known.
-    private var positionLabel: String? {
+    /// (The label's text stops growing at xxLarge, 16 pt.)
+    private var positionFit: ReaderPositionText.Fit? {
+        ReaderPositionText.fit(readerWidth: readerWidth, scale: min(captionScale, 16.0 / 12))
+    }
+
+    /// The bottom bar's position label (`ReaderPositionText`).
+    private func positionLines(stacked: Bool) -> [String]? {
         guard let content = model.content, content.downloaded, !content.paragraphs.isEmpty else { return nil }
-        let percent = "\(model.shownProgress)%"
-        guard let position = model.chapterPosition else { return percent }
-        return "Chapter \(position.number) of \(position.count) · \(percent)"
+        return ReaderPositionText.lines(number: model.chapterPosition?.number, count: model.chapterPosition?.count,
+                                        percent: model.shownProgress,
+                                        stacked: stacked)
     }
 
     private var positionAccessibilityLabel: String? {

@@ -290,12 +290,14 @@ private struct DiscoverShelf: View {
                                                        list: model.browseList, lists: model.browseLists) {
                     Text(heading).font(.ui(.subheadline, .semibold)).accessibilityAddTraits(.isHeader)
                 }
-                if model.browseFromCache {
+                if SavedCopy.showsOfflinePill(showingSaved: model.browseFromCache, fetchFailed: model.browseRetry.fetchFailed,
+                                              reachable: app.isReachable) {
                     Text("Saved copy · \(model.browseError ?? "offline")").font(.ui(.footnote)).foregroundStyle(.secondary)
                 }
                 content
             }
             .padding(.top, 4)
+            .reloadsSavedCopy(model.browseRetry, showingSaved: model.browseWantsRetry) { model.reloadBrowse() }
         }
     }
 

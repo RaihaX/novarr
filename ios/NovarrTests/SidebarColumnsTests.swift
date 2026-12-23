@@ -1,0 +1,51 @@
+import SwiftUI
+import Testing
+@testable import Novarr
+
+/// A reader takes the whole width, and the sidebar is as it was afterwards.
+@Suite("The sidebar and a reader") @MainActor
+struct SidebarColumnsTests {
+    private final class Reader: OpenReader {
+        let place = ReaderRoute(novelId: 2, chapterId: 5)
+    }
+
+    @Test func theSidebarIsAwayWhileReadingAndBackAsItWas() {
+        var columns = SidebarColumns()
+        #expect(columns.shown(reading: false) == .all)
+        #expect(columns.shown(reading: true) == .detailOnly)
+        columns.readerChanged()
+        #expect(columns.shown(reading: false) == .all)
+        // Put away by hand: it stays away after the reader too.
+        columns.show(.detailOnly, reading: false)
+        columns.readerChanged()
+        #expect(columns.shown(reading: false) == .detailOnly)
+    }
+
+    @Test func broughtOutBesideAReaderItIsForThatReaderOnly() {
+        var columns = SidebarColumns()
+        columns.show(.detailOnly, reading: false)
+        columns.show(.all, reading: true)
+        #expect(columns.shown(reading: true) == .all)
+        #expect(columns.shown(reading: false) == .detailOnly)
+        columns.readerChanged()
+        #expect(columns.shown(reading: true) == .detailOnly)
+    }
+
+    @Test func aStackIsReadingFromTheReaderComingUpUntilItIsLeft() {
+        let stack = ScreenStack()
+        stack.path.append(ReaderRoute(novelId: 2, chapterId: 5))
+        #expect(!stack.isReading)
+        let first = Reader(), second = Reader()
+        stack.opened(first)
+        #expect(stack.isReading)
+        // The layout swapped, or another section is showing: still open.
+        stack.closed(first)
+        #expect(stack.isReading)
+        stack.opened(second)
+        #expect(stack.isReading)
+        stack.path.removeLast()
+        #expect(!stack.isReading)
+        stack.closed(second)
+        #expect(!stack.isReading)
+    }
+}

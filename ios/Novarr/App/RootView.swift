@@ -30,7 +30,7 @@ struct RootView: View {
     @SceneStorage("selectedTab") private var selection: Tab = .home
     /// What is open in each section, whichever layout shows it.
     @State private var stacks: ScreenStacks
-    @State private var columns = NavigationSplitViewVisibility.all
+    @State private var columns = SidebarColumns()
     /// Files opened from Files or the Share sheet, shown in an upload sheet.
     @State private var incoming: IncomingFiles?
     /// Settings › Home › "Start on", applied once per launch.
@@ -198,7 +198,10 @@ struct RootView: View {
     /// iPad at regular width: a sidebar of sections, each with its own stack.
     private var sidebarLayout: some View {
         let sidebar = Binding<Tab?>(get: { selection }, set: { if let value = $0 { selection = value } })
-        return NavigationSplitView(columnVisibility: $columns) {
+        let reading = stack(selection).isReading
+        let visibility = Binding<NavigationSplitViewVisibility>(
+            get: { columns.shown(reading: reading) }, set: { columns.show($0, reading: reading) })
+        return NavigationSplitView(columnVisibility: visibility) {
             List(sidebarTabs, selection: sidebar) { tab in
                 NavigationLink(value: tab) {
                     Label(tab.title, systemImage: tab.systemImage)
@@ -227,6 +230,8 @@ struct RootView: View {
         }
         // Side by side in portrait too, as the iPad Settings app; collapsible.
         .navigationSplitViewStyle(.balanced)
+        .onChange(of: reading) { columns.readerChanged() }
+        .onChange(of: selection) { columns.readerChanged() }
     }
 
     /// Settings › Home › "Start on": once per launch, the chosen tab instead
