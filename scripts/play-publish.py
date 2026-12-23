@@ -179,6 +179,9 @@ def changelog_notes(path, version, build, notes_file=None):
             lines.append(line.strip())
     if not lines:
         raise Failure(f"No notes for {version} ({build}) in {path}.")
+    # The placeholder a new section starts with (`make release-android` refuses it too).
+    if any(re.match(r"^\W*notes to come\b", line, re.IGNORECASE) for line in lines):
+        raise Failure(f"The notes for {version} ({build}) in {path} still say \"Notes to come\".")
     text = "\n".join(re.sub(r"^[-*]\s+", "• ", line) for line in lines)
     if len(text) > LIMITS["notes"]:
         shorter = f"Write a shorter text to {notes_file}, or pass --notes." if notes_file else "Pass --notes with a shorter text."

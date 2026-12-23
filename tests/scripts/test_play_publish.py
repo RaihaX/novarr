@@ -21,6 +21,10 @@ CHANGELOG = """# What's new
 
 - {long}
 
+## 1.25 (125)
+
+- Notes to come.
+
 ## 1.2 (12)
 
 - Progress syncs.
@@ -106,6 +110,9 @@ class ReleaseNotesTest(unittest.TestCase):
     def test_a_missing_section_is_refused(self):
         self.assert_refused(self.notes("1.4", "14"), "No notes for 1.4 (14)", self.changelog)
         self.assert_refused(self.notes("1.2", "13"), "No notes for 1.2 (13)")
+
+    def test_a_section_that_still_says_notes_to_come_is_refused(self):
+        self.assert_refused(self.notes("1.25", "125"), "1.25 (125)", "Notes to come")
 
     def test_no_source_at_all_is_refused(self):
         self.assert_refused(self.run_script("notes"), "No release notes")
