@@ -183,7 +183,10 @@ data class NovelSummary(
     @SerialName("read_percent") val readPercent: Int = 0,
     @SerialName("download_percent") val downloadPercent: Int = 0,
     val finished: Boolean = false,
+    /** When a chapter of it was last marked read. */
     @SerialName("last_read_at") val lastReadAt: String? = null,
+    /** When the reader's place in it last moved, on any device; null with no place in it, or from an older server. */
+    @SerialName("position_at") val positionAt: String? = null,
     @SerialName("updated_at") val updatedAt: String? = null,
     @SerialName("resume_chapter_id") val resumeChapterId: Int? = null,
     /** On the reader's "Want to read" (an older server sends none: false). */

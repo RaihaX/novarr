@@ -269,6 +269,8 @@ internal fun PagedChapterText(
         }
 
         val turn by rememberUpdatedState { forward: Boolean ->
+            // By hand, whichever way it was asked for (read-aloud turns through turnTo).
+            model.movedByHand()
             // Whether anything turned (nothing does past the first page of the first chapter, or the last of the last).
             val moved = if (forward) {
                 if (page < total - 1) show(page + 1) else content.next?.let { model.open(it.id) }

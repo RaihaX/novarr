@@ -29,16 +29,16 @@ class ContinueNowTest {
 
     private fun iso(at: Long) = ListeningSync.isoOf(t0 + at)
 
-    private fun novel(id: Int, readAt: Long? = null) =
-        NovelSummary(id, "Series $id", coverUrl = "https://example.test/$id.jpg", readPercent = 40, lastReadAt = readAt?.let(::iso))
+    private fun novel(id: Int, readAt: Long? = null, positionAt: Long? = null) =
+        NovelSummary(id, "Series $id", coverUrl = "https://example.test/$id.jpg", readPercent = 40, lastReadAt = readAt?.let(::iso), positionAt = positionAt?.let(::iso))
 
     /** Series [id]'s chapters are id*100+1 … +n; the first [read] are read. */
     private fun chapters(id: Int, n: Int = 10, read: Int = 4) = (1..n).map { i ->
         ChapterListItem(id * 100 + i, chapter = i.toDouble(), label = "Chapter $i", downloaded = true, read = i <= read, readProgress = if (i <= read) 100 else null)
     }
 
-    private fun item(id: Int, chapter: Int, readAt: Long? = null) =
-        ContinueItem(novel(id, readAt).copy(resumeChapterId = id * 100 + chapter), ChapterRef(id * 100 + chapter, "Chapter $chapter"))
+    private fun item(id: Int, chapter: Int, readAt: Long? = null, positionAt: Long? = null) =
+        ContinueItem(novel(id, readAt, positionAt).copy(resumeChapterId = id * 100 + chapter), ChapterRef(id * 100 + chapter, "Chapter $chapter"))
 
     private fun write(novel: Int, kind: WriteKind, at: Long) = PendingWrite("$novel-$at", kind, t0 + at, novelId = novel)
 
@@ -124,6 +124,33 @@ class ContinueNowTest {
         // Read since: back to the book, although the feed still has the old time.
         val again = ContinueNow.choose(feed, listOf(read(1, 5, 50, 4 * hour)), known, listOf(book(7, hour, at = 3 * hour)))
         assertEquals(again.reading, again.latest)
+    }
+
+    @Test
+    fun aChapterHalfReadOnAnotherDeviceBeatsAnOlderAudiobook() {
+        fun choose(item: ContinueItem, listenedAt: Long) =
+            ContinueNow.choose(listOf(item), emptyList(), emptyMap(), listOf(book(7, hour, at = listenedAt)))
+        // Never finished a chapter, or not lately: its place dates it.
+        for (readAt in listOf(null, hour)) {
+            val card = choose(item(1, 5, readAt, positionAt = 3 * hour), listenedAt = 2 * hour).latest!!
+            assertEquals(Target.Reading(1, 105), card.target)
+        }
+        // The audiobook still wins when it was listened to since.
+        assertEquals(Target.Listening(7), choose(item(1, 5, hour, positionAt = 3 * hour), listenedAt = 4 * hour).latest!!.target)
+        // A chapter marked read after the place last moved counts too.
+        assertEquals(Target.Reading(1, 105), choose(item(1, 5, readAt = 3 * hour, positionAt = hour), listenedAt = 2 * hour).latest!!.target)
+    }
+
+    @Test
+    fun anOlderServerSendsNoPlaceAndIsDatedAsBefore() {
+        val old = NovarrJson.decodeFromString(NovelSummary.serializer(), """{"id":1,"name":"Series 1","last_read_at":"${iso(hour)}"}""")
+        assertNull(old.positionAt)
+        val item = ContinueItem(old.copy(resumeChapterId = 105), ChapterRef(105, "Chapter 5"))
+        fun latest(listenedAt: Long) = ContinueNow.choose(listOf(item), emptyList(), emptyMap(), listOf(book(7, hour, at = listenedAt))).latest!!.target
+        assertEquals(Target.Listening(7), latest(2 * hour))
+        assertEquals(Target.Reading(1, 105), latest(hour / 2))
+        val new = NovarrJson.decodeFromString(NovelSummary.serializer(), """{"id":1,"name":"Series 1","position_at":"${iso(hour)}"}""")
+        assertEquals(iso(hour), new.positionAt)
     }
 
     @Test

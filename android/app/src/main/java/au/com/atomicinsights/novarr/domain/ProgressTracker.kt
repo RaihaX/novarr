@@ -14,7 +14,10 @@ import kotlin.math.roundToInt
  * - leaving the chapter sends whatever is still pending;
  * - while [holding] (a latest-position check or its prompt is open),
  *   positions are still tracked but not sent; [release] lets them go,
- *   [discardPending] drops them.
+ *   [discardPending] drops them;
+ * - while [endWaitsForMove] (a look-up's chapter, opened at a passage), the
+ *   end being on screen marks nothing: only once the reader has moved by
+ *   their own hand ([movedByHand]) does reaching it count.
  * Positions that arrive at the server late are handled there: each write
  * carries its `age`, and older writes never overwrite newer ones.
  */
@@ -100,8 +103,30 @@ class ProgressTracker(private val intervalMs: Long = DEFAULT_INTERVAL_MS, privat
         return progress
     }
 
-    /** The end of the chapter is on screen. True when the read mark must be written (once). */
-    fun reachedEnd(): Boolean {
+    /** The end counts only after [movedByHand] (survives [reset], as [holding]: loading the chapter again is no move). */
+    var endWaitsForMove = false
+        private set
+
+    /** A look-up opened the chapter: its end may be on screen without anything having been read. */
+    fun waitForMove() {
+        endWaitsForMove = true
+    }
+
+    /**
+     * The reader scrolled or turned a page themselves (not the app going to
+     * a passage, a restored screen or a new layout). True the first time it
+     * was waited for.
+     */
+    fun movedByHand(): Boolean = endWaitsForMove.also { endWaitsForMove = false }
+
+    /**
+     * The end of the chapter is on screen. True when the read mark must be
+     * written (once). [finished]: the chapter was finished whatever is on
+     * screen (moving on to the next one, read aloud to its end), which
+     * doesn't wait for a move.
+     */
+    fun reachedEnd(finished: Boolean = false): Boolean {
+        if (endWaitsForMove && !finished) return false
         pending = null
         pendingSince = null
         pendingHeld = false
