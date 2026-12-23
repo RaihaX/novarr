@@ -225,10 +225,13 @@ struct ReaderView: View {
         // position or page carried over from the one before.
         .id(ChapterSurface(chapterId: content.id, mode: mode))
         .overlay(alignment: .top) {
-            if model.isShowingCache && !chromeHidden {
+            if !chromeHidden, SavedCopy.showsOfflinePill(showingSaved: model.isShowingCache,
+                                                         fetchFailed: model.retry.fetchFailed, reachable: app.isReachable) {
                 OfflinePill(text: "Offline · saved copy").padding(.top, 6)
             }
         }
+        // Only the label: the chapter stays as it is (`retry`).
+        .reloadsSavedCopy(model.retry, showingSaved: model.isShowingCache) { model.retry.fetchFailed = false }
     }
 
     private struct ChapterSurface: Hashable {

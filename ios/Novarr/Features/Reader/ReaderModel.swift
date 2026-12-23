@@ -9,6 +9,10 @@ final class ReaderModel: OpenReader {
     private(set) var content: ChapterContent?
     private(set) var phase: LoadPhase = .idle
     private(set) var isShowingCache = false
+    /// The saved copy's label: up while the last fetch failed, gone at the
+    /// server's next answer. The chapter is not loaded again for it: a load
+    /// restarts the page, the position and read-aloud, and the text is right.
+    let retry = SavedCopyRetry()
     /// The chapter turned out to be manga (page images): the view opens the
     /// manga reader for it instead of showing the failure.
     private(set) var isMangaChapter = false
@@ -173,6 +177,8 @@ final class ReaderModel: OpenReader {
     // MARK: Loading
 
     func load(app: AppModel) async {
+        retry.began(app)
+        defer { retry.ended() }
         let before = phase
         phase = .loading
         isTracking = false
@@ -233,6 +239,7 @@ final class ReaderModel: OpenReader {
         } else {
             isShowingCache = false
         }
+        retry.fetchFailed = failure != nil
 
         // A manga chapter (the server's 422, or pages saved offline) belongs
         // in the manga reader; the view swaps itself for it.

@@ -156,10 +156,13 @@ struct MangaReaderView: View {
         // A new chapter or layout starts from fresh view state.
         .id(Surface(chapterId: pages.chapter.id, mode: model.mode))
         .overlay(alignment: .top) {
-            if model.isShowingCache && !chromeHidden {
+            if !chromeHidden, SavedCopy.showsOfflinePill(showingSaved: model.isShowingCache,
+                                                         fetchFailed: model.retry.fetchFailed, reachable: app.isReachable) {
                 OfflinePill(text: "Offline · saved copy").padding(.top, 6)
             }
         }
+        // Only the label: the chapter stays as it is (`retry`).
+        .reloadsSavedCopy(model.retry, showingSaved: model.isShowingCache) { model.retry.fetchFailed = false }
     }
 
     private struct Surface: Hashable {

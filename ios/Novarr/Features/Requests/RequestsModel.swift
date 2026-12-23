@@ -115,6 +115,13 @@ final class RequestsModel {
     private(set) var browseError: String?
     private(set) var browseFromCache = false
     private(set) var browseLoaded = false
+    /// Asks for the shelf again when the server answers after a failed fetch (`reloadBrowse`).
+    let browseRetry = SavedCopyRetry()
+    /// It was asked for again by itself since it last loaded. Only once: it
+    /// waits on an outside source, and one that keeps failing must not be asked for ever.
+    private(set) var browseRetried = false
+    /// The shelf has something to ask again for: a saved copy, or nothing, after a failed fetch.
+    var browseWantsRetry: Bool { browseError != nil && !browseRetried }
     /// Books: the genre shown (`fiction`, `fiction:fantasy`…; nil: all books), as the last answer said.
     private(set) var browseGenre: String?
     /// Books on a newer server: the shelves and genre charts; nil: no genre controls.
@@ -233,8 +240,16 @@ final class RequestsModel {
         load(list: list, genre: browseMedium == medium ? browseGenre : nil, newGenre: false)
     }
 
+    /// The server is back: the list shown is asked for once more, what is on screen staying until it is answered.
+    func reloadBrowse() {
+        guard browseWantsRetry else { return }
+        browseRetried = true
+        load(list: browseList, genre: browseMedium == medium ? browseGenre : nil, newGenre: false, quiet: true)
+    }
+
     /// `newGenre`: the genre changed, so `list` is taken as it is (nil: the page's first).
-    private func load(list: String?, genre: String?, newGenre: Bool) {
+    /// `quiet`: what the last failure said stays up until this one is answered.
+    private func load(list: String?, genre: String?, newGenre: Bool, quiet: Bool = false) {
         let target = medium
         let sameMedium = browseMedium == target
         browseTask?.cancel()
@@ -273,11 +288,14 @@ final class RequestsModel {
         // Genres are for books only; another medium starts on its whole shelf.
         let genre = sameMedium && target == .book ? genre : nil
         browseGenre = genre
-        browseError = nil
+        if !quiet { browseError = nil }
         browseLoading = true
         let wanted = browseList
         guard let app else { return }
+        let retry = browseRetry
+        retry.began(app)
         browseTask = Task { [weak self] in
+            defer { retry.ended() }
             let path = Requests.browseCachePath(target.wire, wanted, genre: genre)
             let loaded: Loaded<BrowsePage> = await app.load(.custom(path)) { client in
                 try await client.requestBrowse(medium: target.wire, list: wanted, genre: genre)
@@ -289,6 +307,8 @@ final class RequestsModel {
                     self.browseLoaded = true
                 }
             }
+            retry.fetchFailed = loaded.error != nil
+            if loaded.error == nil { self.browseRetried = false }
             if let page = loaded.value {
                 // Saved under its own list too, so choosing that chip later shows it offline.
                 if wanted == nil, !loaded.fromCache, let id = page.list, let store = app.store {
