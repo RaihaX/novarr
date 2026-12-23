@@ -152,6 +152,9 @@ class WriteQueue(private val file: File, private val now: () -> Long = System::c
 
     suspend fun count(): Int = lock.withLock { items.size }
 
+    /** Waits for a flush that is running, if any. */
+    suspend fun awaitIdle() = flushing.withLock { }
+
     suspend fun enqueue(kind: WriteKind, novelId: Int? = null) = lock.withLock {
         // A newer scroll position supersedes an older unsent one for the same
         // chapter; read flags and explicit read/unread writes are never merged,
