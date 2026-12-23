@@ -11,6 +11,13 @@ such bullets is not emailed to readers. Google Play takes at most 500
 characters: when a section is longer, write a shorter text for Play in
 `play/release-notes/<versionCode>.txt`.
 
+## 1.44 (45)
+
+- Pages that couldn't load now load by themselves when your server can be reached again; "Try again" is still there.
+- The audiobook player's buttons no longer run off the bottom of a small screen: the cover makes room for them.
+- Novarr opens in the Light or Dark look you chose, without a flash of the other one.
+- The read-aloud and audiobook notifications show Novarr's icon.
+
 ## 1.43 (44)
 
 - Read aloud: tap the headphones in the text reader to have a chapter read to you from where you are. The paragraph being read is marked and kept in view, it carries on into the next chapter and with the screen off, and you choose the voice and speed. It pauses for calls and unplugged headphones, and never plays over an audiobook.
