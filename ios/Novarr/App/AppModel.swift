@@ -55,7 +55,13 @@ final class AppModel {
     private(set) var signInError: String?
 
     /// Whether the last request reached the server.
-    private(set) var isReachable = true
+    private(set) var isReachable = true {
+        didSet { if isReachable { serverProbe.stop() } else { serverProbe.lost() } }
+    }
+    /// Bumped each time a request is known to have reached the server, so a
+    /// screen whose own fetch failed can try once more, even when
+    /// `isReachable` never went false (`SavedCopyRetry`).
+    private(set) var serverAnswers = 0
     private(set) var pendingWrites = 0
     /// Bumped after read-state or library changes so list screens know to reload.
     private(set) var readStateRevision = 0
@@ -79,6 +85,13 @@ final class AppModel {
     @ObservationIgnored private let storageBase: URL
     @ObservationIgnored private let monitor = NWPathMonitor()
     @ObservationIgnored private let log = Logger(subsystem: "au.com.atomicinsights.novarr", category: "App")
+    /// Asks for meta while the server is marked unreachable, so the app finds out by itself that it is back.
+    @ObservationIgnored private(set) lazy var serverProbe = ServerProbe(
+        needed: { [weak self] in
+            guard let self else { return false }
+            return isActive && !isReachable && serverURL != nil
+        },
+        ask: { [weak self] in await self?.refreshMeta() })
     /// The one poll loop for "Link with a code"; owned here so a re-created
     /// sign-in screen never asks for a second code.
     @ObservationIgnored private var pairingTask: Task<Void, Never>?
@@ -141,7 +154,7 @@ final class AppModel {
         resetSignInFlows()
         configure(url)
         serverMeta = meta
-        isReachable = true
+        noteAnswered()
         listening.audiobooksOffered(meta.audiobooks)
         // What it offers, for the notifications' background refresh.
         NotificationHub.shared.noteMeta(meta, for: url)
@@ -216,7 +229,7 @@ final class AppModel {
             let meta = try await APIClient(baseURL: url, session: session).meta()
             guard serverURL == url else { return }
             apply(meta, for: url)
-            isReachable = true
+            noteSuccess()
         } catch {
             noteFailure(APIError.from(error))
             return
@@ -280,7 +293,7 @@ final class AppModel {
         let outcome = try await APIClient(baseURL: url, session: session, device: device)
             .signIn(username: username, password: password, device: device)
         guard serverURL == url else { return }
-        isReachable = true
+        noteAnswered()
         switch outcome {
         case .signedIn(let response):
             completeSignIn(response, username: username, url: url)
@@ -302,7 +315,7 @@ final class AppModel {
         clearHTTPCache()
         signInNotice = nil
         signInError = nil
-        isReachable = true
+        noteAnswered()
         activate(url, credential: credential)
     }
 
@@ -633,7 +646,7 @@ final class AppModel {
 
     // MARK: Retrying unsent writes
 
-    /// Foreground only: the retry loop runs while this is true.
+    /// Foreground only: the retry loop and the server probe run while this is true.
     @ObservationIgnored private var isActive = true
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     /// The wait between retries (its own, so tests that speed up `sleep`
@@ -650,11 +663,15 @@ final class AppModel {
         return min(longest, first * pow(2, Double(min(attempt, 8))))
     }
 
-    /// The scene went to (or left) the foreground. Leaving stops the retries;
-    /// coming back flushes (NovarrApp), which starts them again if still stalled.
+    /// The scene went to (or left) the foreground. Leaving stops the retries
+    /// and the probe; coming back asks an unreachable server at once and
+    /// flushes (NovarrApp), which starts the retries again if still stalled.
     func setActive(_ active: Bool) {
         isActive = active
-        if !active {
+        if active {
+            serverProbe.now()
+        } else {
+            serverProbe.stop()
             retryTask?.cancel()
             retryTask = nil
         }
@@ -732,17 +749,24 @@ final class AppModel {
 
     func noteSuccess() {
         let wasUnreachable = !isReachable
-        isReachable = true
+        noteAnswered()
         if wasUnreachable, pendingWrites > 0 {
             Task { await flushWrites() }
         }
     }
 
+    /// The bookkeeping alone, where a new session is about to send the queued writes.
+    private func noteAnswered() {
+        isReachable = true
+        // What a screen's catch-up load is answered is no news to the others.
+        if !SavedCopyRetry.isReloading { serverAnswers += 1 }
+    }
+
     /// The network path came back: send queued writes and, if the server
-    /// was marked unreachable, ask it again (meta is cheap and public) so
-    /// `isReachable` recovers without waiting for some other request.
+    /// was marked unreachable, ask it again at once (meta is cheap and public)
+    /// so `isReachable` recovers without waiting for some other request.
     func networkBecameAvailable() async {
-        if !isReachable { await refreshMeta() }
+        serverProbe.now()
         await flushWrites()
         await listening.flush()
     }

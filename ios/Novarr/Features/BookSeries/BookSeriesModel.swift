@@ -16,6 +16,8 @@ final class BookSeriesModel {
     private(set) var loading = false
     /// The last load could not reach the server.
     private(set) var unreachable = false
+    /// Loads again when the server answers after a failed fetch.
+    let retry = SavedCopyRetry()
 
     init(route: BookSeriesRoute) {
         name = BookSeriesGrouping.displayName(route.name)
@@ -23,6 +25,8 @@ final class BookSeriesModel {
     }
 
     func load(app: AppModel) async {
+        retry.began(app)
+        defer { retry.ended() }
         loading = true
         defer { loading = false }
         let name = name
@@ -31,6 +35,7 @@ final class BookSeriesModel {
         if let error = result.error, error.status == 404 {
             // Nothing (more) to show from the server: the members from the list stay.
             unreachable = false
+            retry.fetchFailed = false
             return
         }
         if let value = result.value {
@@ -38,6 +43,7 @@ final class BookSeriesModel {
             loadedFromServer = true
         }
         unreachable = result.error?.isConnectivity == true
+        retry.fetchFailed = unreachable
     }
 
     /// Where the server's answer is saved for offline, per series.

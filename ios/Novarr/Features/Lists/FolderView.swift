@@ -8,16 +8,20 @@ final class LibraryNovels {
     private(set) var novels: [Int: NovelSummary] = [:]
     private(set) var loaded = false
     private(set) var fromCache = false
+    /// Loads again when the server answers after a failed fetch.
+    let retry = SavedCopyRetry()
     private(set) var failure: String?
 
     /// The saved copy at once; the server's when `fetch` (or when nothing is saved).
     func load(app: AppModel, fetch: Bool) async {
         if !loaded, let cached = await app.cached([NovelSummary].self, .novels) {
-            // The saved copy straight away; "offline" only once a fetch has failed.
             novels = Self.byId(cached)
             loaded = true
+            fromCache = true
         }
         if !fetch && loaded { return }
+        retry.began(app)
+        defer { retry.ended() }
         let result = await app.load(.novels) { try await $0.novels() }
         guard !result.wasCancelled else { return }
         if let value = result.value {
@@ -25,6 +29,7 @@ final class LibraryNovels {
             loaded = true
         }
         fromCache = result.fromCache || (result.error != nil && loaded)
+        retry.fetchFailed = result.error != nil
         failure = loaded ? nil : (result.error?.localizedDescription ?? "Couldn't load your library.")
     }
 
@@ -69,7 +74,9 @@ struct FolderView: View {
         let shown = HomeShelves.shelf(list, novels: library.novels)
         ScrollView {
             VStack(spacing: 14) {
-                if library.fromCache { OfflinePill() }
+                if SavedCopy.showsOfflinePill(showingSaved: library.fromCache, fetchFailed: library.retry.fetchFailed, reachable: app.isReachable) {
+                    OfflinePill()
+                }
                 content(list: list, shown: shown, selection: selection)
             }
             .padding(.horizontal, sizeClass == .regular ? 24 : 16)
@@ -116,6 +123,7 @@ struct FolderView: View {
         .onChange(of: app.readStateRevision) {
             Task { if library.loaded { await library.load(app: app, fetch: true) } }
         }
+        .reloadsSavedCopy(library.retry, showingSaved: library.fromCache) { await library.load(app: app, fetch: true) }
     }
 
     @ViewBuilder
@@ -162,6 +170,7 @@ struct WantToReadView: View {
     @State private var loaded = false
     @State private var failure: String?
     @State private var fromCache = false
+    @State private var retry = SavedCopyRetry()
 
     private var columns: [GridItem] {
         [GridItem(.adaptive(minimum: sizeClass == .regular ? 150 : 104, maximum: 200),
@@ -174,7 +183,9 @@ struct WantToReadView: View {
         let shown = ReadingLists.shown(items, list: list)
         ScrollView {
             VStack(spacing: 14) {
-                if fromCache { OfflinePill() }
+                if SavedCopy.showsOfflinePill(showingSaved: fromCache, fetchFailed: retry.fetchFailed, reachable: app.isReachable) {
+                    OfflinePill()
+                }
                 if !loaded, let failure {
                     LoadFailedView(title: "Want to read unavailable", message: failure) { await load() }
                         .padding(.top, 40)
@@ -213,9 +224,12 @@ struct WantToReadView: View {
         .task(id: list?.novelIds) {
             if loaded, ReadingLists.needsRefetch(items, list: list) { await load() }
         }
+        .reloadsSavedCopy(retry, showingSaved: fromCache) { await load() }
     }
 
     private func load() async {
+        retry.began(app)
+        defer { retry.ended() }
         if !loaded, let cached = await app.cached(WantToReadEnvelope.self, .wantToRead) {
             items = cached.items
             loaded = true
@@ -229,5 +243,6 @@ struct WantToReadView: View {
         }
         failure = loaded ? nil : (result.error?.localizedDescription ?? "Couldn't load Want to read.")
         fromCache = result.fromCache || (result.error != nil && loaded)
+        retry.fetchFailed = result.error != nil
     }
 }

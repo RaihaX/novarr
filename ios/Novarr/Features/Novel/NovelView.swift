@@ -127,6 +127,7 @@ struct NovelView: View {
         .onChange(of: app.checks.revision(for: model.novelId)) {
             Task { await model.load(app: app) }
         }
+        .reloadsSavedCopy(model.retry, showingSaved: model.isShowingCache && model.phase == .loaded) { await model.load(app: app) }
         .overlay(alignment: .bottom) {
             if model.isShowingCache && model.phase == .loaded {
                 OfflinePill().padding(.bottom, 12)

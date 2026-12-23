@@ -12,6 +12,8 @@ final class AudiobooksModel {
     private(set) var loadingMore = false
     private(set) var failure: String?
     private(set) var fromCache = false
+    /// Loads again when the server answers after a failed fetch.
+    let retry = SavedCopyRetry()
     var search = ""
     /// The multi-select, over audiobook ids (categories and book marks go to each one's book).
     let selection = SeriesSelection()
@@ -22,6 +24,8 @@ final class AudiobooksModel {
     static let continueKey = OfflineStore.Key.custom("audiobooks/continue.json")
 
     func load(app: AppModel) async {
+        retry.began(app)
+        defer { retry.ended() }
         selection.attach(app)
         let query = search.trimmingCharacters(in: .whitespaces)
         if !loaded, query.isEmpty {
@@ -36,6 +40,7 @@ final class AudiobooksModel {
             guard !result.wasCancelled else { return }
             if let value = result.value { show(value) }
             fromCache = result.fromCache || (result.error != nil && loaded)
+            retry.fetchFailed = result.error != nil
             failure = loaded ? nil : (result.error?.errorDescription ?? "Couldn't load audiobooks.")
             let more = await app.load(Self.continueKey) { try await $0.continueListening() }
             if let value = more.value { continueItems = value }
@@ -45,6 +50,7 @@ final class AudiobooksModel {
                 show(try await client.audiobooks(page: 1, search: query))
                 failure = nil
                 fromCache = false
+                retry.fetchFailed = false
             } catch {
                 guard !Task.isCancelled else { return }
                 failure = APIError.from(error).errorDescription
@@ -99,7 +105,7 @@ struct AudiobooksView: View {
         let continueItems = app.listening.marks.continuing(model.continueItems)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 20) {
-                if model.fromCache {
+                if SavedCopy.showsOfflinePill(showingSaved: model.fromCache, fetchFailed: model.retry.fetchFailed, reachable: app.isReachable) {
                     OfflinePill().frame(maxWidth: .infinity)
                 }
                 if model.search.isEmpty {
@@ -161,6 +167,7 @@ struct AudiobooksView: View {
             await app.listening.uploads.refresh()
         }
         .task { await model.load(app: app) }
+        .reloadsSavedCopy(model.retry, showingSaved: model.fromCache) { await model.load(app: app) }
     }
 
     @ViewBuilder

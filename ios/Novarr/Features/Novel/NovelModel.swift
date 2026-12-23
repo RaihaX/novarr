@@ -10,7 +10,10 @@ final class NovelModel {
     private(set) var chapters: [ChapterListItem] = []
     private(set) var cachedIDs: Set<Int> = []
     private(set) var phase: LoadPhase = .idle
+    /// The last fetch failed: what shows is the saved copy.
     private(set) var isShowingCache = false
+    /// Loads again when the server answers after a failed fetch.
+    let retry = SavedCopyRetry()
     private(set) var actionError: String?
     /// The newest few highlights in this novel (empty when none, or the server has no highlights API).
     private(set) var highlights: [Highlight] = []
@@ -80,6 +83,8 @@ final class NovelModel {
     // MARK: Loading
 
     func load(app: AppModel) async {
+        retry.began(app)
+        defer { retry.ended() }
         if detail == nil && chapters.isEmpty {
             phase = .loading
             // Seed from the library listing so the header shows at once.
@@ -104,6 +109,7 @@ final class NovelModel {
         if let value = c.value { chapters = value }
         guard !d.wasCancelled, !c.wasCancelled else { return }
         isShowingCache = d.error != nil || c.error != nil
+        retry.fetchFailed = isShowingCache
         if detail == nil && placeholder == nil && chapters.isEmpty {
             phase = .failed((d.error ?? c.error)?.localizedDescription ?? "Couldn't load this novel.")
         } else {

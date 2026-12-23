@@ -40,7 +40,7 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if model.isShowingCache {
+                if SavedCopy.showsOfflinePill(showingSaved: model.isShowingCache, fetchFailed: model.retry.fetchFailed, reachable: app.isReachable) {
                     OfflinePill().frame(maxWidth: .infinity).padding(.bottom, 12)
                 }
                 // Out of the way until the search is used.
@@ -106,6 +106,7 @@ struct HomeView: View {
                 await model.load(app: app)
             }
         }
+        .reloadsSavedCopy(model.retry, showingSaved: model.isShowingCache) { await model.load(app: app) }
         .sheet(isPresented: $newCategory) { CategoryNameSheet(mode: .create) }
         .audiobookMarkToast()
     }

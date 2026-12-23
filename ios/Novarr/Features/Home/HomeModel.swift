@@ -7,6 +7,8 @@ final class HomeModel {
     private(set) var feed: HomeFeed?
     private(set) var phase: LoadPhase = .idle
     private(set) var isShowingCache = false
+    /// Loads again when the server answers after a failed fetch.
+    let retry = SavedCopyRetry()
     /// Why the last load failed, for the failure state's title.
     private(set) var failure: APIError?
     private var loadedRevision = -1
@@ -44,6 +46,8 @@ final class HomeModel {
     }
 
     func load(app: AppModel) async {
+        retry.began(app)
+        defer { retry.ended() }
         if feed == nil {
             phase = .loading
             if let cached = await app.cached(HomeFeed.self, .home) {
@@ -69,6 +73,7 @@ final class HomeModel {
             phase = .loaded
         }
         isShowingCache = result.fromCache || (result.error != nil && feed != nil)
+        retry.fetchFailed = result.error != nil
         await loadListening(app: app)
         // The library copy: fetched with every Home load (a pull too), the saved one first.
         await library.load(app: app, fetch: true)

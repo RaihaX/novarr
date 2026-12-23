@@ -10,6 +10,8 @@ final class LibraryModel {
     private(set) var novels: [NovelSummary] = []
     private(set) var phase: LoadPhase = .idle
     private(set) var isShowingCache = false
+    /// Loads again when the server answers after a failed fetch.
+    let retry = SavedCopyRetry()
     private var loadedRevision = -1
     private var loadedAt: Date?
 
@@ -136,6 +138,8 @@ final class LibraryModel {
     }
 
     func load(app: AppModel) async {
+        retry.began(app)
+        defer { retry.ended() }
         selection.attach(app)
         if novels.isEmpty {
             phase = .loading
@@ -165,6 +169,7 @@ final class LibraryModel {
             phase = .loaded
         }
         isShowingCache = result.fromCache || (result.error != nil && !novels.isEmpty)
+        retry.fetchFailed = result.error != nil
         await lists
     }
 }

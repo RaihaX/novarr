@@ -11,7 +11,10 @@ struct StatsView: View {
         ScrollViewReader { proxy in
         ScrollView {
             LazyVStack(spacing: 12) {
-                if model.fromCache, model.stats != nil { OfflinePill() }
+                if model.stats != nil,
+                   SavedCopy.showsOfflinePill(showingSaved: model.fromCache, fetchFailed: model.retry.fetchFailed, reachable: app.isReachable) {
+                    OfflinePill()
+                }
                 Picker("Range", selection: Binding(
                     get: { model.range },
                     set: { newRange in Task { await model.select(newRange, app: app) } }
@@ -33,6 +36,7 @@ struct StatsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .audiobookMarkToast()
         .refreshable { await model.load(app: app) }
+        .reloadsSavedCopy(model.retry, showingSaved: model.fromCache) { await model.load(app: app) }
         .task {
             #if DEBUG
             // Debug builds only: `-debugStatsRange 90|365` opens on that range.

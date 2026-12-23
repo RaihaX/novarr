@@ -50,7 +50,7 @@ struct LibraryView: View {
                     }
                 }
                 if !choices.isEmpty { activeChips(choices) }
-                if model.isShowingCache {
+                if SavedCopy.showsOfflinePill(showingSaved: model.isShowingCache, fetchFailed: model.retry.fetchFailed, reachable: app.isReachable) {
                     OfflinePill().frame(maxWidth: .infinity)
                 }
                 content(visible: visible, list: list)
@@ -120,6 +120,7 @@ struct LibraryView: View {
             #endif
         }
         .onChange(of: app.readStateRevision) { Task { await model.refreshIfStale(app: app) } }
+        .reloadsSavedCopy(model.retry, showingSaved: model.isShowingCache) { await model.load(app: app) }
         // The remembered category was deleted elsewhere: back to All.
         .onChange(of: app.lists.lists) {
             if app.lists.loaded, listsOffered, model.tab(app.lists.lists) == nil { model.select(.all) }
