@@ -785,7 +785,7 @@ Three readers besides the website live in this repository: the iPhone / iPad app
 | `POST /auth/token/email-code`, `POST /auth/token/second-step` | The second step: `{challenge, device_id}` emails a code (204); `{challenge, method: totp\|email\|recovery, code, device_id}` answers `200 {token, user}`, `422 {"code":"wrong_code","message","tries_left"}` (always ≥ 1) or `404 {"code":"challenge_expired","message"}` (timed out, used, or the 5th wrong code). A challenge is single use, 10 minutes, bound to the account and the `device_id` of the password request: when that sent one, both calls must send the same (missing or different: 404) |
 | `POST /auth/pairings`, `GET /auth/pairings/{secret}` | Link a device by code: the device asks for a code, the user enters it on the website, the device collects its token |
 | `GET /home` | The novel being read and the shelves of the home screen |
-| `GET /novels`, `GET /novels/{id}` | The library and one novel's details. A comic's details also carry its run: `publisher`, `start_year`, `issue_count` (the run's on Comic Vine; null when not identified) and `comicvine_url`, and `missing_issues`: the whole issue numbers between its lowest and highest issue that it has no row for, as ascending runs `[{from, to, count}]` (`[]` for anything that is not a comic). One novel’s details end with `catalogue_links`: the item’s catalogue pages, best first, `[{catalogue, label, url, exact, kind}]` (`exact` false: a search, and the label says “Search …”; `kind` `source`, the page on the site it is read from, only for the owner) |
+| `GET /novels`, `GET /novels/{id}` | The library and one novel's details. A comic's details also carry its run: `publisher`, `start_year`, `issue_count` (the run's on Comic Vine; null when not identified) and `comicvine_url`, and `missing_issues`: the whole issue numbers between its lowest and highest issue that it has no row for, as ascending runs `[{from, to, count}]` (`[]` for anything that is not a comic). `source_url`, the page its chapters are fetched from, is null for everyone but the owner, and `source_unavailable.message` names that site to the owner only. One novel’s details end with `catalogue_links`: the item’s catalogue pages, best first, `[{catalogue, label, url, exact, kind}]` (`exact` false: a search, and the label says “Search …”; `kind` `source`, the page on the site it is read from, only for the owner) |
 | `GET /novels/{id}/chapters` | A novel's chapters in reading order |
 | `GET /chapters/{id}` | One chapter (paragraphs and sanitised HTML); never marks it read |
 | `POST /chapters/{id}/progress`, `POST /chapters/{id}/read`, `POST /chapters/bulk-read` | Reading position and read marks |
@@ -907,7 +907,13 @@ A new personal developer account also has to run a closed test with at least 12 
 
 - **Its `.env`**: `NOVARR_AUTH=on`; `NOVARR_PUBLIC_HOSTS` empty, since a public host always asks for [the second step](#the-second-step-public-address), which a reviewer cannot pass; `MAIL_MAILER=log` and `QUEUE_CONNECTION=sync`; and `NOVARR_BOOKS_LOOKUP=false`, `NOVARR_BOOK_SOURCES=`, `NOVARR_AUDIOBOOK_SOURCES=`, `NOVARR_REQUESTS=false`, `NOVARR_REQUESTS_BROWSE=false`, `NOVARR_AUDIOBOOK_UPLOADS=false`, so that nothing is looked up, requested or uploaded. No scheduler and no queue worker.
 - **Its web server**: an empty `NOVARR_PUBLIC_HOSTS` also turns off the protections of a public address, so refuse requests that arrive from the internet (through the tunnel) outside `/api/`, `/storage/`, `/build/` and `/privacy`. The apps use nothing else, and the web sign-in and settings pages then answer on the home network only.
-- **Keep it running and up to date**: Google signs in again at later reviews, and the app expects a server about as new as itself. Update it by hand (`git pull`, `composer install`, the built assets, `migrate --force`); `deploy.sh` is written for the main installation's path.
+- **Keep it running and up to date**: Google signs in again at later reviews, and the app expects a server about as new as itself. After a deploy of the main install, run the copy's own `scripts/update-review-copy.sh` on the server:
+
+  ```bash
+  /path/to/the/copy/scripts/update-review-copy.sh --assets-from /path/to/the/main/install
+  ```
+
+  It moves the copy to the commit the main install has checked out (fast-forward only), takes the built assets from there, then runs `composer install`, the migrations and the cache rebuild. It refuses, changing nothing, when the copy has uncommitted changes or cannot be fast-forwarded. `deploy.sh` is not for the copy: it deploys the main install, and refuses to start from anywhere else.
 - The app still shows its request and upload buttons there; the server refuses them. The screen recordings for the foreground-service declaration can be served from the same instance (`storage/app/public`).
 
 ### KOReader plugin (`koreader/`)
@@ -997,7 +1003,7 @@ Unraid: [UNRAID_DEPLOYMENT.md](UNRAID_DEPLOYMENT.md).
 
 On a plain Linux box the repo's `deploy.sh` is the whole release process. It:
 
-1. re-executes itself from a temp copy (so the pull can't change the running script);
+1. refuses to run from any other checkout than `/var/www/novarr` (the one it deploys), then re-executes itself from a temp copy (so the pull can't change the running script);
 2. **dumps the database** into `storage/backups/` (five copies kept, written through a private credentials file and verified with `gzip -t`) and refuses to continue if the dump fails — nothing has changed yet. Only when the commits about to be pulled touch `database/migrations` or migrations are pending: a code-only deploy skips the dump (about 10 minutes on a large library) and is undone by its code alone; the nightly backup runs either way. `--backup` always dumps, `--no-backup` never does (or `NOVARR_DEPLOY_BACKUP=always|never|auto`);
 3. records the current commit and that dump (if any) in `storage/backups/last-deploy.state` (the rollback point);
 4. enters maintenance mode, printing a bypass secret;
@@ -1328,7 +1334,8 @@ tests/
 android/                   # Android app (Kotlin, Jetpack Compose; Gradle wrapper; CHANGELOG.md = release notes;
                            # play/listing = the Google Play store listing, play/release-notes = short notes for Play)
 cloudflare/books-inbox/    # Email Worker for books by email (worker.js, deploy.sh)
-scripts/                   # android-release-json.php, play-publish.py (Google Play), offsite-backup.sh + systemd/ units
+scripts/                   # android-release-json.php, play-publish.py (Google Play), offsite-backup.sh + systemd/ units,
+                           # update-review-copy.sh (the Google reviewers' copy)
 ios/                       # iPhone/iPad app (SwiftUI; project.yml → Novarr.xcodeproj)
 koreader/                  # KOReader plugin: novarr.koplugin/ (served for Wi-Fi updates),
                            #   spec/ (unit tests), Makefile, README

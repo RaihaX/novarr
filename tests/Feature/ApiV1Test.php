@@ -17,6 +17,7 @@ use Tests\TestCase;
 class ApiV1Test extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Support\UsesAccounts;
 
     private const SUMMARY_KEYS = [
         'id', 'name', 'author', 'cover_url', 'cover_large_url', 'state', 'completed', 'paused', 'origin', 'origin_country', 'tags',
@@ -441,6 +442,30 @@ class ApiV1Test extends TestCase
         $this->assertNull($json['resume_chapter_id']);
         // Not a comic: no missing issues, whatever its numbering.
         $this->assertSame([], $json['missing_issues']);
+    }
+
+    public function test_only_the_owner_gets_a_series_source_address(): void
+    {
+        $novel = $this->novel('Home Source', [
+            'translator_url' => 'http://192.0.2.10:4567/manga/12',
+            'source_fail_streak' => 1,
+            'source_recheck_at' => now()->addHours(6),
+        ]);
+        $this->chapter($novel, 1, ['status' => 0, 'last_failure_reason' => 'not_found', 'next_attempt_at' => now()->addHours(6)]);
+
+        $owner = $this->enableSignIn();
+        $json = $this->asToken($this->tokenFor($owner))->getJson("/api/v1/novels/{$novel->id}")->assertOk()->json('novel');
+        $this->assertSame('http://192.0.2.10:4567/manga/12', $json['source_url']);
+        $this->assertStringStartsWith('1 chapter is listed on 192.0.2.10 but not available there', $json['source_unavailable']['message']);
+
+        $response = $this->asToken($this->tokenFor($this->makeReader()))->getJson("/api/v1/novels/{$novel->id}")->assertOk();
+        $json = $response->json('novel');
+        $this->assertArrayHasKey('source_url', $json, 'the key stays: the apps know it as optional');
+        $this->assertNull($json['source_url']);
+        $this->assertSame(1, $json['source_unavailable']['count']);
+        // The words of the series page (partials/source-unavailable): never where the chapters come from.
+        $this->assertStringStartsWith('1 chapter is listed on the source but not available there', $json['source_unavailable']['message']);
+        $this->assertStringNotContainsString('192.0.2.10', $response->getContent());
     }
 
     public function test_novel_detail_ends_with_its_catalogue_links(): void
