@@ -17,6 +17,7 @@ struct SettingsListenSection: View {
                     ForEach(ListeningPrefs.skipChoices, id: \.self) { Text("\($0) seconds").tag($0) }
                 }
                 Toggle("Download audiobooks on Wi-Fi only", isOn: $listening.prefs.wifiOnlyDownloads)
+                ChapterWifiToggle()
                 Toggle("Upload audiobooks on Wi-Fi only", isOn: $listening.prefs.wifiOnlyUploads)
                 NavigationLink(value: SettingsRoute.downloadedAudiobooks) {
                     LabeledContent("Downloaded audiobooks") {
@@ -30,6 +31,17 @@ struct SettingsListenSection: View {
                 Text("Audiobooks are large: on Wi-Fi only, a download or an upload waits for Wi-Fi.")
             }
         }
+    }
+}
+
+/// "Download chapters on Wi-Fi only": beside the audiobook switch, or in
+/// Settings › Offline on a server without audiobooks (no Listening section there).
+struct ChapterWifiToggle: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        @Bindable var downloads = app.downloads
+        Toggle("Download chapters on Wi-Fi only", isOn: $downloads.wifiOnly)
     }
 }
 

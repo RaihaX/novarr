@@ -194,7 +194,8 @@ struct NovelView: View {
         if let job = app.downloads.jobs[model.novelId] {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text("Saving for offline… \(job.done + job.failed) of \(job.total)")
+                    Text(job.waitingForWifi ? DownloadManager.waitingForWifi
+                         : "Saving for offline… \(job.done + job.failed) of \(job.total)")
                         .font(.ui(.footnote))
                     Spacer()
                     Button("Cancel") { app.downloads.cancel(novelId: model.novelId) }

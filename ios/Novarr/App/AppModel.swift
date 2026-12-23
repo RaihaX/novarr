@@ -60,7 +60,7 @@ final class AppModel {
     /// Bumped after read-state or library changes so list screens know to reload.
     private(set) var readStateRevision = 0
 
-    let downloads = DownloadManager()
+    let downloads: DownloadManager
     /// "Check for new chapters" runs, watched app-wide.
     let checks = ChapterChecks()
     /// The reader's categories (reading lists), shared by every screen.
@@ -100,6 +100,7 @@ final class AppModel {
         self.credentials = credentials
         self.session = session
         self.storageBase = storageBase
+        downloads = DownloadManager(network: listening.network, defaults: defaults)
         device = DeviceIdentity.loadOrCreate(defaults: defaults, name: DeviceIdentity.currentName())
         checks.onChaptersChanged = { [weak self] _ in self?.libraryChanged() }
         lists.attach(self)
