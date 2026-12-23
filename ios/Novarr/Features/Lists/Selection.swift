@@ -177,6 +177,7 @@ private struct SeriesSelectionChrome: ViewModifier {
         content
             .navigationBarBackButtonHidden(selection.active)
             .toolbar(selection.active ? .hidden : .automatic, for: .tabBar)
+            .hidesMiniPlayer(selection.active)
             .toolbar {
                 if selection.active {
                     ToolbarItem(placement: .topBarLeading) {

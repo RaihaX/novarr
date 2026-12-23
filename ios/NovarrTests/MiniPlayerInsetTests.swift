@@ -85,6 +85,36 @@ struct MiniPlayerInsetTests {
         #expect(missing(960, safe: 0) == 0)
     }
 
+    /// Selecting puts its actions at the foot of the screen: the mini-player
+    /// makes way for them, and comes back after.
+    @Test func selectingKeepsTheBarAway() async throws {
+        let window = UIWindow(windowScene: try await windowScene())
+        let id = UUID().uuidString
+        let app = AppModel(defaults: try #require(UserDefaults(suiteName: "novarr-tests-\(id)")),
+                           credentials: CredentialStore(secure: InMemorySecureStore()),
+                           storageBase: FileManager.default.temporaryDirectory.appending(path: "novarr-tests-\(id)"),
+                           refreshMetaOnLaunch: false)
+        func screen(_ selecting: Bool) -> some View { Text("List").hidesMiniPlayer(selecting).environment(app) }
+        let host = UIHostingController(rootView: screen(false))
+        window.rootViewController = host
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(app.listening.readerScreens == 0)
+        host.rootView = screen(true)
+        try await eventually("the bar to go") { app.listening.readerScreens == 1 }
+        host.rootView = screen(false)
+        try await eventually("the bar to come back") { app.listening.readerScreens == 0 }
+        // Left while selecting: nothing stays behind.
+        host.rootView = screen(true)
+        try await eventually("the bar to go again") { app.listening.readerScreens == 1 }
+        window.rootViewController = UIViewController()
+        try await eventually("the bar after leaving") { app.listening.readerScreens == 0 }
+    }
+
     private static func tabs(_ controller: UIViewController) -> UITabBarController? {
         controller as? UITabBarController ?? controller.children.lazy.compactMap(tabs).first
     }

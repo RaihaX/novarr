@@ -331,16 +331,28 @@ extension View {
     }
 
     /// A reader on screen: the mini-player stays out of the way until it is left.
-    func hidesMiniPlayer() -> some View { modifier(HidesMiniPlayer()) }
+    /// `active`: only then (selecting: the selection's actions are at the foot
+    /// of the screen, where the mini-player would cover them).
+    func hidesMiniPlayer(_ active: Bool = true) -> some View { modifier(HidesMiniPlayer(active: active)) }
 }
 
 private struct HidesMiniPlayer: ViewModifier {
     @Environment(AppModel.self) private var app
+    let active: Bool
+    /// Whether this screen is keeping it away now, so each time counts once.
+    @State private var hiding = false
 
     func body(content: Content) -> some View {
         content
-            .onAppear { app.listening.readerAppeared() }
-            .onDisappear { app.listening.readerDisappeared() }
+            .onAppear { hide(active) }
+            .onChange(of: active) { _, active in hide(active) }
+            .onDisappear { hide(false) }
+    }
+
+    private func hide(_ hide: Bool) {
+        guard hide != hiding else { return }
+        hiding = hide
+        if hide { app.listening.readerAppeared() } else { app.listening.readerDisappeared() }
     }
 }
 

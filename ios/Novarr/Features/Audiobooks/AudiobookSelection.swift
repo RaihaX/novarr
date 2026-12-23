@@ -74,6 +74,7 @@ private struct AudiobookSelectionChrome: ViewModifier {
                                        listsOffered: app.serverMeta?.lists == true, isOwner: app.isOwner)
         content
             .toolbar(selection.active ? .hidden : .automatic, for: .tabBar)
+            .hidesMiniPlayer(selection.active)
             .toolbar {
                 if selection.active {
                     ToolbarItem(placement: .topBarLeading) {
