@@ -22,6 +22,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import java.io.File
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.random.Random
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +34,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import au.com.atomicinsights.novarr.api.ApiError
@@ -42,6 +45,7 @@ import au.com.atomicinsights.novarr.api.rethrowIfCancellation
 import au.com.atomicinsights.novarr.app.AppModel
 import au.com.atomicinsights.novarr.app.Session
 import au.com.atomicinsights.novarr.api.AudiobookProgress
+import au.com.atomicinsights.novarr.domain.AudiobookBookmarks
 import au.com.atomicinsights.novarr.domain.AudiobookMark
 import au.com.atomicinsights.novarr.domain.AudiobookMarks
 import au.com.atomicinsights.novarr.domain.AudiobookTimeline
@@ -56,6 +60,8 @@ import au.com.atomicinsights.novarr.domain.StalledQueues
 import au.com.atomicinsights.novarr.store.ListeningPrefs
 import au.com.atomicinsights.novarr.store.ListeningStore
 import au.com.atomicinsights.novarr.store.OfflineStore
+import au.com.atomicinsights.novarr.store.WriteKind
+import au.com.atomicinsights.novarr.store.unsentBookmarks
 
 /** What the player shows: the audiobook loaded (playing or paused) and where it is. */
 data class NowPlaying(
@@ -312,7 +318,7 @@ class ListeningModel(private val context: Context, private val app: AppModel) : 
             timeline = timeline,
             positionMs = start,
             speed = prefs.speed,
-            bookmarks = detail.bookmarks,
+            bookmarks = shown(detail, unsentBookmarks(session.queue.items(), detail.id)),
             local = files.size == detail.parts.size && files.isNotEmpty(),
             finished = resolved.finished,
         )
@@ -484,29 +490,64 @@ class ListeningModel(private val context: Context, private val app: AppModel) : 
         _nowPlaying.update { it?.copy(sleep = SleepTimer.Off) }
     }
 
-    // Bookmarks (online: they need the server's id)
+    // Bookmarks: added through the write queue (works offline); deleting one the server has needs it to answer
 
-    /** Adds a bookmark here; the error message on failure. */
+    /** A bookmark the server accepted while this session ran, and the local id it had until then. */
+    private class SentBookmark(val localId: Int, val audiobookId: Int, val bookmark: AudiobookBookmark)
+
+    /** In the order they were sent; with [deletedBookmarks] it corrects a list fetched meanwhile. */
+    private val sentBookmarks = mutableListOf<SentBookmark>()
+
+    /** The server's ids of bookmarks deleted here in this session. */
+    private val deletedBookmarks = mutableSetOf<Int>()
+
+    /** Held while an audiobook's saved detail is replaced, so neither a refresh nor a sent bookmark undoes the other. */
+    private val savedDetail = Mutex()
+
+    /** Adds a bookmark here: it shows at once and is sent when the server can be reached. The error message on failure. */
     suspend fun addBookmark(note: String?): String? {
         refreshFromPlayer()
         val now = _nowPlaying.value ?: return null
-        val session = app.active ?: return "Not connected."
-        return try {
-            val bookmark = session.client.createAudiobookBookmark(now.id, now.positionMs, note)
-            updateBookmarks(now.id) { (it + bookmark).sortedBy { b -> b.positionMs } }
-            null
-        } catch (e: Exception) {
-            e.rethrowIfCancellation()
-            ApiError.from(e).userMessage
+        if (app.active?.id != now.sessionId) return "Not connected."
+        // The server would refuse it, perhaps long after it was made.
+        if (now.bookmarks.size >= AudiobookBookmarks.MAX_PER_AUDIOBOOK) {
+            return "You have ${AudiobookBookmarks.MAX_PER_AUDIOBOOK} bookmarks in this audiobook already: delete some first."
         }
+        val write = AudiobookBookmarks.write(
+            localId = Random.nextInt(Int.MIN_VALUE, 0),
+            audiobookId = now.id,
+            positionMs = now.positionMs,
+            durationMs = now.detail.summary.durationMs,
+            note = note,
+            madeAt = System.currentTimeMillis(),
+        )
+        // Closing the sheet must not stop it halfway.
+        withContext(NonCancellable) {
+            app.record(write, novelId = null)
+            showBookmarks()
+        }
+        return null
     }
 
+    /** Deletes a bookmark: one not sent yet never is, one the server has needs it to answer. */
     suspend fun deleteBookmark(bookmarkId: Int): String? {
         val now = _nowPlaying.value ?: return null
         val session = app.active ?: return "Not connected."
+        // Sent since the list was drawn: the server's one.
+        val id = sentBookmarks.firstOrNull { it.localId == bookmarkId }?.bookmark?.id ?: bookmarkId
+        if (AudiobookBookmarks.isLocal(id)) {
+            app.discardBookmark(id)
+            showBookmarks()
+            return null
+        }
         return try {
-            session.client.deleteAudiobookBookmark(now.id, bookmarkId)
-            updateBookmarks(now.id) { list -> list.filterNot { it.id == bookmarkId } }
+            session.client.deleteAudiobookBookmark(now.id, id)
+            deletedBookmarks += id
+            // The same one still waiting (its answer was lost) would only bring it back.
+            AudiobookBookmarks.landed(now.detail.bookmarks, unsentBookmarks(session.queue.items(), now.id))
+                .filterValues { it.id == id }.keys.forEach { app.discardBookmark(it) }
+            changeSaved(session, now.id) { list -> list.filterNot { it.id == id } }
+            showBookmarks()
             null
         } catch (e: Exception) {
             e.rethrowIfCancellation()
@@ -514,13 +555,60 @@ class ListeningModel(private val context: Context, private val app: AppModel) : 
         }
     }
 
-    private suspend fun updateBookmarks(id: Int, change: (List<AudiobookBookmark>) -> List<AudiobookBookmark>) {
-        val now = _nowPlaying.value?.takeIf { it.id == id } ?: return
-        val bookmarks = change(now.bookmarks)
-        val detail = now.detail.copy(extras = now.detail.extras.copy(bookmarks = bookmarks))
-        _nowPlaying.value = now.copy(bookmarks = bookmarks, detail = detail)
-        app.active?.store?.save(detail, OfflineStore.Key.audiobook(id))
+    /**
+     * Sends a queued bookmark ([AppModel.flushWrites]) and puts the server's
+     * in its place. Throws when it wasn't delivered: the queue decides whether
+     * it stays.
+     */
+    suspend fun sendBookmark(session: Session.Active, write: WriteKind.CreateBookmark) {
+        val client = session.client
+        val answer = AudiobookBookmarks.deliver(
+            write,
+            onServer = { client.audiobookBookmarks(write.audiobookId) },
+            create = { client.createAudiobookBookmark(write.audiobookId, write.positionMs, write.note) },
+        )
+        if (unsentBookmarks(session.queue.items(), write.audiobookId).none { it.localId == write.localId }) {
+            // Deleted here while it was on its way.
+            if (answer != null) {
+                runCatching { client.deleteAudiobookBookmark(write.audiobookId, answer.id) }
+                    .onSuccess { if (app.active?.id == session.id) deletedBookmarks += answer.id }
+                    .onFailure { it.rethrowIfCancellation() }
+            }
+            return
+        }
+        // An answer that couldn't be read: shown as it was until the next refresh.
+        val bookmark = answer ?: AudiobookBookmarks.local(write)
+        if (app.active?.id == session.id) sentBookmarks += SentBookmark(write.localId, write.audiobookId, bookmark)
+        changeSaved(session, write.audiobookId) { list -> list.filterNot { it.id == bookmark.id } + bookmark }
+        showBookmarks()
     }
+
+    /** The loaded audiobook's list again, from the server's bookmarks and the queue ([AudiobookBookmarks.shown]). */
+    suspend fun showBookmarks() {
+        val session = app.active ?: return
+        val id = _nowPlaying.value?.id ?: return
+        val unsent = unsentBookmarks(session.queue.items(), id)
+        _nowPlaying.update { now ->
+            if (now == null || now.id != id || now.sessionId != session.id) now else now.copy(bookmarks = shown(now.detail, unsent))
+        }
+    }
+
+    private fun shown(detail: AudiobookDetail, unsent: List<WriteKind.CreateBookmark>): List<AudiobookBookmark> =
+        AudiobookBookmarks.shown(detail.bookmarks, unsent, sentBookmarks.mapTo(mutableSetOf()) { it.localId })
+
+    /** Changes the server's bookmarks of audiobook [id] as this device knows them: in the player and in the saved copy. */
+    private suspend fun changeSaved(session: Session.Active, id: Int, change: (List<AudiobookBookmark>) -> List<AudiobookBookmark>) {
+        _nowPlaying.update { now ->
+            if (now == null || now.id != id || now.sessionId != session.id) now else now.copy(detail = now.detail.withBookmarks(change))
+        }
+        savedDetail.withLock {
+            val key = OfflineStore.Key.audiobook(id)
+            session.store.load(key)?.let { session.store.save(it.withBookmarks(change), key) }
+        }
+    }
+
+    private fun AudiobookDetail.withBookmarks(change: (List<AudiobookBookmark>) -> List<AudiobookBookmark>): AudiobookDetail =
+        copy(extras = extras.copy(bookmarks = change(extras.bookmarks)))
 
     // Stopping
 
@@ -795,6 +883,8 @@ class ListeningModel(private val context: Context, private val app: AppModel) : 
             checks.reset()
         }
         _marks.value = emptyMap()
+        sentBookmarks.clear()
+        deletedBookmarks.clear()
         storeSession = id
         // Never the last account's positions while this one's file is being read.
         store = null
@@ -865,8 +955,14 @@ class ListeningModel(private val context: Context, private val app: AppModel) : 
      */
     private suspend fun refreshDetail(id: Int, moveToServer: Boolean): PlaceChecks.Answer<AudiobookDetail>? {
         val session = app.active ?: return null
-        val fresh = runCatching { session.client.audiobook(id) }.onFailure { it.rethrowIfCancellation() }.getOrNull() ?: return null
-        session.store.save(fresh, OfflineStore.Key.audiobook(id))
+        val sentBefore = sentBookmarks.size
+        val answer = runCatching { session.client.audiobook(id) }.onFailure { it.rethrowIfCancellation() }.getOrNull() ?: return null
+        val fresh = savedDetail.withLock {
+            // Bookmarks sent or deleted while it was on its way.
+            val sentSince = sentBookmarks.drop(sentBefore).filter { it.audiobookId == id }.map { it.bookmark }
+            answer.withBookmarks { AudiobookBookmarks.refreshed(it, sentSince, deletedBookmarks) }
+                .also { session.store.save(it, OfflineStore.Key.audiobook(id)) }
+        }
         return PlaceChecks.Answer(fresh, serverNewer = adopt(session, fresh, moveToServer))
     }
 
@@ -880,6 +976,7 @@ class ListeningModel(private val context: Context, private val app: AppModel) : 
         val id = fresh.id
         val local = storeFor(session)?.latest(id)
         val resolved = ListeningSync.resolve(local, fresh.summary.progress)
+        val unsent = unsentBookmarks(session.queue.items(), id)
         val now = _nowPlaying.value?.takeIf { it.id == id && it.sessionId == session.id } ?: return !resolved.fromLocal
         detailFetchedAt = System.currentTimeMillis()
         var position = now.positionMs
@@ -893,7 +990,7 @@ class ListeningModel(private val context: Context, private val app: AppModel) : 
         _nowPlaying.value = now.copy(
             detail = fresh,
             timeline = AudiobookTimeline.of(fresh),
-            bookmarks = fresh.bookmarks,
+            bookmarks = shown(fresh, unsent),
             positionMs = position,
             finished = finished,
         )

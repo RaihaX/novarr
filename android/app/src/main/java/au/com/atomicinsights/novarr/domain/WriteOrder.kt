@@ -14,8 +14,8 @@ import au.com.atomicinsights.novarr.store.WriteKind
  * - bulk marking by ids: those chapters;
  * - bulk marking a whole series, or up to / from a chapter: counted as the
  *   whole series, since the order of its chapters isn't known here;
- * - a new highlight: nothing (it only adds), so it never waits and holds
- *   nothing back.
+ * - a new highlight or audiobook bookmark: nothing (it only adds), so it
+ *   never waits and holds nothing back.
  */
 object WriteOrder {
     /**
@@ -34,7 +34,7 @@ object WriteOrder {
 
     /** Whether [a] and [b] can write the same chapter's state, so their order matters. */
     fun sameTarget(a: PendingWrite, b: PendingWrite): Boolean {
-        if (a.kind is WriteKind.CreateHighlight || b.kind is WriteKind.CreateHighlight) return false
+        if (onlyAdds(a.kind) || onlyAdds(b.kind)) return false
         val chaptersA = chapters(a.kind)
         val chaptersB = chapters(b.kind)
         if (chaptersA != null && chaptersB != null) return chaptersA.any { it in chaptersB }
@@ -44,12 +44,14 @@ object WriteOrder {
         return seriesA == null || seriesB == null || seriesA == seriesB
     }
 
+    private fun onlyAdds(kind: WriteKind): Boolean = kind is WriteKind.CreateHighlight || kind is WriteKind.CreateBookmark
+
     /** The chapters a write names; null when it covers a series. */
     private fun chapters(kind: WriteKind): Set<Int>? = when (kind) {
         is WriteKind.Progress -> setOf(kind.chapterId)
         is WriteKind.SetRead -> setOf(kind.chapterId)
         is WriteKind.BulkRead -> if (kind.request.scope == BulkReadRequest.IDS) kind.request.ids?.toSet() else null
-        is WriteKind.CreateHighlight -> emptySet()
+        is WriteKind.CreateHighlight, is WriteKind.CreateBookmark -> emptySet()
     }
 
     private fun series(write: PendingWrite): Int? = (write.kind as? WriteKind.BulkRead)?.request?.novelId ?: write.novelId

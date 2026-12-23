@@ -168,7 +168,7 @@ object ResumeRule {
                 is WriteKind.BulkRead -> for (id in bulkIds(kind.request)) {
                     set(id, kind.request.read, if (kind.request.read) 100 else null)
                 }
-                is WriteKind.CreateHighlight -> Unit
+                is WriteKind.CreateHighlight, is WriteKind.CreateBookmark -> Unit
             }
         }
 
