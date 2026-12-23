@@ -252,7 +252,7 @@ struct MangaOfflineTests {
             page.url = base.appending(path: "pages/\(page.page)").appending(queryItems: [URLQueryItem(name: "signature", value: "s")])
             return page
         }
-        let ok = await DownloadManager.saveManga(stubbed, novelId: 7, store: store, session: session)
+        let ok = try await DownloadManager.saveManga(stubbed, novelId: 7, store: store, session: session)
         #expect(ok)
         #expect(requests.value.count == 3)
         #expect(requests.value.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == nil })
@@ -264,7 +264,7 @@ struct MangaOfflineTests {
     @Test func saveMangaWithoutPagesFails() async throws {
         let store = store()
         let empty = try Fixture.decode(MangaPages.self, json: #"{"chapter": {"id": 14}}"#)
-        #expect(await !DownloadManager.saveManga(empty, novelId: 7, store: store, session: .shared))
+        #expect(try await !DownloadManager.saveManga(empty, novelId: 7, store: store, session: .shared))
         #expect(await store.cachedChapterIDs(novelId: 7).isEmpty)
     }
 

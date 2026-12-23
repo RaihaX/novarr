@@ -13,6 +13,8 @@ final class DownloadManager {
         var total: Int
         var done = 0
         var failed = 0
+        /// Held back until the device is on Wi-Fi (`wifiOnly`).
+        var waitingForWifi = false
         var fraction: Double { total == 0 ? 1 : Double(done + failed) / Double(total) }
     }
 
@@ -23,6 +25,29 @@ final class DownloadManager {
     @ObservationIgnored private var tasks: [Int: Task<Void, Never>] = [:]
 
     private static let concurrency = 4
+    nonisolated static let waitingForWifi = "Waiting for Wi-Fi"
+
+    /// Settings: chapters and manga are fetched on Wi-Fi only (a network that
+    /// isn't expensive, as for audiobooks). Off by default.
+    var wifiOnly: Bool {
+        didSet {
+            guard wifiOnly != oldValue else { return }
+            defaults.set(wifiOnly, forKey: Self.wifiOnlyKey)
+            network.wakeAll()
+        }
+    }
+    static let wifiOnlyKey = "downloads.wifiOnlyChapters"
+
+    @ObservationIgnored private let network: NetworkConditions
+    @ObservationIgnored private let defaults: UserDefaults
+    /// The wait before another attempt; injectable for tests.
+    @ObservationIgnored var retrySleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+
+    init(network: NetworkConditions, defaults: UserDefaults = .standard) {
+        self.network = network
+        self.defaults = defaults
+        wifiOnly = defaults.bool(forKey: Self.wifiOnlyKey)
+    }
 
     func isDownloading(_ novelId: Int) -> Bool { jobs[novelId] != nil }
 
@@ -41,21 +66,18 @@ final class DownloadManager {
 
                 func addNext() -> Bool {
                     guard let id = pending.next() else { return false }
-                    group.addTask {
-                        guard !Task.isCancelled else { return false }
-                        do {
+                    group.addTask { [weak self] in
+                        await self?.fetch(novelId: novelId) { wifiOnly in
                             if manga {
-                                return await Self.saveManga(try await client.mangaPages(id: id), novelId: novelId,
-                                                            store: store, session: client.session)
+                                return try await Self.saveManga(try await client.mangaPages(id: id), novelId: novelId,
+                                                                store: store, session: client.session, wifiOnly: wifiOnly)
                             }
                             var chapter = try await client.chapter(id: id)
                             if chapter.novelId == 0 { chapter.novelId = novelId }
                             await store.saveChapter(chapter)
                             // Only a chapter with text is kept (and counts as saved).
                             return chapter.downloaded && !chapter.paragraphs.isEmpty
-                        } catch {
-                            return false
-                        }
+                        } ?? false
                     }
                     return true
                 }
@@ -71,11 +93,39 @@ final class DownloadManager {
         }
     }
 
+    /// One chapter: `save` up to `ChapterRetry.attempts` times, each once the
+    /// network allows it. `save` says whether the chapter was kept.
+    private func fetch(novelId: Int, _ save: @Sendable (_ wifiOnly: Bool) async throws -> Bool) async -> Bool {
+        var attempt = 1
+        while true {
+            await waitForWifi(novelId: novelId)
+            guard !Task.isCancelled else { return false }
+            do {
+                return try await save(wifiOnly)
+            } catch {
+                guard !Task.isCancelled, let delay = ChapterRetry.delay(afterAttempt: attempt, APIError.from(error)) else { return false }
+                try? await retrySleep(delay)
+                // Cut off by leaving Wi-Fi: it waits for it, and that attempt doesn't count.
+                if !isHeldBack { attempt += 1 }
+            }
+        }
+    }
+
+    private var isHeldBack: Bool { wifiOnly && !network.allows(wifiOnly: true) }
+
+    private func waitForWifi(novelId: Int) async {
+        guard isHeldBack else { return }
+        jobs[novelId]?.waitingForWifi = true
+        await network.wait { !self.isHeldBack }
+        if !isHeldBack { jobs[novelId]?.waitingForWifi = false }
+    }
+
     /// Every page image first, then the index that marks the chapter
     /// complete. Pages already on disk are kept. False when the chapter has
-    /// no pages yet or any image fails.
+    /// no pages yet or can't be written; throws when an image can't be fetched.
+    /// `wifiOnly`: images aren't fetched over an expensive network.
     nonisolated static func saveManga(_ pages: MangaPages, novelId: Int, store: OfflineStore,
-                                      session: URLSession) async -> Bool {
+                                      session: URLSession, wifiOnly: Bool = false) async throws -> Bool {
         guard !pages.pages.isEmpty else { return false }
         let fm = FileManager.default
         for page in pages.pages {
@@ -85,9 +135,11 @@ final class DownloadManager {
             // Pre-signed: a plain GET, no token or other header.
             var request = URLRequest(url: url, timeoutInterval: 60)
             request.setValue("image/*", forHTTPHeaderField: "Accept")
-            guard let (data, response) = try? await session.data(for: request),
-                  let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), !data.isEmpty
-            else { return false }
+            request.allowsExpensiveNetworkAccess = !wifiOnly
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else { return false }
+            guard (200..<300).contains(http.statusCode) else { throw APIError.http(status: http.statusCode, message: nil) }
+            guard !data.isEmpty else { return false }
             do {
                 try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try data.write(to: target, options: .atomic)
@@ -138,5 +190,18 @@ final class DownloadManager {
         jobs[novelId] = nil
         tasks[novelId] = nil
         revision += 1
+    }
+}
+
+/// When a chapter that couldn't be fetched is tried again: the connection
+/// failed or the server had a problem (5xx). An answer that says no (4xx)
+/// stands, and so does one that makes no sense.
+enum ChapterRetry {
+    static let attempts = 3
+
+    /// The wait after failed attempt `attempt` (1 for the first); nil: no more.
+    static func delay(afterAttempt attempt: Int, _ error: APIError) -> Duration? {
+        guard attempt < attempts, error.isConnectivity || (error.status ?? 0) >= 500 else { return nil }
+        return attempt == 1 ? .seconds(1) : .seconds(3)
     }
 }

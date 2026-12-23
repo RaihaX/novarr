@@ -99,6 +99,7 @@ struct SettingsView: View {
                         Label("Downloaded", systemImage: "arrow.down.circle")
                     }
                 }
+                if app.serverMeta?.audiobooks != true { ChapterWifiToggle() }
                 LabeledContent("Cover images", value: imageBytes.map(\.byteString) ?? "…")
                 LabeledContent("All saved data", value: totalBytes.map(\.byteString) ?? "…")
                 Button("Clear Cache…", role: .destructive) { confirmClear = true }

@@ -132,6 +132,8 @@ struct PagedChapterView<Header: View, Footer: View>: View {
     let margin: CGFloat
     /// "Clock and progress": the status row replaces the centred page counter.
     let statusLine: Bool
+    /// A hardware keyboard turns pages (not while a sheet is over the reader).
+    var keysActive = true
     var onToggleChrome: () -> Void
     /// A page was turned: the chrome hides so it doesn't cover the text.
     var onTurn: () -> Void
@@ -163,7 +165,7 @@ struct PagedChapterView<Header: View, Footer: View>: View {
                     PageTouchSurface(onAction: perform)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .accessibilityHidden(true)
-                    pageView(measured, column: column, pageHeight: spec.pageHeight, fullWidth: geo.size.width)
+                    pageView(measured, column: column, pageHeight: spec.pageHeight, area: geo.frame(in: .global))
                         .padding(.top, topPad)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                         .id(PageID(chapter: content.id, page: page))
@@ -197,6 +199,7 @@ struct PagedChapterView<Header: View, Footer: View>: View {
             .task(id: spec) { await paginate(spec) }
         }
         .ignoresSafeArea()
+        .background(HardwareKeys(active: keysActive) { perform($0.pageAction()) })
         .onChange(of: model.scrollRequest) { _, request in
             // "Go to latest" within this chapter: the page holding that paragraph.
             guard request != nil, let measured else { return }
@@ -329,7 +332,7 @@ struct PagedChapterView<Header: View, Footer: View>: View {
 
     @ViewBuilder
     private func pageView(_ measured: MeasuredChapter, column: CGFloat, pageHeight: CGFloat,
-                          fullWidth: CGFloat) -> some View {
+                          area: CGRect) -> some View {
         let index = min(page, totalPages(measured) - 1)
         if index >= textPages(measured) {
             // The end page: the footer, with taps and swipes still turning back.
@@ -342,8 +345,7 @@ struct PagedChapterView<Header: View, Footer: View>: View {
             .scrollBounceBehavior(.basedOnSize)
             .contentShape(Rectangle())
             .onTapGesture(coordinateSpace: .global) { location in
-                perform(TapZones.action(x: location.x, width: UIScreen.main.bounds.width,
-                                        y: location.y, height: UIScreen.main.bounds.height))
+                perform(TapZones.action(at: location, in: area))
             }
             .gesture(DragGesture(minimumDistance: 30).onEnded { value in
                 if let action = TapZones.swipe(dx: value.translation.width, threshold: 48) { perform(action) }
