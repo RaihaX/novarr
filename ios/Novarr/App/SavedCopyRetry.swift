@@ -15,6 +15,14 @@ enum SavedCopy {
     static func reloads(showingSaved: Bool, fetchFailed: Bool, loading: Bool, answers: Int, answersSeen: Int) -> Bool {
         showingSaved && fetchFailed && !loading && answers != answersSeen
     }
+
+    /// Set for the requests of a reload a `SavedCopyRetry` started. Their
+    /// answers are not counted in `AppModel.serverAnswers`: screens with one
+    /// part that keeps failing and one that works would set themselves, or
+    /// each other, off for ever. Here and not in that main-actor class: the
+    /// storage `@TaskLocal` generates took the class's isolation on some
+    /// compilers, which then refused it.
+    @TaskLocal static var isReloading = false
 }
 
 /// One screen's loads, watched so that a screen left with its saved copy
@@ -23,11 +31,6 @@ enum SavedCopy {
 @MainActor
 @Observable
 final class SavedCopyRetry {
-    /// Set for the requests of a reload started here. Their answers are not
-    /// counted in `AppModel.serverAnswers`: screens with one part that keeps
-    /// failing and one that works would set themselves, or each other, off for ever.
-    @TaskLocal nonisolated static var isReloading = false
-
     /// The last fetch failed (kept while the next one runs).
     var fetchFailed = false
     private var running = 0
@@ -47,7 +50,7 @@ final class SavedCopyRetry {
     }
 
     func reload(_ load: @MainActor () async -> Void) async {
-        await Self.$isReloading.withValue(true) { await load() }
+        await SavedCopy.$isReloading.withValue(true) { await load() }
     }
 }
 

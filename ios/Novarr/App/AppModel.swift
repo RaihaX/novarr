@@ -759,7 +759,7 @@ final class AppModel {
     private func noteAnswered() {
         isReachable = true
         // What a screen's catch-up load is answered is no news to the others.
-        if !SavedCopyRetry.isReloading { serverAnswers += 1 }
+        if !SavedCopy.isReloading { serverAnswers += 1 }
     }
 
     /// The network path came back: send queued writes and, if the server
