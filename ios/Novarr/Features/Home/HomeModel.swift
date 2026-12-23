@@ -29,6 +29,9 @@ final class HomeModel {
     private(set) var audiobookResults: [AudiobookSummary] = []
     private(set) var searchingAudiobooks = false
     @ObservationIgnored private var audiobookSearch: Task<Void, Never>?
+    /// The search's scope is "In chapters": the server's full-text search, sent with the search key (`chapterSearch`).
+    private(set) var inChapters = false
+    let chapterSearch = ChapterSearchModel()
 
     /// Where Continue listening is saved for offline.
     static let listeningKey = OfflineStore.Key.custom("audiobooks/continue.json")
@@ -104,8 +107,19 @@ final class HomeModel {
         }
     }
 
+    func chooseScope(chapters: Bool, app: AppModel) {
+        inChapters = chapters
+        // Titles again: what was typed meanwhile has not been looked up there.
+        search(query, app: app)
+    }
+
     func search(_ text: String, app: AppModel) {
         query = text
+        if inChapters, app.serverMeta?.search == true {
+            audiobookSearch?.cancel()
+            searchingAudiobooks = false
+            return
+        }
         seriesResults = HomeShelves.search(text, novels: library.novels.values)
         audiobookSearch?.cancel()
         let trimmed = text.trimmingCharacters(in: .whitespaces)

@@ -18,12 +18,17 @@ final class NovelModel {
     /// This series' writes not sent yet (the local resume rule).
     private(set) var unsentWrites: [PendingWrite] = []
     var chapterSearch = ""
+    /// "Search in the text" is on: the chapter search asks the server for this
+    /// series' text instead of filtering the list.
+    var searchesText = false
+    let textSearch: ChapterSearchModel
 
     static let highlightPreviewCount = 3
 
     init(route: NovelRoute) {
         novelId = route.id
         placeholder = route.summary
+        textSearch = ChapterSearchModel(novelId: route.id)
     }
 
     var summary: NovelSummary? { detail?.summary ?? placeholder }

@@ -15,6 +15,7 @@ struct NovelView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var epub = EpubDownloadModel()
     @State private var rowsOnScreen = NovelRowsOnScreen()
+    @State private var searchPresented = false
 
     init(route: NovelRoute) {
         _model = State(initialValue: NovelModel(route: route))
@@ -24,7 +25,11 @@ struct NovelView: View {
         @Bindable var model = model
         ScrollViewReader { proxy in
             List {
-                if let summary = model.summary {
+                if offersText { searchInTextToggle }
+                if inText {
+                    ChapterSearchResults(model: model.textSearch, typed: model.chapterSearch, showsSeries: false)
+                        .listRowBackground(Color.appBackground)
+                } else if let summary = model.summary {
                     Section {
                         NovelHeader(summary: summary, detail: model.detail, synopsisExpanded: $synopsisExpanded)
                             .onScreen { rowsOnScreen.header(.title, shown: $0) }
@@ -68,16 +73,19 @@ struct NovelView: View {
                         .listRowSeparator(.hidden)
                 }
 
-                highlightsSection
-                chaptersSection(proxy: proxy)
+                if !inText {
+                    highlightsSection
+                    chaptersSection(proxy: proxy)
+                }
             }
             .listStyle(.plain)
             .brandBackground()
             // On iPad a readable column, not rows stretched across the screen.
             .frame(maxWidth: sizeClass == .regular ? 860 : .infinity)
             .frame(maxWidth: .infinity)
-            .searchable(text: $model.chapterSearch, placement: .navigationBarDrawer(displayMode: .automatic),
-                        prompt: "Search \(model.unit.plural)")
+            .searchable(text: $model.chapterSearch, isPresented: $searchPresented, placement: .navigationBarDrawer(displayMode: .automatic),
+                        prompt: inText ? ChapterSearch.inTheText : "Search \(model.unit.plural)")
+            .onSubmit(of: .search) { if inText { model.textSearch.submit(model.chapterSearch, app: app) } }
             .toolbar { toolbarContent(proxy: proxy) }
             .overlay(alignment: .bottom) {
                 JumpToPlaceButton(target: jumpTarget, rows: rowsOnScreen) { id in
@@ -153,11 +161,33 @@ struct NovelView: View {
 
     /// The chapter "Jump to where I am" goes to, when the list has it.
     private var jumpTarget: Int? {
-        ChapterJump.target(model.continueAction, searching: !model.chapterSearch.isEmpty)
+        ChapterJump.target(model.continueAction, searching: inText || !model.chapterSearch.isEmpty)
             .flatMap { id in model.chapters.contains { $0.id == id } ? id : nil }
     }
 
+    /// The search's other scope, the series' text: while searching, on servers
+    /// that offer it, for a series that has text.
+    private var offersText: Bool {
+        app.serverMeta?.search == true && model.summary != nil && !model.isPaged
+            && (searchPresented || !model.chapterSearch.isEmpty)
+    }
+
+    private var inText: Bool { offersText && model.searchesText }
+
     // MARK: Sections
+
+    /// First in the list, where a search starts; the results take the page's place under it.
+    private var searchInTextToggle: some View {
+        Toggle(ChapterSearch.inTheText, systemImage: model.searchesText ? "checkmark" : "text.magnifyingglass", isOn: Bindable(model).searchesText)
+            .toggleStyle(.button)
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .font(.ui(.subheadline, .medium))
+            .tint(.brandAccent)
+            .frame(minHeight: 44)
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+    }
 
     @ViewBuilder
     private func progressBlock(_ summary: NovelSummary) -> some View {
@@ -369,6 +399,7 @@ struct NovelView: View {
                 if let unread = model.firstUnread {
                     Button("Jump to First Unread", systemImage: "arrow.down.to.line") {
                         model.chapterSearch = ""
+                        model.searchesText = false
                         withAnimation { proxy.scrollTo(RowID.chapter(unread.id), anchor: .center) }
                     }
                 }
