@@ -3,6 +3,12 @@
 Newest first. Each section is `## <MARKETING_VERSION> (<CURRENT_PROJECT_VERSION>)`
 from `project.yml`, then a short list in plain English for readers.
 
+## 2.18 (20)
+
+- The "saved copy" labels in the text reader, the manga and comic reader and Discover now go away by themselves once your server can be reached again. Your place in the chapter doesn't move.
+- The chapter position at the bottom of the text reader is no longer cut short ("Chapte…"): it takes two lines when there isn't room for one.
+- Manga, comics and books use the whole screen on large iPhones held sideways and on iPad: the sidebar steps aside while you read and is back as it was when you leave.
+
 ## 2.17 (19)
 
 - Read aloud: tap the headphones at the top of the text reader to have a chapter read to you, from the first paragraph on screen. The paragraph being read is marked and kept in view; pause, go back or forward a paragraph, or stop from the bar at the bottom, and choose the voice and its speed (0.8× to 1.5×). It carries on into the next chapter, saves your place, keeps reading with the screen locked, pauses for calls and unplugged headphones, and never plays over an audiobook.
