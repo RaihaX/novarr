@@ -172,6 +172,21 @@ struct APIClient: Sendable {
         }
     }
 
+    // MARK: Search inside chapters (meta `search`)
+
+    /// Chapters whose title or text has `query` (2 to 200 characters), 40 a
+    /// page, in the whole library or in one series. The server allows 30 a
+    /// minute per reader, so it is only asked when the reader submits a search
+    /// or scrolls to the next page. Long timeout: a big series is read through.
+    func searchChapters(_ query: String, novelId: Int? = nil, page: Int = 1) async throws -> ChapterHitsPage {
+        var items = [URLQueryItem(name: "q", value: query.trimmingCharacters(in: .whitespacesAndNewlines))]
+        if let novelId { items.append(URLQueryItem(name: "novel_id", value: String(novelId))) }
+        items.append(URLQueryItem(name: "page", value: String(page)))
+        var request = makeRequest("GET", "search", query: items, timeout: 60, fresh: true)
+        Self.encodePlus(&request)
+        return try decode(ChapterHitsPage.self, from: try await perform(request, reportUnauthorized: true))
+    }
+
     // MARK: Accounts
 
     /// Password sign-in: a token, or (401 `second_step_required`) a challenge
