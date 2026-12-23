@@ -10,6 +10,7 @@ use App\Services\NovelCheck;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
+use Tests\Support\UsesAccounts;
 use Tests\TestCase;
 
 /**
@@ -18,6 +19,7 @@ use Tests\TestCase;
 class ApiV1CheckTest extends TestCase
 {
     use RefreshDatabase;
+    use UsesAccounts;
 
     private const KEYS = ['status', 'started_at', 'finished_at', 'chapters_before', 'chapters_now', 'new_chapters', 'message'];
 
@@ -67,10 +69,10 @@ class ApiV1CheckTest extends TestCase
         return Cache::get(NovelCheck::key($novel->id));
     }
 
-    private function finish(string $jobId, bool $success = true, string $error = ''): void
+    private function finish(string $jobId, bool $success = true, string $error = '', string $output = ''): void
     {
         Cache::put("command_result_{$jobId}", [
-            'success' => $success, 'exit_code' => $success ? 0 : 1, 'output' => '', 'error' => $error,
+            'success' => $success, 'exit_code' => $success ? 0 : 1, 'output' => $output, 'error' => $error,
             'command' => 'x', 'completed_at' => now()->toIso8601String(),
         ], now()->addHour());
     }
@@ -215,6 +217,71 @@ class ApiV1CheckTest extends TestCase
         $check = $this->check($novel);
         $this->assertSame('failed', $check['status']);
         $this->assertSame('The check failed (exit code 1).', $check['message']);
+    }
+
+    /** @return array{0: ?string, 1: ?string} the check's message for the owner and for a reader */
+    private function messages(Novel $novel): array
+    {
+        $owner = $this->enableSignIn();
+        $ownerCheck = $this->asToken($this->tokenFor($owner))->getJson("/api/v1/novels/{$novel->id}/check")->assertOk()->json('check');
+        $readerCheck = $this->asToken($this->tokenFor($this->makeReader()))->getJson("/api/v1/novels/{$novel->id}/check")->assertOk()->json('check');
+        $this->assertSame(self::KEYS, array_keys($readerCheck));
+        $this->assertSame(
+            array_diff_key($ownerCheck, ['message' => 1]),
+            array_diff_key($readerCheck, ['message' => 1]),
+            'only the message differs'
+        );
+
+        return [$ownerCheck['message'], $readerCheck['message']];
+    }
+
+    public function testOnlyTheOwnerIsToldWhichSourceAQueuedDownloadWaitsFor(): void
+    {
+        $novel = $this->novel(1);
+        $this->postJson("/api/v1/novels/{$novel->id}/check")->assertStatus(202);
+        $record = $this->record($novel);
+        $this->finish($record['toc_job_id']);
+        $this->finish($record['chapter_job_id'], output: "Another download from source.example.com is running; 1 chapter of Check Test Novel is queued and will start when it finishes.\n");
+
+        $this->assertSame([
+            'Another download from source.example.com is running; 1 chapter of Check Test Novel is queued and will start when it finishes.',
+            'Another download from the same source is running; 1 chapter of Check Test Novel is queued and will start when it finishes.',
+        ], $this->messages($novel));
+    }
+
+    public function testOnlyTheOwnerGetsTheDetailsOfAFailure(): void
+    {
+        $novel = $this->novel();
+        $this->postJson("/api/v1/novels/{$novel->id}/check")->assertStatus(202);
+        $this->finish($this->record($novel)['toc_job_id'], false, 'cURL error 28: timed out for https://source.example.com/novel/1');
+
+        $this->assertSame([
+            'The check failed: cURL error 28: timed out for https://source.example.com/novel/1.',
+            NovelCheck::FAILED_FOR_READERS,
+        ], $this->messages($novel));
+    }
+
+    public function testAReaderGetsTheMessagesThatNameNoSourceUnchanged(): void
+    {
+        foreach ([NovelCheck::ALREADY_RUNNING, NovelCheck::GAVE_UP, NovelCheck::failureMessage(['exit_code' => 1]), null] as $message) {
+            $check = ['status' => 'failed', 'message' => $message];
+            $this->assertSame($check, NovelCheck::forReader($check));
+        }
+        $this->assertSame('The check did not finish within 3 hours and was given up. Try again.', NovelCheck::GAVE_UP);
+    }
+
+    /** POST answers with the finished check when the jobs ran inside the request, or an earlier one's state. */
+    public function testStartingACheckDoesNotNameTheSourceToAReaderEither(): void
+    {
+        $novel = $this->novel();
+        $token = $this->tokenFor($this->makeReader());
+        $this->enableSignIn();
+        $this->mock(NovelCheck::class)->shouldReceive('start')->andReturn([[
+            'status' => 'failed', 'message' => 'The check failed: no answer from source.example.com.',
+        ], true]);
+
+        $this->asToken($token)->postJson("/api/v1/novels/{$novel->id}/check")->assertStatus(202)
+            ->assertJsonPath('check.message', NovelCheck::FAILED_FOR_READERS);
     }
 
     public function testAStaleRunningCheckBecomesFailed(): void
