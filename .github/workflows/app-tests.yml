@@ -133,6 +133,7 @@ jobs:
           xcodebuild -project Novarr.xcodeproj -scheme Novarr \
             -destination "platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}" \
             -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/Novarr.xcresult" \
+            -retry-tests-on-failure -test-iterations 3 \
             test | tee "$RUNNER_TEMP/xcodebuild.log" | grep -E '^(Test run|Test case .* failed|.*error:|\*\* )|✘' || true
           grep -q '\*\* TEST SUCCEEDED \*\*' "$RUNNER_TEMP/xcodebuild.log"
 

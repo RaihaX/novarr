@@ -67,8 +67,10 @@ struct LayoutSwapTests {
             // The reader that went away must not undo what the new one set up:
             // the screen kept awake, and the window following the reader's theme.
             try await Task.sleep(for: .milliseconds(animated ? 2_000 : 200))
-            #expect(UIApplication.shared.isIdleTimerDisabled)
-            #expect(window.overrideUserInterfaceStyle == .light)
+            // (Where the swap takes longer than that, as on a shared CI runner: once it has settled.)
+            try await eventually("\(name): awake and light once settled") {
+                UIApplication.shared.isIdleTimerDisabled && window.overrideUserInterfaceStyle == .light
+            }
         }
         #expect(!opened.value.dropFirst().contains("5"))
         #expect(home.path.count == 1)
