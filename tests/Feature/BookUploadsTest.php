@@ -134,6 +134,16 @@ class BookUploadsTest extends TestCase
         $this->assertSame(1, NovelRequest::count());
     }
 
+    public function test_an_approved_upload_keeps_the_isbn_of_its_file(): void
+    {
+        $this->upload($this->reader, EpubBuilder::epub3(['isbn' => '9780140328721']))->assertSessionHasNoErrors();
+        $request = NovelRequest::sole();
+        // Matched to another edition: the file is still the one it is.
+        app(BookUploads::class)->approve($request, $this->owner, ['title' => 'The Real Title', 'author' => 'Real Author']);
+
+        $this->assertSame('9780140328721', Novel::books()->sole()->isbn);
+    }
+
     public function test_only_the_owner_reviews(): void
     {
         $request = $this->readerUpload();

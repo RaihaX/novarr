@@ -428,6 +428,8 @@ class BookLibrary
             $novel->no_of_chapters = count($chapters);
             $novel->origin_language = $metadata['language'];
             $novel->source_ref = $metadata['source_ref'] ?? null;
+            // The file's own (Epub gives a valid one or null), whatever match the owner chose: its Details link.
+            $novel->isbn = $metadata['isbn'];
             if (($metadata['alternative_titles'] ?? []) !== []) {
                 $novel->alternative_titles = $metadata['alternative_titles'];
             }

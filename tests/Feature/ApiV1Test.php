@@ -486,6 +486,11 @@ class ApiV1Test extends TestCase
         $links = $this->getJson("/api/v1/novels/{$novel->id}")->assertOk()->json('novel.catalogue_links');
         $this->assertSame([['NovelUpdates', 'catalogue'], ['novelfire.net', 'source']], array_map(fn($l) => [$l['label'], $l['kind']], $links));
 
+        // A book's stored ISBN is loaded too.
+        $book = $this->novel('Linked Book', ['medium' => Novel::MEDIUM_BOOK, 'translator_url' => 'book://library/' . sha1('linked'), 'isbn' => '9780306406157']);
+        $links = $this->getJson("/api/v1/novels/{$book->id}")->assertOk()->json('novel.catalogue_links');
+        $this->assertSame(['https://openlibrary.org/isbn/9780306406157'], array_column($links, 'url'));
+
         // Not in the list's summaries.
         $this->assertArrayNotHasKey('catalogue_links', $this->getJson('/api/v1/novels')->assertOk()->json('novels.0'));
     }

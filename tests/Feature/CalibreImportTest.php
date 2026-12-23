@@ -28,6 +28,9 @@ class CalibreImportTest extends TestCase
 
     private bool $faked = false;
 
+    /** The ISBN in the ePubs Calibre hands out (null: none). */
+    private ?string $isbn = null;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -96,7 +99,7 @@ class CalibreImportTest extends TestCase
                 return Http::response($pages[(int) ($m[1] ?? 0)] ?? self::feed([]));
             }
             if (preg_match('#/opds/download/(\d+)/epub/#', $url, $m)) {
-                return Http::response(file_get_contents(EpubBuilder::epub3(['title' => "File {$m[1]}", 'isbn' => null, 'description' => "d{$m[1]}"])));
+                return Http::response(file_get_contents(EpubBuilder::epub3(['title' => "File {$m[1]}", 'isbn' => $this->isbn, 'description' => "d{$m[1]}"])));
             }
             if (str_contains($url, '/opds/cover/')) {
                 return Http::response($png, 200, ['Content-Type' => 'image/png']);
@@ -130,6 +133,20 @@ class CalibreImportTest extends TestCase
         $this->assertSame('/opds/download/9/epub/', $dune['epub_href']);
         $this->assertSame('/opds/cover/9', $dune['cover_href']);
         $this->assertNull($page['entries'][1]['epub_href']);
+    }
+
+    public function test_import_stores_the_isbn_of_the_epub(): void
+    {
+        $this->fakeCalibre([0 => self::feed([
+            ['id' => 9, 'title' => 'Dune', 'author' => 'Frank Herbert', 'lang' => 'eng'],
+            ['id' => 8, 'title' => 'Emma', 'author' => 'Jane Austen', 'lang' => 'eng'],
+        ])]);
+        [$dune, $emma] = app(CalibreWeb::class)->recent()['entries'];
+
+        $this->isbn = '9780306406157';
+        $this->assertSame('9780306406157', app(CalibreImport::class)->import($dune)['novel']->fresh()->isbn);
+        $this->isbn = null;
+        $this->assertNull(app(CalibreImport::class)->import($emma)['novel']->fresh()->isbn);
     }
 
     public function test_import_uses_calibres_metadata_and_keeps_the_original_outside_the_uploads(): void
