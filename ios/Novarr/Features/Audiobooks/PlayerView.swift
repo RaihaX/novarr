@@ -581,13 +581,13 @@ private struct BookmarksSheet: View {
                     .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
                     TextField("Note for the bookmark (optional)", text: $note, axis: .vertical)
                         .lineLimit(1...4)
-                        .onChange(of: note) { _, value in if value.count > 500 { note = String(value.prefix(500)) } }
+                        .onChange(of: note) { _, value in let clipped = AudiobookBookmarks.clip(value); if clipped != value { note = clipped } }
                     if let error {
                         Text(error).font(.ui(.footnote)).foregroundStyle(.red)
                     }
                 }
                 Section {
-                    let bookmarks = (now?.bookmarks ?? []).sorted { $0.positionMs < $1.positionMs }
+                    let bookmarks = now?.bookmarks ?? []
                     if bookmarks.isEmpty {
                         Text("No bookmarks yet.").foregroundStyle(.secondary)
                     }

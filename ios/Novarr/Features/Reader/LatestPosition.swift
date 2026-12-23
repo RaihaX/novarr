@@ -413,7 +413,7 @@ extension PendingWrite.Kind {
         switch self {
         case .progress(_, let progress, let read): progress != nil || read
         case .setRead(_, let read): read
-        case .bulkRead, .highlight, .lookupRead: false
+        case .bulkRead, .highlight, .audiobookBookmark, .lookupRead: false
         }
     }
 }

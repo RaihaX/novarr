@@ -529,9 +529,15 @@ final class AppModel {
         pendingWrites = await queue.count
         switch write {
         case .progress(_, _, let read) where !read: break
-        case .highlight: break // not read state: lists needn't reload
+        case .highlight, .audiobookBookmark: break // not read state: lists needn't reload
         default: readStateRevision += 1
         }
+    }
+
+    /// Forgets an audiobook bookmark deleted before it was sent.
+    func discardBookmark(_ localId: Int) async {
+        guard let queue, await queue.discardBookmark(localId) else { return }
+        pendingWrites = await queue.count
     }
 
     /// One series' writes not sent yet, oldest first (the local resume rule, `ResumeRule`).
@@ -555,11 +561,19 @@ final class AppModel {
             if self.queue === queue { pendingWrites = 0 }
             return nil
         }
-        let outcome = await queue.flush(using: client)
+        let listening = listening, store = store
+        let outcome = await queue.flush { kind, age in
+            if case .audiobookBookmark(let write) = kind {
+                return try await listening.sendBookmark(write, client: client, queue: queue, saved: store)
+            }
+            return try await client.send(kind, age: age)
+        }
         // The session may have ended (401) while this flush ran.
         guard self.queue === queue else { return outcome }
         pendingWrites = await queue.count
         ContinueCenter.shared.readingChanged(self)
+        // Without the bookmarks the server refused for good.
+        await listening.showBookmarks()
         switch outcome {
         case .drained(let sent, _) where sent > 0:
             noteSuccess()

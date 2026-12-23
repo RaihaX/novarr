@@ -431,28 +431,53 @@ extension APIClient {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try Self.audiobookProgressBody(positionMs: positionMs, speed: speed, finished: finished,
                                                           recordedAt: recordedAt, playedMs: playedMs).encoded()
+        let (http, data) = try await delivered(request)
+        if http.statusCode == 204 { return AudiobookProgressResult() }
+        return try decode(AudiobookProgressResult.self, from: data)
+    }
+
+    /// Runs a queued write's request; returns only Novarr's own acceptance.
+    /// Any other answer is thrown as a `QueuedReply`, a 401 as `.rejected`.
+    private func delivered(_ request: URLRequest) async throws -> (HTTPURLResponse, Data) {
         let (http, data) = try await response(to: request)
         if http.statusCode == 401 {
             onUnauthorized?(token)
             throw APIError.rejected(Self.failure(status: 401, data: data, response: http))
         }
-        if http.statusCode == 204 { return AudiobookProgressResult() }
         let type = http.value(forHTTPHeaderField: "Content-Type")
         guard QueuedReplyRule.decide(status: http.statusCode, contentType: type, foreignSince: nil, now: Date()) == .delivered else {
             throw QueuedReply(status: http.statusCode, contentType: type,
                               message: Self.failure(status: http.statusCode, data: data, response: http).message)
         }
-        return try decode(AudiobookProgressResult.self, from: data)
+        return (http, data)
     }
 
-    /// 201 {bookmark}.
-    func createAudiobookBookmark(id: Int, positionMs: Int64, note: String?) async throws -> AudiobookBookmark {
+    /// 201 {bookmark}. Sent from the write queue: an answer that doesn't count
+    /// as delivered is thrown (`delivered`); nil when Novarr accepted it but
+    /// the answer can't be read. The server makes another one each time.
+    func createAudiobookBookmark(id: Int, positionMs: Int64, note: String?) async throws -> AudiobookBookmark? {
         var body: [String: JSONValue] = ["position_ms": .int64(max(positionMs, 0))]
-        if let note = note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
-            body["note"] = .string(String(note.prefix(500)))
-        }
-        return try await call("POST", "audiobooks/\(id)/bookmarks", json: .object(body),
-                              as: AudiobookBookmarkEnvelope.self).bookmark
+        if let note { body["note"] = .string(note) }
+        var request = makeRequest("POST", "audiobooks/\(id)/bookmarks")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONValue.object(body).encoded()
+        let (_, data) = try await delivered(request)
+        return (try? decode(AudiobookBookmarkEnvelope.self, from: data))?.bookmark
+    }
+
+    /// The reader's bookmarks in an audiobook, asked for by the write queue:
+    /// only Novarr's own answer counts (`delivered`). Empty when it can't be read.
+    func audiobookBookmarks(id: Int) async throws -> [AudiobookBookmark] {
+        let (_, data) = try await delivered(makeRequest("GET", "audiobooks/\(id)", fresh: true))
+        return (try? decode(AudiobookEnvelope.self, from: data))?.audiobook.bookmarks ?? []
+    }
+
+    /// Sends a queued bookmark (`AudiobookBookmarks.deliver`).
+    func deliver(_ write: BookmarkWrite) async throws -> AudiobookBookmark? {
+        try await AudiobookBookmarks.deliver(
+            write,
+            onServer: { try await audiobookBookmarks(id: write.audiobookId) },
+            create: { try await createAudiobookBookmark(id: write.audiobookId, positionMs: write.positionMs, note: write.note) })
     }
 
     /// 204; already gone (404) counts as deleted.

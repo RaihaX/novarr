@@ -10,6 +10,16 @@ struct QueuedReply: Error, Equatable {
     var contentType: String?
     /// The server's own sentence, for the log.
     var message: String? = nil
+
+    /// The reply for a send that throws a `QueuedReply` when Novarr didn't accept it.
+    static func of(isolation: isolated (any Actor)? = #isolation, _ send: () async throws -> Void) async throws -> QueuedReply {
+        do {
+            try await send()
+            return QueuedReply(status: 200, contentType: "application/json")
+        } catch let refusal as QueuedReply {
+            return refusal
+        }
+    }
 }
 
 /// What to do with a queued write after an answer, as a pure function so it

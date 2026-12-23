@@ -121,7 +121,7 @@ enum ResumeRule {
                     for id in ResumeRule.bulkIDs(request, chapters: chapters, position: position) {
                         set(id, read: request.read, progress: .some(request.read ? 100 : nil))
                     }
-                case .highlight:
+                case .highlight, .audiobookBookmark:
                     break
                 }
             }
