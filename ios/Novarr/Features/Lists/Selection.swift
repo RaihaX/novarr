@@ -136,6 +136,17 @@ final class SeriesSelection {
         Task { notice = await bulk.removeDownloads(ids) }
     }
 
+    /// Listen: the audiobooks themselves.
+    func downloadAudiobooks(_ books: [AudiobookSummary]) {
+        exit()
+        notice = bulk.downloadAudiobooks(books)
+    }
+
+    func removeAudiobookDownloads(_ books: [AudiobookSummary]) {
+        exit()
+        notice = bulk.removeAudiobookDownloads(books)
+    }
+
     private func show(_ message: String?) {
         if let message { notice = message }
     }
@@ -221,7 +232,7 @@ private struct SeriesSelectionChrome: ViewModifier {
 }
 
 /// The selection's toasts: the Undo one for as long as Undo is possible, then notices.
-private struct SelectionToasts: View {
+struct SelectionToasts: View {
     let selection: SeriesSelection
 
     var body: some View {

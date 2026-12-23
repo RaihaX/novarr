@@ -29,6 +29,11 @@ enum AudiobookMark: String, Sendable, Equatable, CaseIterable {
         case .finished: "Marked as finished"
         }
     }
+
+    /// The same for several audiobooks.
+    func doneMessage(count: Int) -> String {
+        count == 1 ? doneMessage : "Marked \(count) audiobooks as \(rawValue)"
+    }
 }
 
 /// Where an audiobook stands on this device: what a mark starts from (and what Undo puts back).
@@ -177,6 +182,15 @@ struct MarkNotice: Identifiable, Equatable, Sendable {
     var mark: AudiobookMark
     /// What Undo puts back.
     var previous: AudiobookState
+    /// The rest, when several audiobooks were marked at once.
+    var others: [MarkNotice] = []
 
-    var message: String { mark.doneMessage }
+    var message: String { others.isEmpty ? mark.doneMessage : mark.doneMessage(count: others.count + 1) }
+
+    /// One notice for several marks (nil for none).
+    static func together(_ notices: [MarkNotice]) -> MarkNotice? {
+        guard var first = notices.first else { return nil }
+        first.others = Array(notices.dropFirst())
+        return first
+    }
 }
