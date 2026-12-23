@@ -58,6 +58,7 @@ import au.com.atomicinsights.novarr.api.ApiError
 import au.com.atomicinsights.novarr.domain.AudiobookUploads
 import au.com.atomicinsights.novarr.domain.AudiobookUploads.Status
 import au.com.atomicinsights.novarr.domain.OwnerWording
+import au.com.atomicinsights.novarr.domain.LowStorage
 import au.com.atomicinsights.novarr.store.AudiobookUploadEntry
 import au.com.atomicinsights.novarr.store.AudiobookUploadStore
 import au.com.atomicinsights.novarr.store.UploadFileRef
@@ -132,9 +133,9 @@ class AudiobookUploadManager(private val context: Context, private val app: AppM
         val needCopy = files.filter { !keepReadAccess(Uri.parse(it.uri)) }
         if (needCopy.isEmpty()) return files
         val dir = copiesDir(context, localId)
-        val needed = needCopy.sumOf { it.size } + 200L * 1024 * 1024
+        val needed = needCopy.sumOf { it.size }
         dir.mkdirs()
-        if (dir.usableSpace in 0 until needed) {
+        if (LowStorage.lacksRoom(dir.usableSpace, needed)) {
             dir.deleteRecursively()
             throw UploadStartException("Not enough space on this phone to keep the shared files while they upload. Open Novarr and use Upload an audiobook (on the Listen tab) instead.")
         }

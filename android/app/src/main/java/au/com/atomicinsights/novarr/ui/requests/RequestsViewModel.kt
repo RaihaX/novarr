@@ -378,6 +378,7 @@ class RequestsViewModel(private val app: AppModel, initial: Section, initialQuer
                     if (wanted == null && !loaded.fromCache) page.list?.let { id -> app.active?.store?.save(page, OfflineStore.Key.requestBrowse(target.wire, id, genre)) }
                     showBrowse(page, append = false)
                     browseFromCache = loaded.fromCache
+                    if (!loaded.fromCache) browseRetried = false
                     browseError = if (loaded.fromCache) loaded.error?.let(Requests::message) else null
                 } else if ((loaded.error as? ApiError.Http)?.status == 404) {
                     // A server from before the shelf (or with it switched off): no shelf, no error.
@@ -393,6 +394,23 @@ class RequestsViewModel(private val app: AppModel, initial: Section, initialQuer
                     browseLoaded = true
                 }
             }
+        }
+    }
+
+    /** Discover was asked for again by itself since it last loaded ([serverIsBack]). */
+    private var browseRetried = false
+
+    /**
+     * The server can be reached again: what failed meanwhile is asked for
+     * once more. Discover only once until it loads: it waits on an outside
+     * source, and one that keeps timing out must not be asked for ever.
+     */
+    fun serverIsBack() {
+        if (listsFailure != null) loadLists()
+        if (decidedFailure != null) loadDecided()
+        if (browseError != null && !browseRetried) {
+            browseRetried = true
+            loadBrowse(browseList)
         }
     }
 
@@ -839,6 +857,64 @@ class RequestsViewModel(private val app: AppModel, initial: Section, initialQuer
                 }
             } finally {
                 sending = false
+            }
+        }
+    }
+
+    // My requests: "Categories"
+
+    /** The request whose categories are being changed (null: closed). */
+    var requestCategories by mutableStateOf<ReaderRequest?>(null)
+        private set
+    var requestCategoriesSending by mutableStateOf(false)
+        private set
+
+    fun openRequestCategories(request: ReaderRequest) {
+        requestCategories = request
+    }
+
+    fun closeRequestCategories() {
+        if (!requestCategoriesSending) requestCategories = null
+    }
+
+    /** An available request's series was changed by the series' own sheet ("Set categories"). */
+    fun requestCategoriesSaved() {
+        requestCategories = null
+        notice = "Saved."
+    }
+
+    /** An open request's Save: replaces the categories remembered for it. */
+    fun saveRequestCategories(chosen: Set<Int>) {
+        val request = requestCategories ?: return
+        val client = client ?: return
+        if (requestCategoriesSending) return
+        requestCategoriesSending = true
+        viewModelScope.launch {
+            try {
+                val saved = client.setRequestCategories(request.id, chosen.sorted())
+                app.noteSuccess()
+                mine = mine.map { if (it.id == saved.id) saved else it }
+                requestCategories = null
+                if (Requests.status(saved) == Requests.Status.AVAILABLE) {
+                    // It arrived while the sheet was open: the server put it in them straight away.
+                    notice = "Saved."
+                    app.lists.refresh()
+                    app.libraryChanged()
+                } else {
+                    notice = if (chosen.isEmpty()) "Saved." else "Saved: it goes into your categories once it's in the library."
+                }
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                val error = ApiError.from(e)
+                app.noteFailure(error)
+                errorDialog = Requests.message(error)
+                // Decided against (409 not_open), or gone, since the list was loaded: show how it is now.
+                if (error is ApiError.Http && (error.status == 409 || error.status == 404)) {
+                    requestCategories = null
+                    loadLists()
+                }
+            } finally {
+                requestCategoriesSending = false
             }
         }
     }

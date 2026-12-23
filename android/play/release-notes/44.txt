@@ -1,0 +1,9 @@
+New in 1.43:
+- Read aloud: have a chapter read to you, with the screen off too.
+- Search inside your chapters, across the library or in one series.
+- "Continue" widget and app shortcuts.
+- Manga and comics: a page slider, and two pages side by side in landscape.
+- Audiobook bookmarks work offline.
+- Download a web novel or book as an ePub.
+- Light, dark or system appearance.
+- Downloads retry by themselves and can be kept to Wi-Fi only.

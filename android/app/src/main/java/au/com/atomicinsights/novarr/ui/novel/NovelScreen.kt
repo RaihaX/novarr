@@ -87,8 +87,11 @@ import au.com.atomicinsights.novarr.api.ChapterListItem
 import au.com.atomicinsights.novarr.api.NovelDetail
 import au.com.atomicinsights.novarr.api.NovelSummary
 import au.com.atomicinsights.novarr.domain.AudiobookParts
+import au.com.atomicinsights.novarr.domain.ChapterDownloads
 import au.com.atomicinsights.novarr.domain.ContinueButton
 import au.com.atomicinsights.novarr.domain.ChapterScroll
+import au.com.atomicinsights.novarr.domain.ChapterSearch
+import au.com.atomicinsights.novarr.domain.EpubDownload
 import au.com.atomicinsights.novarr.domain.MediumUnit
 import au.com.atomicinsights.novarr.domain.MissingIssues
 import au.com.atomicinsights.novarr.domain.SeriesYear
@@ -99,6 +102,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.derivedStateOf
@@ -110,6 +114,9 @@ import androidx.compose.ui.text.input.ImeAction
 import au.com.atomicinsights.novarr.domain.ReadingLists
 import au.com.atomicinsights.novarr.domain.Requests
 import au.com.atomicinsights.novarr.domain.SendToKindle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.compose.LifecycleStartEffect
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -136,9 +143,13 @@ import au.com.atomicinsights.novarr.ui.components.OfflinePill
 import au.com.atomicinsights.novarr.ui.components.ProgressLine
 import au.com.atomicinsights.novarr.ui.components.StateBadge
 import au.com.atomicinsights.novarr.ui.components.OriginBadge
+import au.com.atomicinsights.novarr.ui.components.ReloadWhenServerAnswers
+import au.com.atomicinsights.novarr.ui.components.openInBrowser
 import au.com.atomicinsights.novarr.ui.components.readableWidth
 import au.com.atomicinsights.novarr.ui.highlights.HighlightRow
 import au.com.atomicinsights.novarr.ui.lists.SeriesListsSheet
+import au.com.atomicinsights.novarr.ui.search.chapterSearchResults
+import au.com.atomicinsights.novarr.ui.search.readerRoute
 import au.com.atomicinsights.novarr.ui.theme.warning
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -177,15 +188,49 @@ fun NovelScreen(nav: NavController, novelId: Int) {
 
     // Load on open, after a check changed the chapters, and when coming back from the reader.
     LaunchedEffect(checkRevisions[novelId], readRevision) { model.load() }
+    ReloadWhenServerAnswers(model.retry, model.fromCache && model.failure == null) { model.load() }
     LaunchedEffect(downloadRevision) { model.refreshCachedIds() }
     // Reading queued here (sent or not yet) moves Continue at once, offline too.
     val queueRevision by app.queueRevision.collectAsStateWithLifecycle()
     LaunchedEffect(queueRevision) { model.refreshUnsentWrites() }
 
+    // "Download ePub": the build is watched while this screen is in front, then the system asks where to save it.
+    val context = LocalContext.current
+    val pickEpub = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(EpubDownload.MIME)) { uri ->
+        model.saveEpub(uri, context.applicationContext)
+    }
+    LifecycleStartEffect(Unit) {
+        model.screenShown(true)
+        onStopOrDispose { model.screenShown(false) }
+    }
+    LaunchedEffect(model.epub) {
+        when (val state = model.epub) {
+            is EpubDownload.UiState.Ready -> {
+                val opened = try {
+                    pickEpub.launch(state.filename)
+                    true
+                } catch (_: ActivityNotFoundException) {
+                    false
+                }
+                model.epubPicker(opened)
+            }
+            EpubDownload.UiState.Saved -> {
+                model.dismissEpub()
+                scope.launch { snackbar.showSnackbar(EpubDownload.SAVED) }
+            }
+            else -> {}
+        }
+    }
+
     // A comic's parts are issues: the list, its search and the menus say so.
     val unit = MediumUnit.of(model.summary?.medium)
+    // The chapter search's other scope, the series' text: on servers that offer it (meta `search`), for series that have text.
+    val chapterSearchOffered by app.chapterSearchOffered.collectAsStateWithLifecycle()
+    val offersText = searching && chapterSearchOffered && model.summary != null && !model.isPaged
+    val inText = offersText && model.searchesText
     // The list's rows: the chapters (or what the search finds), with a comic's missing issues in their places.
-    val rows = remember(model.visibleChapters, model.detail?.extras?.missingIssues, model.chapterSearch) {
+    val rows = remember(model.visibleChapters, model.detail?.extras?.missingIssues, model.chapterSearch, inText) {
+        if (inText) return@remember emptyList()
         val missing = model.detail?.extras?.missingIssues.orEmpty().takeIf { model.chapterSearch.isBlank() && unit == MediumUnit.ISSUE }.orEmpty()
         MissingIssues.place(model.visibleChapters, missing)
     }
@@ -199,11 +244,13 @@ fun NovelScreen(nav: NavController, novelId: Int) {
     val keyboard = LocalSoftwareKeyboardController.current
     // Search opens with the keyboard, and the list moves to the results (the chapters heading under the bar).
     LaunchedEffect(searching) {
-        if (!searching) return@LaunchedEffect
+        // Back from a chapter found in the text: the results as they were left, without the keyboard over them.
+        if (!searching || (inText && model.textSearch.state.isFor(model.chapterSearch))) return@LaunchedEffect
         searchFocus.requestFocus()
         keyboard?.show()
     }
     LaunchedEffect(searching, model.chapterSearch) {
+        if (inText && model.textSearch.state.isFor(model.chapterSearch)) return@LaunchedEffect
         if (searching && model.summary != null) list.scrollToItem(span.firstItem - 1)
     }
 
@@ -219,7 +266,7 @@ fun NovelScreen(nav: NavController, novelId: Int) {
                         TextField(
                             value = model.chapterSearch,
                             onValueChange = { model.chapterSearch = it },
-                            placeholder = { Text("Search ${unit.plural}") },
+                            placeholder = { Text(if (inText) ChapterSearch.IN_THE_TEXT else "Search ${unit.plural}") },
                             trailingIcon = {
                                 if (model.chapterSearch.isNotEmpty()) {
                                     IconButton(onClick = { model.chapterSearch = "" }) { Icon(Icons.Outlined.Clear, contentDescription = "Clear search") }
@@ -227,7 +274,7 @@ fun NovelScreen(nav: NavController, novelId: Int) {
                             },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                            keyboardActions = KeyboardActions(onSearch = { if (!inText || model.textSearch.submit(model.chapterSearch)) keyboard?.hide() }),
                             colors = TextFieldDefaults.colors(
                                 focusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
                                 unfocusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
@@ -314,6 +361,15 @@ fun NovelScreen(nav: NavController, novelId: Int) {
                                     enabled = reachable && model.send !is SendToKindle.UiState.Running,
                                     onClick = { menu = false; model.sendToKindle() },
                                 )
+                                DropdownMenuItem(
+                                    text = { Text(EpubDownload.MENU_LABEL) },
+                                    enabled = reachable && model.epub == null,
+                                    onClick = { menu = false; model.downloadEpub() },
+                                )
+                            }
+                            // The owner's only: the server sends it to nobody else.
+                            model.detail?.extras?.sourceUrl?.takeIf { it.isNotBlank() }?.let { source ->
+                                DropdownMenuItem(text = { Text("Open source page") }, onClick = { menu = false; openInBrowser(context, source) })
                             }
                             HorizontalDivider()
                             DropdownMenuItem(text = { Text("Mark all read") }, onClick = { menu = false; confirmBulk = BulkReadRequest.all(novelId, true) })
@@ -475,7 +531,25 @@ fun NovelScreen(nav: NavController, novelId: Int) {
                             unit.capitalisedPlural,
                             trailing = if (model.chapters.isNotEmpty()) "${model.readCount} of ${model.chapters.size} read" else null,
                         )
+                        if (offersText) {
+                            FilterChip(
+                                selected = inText,
+                                onClick = { model.searchesText = !model.searchesText },
+                                label = { Text(ChapterSearch.IN_THE_TEXT) },
+                                modifier = Modifier.padding(horizontal = 16.dp).heightIn(min = 48.dp),
+                            )
+                        }
                     }
+                }
+                if (inText) {
+                    chapterSearchResults(
+                        model.textSearch,
+                        typed = model.chapterSearch,
+                        offline = !reachable,
+                        showsSeries = false,
+                        rowModifier = Modifier.readableWidth().padding(horizontal = 16.dp),
+                    ) { nav.navigate(readerRoute(it)) }
+                    return@LazyColumn
                 }
                 val visible = model.visibleChapters
                 if (model.loaded && model.chapters.isEmpty()) {
@@ -554,6 +628,7 @@ fun NovelScreen(nav: NavController, novelId: Int) {
         )
     }
     model.send?.let { SendDialog(it, onDismiss = model::dismissSend) }
+    model.epub?.let { EpubDialog(it, model.epubProgress, onDismiss = model::dismissEpub) }
     if (confirmRemove) {
         AlertDialog(
             onDismissRequest = { confirmRemove = false },
@@ -609,6 +684,43 @@ private fun SendDialog(state: SendToKindle.UiState, onDismiss: () -> Unit) {
         dismissButton = if (state is SendToKindle.UiState.NoAddress && state.accountUrl != null) {
             { TextButton(onClick = onDismiss) { Text("Not now") } }
         } else null,
+    )
+}
+
+/** "Download ePub": checking, building, then saving, or why not. Nothing while the picker is open. */
+@Composable
+private fun EpubDialog(state: EpubDownload.UiState, progress: Float?, onDismiss: () -> Unit) {
+    val line = when (state) {
+        EpubDownload.UiState.Checking -> EpubDownload.CHECKING
+        EpubDownload.UiState.Building -> EpubDownload.BUILDING
+        EpubDownload.UiState.Saving -> EpubDownload.SAVING
+        is EpubDownload.UiState.Failed -> state.message
+        else -> return
+    }
+    val failed = state is EpubDownload.UiState.Failed
+    AlertDialog(
+        // A tap beside the dialog must not give up a file being saved.
+        onDismissRequest = { if (state != EpubDownload.UiState.Saving) onDismiss() },
+        title = { Text(EpubDownload.MENU_LABEL) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                ) {
+                    if (!failed) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                    Text(line, color = if (failed) MaterialTheme.colorScheme.error else LocalContentColor.current)
+                }
+                if (state == EpubDownload.UiState.Building) Text(EpubDownload.BUILDING_NOTE, style = MaterialTheme.typography.bodySmall)
+                if (state == EpubDownload.UiState.Saving && progress != null) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (failed) "OK" else if (state == EpubDownload.UiState.Building) "Close" else "Cancel")
+            }
+        },
     )
 }
 
@@ -748,12 +860,13 @@ private fun DownloadBlock(model: NovelViewModel, unit: MediumUnit, reachable: Bo
     val app = LocalApp.current
     val jobs by app.downloads.jobs.collectAsStateWithLifecycle()
     val messages by app.downloads.messages.collectAsStateWithLifecycle()
+    val waitingForWifi by app.downloads.waitingForWifi.collectAsStateWithLifecycle()
     val job = jobs[model.novelId]
     var menu by remember { mutableStateOf(false) }
     if (job != null) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Saving for offline… ${job.done + job.failed} of ${job.total}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                Text(ChapterDownloads.progressText(job.done + job.failed, job.total, waitingForWifi), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                 TextButton(onClick = { app.downloads.cancel(model.novelId) }) { Text("Cancel") }
             }
             LinearProgressIndicator(progress = { job.fraction }, modifier = Modifier.fillMaxWidth())

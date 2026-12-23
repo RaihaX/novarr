@@ -414,4 +414,24 @@ class CategoriesTest {
         assertEquals("""{"list":"popular","page":2,"key":"k2","medium":"manga","categories":[3,4]}""", server.bodies[6])
         assertEquals("""{"search_id":"s1","key":"k3"}""", server.bodies[7])
     }
+
+    @Test
+    fun myRequestsOffersCategoriesWhileTheyCanBeChanged() {
+        fun request(status: String, mine: String? = "requester", novelId: Int? = null) =
+            au.com.atomicinsights.novarr.api.ReaderRequest(id = 5, title = "Solo", status = status, mine = mine, novelId = novelId, requestedCategories = listOf(3))
+        assertTrue(Categories.changeable(request("pending")))
+        assertTrue(Categories.changeable(request("approved", mine = "follower")))
+        assertTrue(Categories.changeable(request("available", novelId = 9)))
+        // An audiobook that belongs to no book: nothing to put in a category.
+        assertFalse(Categories.changeable(request("available")))
+        assertFalse(Categories.changeable(request("declined")))
+        assertFalse(Categories.changeable(request("pending", mine = null)))
+
+        // An open one uses the picker of "Add to category": ticked as it is now, cleared too.
+        val card = Categories.asCard(request("approved", novelId = 9))
+        assertEquals(setOf(3), Categories.preTicked(card))
+        assertEquals(Categories.BrowseAction.Nothing, Categories.browseAction(card, setOf(3)))
+        assertEquals(Categories.BrowseAction.Request(listOf(3, 4)), Categories.browseAction(card, setOf(4, 3)))
+        assertEquals(Categories.BrowseAction.Request(emptyList()), Categories.browseAction(card, emptySet()))
+    }
 }

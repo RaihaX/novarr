@@ -11,6 +11,30 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import au.com.atomicinsights.novarr.domain.PageKeyMap
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.AbsoluteAlignment
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import au.com.atomicinsights.novarr.domain.ComicSpreads
+import au.com.atomicinsights.novarr.domain.PageSlider
 import au.com.atomicinsights.novarr.store.ReaderSettings
 import au.com.atomicinsights.novarr.ui.components.LoadingIndicator
 import au.com.atomicinsights.novarr.ui.theme.LocalEink
@@ -37,9 +61,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ViewCarousel
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -66,6 +93,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -113,8 +142,25 @@ class MangaReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateH
     var localFiles by mutableStateOf<Map<Int, File>>(emptyMap())
         private set
 
-    /** The page shown, for the "3 / 12" indicator. */
+    /** The page shown (the later one of two side by side), for the "3 / 12" indicator and the slider. */
     var currentPage by mutableStateOf(0)
+        private set
+
+    /** The page a change of layout goes back to (ComicSpreads.place): [currentPage], or the page before it on the same screen. */
+    private var place = 0
+
+    /** The pages on screen together. */
+    private var shown = ComicSpreads.Spread(0, 0)
+
+    /** The page last counted as the position; still on screen, the reader hasn't moved. */
+    private var counted = 0
+
+    /** This device's "Two pages side by side in landscape". */
+    var twoPages by mutableStateOf(true)
+        private set
+
+    /** Pages that turned out wide when their image loaded, where the server gave no size. */
+    private val foundWide = mutableSetOf<Int>()
 
     override val itemCount: Int get() = pages?.pages?.size ?: 0
     override val shownChapterId: Int? get() = pages?.chapter?.id
@@ -139,6 +185,7 @@ class MangaReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateH
         server?.let { server ->
             viewModelScope.launch { app.prefs.mangaMode(server, novelId).collect { override = it } }
         }
+        viewModelScope.launch { app.prefs.comicSpreads.collect { twoPages = it } }
     }
 
     /** Remembers [value] for this series on this device and re-lays the chapter out at the same page. */
@@ -149,15 +196,43 @@ class MangaReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateH
         if (mode != before && pages != null) {
             // Positions are ignored until the new layout has settled on the page.
             tracking = false
-            scrollRequest = ScrollRequest(currentPage)
+            scrollRequest = ScrollRequest(place)
         }
         val server = server ?: return
         app.scope.launch { app.prefs.setMangaMode(server, novelId, value) }
     }
 
+    /** The menu's switch; the layout follows at the same page. */
+    fun chooseTwoPages(on: Boolean) {
+        twoPages = on
+        app.scope.launch { app.prefs.setComicSpreads(on) }
+    }
+
+    /** The slider was let go at [page]. */
+    fun jumpTo(page: Int) {
+        currentPage = page
+        scrollRequest = ScrollRequest(page)
+    }
+
+    /** The slider was stepped to [page] without a finger on it (TalkBack): to the pages before or after those on screen. */
+    fun stepTo(page: Int) = jumpTo(PageSlider.step(page, currentPage, shown, itemCount))
+
+    /** The chapter's pages as they are shown: two at a time ([sideBySide]) or one. */
+    fun spreads(sideBySide: Boolean): ComicSpreads {
+        val pages = pages?.pages.orEmpty()
+        if (!sideBySide) return ComicSpreads.single(pages.size)
+        return ComicSpreads.paired(pages.size, foundWide + pages.indices.filter { ComicSpreads.isWide(pages[it].width, pages[it].height) })
+    }
+
+    /** The size of page [index]'s image, now that it has loaded; true when it is news that the page is wide. */
+    fun imageLoaded(index: Int, width: Int, height: Int): Boolean =
+        pages?.pages?.getOrNull(index)?.aspect == null && ComicSpreads.isWide(width, height) && foundWide.add(index)
+
     override suspend fun loadChapter(id: Int) {
         pages = null
         currentPage = 0
+        place = 0
+        foundWide.clear()
         val session = app.active
         val cached = session?.store?.mangaChapter(id, novelId)
         var loaded: MangaPages? = null
@@ -200,11 +275,15 @@ class MangaReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateH
         }
         // The layout must be known before the first page is shown.
         server?.let { override = app.prefs.mangaMode(it, novelId).first() }
+        twoPages = app.prefs.comicSpreads.first()
         pages = chapter
         sawNeighbours(chapter.prev != null, chapter.next != null)
         val progress = forced ?: chapter.chapter.progress
         val restore = if (progress != null && (forced != null || progress < 100)) LatestPosition.itemIndex(progress, chapter.pages.size) else null
         currentPage = restore ?: 0
+        place = currentPage
+        shown = ComicSpreads.Spread(currentPage, currentPage)
+        counted = currentPage
         loaded(chapter.chapter.read, chapter.chapter.progress, restore)
     }
 
@@ -216,15 +295,31 @@ class MangaReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateH
     fun model(page: MangaPage): Any = localFiles[page.page] ?: page.url
 
     /** The page a layout being created starts on: the one asked for, or, on a re-created screen, the one it was on. */
-    fun startPage(): Int = ShownPage.start(waitingRequest?.index, currentPage, itemCount)
+    fun startPage(): Int = ShownPage.start(waitingRequest?.index, place, itemCount)
 
     /** The page asked for and not gone to yet, if any (it counts as gone to from here on). */
     fun takeRequestedPage(): Int? =
-        takeScrollRequest()?.let { ShownPage.start(it.index, currentPage, itemCount) }?.also { currentPage = it }
+        takeScrollRequest()?.let { ShownPage.start(it.index, currentPage, itemCount) }?.also {
+            currentPage = it
+            place = it
+        }
 
-    /** The last page counts as the end of the chapter (the read mark), not as a position. */
-    fun pageShown(index: Int) {
+    fun pageShown(index: Int) = pagesShown(ComicSpreads.Spread(index, index))
+
+    /**
+     * [shown] is on screen: the later page of two is the position. The last
+     * page counts as the end of the chapter (the read mark), not as a position.
+     */
+    fun pagesShown(shown: ComicSpreads.Spread) {
+        val index = shown.last
         currentPage = index
+        this.shown = shown
+        place = ComicSpreads.place(place, shown)
+        if (tracking) {
+            // Opened, or rotated, on one of these two pages: not a move by the reader.
+            if (!shown.alone && counted in shown) stillAt(index)
+            counted = index
+        }
         val last = index >= itemCount - 1
         endVisible(last)
         if (!last) moved(index)
@@ -241,6 +336,13 @@ fun MangaReaderScreen(nav: NavController, route: ReaderRoute) {
     val settings by app.prefs.readerSettings.collectAsStateWithLifecycle(ReaderSettings())
     var chromeHidden by rememberSaveable { mutableStateOf(false) }
     var showChapters by remember { mutableStateOf(false) }
+    val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.let { it.width.toDp() to it.height.toDp() } }
+    val sideBySide = ComicSpreads.sideBySide(model.twoPages, window.first.value, window.second.value)
+    // Beside the page number where there is room (and little height to spare), else in a row of its own.
+    val sliderInBar = window.first >= 600.dp
+    // The page under the finger while the slider is dragged; the pages follow when it is let go.
+    // Forgotten when the slider goes or moves under the finger.
+    var sliding by remember(model.pages?.chapter?.id, chromeHidden, sliderInBar) { mutableStateOf<Int?>(null) }
     // The Chapters button and the tappable title, unless the series has no other chapter to go to.
     val openChapters: (() -> Unit)? = if (model.offersChapterList) ({ showChapters = true }) else null
 
@@ -260,7 +362,10 @@ fun MangaReaderScreen(nav: NavController, route: ReaderRoute) {
                         CenteredNote("This ${model.unit.singular}'s pages haven't been downloaded on the server yet.", colors.secondary)
                     }
                 } else if (model.mode.paged) {
-                    PagedChapter(pages, model, colors, onTap = { chromeHidden = !chromeHidden }, onOpen = { model.open(it.id) })
+                    // Laid out anew, at the same page, when the window starts or stops showing two.
+                    key(sideBySide) {
+                        PagedChapter(pages, model, colors, sideBySide, onTap = { chromeHidden = !chromeHidden }, onOpen = { model.open(it.id) })
+                    }
                 } else {
                     VerticalChapter(pages, model, colors, onTap = { chromeHidden = !chromeHidden }, onOpen = { model.open(it.id) })
                 }
@@ -294,18 +399,52 @@ fun MangaReaderScreen(nav: NavController, route: ReaderRoute) {
                 enter = if (eink) EnterTransition.None else fadeIn() + slideInVertically { it },
                 exit = if (eink) ExitTransition.None else fadeOut() + slideOutVertically { it },
             ) {
-                ReaderBottomBar(
-                    colors, model.pages?.prev, model.pages?.next, onOpen = { model.open(it.id) }, onChapters = openChapters,
-                    unit = model.unit, rightToLeft = model.mode.rightToLeft,
-                ) {
-                    val total = model.pages?.pages?.size ?: 0
-                    if (total > 0) {
-                        Text(
-                            "${model.currentPage + 1} / $total",
-                            color = colors.text,
-                            style = MaterialTheme.typography.labelLarge.copy(fontFamily = BrandFonts.GeistMono),
-                            modifier = Modifier.semantics { contentDescription = "Page ${model.currentPage + 1} of $total" },
+                val total = model.pages?.pages?.size ?: 0
+                val slider: (@Composable (Modifier) -> Unit)? = if (PageSlider.offered(total)) {
+                    { modifier ->
+                        ChapterPageSlider(
+                            sliding ?: model.currentPage, total, model.mode.rightToLeft, colors, modifier,
+                            onSlide = { sliding = it },
+                            onLetGo = {
+                                sliding?.let(model::jumpTo)
+                                sliding = null
+                            },
+                            onStep = model::stepTo,
                         )
+                    }
+                } else null
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    sliding?.let { SlidingLabel(PageSlider.label(it, total), colors) }
+                    if (slider != null && !sliderInBar) {
+                        Surface(color = colors.background, modifier = Modifier.fillMaxWidth()) {
+                            Column {
+                                if (colors.eink) HorizontalDivider(thickness = 1.dp, color = colors.text)
+                                // At the first and last page the handle stands where Android's Back swipe starts:
+                                // dragging it must not leave the reader.
+                                slider(Modifier.systemGestureExclusion().fillMaxWidth().padding(horizontal = 20.dp))
+                            }
+                        }
+                    }
+                    ReaderBottomBar(
+                        colors, model.pages?.prev, model.pages?.next, onOpen = { model.open(it.id) }, onChapters = openChapters,
+                        unit = model.unit, rightToLeft = model.mode.rightToLeft,
+                    ) {
+                        if (total > 0) {
+                            Row(
+                                // The bar measures this before its right-hand arrow: leave room for that.
+                                if (slider != null && sliderInBar) Modifier.leaveRoom(56.dp).padding(horizontal = 12.dp) else Modifier,
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            ) {
+                                if (slider != null && sliderInBar) slider(Modifier.weight(1f))
+                                Text(
+                                    "${model.currentPage + 1} / $total",
+                                    color = colors.text,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = BrandFonts.GeistMono),
+                                    modifier = Modifier.semantics { contentDescription = PageSlider.label(model.currentPage, total) },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -314,6 +453,65 @@ fun MangaReaderScreen(nav: NavController, route: ReaderRoute) {
 
     if (showChapters) {
         ChapterListSheet(model, model.seriesName) { showChapters = false }
+    }
+}
+
+/** The row's width: all there is, less [end]. */
+private fun Modifier.leaveRoom(end: Dp): Modifier = layout { measurable, constraints ->
+    val width = (constraints.maxWidth - end.roundToPx()).coerceAtLeast(0)
+    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+}
+
+/**
+ * The slider through the chapter's pages, running the way they are read.
+ * [onSlide] while it is dragged; [onLetGo] when it is let go; [onStep] for
+ * TalkBack, whose volume keys ask for the page before or after [page].
+ */
+@Composable
+private fun ChapterPageSlider(page: Int, count: Int, rightToLeft: Boolean, colors: ReaderColors, modifier: Modifier, onSlide: (Int) -> Unit, onLetGo: () -> Unit, onStep: (Int) -> Unit) {
+    val rest = if (colors.eink) Color(0xFFBBBBBB) else colors.text.copy(alpha = 0.3f)
+    CompositionLocalProvider(LocalLayoutDirection provides if (rightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+        Slider(
+            value = page.toFloat(),
+            onValueChange = { onSlide(PageSlider.page(it, count)) },
+            onValueChangeFinished = onLetGo,
+            valueRange = 0f..(count - 1).toFloat(),
+            steps = (count - 2).coerceAtLeast(0),
+            // One stop per page, without a dot for each: hundreds of them would be a smear.
+            colors = SliderDefaults.colors(
+                thumbColor = colors.text,
+                activeTrackColor = colors.text,
+                inactiveTrackColor = rest,
+                activeTickColor = Color.Transparent,
+                inactiveTickColor = Color.Transparent,
+            ),
+            modifier = modifier.semantics {
+                contentDescription = "Page"
+                stateDescription = PageSlider.label(page, count)
+                // In place of the slider's own, which can't leave two pages shown together by one page back.
+                setProgress { value ->
+                    val target = PageSlider.page(value, count)
+                    if (target != page) onStep(target)
+                    target != page
+                }
+            },
+        )
+    }
+}
+
+/** The page the slider would land on, above the bar so the finger doesn't cover it. */
+@Composable
+private fun SlidingLabel(text: String, colors: ReaderColors) {
+    Surface(
+        color = colors.background,
+        contentColor = colors.text,
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, if (colors.eink) colors.text else colors.secondary),
+        // TalkBack hears it from the slider.
+        modifier = Modifier.padding(bottom = 12.dp).clearAndSetSemantics {},
+    ) {
+        Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
     }
 }
 
@@ -362,6 +560,18 @@ private fun ModeMenu(model: MangaReaderViewModel, colors: ReaderColors) {
                         },
                     )
                 }
+                if (model.mode.paged) {
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text("Two pages side by side in landscape") },
+                        trailingIcon = { Switch(checked = model.twoPages, onCheckedChange = null) },
+                        onClick = { model.chooseTwoPages(!model.twoPages) },
+                        modifier = Modifier.heightIn(min = 48.dp).semantics {
+                            toggleableState = ToggleableState(model.twoPages)
+                            role = Role.Switch
+                        },
+                    )
+                }
             }
         }
     }
@@ -373,21 +583,45 @@ private fun seriesLabel(mode: ReadingMode): String = when (mode) {
     ReadingMode.VERTICAL -> "Vertical scroll"
 }
 
-/** Paged reading (ltr / rtl): one page per screen, pinch to zoom, and a last page with chapter links. */
+/**
+ * Paged reading (ltr / rtl): one page per screen, or two ([sideBySide],
+ * ComicSpreads), pinch to zoom, and a last page with chapter links. The
+ * pager's pages are the spreads, then that last page.
+ */
 @Composable
-private fun PagedChapter(pages: MangaPages, model: MangaReaderViewModel, colors: ReaderColors, onTap: () -> Unit, onOpen: (ChapterRef) -> Unit) {
+private fun PagedChapter(pages: MangaPages, model: MangaReaderViewModel, colors: ReaderColors, sideBySide: Boolean, onTap: () -> Unit, onOpen: (ChapterRef) -> Unit) {
     val count = pages.pages.size
-    val pager = rememberPagerState(initialPage = remember(pages.chapter.id) { model.startPage() }) { count + 1 }
+    var layout by remember(pages.chapter.id) { mutableStateOf(model.spreads(sideBySide)) }
+    val start = remember(pages.chapter.id) { layout.indexOf(model.startPage()) }
+    // A chapter already being read (a rotated screen) starts where the model has it. The saved pager is
+    // only for a reader the system closed: brought back later, it could be from before the last rotation.
+    val pager = if (remember(pages.chapter.id) { model.tracking }) {
+        remember(pages.chapter.id) { PagerState(currentPage = start) { layout.spreads.size + 1 } }
+    } else {
+        rememberPagerState(initialPage = start) { layout.spreads.size + 1 }
+    }
+    // The end page counts as the chapter's last page.
+    fun shown(): ComicSpreads.Spread = layout.spreads.getOrNull(pager.currentPage) ?: ComicSpreads.Spread(count - 1, count - 1)
+    // A page the server gave no size for has loaded, and is wide: the pages still to come are paired anew.
+    fun imageLoaded(index: Int, width: Int, height: Int) {
+        if (!model.imageLoaded(index, width, height)) return
+        val furthest = maxOf(pager.currentPage, pager.layoutInfo.visiblePagesInfo.maxOfOrNull { it.index } ?: 0)
+        layout = layout.foundWide(index, shownThrough = layout.spreads.getOrNull(furthest)?.last ?: (count - 1))
+    }
     LaunchedEffect(pages.chapter.id, model.scrollRequest) {
-        model.takeRequestedPage()?.let { pager.scrollToPage(it) }
+        model.takeRequestedPage()?.let {
+            pager.scrollToPage(layout.indexOf(it))
+            // Also when that page was on screen already, so nothing below notices a change.
+            model.pagesShown(shown())
+        }
         if (!model.tracking) {
             delay(600)
             model.tracking = true
-            model.pageShown(pager.currentPage.coerceAtMost(count - 1))
+            model.pagesShown(shown())
         }
     }
     LaunchedEffect(pages.chapter.id) {
-        snapshotFlow { pager.currentPage }.distinctUntilChanged().collect { model.pageShown(it.coerceAtMost(count - 1)) }
+        snapshotFlow { shown() }.distinctUntilChanged().collect { model.pagesShown(it) }
     }
     val scope = rememberCoroutineScope()
     val rightToLeft = model.mode.rightToLeft
@@ -396,7 +630,7 @@ private fun PagedChapter(pages: MangaPages, model: MangaReaderViewModel, colors:
         val target = pager.currentPage + if (forward) 1 else -1
         when {
             // E-ink: straight to the page, no slide.
-            target in 0..count -> scope.launch { if (eink) pager.scrollToPage(target) else pager.animateScrollToPage(target) }
+            target in 0..layout.spreads.size -> scope.launch { if (eink) pager.scrollToPage(target) else pager.animateScrollToPage(target) }
             // Past the end page: the next chapter, as its button would.
             forward -> pages.next?.let(onOpen)
         }
@@ -436,12 +670,13 @@ private fun PagedChapter(pages: MangaPages, model: MangaReaderViewModel, colors:
                     CustomAccessibilityAction("Previous page") { turn(false); true },
                 )
             },
-        key = { it },
+        key = { layout.spreads.getOrNull(it)?.first ?: count },
     ) { index ->
-        if (index == count) {
+        val spread = layout.spreads.getOrNull(index)
+        if (spread == null) {
             EndOfChapter(pages, model, colors, onOpen)
         } else {
-            val zoom = remember(index) { ZoomState() }
+            val zoom = remember(spread) { ZoomState() }
             // Outer thirds turn the page (the left one goes forward in right-to-left series); the middle toggles the controls.
             val onPageTap: (Offset, Int) -> Unit = { at, width ->
                 when (TapZones.actionFor(at.x, width.toFloat(), rightToLeft)) {
@@ -452,7 +687,30 @@ private fun PagedChapter(pages: MangaPages, model: MangaReaderViewModel, colors:
             }
             // E-ink: no double-tap zoom, so a single tap turns at once (pinch still zooms).
             Box(Modifier.fillMaxSize().zoomable(zoom, doubleTap = !eink, onTap = onPageTap), contentAlignment = Alignment.Center) {
-                PageImage(model.model(pages.pages[index]), index, count, ContentScale.Fit, Modifier.fillMaxSize(), colors)
+                if (spread.alone) {
+                    val page = spread.first
+                    PageImage(model.model(pages.pages[page]), page, count, ContentScale.Fit, Modifier.fillMaxSize(), colors, onLoaded = { w, h -> imageLoaded(page, w, h) })
+                } else {
+                    // Half the window each from the start, whatever has loaded, and meeting in the middle.
+                    // Absolute: the series decides the order, not the device's language.
+                    Row(Modifier.fillMaxSize().semantics { isTraversalGroup = true }, horizontalArrangement = Arrangement.Absolute.Left) {
+                        spread.leftToRight(rightToLeft).forEachIndexed { side, page ->
+                            key(page) {
+                                PageImage(
+                                    model.model(pages.pages[page]), page, count, ContentScale.Fit,
+                                    // TalkBack reads the pages in reading order.
+                                    Modifier.weight(1f).fillMaxHeight().semantics {
+                                        isTraversalGroup = true
+                                        traversalIndex = (page - spread.first).toFloat()
+                                    },
+                                    colors,
+                                    alignment = if (side == 0) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft,
+                                    onLoaded = { w, h -> imageLoaded(page, w, h) },
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -487,7 +745,11 @@ private fun VerticalChapter(pages: MangaPages, model: MangaReaderViewModel, colo
         return ShownPage.vertical(list.firstVisibleItemIndex, last?.let { it.offset + it.size }, info.viewportEndOffset, count)
     }
     LaunchedEffect(pages.chapter.id, model.scrollRequest) {
-        model.takeRequestedPage()?.let { list.scrollToItem(it) }
+        model.takeRequestedPage()?.let {
+            list.scrollToItem(it)
+            // Also when the list was there already, so nothing below notices a change.
+            shownPage()?.let(model::pageShown)
+        }
         if (!model.tracking) {
             delay(600)
             model.tracking = true
@@ -520,19 +782,38 @@ private fun VerticalChapter(pages: MangaPages, model: MangaReaderViewModel, colo
 }
 
 @Composable
-private fun PageImage(data: Any, index: Int, count: Int, scale: ContentScale, modifier: Modifier, colors: ReaderColors) {
-    SubcomposeAsyncImage(
-        model = data,
-        contentDescription = "Page ${index + 1} of $count",
-        contentScale = scale,
-        modifier = modifier,
-        loading = { Box(Modifier.fillMaxWidth().heightIn(min = 300.dp), contentAlignment = Alignment.Center) { LoadingIndicator(color = if (colors.eink) colors.secondary else Color.Unspecified) } },
-        error = {
-            Box(Modifier.fillMaxWidth().heightIn(min = 300.dp), contentAlignment = Alignment.Center) {
-                Text("Couldn't load page ${index + 1}", color = if (colors.eink) colors.text else Color(0xFFBDBDBD), textAlign = TextAlign.Center)
-            }
-        },
-    )
+private fun PageImage(
+    data: Any,
+    index: Int,
+    count: Int,
+    scale: ContentScale,
+    modifier: Modifier,
+    colors: ReaderColors,
+    alignment: Alignment = Alignment.Center,
+    /** The image's width and height (as decoded: only their proportion is the page's). */
+    onLoaded: (width: Int, height: Int) -> Unit = { _, _ -> },
+) {
+    // "Try again" on a page that didn't load: a new request for this page only.
+    var attempt by remember(data) { mutableIntStateOf(0) }
+    key(attempt) {
+        SubcomposeAsyncImage(
+            model = data,
+            contentDescription = "Page ${index + 1} of $count",
+            contentScale = scale,
+            alignment = alignment,
+            modifier = modifier,
+            onSuccess = { onLoaded(it.result.image.width, it.result.image.height) },
+            loading = { Box(Modifier.fillMaxWidth().heightIn(min = 300.dp), contentAlignment = Alignment.Center) { LoadingIndicator(color = if (colors.eink) colors.secondary else Color.Unspecified) } },
+            error = {
+                Box(Modifier.fillMaxWidth().heightIn(min = 300.dp), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Couldn't load page ${index + 1}", color = if (colors.eink) colors.text else Color(0xFFBDBDBD), textAlign = TextAlign.Center)
+                        Button(onClick = { attempt++ }) { Text("Try again") }
+                    }
+                }
+            },
+        )
+    }
 }
 
 @Composable

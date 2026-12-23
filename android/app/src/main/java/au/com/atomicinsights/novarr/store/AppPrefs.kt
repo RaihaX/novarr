@@ -14,9 +14,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import au.com.atomicinsights.novarr.api.ServerUrl
+import au.com.atomicinsights.novarr.domain.AppAppearance
 import au.com.atomicinsights.novarr.domain.AppMove
 import au.com.atomicinsights.novarr.domain.EinkMode
 import au.com.atomicinsights.novarr.domain.MangaModeOverride
+import au.com.atomicinsights.novarr.domain.ReadAloud
+import au.com.atomicinsights.novarr.domain.ReadAloudPrefs
 import au.com.atomicinsights.novarr.domain.TextReadingMode
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "novarr")
@@ -240,6 +243,10 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
     suspend fun checkLastRun(key: String): Long? = snapshot()[checkRunKey(key)]
     suspend fun setCheckLastRun(key: String, at: Long) = store.edit { it[checkRunKey(key)] = at }
 
+    /** Settings' "Appearance" (default System). */
+    val appearance: Flow<AppAppearance> = store.data.map { AppAppearance.from(it[APPEARANCE]) }
+    suspend fun setAppearance(value: AppAppearance) = store.edit { it[APPEARANCE] = value.name }
+
     /** Settings' "E-ink mode" (default Auto: on for Onyx Boox devices). */
     val einkMode: Flow<EinkMode> = store.data.map { EinkMode.from(it[EINK_MODE]) }
     suspend fun setEinkMode(mode: EinkMode) = store.edit { it[EINK_MODE] = mode.name }
@@ -259,6 +266,10 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
     val volumeKeys: Flow<Boolean?> = store.data.map { it[VOLUME_KEYS] }
     suspend fun setVolumeKeys(on: Boolean) = store.edit { it[VOLUME_KEYS] = on }
 
+    /** The manga and comic reader's "Two pages side by side in landscape" (domain.ComicSpreads); on until switched off. */
+    val comicSpreads: Flow<Boolean> = store.data.map { it[COMIC_SPREADS] ?: true }
+    suspend fun setComicSpreads(on: Boolean) = store.edit { it[COMIC_SPREADS] = on }
+
     /**
      * The first time e-ink mode is on: Pages and screen-off reading, once. The
      * reading mode is stored by every reader edit, so a choice can't be told
@@ -276,6 +287,10 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
         }
         return applied
     }
+
+    /** Settings' "Download chapters on Wi-Fi only": chapter and manga downloads wait for an unmetered network. Off by default. */
+    val wifiOnlyChapters: Flow<Boolean> = store.data.map { it[WIFI_ONLY_CHAPTERS] ?: false }
+    suspend fun setWifiOnlyChapters(on: Boolean) = store.edit { it[WIFI_ONLY_CHAPTERS] = on }
 
     // Listening (audiobooks): device-wide player choices.
 
@@ -391,6 +406,13 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
         }
     }
 
+    /** Read-aloud's voice speed and voice. */
+    suspend fun readAloud(): ReadAloudPrefs = snapshot().let { ReadAloudPrefs(ReadAloud.validSpeed(it[R_ALOUD_SPEED]), it[R_ALOUD_VOICE]) }
+    suspend fun setReadAloud(prefs: ReadAloudPrefs) = store.edit {
+        it[R_ALOUD_SPEED] = ReadAloud.validSpeed(prefs.speed)
+        if (prefs.voice != null) it[R_ALOUD_VOICE] = prefs.voice else it.remove(R_ALOUD_VOICE)
+    }
+
     /** This device's reading-mode choice for a manga series on [server] (never sent to the server). */
     fun mangaMode(server: String, novelId: Int): Flow<MangaModeOverride> =
         store.data.map { MangaModeOverride.from(it[mangaModeKey(server, novelId)]) }
@@ -428,12 +450,16 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
         val R_STATUS_LINE = booleanPreferencesKey("reader.statusLine")
         val R_SHARPER = booleanPreferencesKey("reader.sharper")
         val R_REFRESH_EVERY = intPreferencesKey("reader.refreshEvery")
+        val R_ALOUD_SPEED = floatPreferencesKey("reader.readAloudSpeed")
+        val R_ALOUD_VOICE = stringPreferencesKey("reader.readAloudVoice")
+        val APPEARANCE = stringPreferencesKey("app.appearance")
         val EINK_MODE = stringPreferencesKey("eink.mode")
         val EINK_APPLIED = booleanPreferencesKey("eink.defaultsApplied")
         val SLEEP_COVER = booleanPreferencesKey("eink.sleepCover")
         val SLEEP_COVER_PRINT = stringPreferencesKey("eink.sleepCover.fingerprint")
         val SLEEP_COVER_FILE = stringPreferencesKey("eink.sleepCover.file")
         val VOLUME_KEYS = booleanPreferencesKey("reader.volumeKeys")
+        val COMIC_SPREADS = booleanPreferencesKey("reader.comicSpreads")
         val UPDATE_DISMISSED = intPreferencesKey("update.dismissedBuild")
         val UPDATE_NOTIFY = booleanPreferencesKey("update.notify")
         val UPDATE_NOTIFIED = intPreferencesKey("update.notifiedBuild")
@@ -443,6 +469,7 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
         val REQUESTS_NOTIFY = booleanPreferencesKey("requests.notify")
         val NEW_CHAPTERS_NOTIFY = booleanPreferencesKey("newChapters.notify")
         val CHAPTER_UPDATES_STATE = stringPreferencesKey("newChapters.state")
+        val WIFI_ONLY_CHAPTERS = booleanPreferencesKey("offline.wifiOnlyChapters")
         val A_SKIP_BACK = intPreferencesKey("listening.skipBack")
         val A_SKIP_FORWARD = intPreferencesKey("listening.skipForward")
         val A_SPEED = floatPreferencesKey("listening.speed")

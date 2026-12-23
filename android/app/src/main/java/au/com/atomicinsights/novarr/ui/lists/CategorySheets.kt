@@ -154,7 +154,13 @@ private fun categoryNote(list: ReadingList): String =
  * the reader's own request) with those categories.
  */
 @Composable
-fun AddToCategorySheet(result: SearchResult, sending: Boolean, onDismiss: () -> Unit, onConfirm: (Set<Int>) -> Unit) {
+fun AddToCategorySheet(
+    result: SearchResult,
+    sending: Boolean,
+    onDismiss: () -> Unit,
+    title: String = "Add to category",
+    onConfirm: (Set<Int>) -> Unit,
+) {
     val app = LocalApp.current
     val state by app.lists.state.collectAsStateWithLifecycle()
     val loaded by app.lists.loaded.collectAsStateWithLifecycle()
@@ -167,7 +173,7 @@ fun AddToCategorySheet(result: SearchResult, sending: Boolean, onDismiss: () -> 
     val inLibrary = result.inLibrary || result.novelId != null
 
     SheetFrame(onDismiss, snackbar) {
-        Text("Add to category", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
         Text(
             result.title,
             style = MaterialTheme.typography.bodyMedium.copy(fontFamily = BrandFonts.Literata),

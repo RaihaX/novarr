@@ -40,6 +40,9 @@ import au.com.atomicinsights.novarr.api.rethrowIfCancellation
 import au.com.atomicinsights.novarr.app.AppModel
 import au.com.atomicinsights.novarr.app.Notifications
 import au.com.atomicinsights.novarr.app.Session
+import au.com.atomicinsights.novarr.domain.LocalWriteException
+import au.com.atomicinsights.novarr.domain.LowStorage
+import au.com.atomicinsights.novarr.domain.localWrite
 import au.com.atomicinsights.novarr.store.OfflineStore
 
 /** An audiobook's download, as the UI shows it. */
@@ -187,17 +190,21 @@ class AudiobookDownloadWorker(context: Context, params: WorkerParameters) : Coro
         if (parts.isEmpty()) return fail("This audiobook has no audio files.")
         val dir = session.store.audiobookFilesDir(id).apply { mkdirs() }
         val total = parts.sumOf { it.sizeBytes }
+        val missing = withContext(Dispatchers.IO) { parts.sumOf { missingBytes(it, File(dir, AudiobookDownloads.fileName(it))) } }
+        if (missing > 0 && LowStorage.lacksRoom(dir.usableSpace, missing)) return fail(LowStorage.audiobookMessage(full = true))
         var done = 0L
         val files = mutableMapOf<Int, String>()
         for (part in parts) {
             val name = AudiobookDownloads.fileName(part)
             val target = File(dir, name)
             try {
-                if (!(target.isFile && (part.sizeBytes <= 0 || target.length() == part.sizeBytes))) {
+                if (!isComplete(part, target)) {
                     download(part, target, session) { written -> report(done + written, total) }
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
+                // This device couldn't store it: nothing to do with the server, and a retry would only fail again.
+                if (e is LocalWriteException) return fail(LowStorage.audiobookMessage(e.outOfSpace))
                 val error = ApiError.from(e)
                 // Partial files stay: the next attempt continues where this one stopped.
                 return if ((error.isRetryable || e is IOException) && runAttemptCount < MAX_ATTEMPTS) Result.retry() else fail(error.userMessage)
@@ -208,10 +215,22 @@ class AudiobookDownloadWorker(context: Context, params: WorkerParameters) : Coro
         }
         // Cancelled meanwhile (removed, or the cache cleared): not marked as downloaded.
         currentCoroutineContext().ensureActive()
-        session.store.saveAudiobookDownload(OfflineStore.AudiobookDownload(id, detail.summary.title, files, done))
+        try {
+            session.store.saveAudiobookDownload(OfflineStore.AudiobookDownload(id, detail.summary.title, files, done))
+        } catch (e: LocalWriteException) {
+            return fail(LowStorage.audiobookMessage(e.outOfSpace))
+        }
         withContext(Dispatchers.Main) { app.listening.downloadsChanged(id) }
         return Result.success()
     }
+
+    private fun isComplete(part: AudiobookPart, target: File) = target.isFile && (part.sizeBytes <= 0 || target.length() == part.sizeBytes)
+
+    /** What is still to be downloaded of [part], less its partial file (0 when its size isn't known). */
+    private fun missingBytes(part: AudiobookPart, target: File): Long =
+        if (isComplete(part, target)) 0 else (part.sizeBytes - partialFile(target).length()).coerceAtLeast(0)
+
+    private fun partialFile(target: File) = File(target.parentFile, target.name + ".partial")
 
     private var lastReport = 0L
 
@@ -225,7 +244,7 @@ class AudiobookDownloadWorker(context: Context, params: WorkerParameters) : Coro
 
     /** One part into [target] via a `.partial` file, continuing a partial one with a Range request. */
     private suspend fun download(part: AudiobookPart, target: File, session: Session.Active, onBytes: suspend (Long) -> Unit) = withContext(Dispatchers.IO) {
-        val partial = File(target.parentFile, target.name + ".partial")
+        val partial = partialFile(target)
         val have = if (partial.isFile) partial.length() else 0L
         val builder = Request.Builder().url(part.url)
         AudioDataSource.headersFor(part.url, session.server, session.client.token, session.client.device?.headers.orEmpty())
@@ -243,14 +262,14 @@ class AudiobookDownloadWorker(context: Context, params: WorkerParameters) : Coro
                 !response.isSuccessful -> throw ApiError.Http(response.code, null)
                 else -> {
                     var written = if (append) have else 0L
-                    FileOutputStream(partial, append).use { out ->
+                    localWrite { FileOutputStream(partial, append) }.use { out ->
                         val source = response.body.byteStream()
                         val buffer = ByteArray(64 * 1024)
                         while (true) {
                             ensureActive()
                             val read = source.read(buffer)
                             if (read < 0) break
-                            out.write(buffer, 0, read)
+                            localWrite { out.write(buffer, 0, read) }
                             written += read
                             onBytes(written)
                         }
@@ -260,7 +279,7 @@ class AudiobookDownloadWorker(context: Context, params: WorkerParameters) : Coro
         }
         if (part.sizeBytes > 0 && partial.length() != part.sizeBytes) throw IOException("Incomplete download")
         target.delete()
-        if (!partial.renameTo(target)) throw IOException("Couldn't save the download")
+        if (!partial.renameTo(target)) throw LocalWriteException(IOException("Couldn't save the download"))
     }
 
     private fun fail(message: String): Result = Result.failure(workDataOf(AudiobookDownloads.KEY_MESSAGE to message))

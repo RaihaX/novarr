@@ -1,8 +1,10 @@
 package au.com.atomicinsights.novarr.app
 
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.provider.Settings
 import java.io.File
@@ -14,8 +16,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -40,10 +40,15 @@ import au.com.atomicinsights.novarr.api.rethrowIfCancellation
 import au.com.atomicinsights.novarr.domain.AppMove
 import au.com.atomicinsights.novarr.domain.AppUpdate
 import au.com.atomicinsights.novarr.playback.AudiobookDownloads
+import au.com.atomicinsights.novarr.playback.AndroidSpeechAudio
+import au.com.atomicinsights.novarr.playback.AndroidSpeechEngine
 import au.com.atomicinsights.novarr.playback.ListeningModel
+import au.com.atomicinsights.novarr.playback.ReadAloudModel
+import au.com.atomicinsights.novarr.playback.ReadAloudService
 import au.com.atomicinsights.novarr.domain.RequestFeed
 import au.com.atomicinsights.novarr.domain.Requests
-import au.com.atomicinsights.novarr.domain.WriteRetry
+import au.com.atomicinsights.novarr.domain.ServerProbe
+import au.com.atomicinsights.novarr.domain.StalledQueues
 import au.com.atomicinsights.novarr.store.AppPrefs
 import au.com.atomicinsights.novarr.store.Credential
 import au.com.atomicinsights.novarr.store.CredentialStore
@@ -133,9 +138,13 @@ class AppModel(private val context: Context) {
     private val _reachable = MutableStateFlow(true)
     val isReachable: StateFlow<Boolean> = _reachable.asStateFlow()
 
+    /** The network in use is Wi-Fi, or another unmetered one (what WorkManager calls UNMETERED for the audiobook downloads). */
+    private val _onWifi = MutableStateFlow(false)
+    val onWifi: StateFlow<Boolean> = _onWifi.asStateFlow()
+
     /**
      * Bumped each time a request is known to have reached the server
-     * ([noteSuccess], writes sent), so a screen whose own request failed
+     * ([noteSuccess], meta, writes sent), so a screen whose own request failed
      * can try once more when the server answers again, even when
      * [isReachable] never went false.
      */
@@ -144,6 +153,18 @@ class AppModel(private val context: Context) {
 
     private val _pending = MutableStateFlow(0)
     val pendingWrites: StateFlow<Int> = _pending.asStateFlow()
+
+    /** What a flush left behind, reading and listening, tried again while the app is in the foreground. */
+    val stalledQueues = StalledQueues(scope) { inForeground() }
+
+    /** Asks for meta while the server is marked unreachable, so the app finds out by itself that it is back. */
+    val serverProbe = ServerProbe(
+        scope,
+        needed = { !_reachable.value && currentServer != null },
+        inForeground = { inForeground() },
+        // One already running (Settings, a chapter search) answers just as well.
+        ask = { if (!metaRefreshing) refreshMeta() },
+    )
 
     /** Bumped after read-state or library changes so list screens know to reload. */
     private val _revision = MutableStateFlow(0)
@@ -215,6 +236,10 @@ class AppModel(private val context: Context) {
     private val _comicsOffered = MutableStateFlow(false)
     val comicsOffered: StateFlow<Boolean> = _comicsOffered.asStateFlow()
 
+    /** Whether the current server searches inside chapters (meta `search`; saved, so known offline). Without it that search is hidden. */
+    private val _chapterSearchOffered = MutableStateFlow(false)
+    val chapterSearchOffered: StateFlow<Boolean> = _chapterSearchOffered.asStateFlow()
+
     /** Whether meta has answered since launch (a saved "not offered" is only acted on after a real answer). */
     val metaKnown: Boolean get() = _meta.value != null
 
@@ -260,6 +285,25 @@ class AppModel(private val context: Context) {
     /** The audiobook player (its ExoPlayer lives in playback.PlaybackService). */
     val listening: ListeningModel = ListeningModel(context, this)
 
+    /** Read-aloud in the text reader (its notification is playback.ReadAloudService's). */
+    val readAloud = ReadAloudModel(
+        scope,
+        AndroidSpeechEngine(context),
+        AndroidSpeechAudio(context),
+        loadPrefs = prefs::readAloud,
+        savePrefs = { prefs.setReadAloud(it) },
+        audiobookPlaying = listening.nowPlaying.map { it?.playing == true },
+        pauseAudiobook = listening::pause,
+        // Started from the reader, so the app is in front. Without the service it still reads, with no notification.
+        onStarted = { runCatching { context.startService(Intent(context, ReadAloudService::class.java)) } },
+    )
+
+    /** Everything recorded here and not sent yet: reading writes and listening positions (Settings). */
+    val waitingToSync: Flow<Int> = combine(_pending, listening.unsent) { reading, listening -> reading + listening }
+
+    /** The "Continue" widget and the launcher shortcuts. */
+    val continueSurfaces = ContinueSurfaces(context, this)
+
     /** Audiobook downloads for offline listening (WorkManager). */
     val audiobookDownloads = AudiobookDownloads(context, this)
 
@@ -291,6 +335,7 @@ class AppModel(private val context: Context) {
                 _audiobooksOffered.value = prefs.featureOffered(server, FEATURE_AUDIOBOOKS) == true
                 _favouritesOffered.value = prefs.featureOffered(server, FEATURE_FAVOURITES) == true
                 _comicsOffered.value = prefs.featureOffered(server, FEATURE_COMICS) == true
+                _chapterSearchOffered.value = prefs.featureOffered(server, FEATURE_SEARCH) == true
                 configure(server, notice = null)
                 started.complete(Unit)
                 // Learn whether the server now wants a sign-in (it may have turned auth on
@@ -298,6 +343,7 @@ class AppModel(private val context: Context) {
                 refreshMeta()
             }
         }
+        scope.launch { _reachable.collect { if (it) serverProbe.stop() else serverProbe.lost() } }
         watchConnectivity()
     }
 
@@ -309,13 +355,14 @@ class AppModel(private val context: Context) {
         prefs.setAuthRequired(server, meta.requiresSignIn)
         _meta.value = meta
         metaFetchedAt = System.currentTimeMillis()
-        _reachable.value = true
+        noteAnswered()
         _requestsOffered.value = meta.requests
         _updatesOffered.value = meta.updates
         _listsOffered.value = meta.lists
         _audiobooksOffered.value = meta.audiobooks
         _favouritesOffered.value = meta.favourites
         _comicsOffered.value = meta.comics
+        _chapterSearchOffered.value = meta.search
         noteRequestsOffered(server, meta.requests)
         noteFeaturesOffered(server, meta)
         configure(server, notice = null)
@@ -395,9 +442,9 @@ class AppModel(private val context: Context) {
     private suspend fun requireSignIn(server: String, notice: String?) {
         checks.cancelAll()
         downloads.cancelAll()
-        val unsent = _pending.value
+        val unsent = _pending.value + listening.unsent.value
         val text = if (notice != null && unsent > 0) {
-            "$notice Your unsynced reading progress is kept and will be sent after you sign in."
+            "$notice Your unsynced progress is kept and will be sent after you sign in."
         } else {
             notice
         }
@@ -423,7 +470,7 @@ class AppModel(private val context: Context) {
             if (currentServer != server) return
             metaFetchedAt = System.currentTimeMillis()
             apply(meta, server)
-            _reachable.value = true
+            noteSuccess()
         } catch (e: Exception) {
             e.rethrowIfCancellation()
             noteFailure(ApiError.from(e))
@@ -514,11 +561,13 @@ class AppModel(private val context: Context) {
             _audiobooksOffered.value = meta.audiobooks
             _favouritesOffered.value = meta.favourites
             _comicsOffered.value = meta.comics
+            _chapterSearchOffered.value = meta.search
         }
         prefs.setFeatureOffered(server, FEATURE_LISTS, meta.lists)
         prefs.setFeatureOffered(server, FEATURE_FAVOURITES, meta.favourites)
         prefs.setFeatureOffered(server, FEATURE_AUDIOBOOKS, meta.audiobooks)
         prefs.setFeatureOffered(server, FEATURE_COMICS, meta.comics)
+        prefs.setFeatureOffered(server, FEATURE_SEARCH, meta.search)
         if (prefs.featureOffered(server, FEATURE_UPDATES) == meta.updates) return
         prefs.setFeatureOffered(server, FEATURE_UPDATES, meta.updates)
         if (!meta.updates) chapterUpdates.reset()
@@ -679,7 +728,7 @@ class AppModel(private val context: Context) {
         prefs.setAuthRequired(server, true)
         if (username.isNotBlank()) prefs.setLastUsername(server, username)
         clearHttpCache()
-        _reachable.value = true
+        noteAnswered()
         activate(server, credential)
     }
 
@@ -732,8 +781,10 @@ class AppModel(private val context: Context) {
         val session = active ?: return Loaded(null, false, ApiError.InvalidServerUrl)
         return try {
             val value = fetch(session.client)
+            SavedCopyRetry.noteAnswer()
             noteSuccess()
             session.store.save(value, key)
+            continueSurfaces.noteSaved(key)
             Loaded(value, false, null)
         } catch (e: Exception) {
             e.rethrowIfCancellation()
@@ -771,26 +822,40 @@ class AppModel(private val context: Context) {
     suspend fun record(kind: WriteKind, novelId: Int?) {
         val session = active ?: return
         session.queue.enqueue(kind, novelId)
+        continueSurfaces.noteReading(session.store, kind, novelId)
         _pending.value = session.queue.count()
         _queueRevision.update { it + 1 }
         if (kind.changesReadState) _revision.update { it + 1 }
         scope.launch { flushWrites() }
     }
 
-    /** The last flush left writes behind (a retryable failure, or something in between refused them): [retryStalledWrites] keeps trying. */
-    @Volatile private var writesStalled = false
+    /**
+     * Sends everything waiting, reading and listening ("Sync now", the
+     * background worker), after any flush already under way: when it returns,
+     * each was tried. On the main thread, like every state change here.
+     */
+    suspend fun syncAll() = withContext(Dispatchers.Main.immediate) {
+        active?.queue?.awaitIdle()
+        flushWrites()
+        listening.flushAll()
+    }
 
-    /** The foreground retry of a stalled queue, while one is waiting or running. */
-    private var writeRetry: Job? = null
-
+    /**
+     * Sends the queued writes. A queue left stalled is tried again with
+     * backoff ([StalledQueues]: 5 s doubling to 60 s), since with the network
+     * up and the server unreachable nothing else would send it until the next
+     * write, network change or return to the app.
+     */
     suspend fun flushWrites() {
-        val session = active ?: return
+        val session = active ?: return stalledQueues.settled(StalledQueues.Queue.READING)
         if (session.queue.count() == 0) {
             _pending.value = 0
-            writesStalled = false
+            stalledQueues.settled(StalledQueues.Queue.READING)
             return
         }
-        val outcome = session.queue.flush { kind, age -> session.client.send(kind, age) }
+        val outcome = session.queue.flush { kind, age ->
+            if (kind is WriteKind.CreateBookmark) listening.sendBookmark(session, kind) else session.client.send(kind, age)
+        }
         // The session may have ended (401) while this flush ran.
         if (active?.queue !== session.queue) return
         _pending.value = session.queue.count()
@@ -804,10 +869,9 @@ class AppModel(private val context: Context) {
         if (sent > 0) _queueRevision.update { it + 1 }
         when (outcome) {
             is WriteQueue.FlushOutcome.Drained -> {
-                writesStalled = false
+                stalledQueues.settled(StalledQueues.Queue.READING)
                 if (outcome.sent > 0) {
-                    _reachable.value = true
-                    _serverAnswered.update { it + 1 }
+                    noteAnswered()
                     _revision.update { it + 1 }
                 }
             }
@@ -815,48 +879,31 @@ class AppModel(private val context: Context) {
             // They are still tried again meanwhile, like a stalled queue.
             is WriteQueue.FlushOutcome.Held -> {
                 if (outcome.sent > 0) {
-                    _reachable.value = true
-                    _serverAnswered.update { it + 1 }
+                    noteAnswered()
                     _revision.update { it + 1 }
                 }
-                writesStalled = true
-                retryStalledWrites()
+                stalledQueues.stalled(StalledQueues.Queue.READING, ::flushWrites)
             }
             is WriteQueue.FlushOutcome.Stalled -> {
                 _reachable.value = false
-                writesStalled = true
-                retryStalledWrites()
+                stalledQueues.stalled(StalledQueues.Queue.READING, ::flushWrites)
             }
             // The client already reported it; the writes stay queued on disk.
-            is WriteQueue.FlushOutcome.Unauthenticated -> writesStalled = false
+            is WriteQueue.FlushOutcome.Unauthenticated -> stalledQueues.settled(StalledQueues.Queue.READING)
             // Another flush is running: its outcome decides.
             WriteQueue.FlushOutcome.Busy -> Unit
         }
+        // Without the bookmarks the server refused for good.
+        listening.showBookmarks()
     }
 
-    /**
-     * A stalled flush is tried again with backoff (WriteRetry: 5 s doubling
-     * to 60 s), since with the network up and the server unreachable nothing
-     * else would send the queue until the next write, network change or
-     * return to the app. Only in the foreground (going back to the
-     * background stops it; coming back flushes and, still stalled, starts it
-     * again), and only until a flush goes through or the queue is empty.
-     */
-    private fun retryStalledWrites() {
-        if (writeRetry?.isActive == true) return
-        writeRetry = scope.launch {
-            var attempt = 0
-            while (writesStalled) {
-                delay(WriteRetry.delayMs(attempt++))
-                if (!inForeground()) break
-                if ((active?.queue?.count() ?: 0) == 0) {
-                    writesStalled = false
-                    break
-                }
-                // A Stalled or Held outcome here finds this job running and leaves it to carry on.
-                flushWrites()
-            }
-        }
+    /** Forgets a bookmark deleted before it was sent; false when it isn't waiting. */
+    suspend fun discardBookmark(localId: Int): Boolean {
+        val session = active ?: return false
+        if (!session.queue.discardBookmark(localId)) return false
+        _pending.value = session.queue.count()
+        _queueRevision.update { it + 1 }
+        return true
     }
 
     /** Position-moving writes for a series still waiting to be sent, by when they were recorded. */
@@ -907,9 +954,14 @@ class AppModel(private val context: Context) {
 
     fun noteSuccess() {
         val wasUnreachable = !_reachable.value
+        noteAnswered()
+        if (wasUnreachable && _pending.value > 0) scope.launch { flushWrites() }
+    }
+
+    /** The bookkeeping alone, where the queued writes are being sent already or a new session is about to send them. */
+    private fun noteAnswered() {
         _reachable.value = true
         _serverAnswered.update { it + 1 }
-        if (wasUnreachable && _pending.value > 0) scope.launch { flushWrites() }
     }
 
     fun noteFailure(error: ApiError) {
@@ -923,6 +975,16 @@ class AppModel(private val context: Context) {
                 override fun onAvailable(network: Network) {
                     scope.launch { flushWrites() }
                     scope.launch { listening.flush() }
+                    scope.launch { serverProbe.now() }
+                }
+
+                // Always follows onAvailable, and comes again when the network changes.
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                    _onWifi.value = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                }
+
+                override fun onLost(network: Network) {
+                    _onWifi.value = false
                 }
             })
         }
@@ -960,5 +1022,6 @@ class AppModel(private val context: Context) {
         const val FEATURE_AUDIOBOOKS = "audiobooks"
         const val FEATURE_FAVOURITES = "favourites"
         const val FEATURE_COMICS = "comics"
+        const val FEATURE_SEARCH = "search"
     }
 }

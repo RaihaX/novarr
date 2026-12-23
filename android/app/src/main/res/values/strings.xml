@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Novarr</string>
+    <!-- The launcher's widget picker. -->
+    <string name="widget_continue_label">Continue</string>
+    <string name="widget_continue_description">Go back to what you were reading or listening to.</string>
+    <string name="widget_nothing">Nothing in progress</string>
 </resources>

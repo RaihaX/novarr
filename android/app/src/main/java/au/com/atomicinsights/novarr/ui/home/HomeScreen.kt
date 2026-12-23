@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -86,7 +87,17 @@ import coil3.compose.AsyncImage
 import au.com.atomicinsights.novarr.api.NovelSummary
 import au.com.atomicinsights.novarr.api.rethrowIfCancellation
 import au.com.atomicinsights.novarr.domain.AutoSearch
+import au.com.atomicinsights.novarr.domain.ChapterSearch
 import au.com.atomicinsights.novarr.domain.HomeShelves
+import au.com.atomicinsights.novarr.ui.search.ChapterSearchModel
+import au.com.atomicinsights.novarr.ui.search.chapterSearchResults
+import au.com.atomicinsights.novarr.ui.search.readerRoute
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import au.com.atomicinsights.novarr.store.HomeLayout
 import au.com.atomicinsights.novarr.ui.FolderRoute
 import au.com.atomicinsights.novarr.ui.CategoriesRoute
@@ -103,9 +114,11 @@ import au.com.atomicinsights.novarr.api.HomeFeed
 import au.com.atomicinsights.novarr.api.NewChaptersItem
 import au.com.atomicinsights.novarr.api.WantToReadItem
 import au.com.atomicinsights.novarr.app.AppModel
+import au.com.atomicinsights.novarr.app.SavedCopyRetry
 import au.com.atomicinsights.novarr.domain.NewChapters
 import au.com.atomicinsights.novarr.domain.ReadingLists
 import au.com.atomicinsights.novarr.domain.ResumeRule
+import au.com.atomicinsights.novarr.domain.SavedCopy
 import au.com.atomicinsights.novarr.store.OfflineStore
 import au.com.atomicinsights.novarr.ui.AudiobooksRoute
 import au.com.atomicinsights.novarr.ui.NovelRoute
@@ -118,11 +131,13 @@ import au.com.atomicinsights.novarr.ui.components.RequestsIcon
 import au.com.atomicinsights.novarr.ui.components.isWide
 import au.com.atomicinsights.novarr.ui.components.CenteredProgress
 import au.com.atomicinsights.novarr.ui.components.Cover
+import au.com.atomicinsights.novarr.ui.components.KeepPillInView
 import au.com.atomicinsights.novarr.ui.components.LoadFailed
 import au.com.atomicinsights.novarr.ui.components.LocalApp
 import au.com.atomicinsights.novarr.ui.components.OfflinePill
 import au.com.atomicinsights.novarr.ui.components.OriginBadge
 import au.com.atomicinsights.novarr.ui.components.ProgressLine
+import au.com.atomicinsights.novarr.ui.components.ReloadWhenServerAnswers
 import au.com.atomicinsights.novarr.ui.components.readableWidth
 import au.com.atomicinsights.novarr.ui.components.UpdateBanner
 import au.com.atomicinsights.novarr.ui.components.rememberNotificationPermissionRequest
@@ -134,6 +149,10 @@ class HomeViewModel(private val app: AppModel) : ViewModel() {
         private set
     var fromCache by mutableStateOf(false)
         private set
+
+    /** Loads again when the server answers after a failed fetch. */
+    val retry = SavedCopyRetry(app.serverAnswered)
+
     var refreshing by mutableStateOf(false)
         private set
 
@@ -168,8 +187,24 @@ class HomeViewModel(private val app: AppModel) : ViewModel() {
         private set
     private var audiobookSearch: Job? = null
 
+    /** The search's scope is "In chapters": the server's full-text search, sent with the search key. */
+    var inChapters by mutableStateOf(false)
+        private set
+    val chapterSearch = ChapterSearchModel(app, viewModelScope)
+
+    fun chooseScope(chapters: Boolean) {
+        inChapters = chapters
+        // Titles again: what was typed meanwhile has not been looked up there.
+        search(query)
+    }
+
     fun search(text: String) {
         query = text
+        if (inChapters && app.chapterSearchOffered.value) {
+            audiobookSearch?.cancel()
+            searchingAudiobooks = false
+            return
+        }
         seriesResults = HomeShelves.search(text, library.novels.values)
         audiobookSearch?.cancel()
         if (text.isBlank() || !app.audiobooksOffered.value) {
@@ -197,7 +232,7 @@ class HomeViewModel(private val app: AppModel) : ViewModel() {
         if (stale || loadedRevision != app.readStateRevision.value) load()
     }
 
-    fun load(pull: Boolean = false) = viewModelScope.launch {
+    fun load(pull: Boolean = false) = retry.launch(viewModelScope) {
         if (pull) refreshing = true
         if (feed == null) {
             app.cached(OfflineStore.Key.home)?.let { feed = it; continueItems = it.continueReading; fromCache = true }
@@ -209,6 +244,7 @@ class HomeViewModel(private val app: AppModel) : ViewModel() {
         if (!result.fromCache && result.value != null) loadedAt = System.currentTimeMillis()
         failure = if (feed == null) result.error?.userMessage ?: "Couldn't load Home." else null
         fromCache = result.fromCache || (result.error != null && feed != null)
+        retry.fetchFailed = result.error != null
         applyUnsentReading()
         refreshing = false
         loadListening()
@@ -319,7 +355,14 @@ fun HomeScreen(nav: NavController, statsCard: (@Composable () -> Unit)? = null) 
     LaunchedEffect(allListIds, model.library.loaded) {
         if (listsOffered && model.library.loaded && allListIds.any { it !in model.library.novels }) model.refreshLibrary()
     }
+    ReloadWhenServerAnswers(model.retry, model.fromCache) { model.load() }
     var newFolder by remember { mutableStateOf(false) }
+    // The search's second scope, only on servers that search inside chapters (meta `search`).
+    val chapterSearchOffered by app.chapterSearchOffered.collectAsStateWithLifecycle()
+    val inChapters = chapterSearchOffered && model.inChapters
+    val reachable by app.isReachable.collectAsStateWithLifecycle()
+    var searchFocused by remember { mutableStateOf(false) }
+    val keyboard = LocalSoftwareKeyboardController.current
     val hPad = if (wide) 28.dp else 16.dp
 
     Scaffold(
@@ -343,8 +386,12 @@ fun HomeScreen(nav: NavController, statsCard: (@Composable () -> Unit)? = null) 
             modifier = Modifier.fillMaxSize().padding(padding),
         ) {
             val feed = model.feed
+            val offline = SavedCopy.showsOfflinePill(model.fromCache, model.retry.fetchFailed, reachable)
+            val rows = rememberLazyListState()
+            KeepPillInView(offline, rows)
             LazyColumn(
                 Modifier.fillMaxSize(),
+                state = rows,
                 contentPadding = PaddingValues(horizontal = hPad, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -353,10 +400,29 @@ fun HomeScreen(nav: NavController, statsCard: (@Composable () -> Unit)? = null) 
                         UpdateBanner(release, onDismiss = { app.dismissUpdate(release) }, modifier = Modifier.readableWidth(1000.dp).padding(bottom = 12.dp))
                     }
                 }
-                if (model.fromCache) item { OfflinePill(modifier = Modifier.padding(bottom = 12.dp)) }
+                if (offline) item { OfflinePill(modifier = Modifier.padding(bottom = 12.dp)) }
                 // Search everything: the library (this device's copy) and, online, the server's audiobooks.
                 item(key = "search") {
-                    HomeSearchField(model.query, onChange = model::search, modifier = Modifier.readableWidth(1000.dp).padding(bottom = 12.dp))
+                    Column(Modifier.readableWidth(1000.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HomeSearchField(
+                            model.query,
+                            onChange = model::search,
+                            modifier = Modifier.onFocusChanged { searchFocused = it.isFocused },
+                            onSubmit = if (inChapters) ({ if (model.chapterSearch.submit(model.query)) keyboard?.hide() }) else null,
+                        )
+                        // Out of the way until the search is used.
+                        if (chapterSearchOffered && (searchFocused || inChapters || model.query.isNotEmpty())) SearchScope(inChapters, model::chooseScope)
+                    }
+                }
+                if (inChapters && model.query.isNotBlank()) {
+                    chapterSearchResults(
+                        model.chapterSearch,
+                        typed = model.query,
+                        offline = !reachable,
+                        showsSeries = true,
+                        rowModifier = Modifier.readableWidth(1000.dp),
+                    ) { nav.navigate(readerRoute(it)) }
+                    return@LazyColumn
                 }
                 if (model.query.isNotBlank()) {
                     searchResults(model, nav)
@@ -629,7 +695,7 @@ private fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun HomeSearchField(query: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun HomeSearchField(query: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, onSubmit: (() -> Unit)? = null) {
     OutlinedTextField(
         value = query,
         onValueChange = onChange,
@@ -641,8 +707,27 @@ private fun HomeSearchField(query: String, onChange: (String) -> Unit, modifier:
         singleLine = true,
         shape = RoundedCornerShape(28.dp),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        // Null (titles, found while typing): the key does what it does by default.
+        keyboardActions = KeyboardActions(onSearch = onSubmit?.let { submit -> { submit() } }),
         modifier = modifier.fillMaxWidth(),
     )
+}
+
+/** "Titles | In chapters": what Home's search looks through. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SearchScope(inChapters: Boolean, onChoose: (chapters: Boolean) -> Unit) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        listOf(false to ChapterSearch.SCOPE_TITLES, true to ChapterSearch.SCOPE_CHAPTERS).forEachIndexed { index, (chapters, label) ->
+            SegmentedButton(
+                selected = chapters == inChapters,
+                onClick = { onChoose(chapters) },
+                shape = SegmentedButtonDefaults.itemShape(index, 2),
+                modifier = Modifier.heightIn(min = 48.dp),
+                label = { Text(label) },
+            )
+        }
+    }
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.searchResults(model: HomeViewModel, nav: NavController) {

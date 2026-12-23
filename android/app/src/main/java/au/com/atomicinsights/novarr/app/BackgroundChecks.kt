@@ -166,6 +166,9 @@ class BackgroundCheckWorker(context: Context, params: WorkerParameters) : Corout
         val model = (applicationContext as? NovarrApplication)?.model ?: return Result.success()
         val prefs = model.prefs
         val server = prefs.serverUrl()?.let(ServerUrl::normalize) ?: return Result.success()
+        sendUnsent(model)
+        // From what is on the device: never fails, needs no network.
+        model.continueSurfaces.refresh(redraw = true)
         val now = System.currentTimeMillis()
         val due = BackgroundSchedule.dueChecks(BackgroundChecks.specs(prefs), now)
         for (check in BackgroundChecks.all.filter { it.key in due }) {
@@ -181,8 +184,20 @@ class BackgroundCheckWorker(context: Context, params: WorkerParameters) : Corout
         return Result.success()
     }
 
+    /** Reading and listening progress recorded while the server couldn't be reached goes with every run. */
+    private suspend fun sendUnsent(model: AppModel) {
+        try {
+            withTimeoutOrNull(SESSION_WAIT_MS) { model.session.first { it !is Session.Starting } } ?: return
+            model.syncAll()
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            Log.i(TAG, "Sending unsent progress failed ($e); trying again next period")
+        }
+    }
+
     private companion object {
         const val TAG = "NovarrChecks"
+        const val SESSION_WAIT_MS = 15_000L
     }
 }
 

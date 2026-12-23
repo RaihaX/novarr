@@ -24,6 +24,7 @@ import au.com.atomicinsights.novarr.api.ReadingStats
 import au.com.atomicinsights.novarr.api.ServerUrl
 import au.com.atomicinsights.novarr.api.WantToReadEnvelope
 import au.com.atomicinsights.novarr.domain.BookSeries
+import au.com.atomicinsights.novarr.domain.localWrite
 
 /**
  * On-disk cache for one (server, user): list responses as JSON plus chapter
@@ -43,6 +44,9 @@ class OfflineStore(val root: File) {
         companion object {
             val novels = Key("novels.json", ListSerializer(NovelSummary.serializer()))
             val home = Key("home.json", HomeFeed.serializer())
+
+            /** What was read here since [home] was saved, sent or not (app.ContinueSurfaces). */
+            val recentReading = Key("recent-reading.json", ListSerializer(PendingWrite.serializer()))
 
             /** The reader's lists, saved with each library refresh so they show offline (read-only). */
             val lists = Key("lists.json", ListSerializer(ReadingList.serializer()))
@@ -117,6 +121,7 @@ class OfflineStore(val root: File) {
     suspend fun audiobookFiles(id: Int): Map<Int, File> =
         audiobookDownload(id)?.files?.mapValues { File(audiobookFilesDir(id), it.value) }.orEmpty()
 
+    /** Throws a LocalWriteException when it can't be written: the audiobook then doesn't count as downloaded. */
     suspend fun saveAudiobookDownload(download: AudiobookDownload) = io { write(audiobookMarker(download.audiobookId), AudiobookDownload.serializer(), download) }
 
     /** Removes the downloaded files (the cached detail stays). */
@@ -146,9 +151,13 @@ class OfflineStore(val root: File) {
 
     // Responses
 
-    suspend fun <T> save(value: T, key: Key<T>) = io { write(File(root, key.path), key.serializer, value) }
+    /** Best effort: a response that can't be cached (a full disk) is still shown, only not offline. */
+    suspend fun <T> save(value: T, key: Key<T>) = io { writeQuietly(File(root, key.path), key.serializer, value) }
 
     suspend fun <T> load(key: Key<T>): T? = io { read(File(root, key.path), key.serializer) }
+
+    /** When [key] was last saved (epoch ms); null when it never was. */
+    suspend fun savedAt(key: Key<*>): Long? = io { File(root, key.path).lastModified().takeIf { it > 0 } }
 
     // Chapter content
 
@@ -157,9 +166,14 @@ class OfflineStore(val root: File) {
     fun mangaDir(novelId: Int, chapterId: Int) = File(contentDir(novelId), "$chapterId.manga")
     private fun mangaIndex(novelId: Int, chapterId: Int) = File(mangaDir(novelId, chapterId), "pages.json")
 
-    /** Only real content is worth keeping offline. */
+    /** Keeps a chapter being read (or read next), best effort. Only real content is worth keeping offline. */
     suspend fun saveChapter(chapter: ChapterContent) = io {
-        if (chapter.hasText) write(textFile(chapter.novelId, chapter.id), ChapterContent.serializer(), chapter)
+        if (chapter.hasText) writeQuietly(textFile(chapter.novelId, chapter.id), ChapterContent.serializer(), chapter)
+    }
+
+    /** Saves a chapter the user asked to download: throws a LocalWriteException when it can't be written. */
+    suspend fun saveDownloadedChapter(chapter: ChapterContent) = io {
+        write(textFile(chapter.novelId, chapter.id), ChapterContent.serializer(), chapter)
     }
 
     suspend fun chapter(id: Int, novelId: Int): ChapterContent? = io { read(textFile(novelId, id), ChapterContent.serializer()) }
@@ -170,7 +184,7 @@ class OfflineStore(val root: File) {
     /** The local image of a page, when downloaded. */
     fun pageFile(novelId: Int, chapterId: Int, page: Int): File = File(mangaDir(novelId, chapterId), page.toString())
 
-    /** Marks a manga chapter complete: call after every page image is in [mangaDir]. */
+    /** Marks a manga chapter complete: call after every page image is in [mangaDir]. Throws a LocalWriteException when it can't be written. */
     suspend fun saveMangaIndex(pages: MangaPages, novelId: Int) = io {
         write(mangaIndex(novelId, pages.chapter.id), MangaPages.serializer(), pages)
     }
@@ -181,18 +195,19 @@ class OfflineStore(val root: File) {
 
     /**
      * Keeps the cached copy's read state in step with what the user did, so
-     * reopening offline restores the right position.
+     * reopening offline restores the right position. Best effort: the write
+     * queue holds what is sent to the server.
      */
     suspend fun updateChapterState(id: Int, novelId: Int, progress: Int?, read: Boolean?) = io {
         read(textFile(novelId, id), ChapterContent.serializer())?.let { chapter ->
-            write(
+            writeQuietly(
                 textFile(novelId, id), ChapterContent.serializer(),
                 chapter.copy(readProgress = progress ?: chapter.readProgress, read = read ?: chapter.read),
             )
         }
         read(mangaIndex(novelId, id), MangaPages.serializer())?.let { pages ->
             val info = pages.chapter.copy(progress = progress ?: pages.chapter.progress, read = read ?: pages.chapter.read)
-            write(mangaIndex(novelId, id), MangaPages.serializer(), pages.copy(chapter = info))
+            writeQuietly(mangaIndex(novelId, id), MangaPages.serializer(), pages.copy(chapter = info))
         }
     }
 
@@ -238,11 +253,17 @@ class OfflineStore(val root: File) {
         }
     }.toSet()
 
+    /** Throws a LocalWriteException when the file can't be written. */
     private fun <T> write(file: File, serializer: KSerializer<T>, value: T) {
-        runCatching {
+        val bytes = NovarrJson.encodeToString(serializer, value).toByteArray()
+        localWrite {
             file.parentFile?.mkdirs()
-            atomicWrite(file, NovarrJson.encodeToString(serializer, value).toByteArray())
+            atomicWrite(file, bytes)
         }
+    }
+
+    private fun <T> writeQuietly(file: File, serializer: KSerializer<T>, value: T) {
+        runCatching { write(file, serializer, value) }
     }
 
     private fun <T> read(file: File, serializer: KSerializer<T>): T? =

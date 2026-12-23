@@ -32,6 +32,9 @@ class ListsModel(private val app: AppModel) {
     private val _fromCache = MutableStateFlow(false)
     val fromCache: StateFlow<Boolean> = _fromCache.asStateFlow()
 
+    /** Fetches again when the server answers after a failed refresh (MainNavigation). */
+    val retry = SavedCopyRetry(app.serverAnswered)
+
     /** The session the state belongs to (Session.Active.id). */
     private var owner: String? = null
 
@@ -43,6 +46,7 @@ class ListsModel(private val app: AppModel) {
         _state.value = ReadingLists.State()
         _loaded.value = false
         _fromCache.value = false
+        retry.fetchFailed = false
     }
 
     /** With the library refresh: from the server, else the saved copy. */
@@ -58,12 +62,17 @@ class ListsModel(private val app: AppModel) {
                 _fromCache.value = true
             }
         }
+        retry.run { fetch(session) }
+    }
+
+    private suspend fun fetch(session: Session.Active) {
         val result = app.load(OfflineStore.Key.lists) { it.lists() }
         if (app.active?.id != session.id) return
         // Changes still on their way stay shown on top of the fresh copy.
         result.value?.let { lists -> _state.update { state -> state.copy(lists = state.inFlight.fold(lists, ReadingLists::apply)) } }
         if (result.value != null) _loaded.value = true
         _fromCache.value = result.fromCache || result.error != null
+        retry.fetchFailed = result.error != null
     }
 
     /**

@@ -49,6 +49,7 @@ import au.com.atomicinsights.novarr.api.AudiobookSummary
 import au.com.atomicinsights.novarr.api.AudiobooksPage
 import au.com.atomicinsights.novarr.api.rethrowIfCancellation
 import au.com.atomicinsights.novarr.app.AppModel
+import au.com.atomicinsights.novarr.app.SavedCopyRetry
 import au.com.atomicinsights.novarr.domain.AudiobookMark
 import au.com.atomicinsights.novarr.domain.AudiobookMarks
 import au.com.atomicinsights.novarr.domain.BookSeries
@@ -56,6 +57,7 @@ import au.com.atomicinsights.novarr.domain.ListeningSync
 import au.com.atomicinsights.novarr.domain.OwnerWording
 import au.com.atomicinsights.novarr.store.OfflineStore
 import au.com.atomicinsights.novarr.domain.AudiobookMatch
+import au.com.atomicinsights.novarr.domain.SavedCopy
 import au.com.atomicinsights.novarr.ui.AudiobookMatchRoute
 import au.com.atomicinsights.novarr.ui.AudiobookUploadRoute
 import au.com.atomicinsights.novarr.ui.BookSeriesRoute
@@ -65,6 +67,7 @@ import au.com.atomicinsights.novarr.ui.components.EmptyState
 import au.com.atomicinsights.novarr.ui.components.LoadFailed
 import au.com.atomicinsights.novarr.ui.components.LocalApp
 import au.com.atomicinsights.novarr.ui.components.OfflinePill
+import au.com.atomicinsights.novarr.ui.components.ReloadWhenServerAnswers
 import au.com.atomicinsights.novarr.ui.components.isWide
 import au.com.atomicinsights.novarr.ui.lists.SelectionEffects
 import au.com.atomicinsights.novarr.ui.lists.SelectionTopBar
@@ -93,6 +96,10 @@ class AudiobooksViewModel(private val app: AppModel) : ViewModel() {
         private set
     var fromCache by mutableStateOf(false)
         private set
+
+    /** Loads again when the server answers after a failed fetch. */
+    val retry = SavedCopyRetry(app.serverAnswered)
+
     var refreshing by mutableStateOf(false)
         private set
     var search by mutableStateOf("")
@@ -124,7 +131,7 @@ class AudiobooksViewModel(private val app: AppModel) : ViewModel() {
     /** How many selected audiobooks have no book, so they are left out of categories and marks. */
     fun unmatched(): Int = chosen().count { it.novelId == null }
 
-    fun load(pull: Boolean = false) = viewModelScope.launch {
+    fun load(pull: Boolean = false) = retry.launch(viewModelScope) {
         if (pull) refreshing = true
         val query = search.trim()
         if (!loaded && query.isEmpty()) {
@@ -135,6 +142,7 @@ class AudiobooksViewModel(private val app: AppModel) : ViewModel() {
             val result = app.load(OfflineStore.Key.audiobooks) { it.audiobooks(page = 1) }
             result.value?.let(::show)
             fromCache = result.fromCache || (result.error != null && loaded)
+            retry.fetchFailed = result.error != null
             failure = if (!loaded) result.error?.userMessage ?: "Couldn't load audiobooks." else null
             app.load(OfflineStore.Key.continueListening) { it.continueListening() }.value?.let { continueItems = it }
         } else {
@@ -143,6 +151,7 @@ class AudiobooksViewModel(private val app: AppModel) : ViewModel() {
                 session?.client?.audiobooks(page = 1, search = query)?.let(::show)
                 failure = null
                 fromCache = false
+                retry.fetchFailed = false
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
                 failure = au.com.atomicinsights.novarr.api.ApiError.from(e).userMessage
@@ -194,6 +203,8 @@ fun AudiobooksScreen(nav: NavController) {
     val model = viewModel { AudiobooksViewModel(app) }
     val wide = isWide()
     LaunchedEffect(Unit) { model.load() }
+    ReloadWhenServerAnswers(model.retry, model.fromCache) { model.load() }
+    val reachable by app.isReachable.collectAsStateWithLifecycle()
     val listsOffered by app.listsOffered.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val selection = model.selection
@@ -306,7 +317,7 @@ fun AudiobooksScreen(nav: NavController) {
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                if (model.fromCache) {
+                if (SavedCopy.showsOfflinePill(model.fromCache, model.retry.fetchFailed, reachable)) {
                     item(span = full) { Box(contentAlignment = Alignment.Center) { OfflinePill() } }
                 }
                 // Uploads started on this device (nothing when there are none).

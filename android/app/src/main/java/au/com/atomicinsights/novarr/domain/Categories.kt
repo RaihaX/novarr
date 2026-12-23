@@ -2,6 +2,8 @@ package au.com.atomicinsights.novarr.domain
 
 import au.com.atomicinsights.novarr.api.NovelSummary
 import au.com.atomicinsights.novarr.api.ReadingList
+import au.com.atomicinsights.novarr.api.ReaderRequest
+import au.com.atomicinsights.novarr.api.ResultRequested
 import au.com.atomicinsights.novarr.api.SearchResult
 
 /**
@@ -223,6 +225,32 @@ object Categories {
 
     /** The Browse sheet's boxes to start with: where the series is, or where the reader asked for it to go. */
     fun preTicked(result: SearchResult): Set<Int> = (result.inCategories + result.requestedCategories).toSet()
+
+    // My requests
+
+    /**
+     * Whether My requests offers "Categories" for a request: this account
+     * made or joined it, and it is open (they are remembered until the
+     * series arrives) or available as a series (they are the series' own
+     * then; an audiobook without its book has none).
+     */
+    fun changeable(request: ReaderRequest): Boolean {
+        if (request.mine != "requester" && !request.isFollower) return false
+        return when (Requests.status(request)) {
+            Requests.Status.PENDING, Requests.Status.APPROVED -> true
+            Requests.Status.AVAILABLE -> request.novelId != null
+            else -> false
+        }
+    }
+
+    /** An open request as the card the "Add to category" sheet takes: this account's, ticked where it asked for it to go. */
+    fun asCard(request: ReaderRequest): SearchResult = SearchResult(
+        key = "request-${request.id}",
+        title = request.title,
+        medium = request.medium,
+        requested = ResultRequested(request.status, byMe = true),
+        requestedCategories = request.requestedCategories,
+    )
 
     /** What confirming the Browse sheet does. */
     sealed interface BrowseAction {

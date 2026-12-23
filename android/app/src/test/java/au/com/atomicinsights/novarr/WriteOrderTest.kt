@@ -51,6 +51,15 @@ class WriteOrderTest {
     }
 
     @Test
+    fun anAudiobookBookmarkOnlyAdds() {
+        val bookmark = WriteKind.CreateBookmark(-1, 5, 1_000, null, 0)
+        assertFalse(same(bookmark, position(5)))
+        assertFalse(same(bookmark, bookmark))
+        // Whatever series a bulk mark covers: a bookmark never knows one.
+        assertFalse(same(WriteKind.BulkRead(BulkReadRequest.all(1, true)), bookmark, novelB = null))
+    }
+
+    @Test
     fun whatWaitsAlsoHoldsBackWhatFollowsIt() {
         val items = listOf(
             write(position(5), id = "a"),
