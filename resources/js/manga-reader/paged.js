@@ -238,6 +238,8 @@ export function createPagedView(o) {
         screen: (dir) => (dir > 0 ? nextPage() : prevPage()),
         current: () => page,
         get atEnd() { return atEnd; },
+        /** The last page (or the end card after it) is on screen. */
+        get lastOnScreen() { return page >= count; },
         setFit(f) { fit = f; resetZoom(); applyFit(); scrollHome(); },
         destroy() {
             abort.abort();
