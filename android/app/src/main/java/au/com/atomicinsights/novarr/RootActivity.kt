@@ -8,11 +8,13 @@ import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.platform.ComposeView
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import au.com.atomicinsights.novarr.app.Notifications
+import au.com.atomicinsights.novarr.domain.AppAppearance
 import au.com.atomicinsights.novarr.domain.Eink
 import au.com.atomicinsights.novarr.domain.EinkMode
 import au.com.atomicinsights.novarr.domain.RequestFeed
@@ -40,8 +42,9 @@ class RootActivity : ComponentActivity() {
             val einkMode by app.prefs.einkMode.collectAsStateWithLifecycle(null)
             val eink = Eink.resolve(einkMode ?: EinkMode.AUTO, Build.MANUFACTURER, Build.BRAND)
             LaunchedEffect(einkMode, eink) { if (einkMode != null && eink) app.prefs.applyEinkDefaultsOnce() }
+            val appearance by app.prefs.appearance.collectAsStateWithLifecycle(AppAppearance.SYSTEM)
             CompositionLocalProvider(LocalEink provides eink) {
-                NovarrTheme(eink = eink) {
+                NovarrTheme(dark = appearance.isDark(isSystemInDarkTheme()), eink = eink) {
                     CompositionLocalProvider(LocalApp provides app) { Root() }
                 }
             }

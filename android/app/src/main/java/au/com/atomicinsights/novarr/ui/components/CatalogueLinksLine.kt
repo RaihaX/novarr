@@ -65,7 +65,7 @@ fun CatalogueLinksLine(links: List<CatalogueLink>, modifier: Modifier = Modifier
 }
 
 /** Opens [url] outside the app; without a browser the user is told so. */
-private fun openInBrowser(context: Context, url: String) {
+internal fun openInBrowser(context: Context, url: String) {
     // Android matches schemes by case: "HTTPS://" finds no browser until it is normalised.
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url).normalizeScheme()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     try {

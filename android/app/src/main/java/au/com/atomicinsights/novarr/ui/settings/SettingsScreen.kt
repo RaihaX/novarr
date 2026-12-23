@@ -57,6 +57,7 @@ import kotlinx.coroutines.launch
 import au.com.atomicinsights.novarr.BuildConfig
 import au.com.atomicinsights.novarr.app.Notifications
 import au.com.atomicinsights.novarr.app.Session
+import au.com.atomicinsights.novarr.domain.AppAppearance
 import au.com.atomicinsights.novarr.domain.ClearCacheWording
 import au.com.atomicinsights.novarr.domain.Eink
 import au.com.atomicinsights.novarr.domain.EinkMode
@@ -77,6 +78,7 @@ import au.com.atomicinsights.novarr.ui.StatsRoute
 import au.com.atomicinsights.novarr.ui.components.LocalApp
 import au.com.atomicinsights.novarr.ui.components.UpdateRow
 import au.com.atomicinsights.novarr.ui.components.formatBytes
+import au.com.atomicinsights.novarr.ui.components.openInBrowser
 import au.com.atomicinsights.novarr.ui.components.openNotificationSettings
 import au.com.atomicinsights.novarr.ui.components.rememberNotificationPermissionRequest
 import au.com.atomicinsights.novarr.ui.components.readableWidth
@@ -102,6 +104,7 @@ fun SettingsScreen(nav: NavController) {
     val updatesOffered by app.updatesOffered.collectAsStateWithLifecycle()
     val homeLayout by app.prefs.homeLayout.collectAsStateWithLifecycle(au.com.atomicinsights.novarr.store.HomeLayout())
     val volumeKeys by app.prefs.volumeKeys.collectAsStateWithLifecycle(null)
+    val appearance by app.prefs.appearance.collectAsStateWithLifecycle(AppAppearance.SYSTEM)
     val einkMode by app.prefs.einkMode.collectAsStateWithLifecycle(EinkMode.AUTO)
     val listeningPrefs by app.prefs.listening.collectAsStateWithLifecycle(ListeningPrefs())
     val notifyUpdates by app.prefs.updateNotifications.collectAsStateWithLifecycle(true)
@@ -136,7 +139,7 @@ fun SettingsScreen(nav: NavController) {
         SettingsSections.Section.SERVER -> SettingsSections.serverSummary(active?.server, reachable)
         SettingsSections.Section.HOME -> SettingsSections.homeSummary(homeLayout.startOn.title, homeLayout.showContinue)
         SettingsSections.Section.READING -> SettingsSections.readingSummary(volumeKeys)
-        SettingsSections.Section.DISPLAY -> SettingsSections.displaySummary(einkMode.title)
+        SettingsSections.Section.DISPLAY -> SettingsSections.displaySummary(appearance.title, einkMode.title)
         SettingsSections.Section.NOTIFICATIONS -> SettingsSections.notificationsSummary(
             (notifyUpdates && allowed.first).takeIf { BuildConfig.SELF_UPDATE },
             (notifyRequests && allowed.second).takeIf { requestsOffered },
@@ -224,6 +227,7 @@ fun SettingsSectionScreen(nav: NavController, section: SettingsSections.Section)
     val requestsOffered by app.requestsOffered.collectAsStateWithLifecycle()
     val notifyNewChapters by app.prefs.newChapterNotifications.collectAsStateWithLifecycle(true)
     val updatesOffered by app.updatesOffered.collectAsStateWithLifecycle()
+    val appearance by app.prefs.appearance.collectAsStateWithLifecycle(AppAppearance.SYSTEM)
     val einkMode by app.prefs.einkMode.collectAsStateWithLifecycle(EinkMode.AUTO)
     val eink = LocalEink.current
     val volumeKeys by app.prefs.volumeKeys.collectAsStateWithLifecycle(null)
@@ -330,6 +334,21 @@ fun SettingsSectionScreen(nav: NavController, section: SettingsSections.Section)
                 }
 
                 if (section == SettingsSections.Section.DISPLAY) {
+                Text("Appearance", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                SingleChoiceSegmentedButtonRow(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp).semantics { contentDescription = "Appearance" },
+                ) {
+                    AppAppearance.entries.forEachIndexed { index, choice ->
+                        SegmentedButton(
+                            selected = choice == appearance,
+                            onClick = { scope.launch { app.prefs.setAppearance(choice) } },
+                            shape = SegmentedButtonDefaults.itemShape(index, AppAppearance.entries.size),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            label = { Text(choice.title) },
+                        )
+                    }
+                }
+                Note("Dark is Novarr's own look. The reader keeps its own theme." + if (eink) " E-ink mode is on, so the app stays black on white." else "")
                 Text("E-ink mode", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 SingleChoiceSegmentedButtonRow(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp).semantics { contentDescription = "E-ink mode" },
@@ -442,6 +461,7 @@ fun SettingsSectionScreen(nav: NavController, section: SettingsSections.Section)
                 Value("Server version", meta?.let { it.serverVersion ?: "Unknown" } ?: if (reachable) "…" else "Unavailable offline")
                 meta?.let { Value("API version", "v${it.apiVersion}") }
                 Link("Fonts", trailing = "Geist, Geist Mono, Literata", chevron = true) { showFonts = true }
+                SettingsSections.privacyUrl(active?.server)?.let { url -> Link("Privacy policy") { openInBrowser(context, url) } }
                 Note("Fonts: Geist, Geist Mono, Literata — SIL Open Font License.")
                 }
             }
