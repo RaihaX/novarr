@@ -938,6 +938,8 @@ private struct ReviewCard: View {
                     // Settled on the website (a book's review page, an audiobook's search): open it there.
                     Link(destination: websiteURL) {
                         Label(Requests.openOnWebsite, systemImage: "arrow.up.right.square")
+                            // A list tints its labels' icons: here that is the button's own colour.
+                            .labelStyle(.titleAndIcon)
                     }
                     .buttonStyle(.borderedProminent)
                     .accessibilityHint("Opens in the browser")
