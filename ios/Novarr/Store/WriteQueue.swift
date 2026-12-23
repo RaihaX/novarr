@@ -14,6 +14,8 @@ struct PendingWrite: Codable, Sendable, Identifiable, Equatable {
         /// read without moving the series' latest position. Added last, like
         /// `highlight`, so older persisted queues still decode.
         case lookupRead(chapterId: Int)
+        /// A new audiobook bookmark. Added last, like the others above.
+        case audiobookBookmark(BookmarkWrite)
     }
 
     var id: UUID
@@ -46,7 +48,7 @@ struct PendingWrite: Codable, Sendable, Identifiable, Equatable {
         writes.contains {
             switch $0.kind {
             case .progress(let id, _, _), .setRead(let id, _), .lookupRead(let id): id == chapterId
-            case .bulkRead, .highlight: false
+            case .bulkRead, .highlight, .audiobookBookmark: false
             }
         }
     }
@@ -55,6 +57,14 @@ struct PendingWrite: Codable, Sendable, Identifiable, Equatable {
     static func highlightDrafts(_ writes: [PendingWrite], chapterId: Int) -> [HighlightDraft] {
         writes.compactMap {
             if case .highlight(let draft) = $0.kind, draft.chapterId == chapterId { return draft }
+            return nil
+        }
+    }
+
+    /// Bookmarks still waiting to be sent for one audiobook, oldest first.
+    static func bookmarks(_ writes: [PendingWrite], audiobookId: Int) -> [BookmarkWrite] {
+        writes.compactMap {
+            if case .audiobookBookmark(let write) = $0.kind, write.audiobookId == audiobookId { return write }
             return nil
         }
     }
@@ -82,6 +92,8 @@ enum WriteOrder {
     /// longer is safe, arriving in the wrong order isn't.
     static func sameTarget(_ a: PendingWrite, _ b: PendingWrite) -> Bool {
         switch (target(a), target(b)) {
+        case (.nothing, _), (_, .nothing):
+            return false
         case (.highlight(let one), .highlight(let other)):
             // The server keeps one highlight per passage of a chapter; it isn't read state.
             return one.chapterId == other.chapterId && one.excerpt == other.excerpt
@@ -103,6 +115,8 @@ enum WriteOrder {
         /// Chapters of this series (nil: unknown), without saying which.
         case series(Int?)
         case highlight(HighlightDraft)
+        /// It only adds (an audiobook bookmark): it never waits and holds nothing back.
+        case nothing
     }
 
     private static func target(_ write: PendingWrite) -> Target {
@@ -111,11 +125,12 @@ enum WriteOrder {
         case .bulkRead(let request):
             if request.scope == .ids { .chapters(Set(request.ids ?? [])) } else { .series(request.novelId ?? write.novelId) }
         case .highlight(let draft): .highlight(draft)
+        case .audiobookBookmark: .nothing
         }
     }
 }
 
-/// A persistent FIFO of read-state writes (and new highlights). Every write goes through here:
+/// A persistent FIFO of read-state writes (and new highlights and audiobook bookmarks). Every write goes through here:
 /// it is persisted first, then sent; it leaves the queue only when the server
 /// accepted it (or rejected it permanently), so nothing is lost offline.
 actor WriteQueue {
@@ -188,6 +203,7 @@ actor WriteQueue {
         var dropped = 0
         var refused: Set<UUID> = []
         while let next = WriteOrder.next(in: items, refused: refused) {
+            noteTried(next)
             do {
                 let reply = try await send(next.kind, next.age(at: now()))
                 switch QueuedReplyRule.decide(status: reply.status, contentType: reply.contentType,
@@ -230,6 +246,19 @@ actor WriteQueue {
         await flush { kind, age in try await client.send(kind, age: age) }
     }
 
+    /// Takes an unsent bookmark off the queue (deleted before it was sent); false when it isn't there.
+    @discardableResult
+    func discardBookmark(_ localId: Int) -> Bool {
+        let before = items.count
+        items.removeAll {
+            if case .audiobookBookmark(let write) = $0.kind { return write.localId == localId }
+            return false
+        }
+        guard items.count != before else { return false }
+        persist()
+        return true
+    }
+
     func removeAll() {
         items.removeAll()
         persist()
@@ -250,6 +279,17 @@ actor WriteQueue {
 
     private func remove(_ id: UUID) {
         items.removeAll { $0.id == id }
+        persist()
+    }
+
+    /// Before a bookmark's first send, on disk: if its answer is lost (or the
+    /// app dies first), the next send knows the server may have it. `write`
+    /// itself goes out as it was.
+    private func noteTried(_ write: PendingWrite) {
+        guard case .audiobookBookmark(var bookmark) = write.kind, !bookmark.tried,
+              let index = items.firstIndex(where: { $0.id == write.id }) else { return }
+        bookmark.tried = true
+        items[index].kind = .audiobookBookmark(bookmark)
         persist()
     }
 

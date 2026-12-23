@@ -169,12 +169,12 @@ struct AudiobookApiTests {
             if request.httpMethod == "POST" { return (201, Data(#"{"bookmark":{"id":9,"position_ms":5000,"note":"here"}}"#.utf8)) }
             return (404, Data(#"{"message":"gone"}"#.utf8))
         }
-        let bookmark = try await client.createAudiobookBookmark(id: 12, positionMs: 5_000, note: "  here  ")
-        #expect(bookmark.id == 9)
+        let bookmark = try await client.createAudiobookBookmark(id: 12, positionMs: 5_000, note: "here")
+        #expect(bookmark?.id == 9)
         #expect(seen.all[0].0.url?.path == "/api/v1/audiobooks/12/bookmarks")
         #expect(seen.body(0)["note"] as? String == "here")
         // No note: no key at all.
-        _ = try await client.createAudiobookBookmark(id: 12, positionMs: 1, note: "   ")
+        _ = try await client.createAudiobookBookmark(id: 12, positionMs: 1, note: nil)
         #expect(seen.body(1)["note"] == nil)
         // Already deleted (404) counts as deleted.
         try await client.deleteAudiobookBookmark(id: 12, bookmarkId: 9)

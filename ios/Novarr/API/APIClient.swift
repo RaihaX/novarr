@@ -138,6 +138,9 @@ struct APIClient: Sendable {
             // so a duplicate keeps the note it has.
             return try await post("highlights", body: HighlightBody(chapterId: draft.chapterId, excerpt: draft.excerpt,
                                                                     note: draft.note), headers: headers)
+        case .audiobookBookmark(let write):
+            // The app sends these through `ListeningModel.sendBookmark`, which needs the answer.
+            return try await QueuedReply.of { _ = try await deliver(write) }
         }
     }
 

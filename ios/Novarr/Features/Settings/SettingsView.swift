@@ -106,7 +106,7 @@ struct SettingsView: View {
                 Button("Clear Cache…", role: .destructive) { confirmClear = true }
                 if app.pendingWrites > 0 {
                     HStack {
-                        Text("\(app.pendingWrites) reading updates waiting to sync")
+                        Text("\(updates) waiting to sync")
                             .font(.ui(.callout))
                         Spacer()
                         if isSyncing {
@@ -175,7 +175,7 @@ struct SettingsView: View {
             }
         } message: {
             Text(app.pendingWrites > 0
-                 ? "\(app.pendingWrites) reading updates haven't synced yet. They stay on this device and are sent the next time you sign in to this account."
+                 ? "\(updates) not synced yet. They stay on this device and are sent the next time you sign in to this account."
                  : "Your offline chapters for this account stay on this device.")
         }
         .task {
@@ -187,6 +187,9 @@ struct SettingsView: View {
             await measure()
         }
     }
+
+    /// Reading, highlights and audiobook bookmarks not sent yet.
+    private var updates: String { app.pendingWrites == 1 ? "1 update" : "\(app.pendingWrites) updates" }
 
     private var serverVersion: String {
         guard let meta = app.serverMeta else { return app.isReachable ? "…" : "Unavailable offline" }
