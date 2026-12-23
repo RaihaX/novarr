@@ -131,6 +131,14 @@ final class RequestsModel {
     private(set) var categorySheet: SearchResult?
     @ObservationIgnored private var categoryFromShelf = false
     private(set) var categorySending = false
+    enum CategoriesOfRequest: Equatable {
+        /// Not in the library yet: the request carries them.
+        case request(id: Int, card: SearchResult)
+        /// In the library: the series' own categories (the server's request route only ever adds then).
+        case series(novelId: Int)
+    }
+    /// My requests › Categories: what its sheet changes.
+    private(set) var requestCategories: CategoriesOfRequest?
 
     static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
@@ -844,6 +852,73 @@ final class RequestsModel {
                         notice = Requests.message(api)
                     }
                 }
+            }
+        }
+    }
+
+    // MARK: Categories of a request (My requests)
+
+    /// The reader's lists are asked for first: the ticks come from them.
+    func openRequestCategories(_ request: ReaderRequest) async {
+        guard let app, requestCategories == nil, busy.insert(request.id).inserted else { return }
+        await app.lists.refresh()
+        busy.remove(request.id)
+        guard app.lists.loaded, !app.lists.fromCache else {
+            errorDialog = "Couldn't load your categories. Try again."
+            return
+        }
+        sheetError = nil
+        if Requests.status(request) == .available, let novelId = request.novelId {
+            requestCategories = .series(novelId: novelId)
+        } else {
+            requestCategories = .request(id: request.id, card: Requests.categoriesCard(request, lists: app.lists.lists))
+        }
+    }
+
+    func closeRequestCategories() {
+        if !categorySending { requestCategories = nil }
+    }
+
+    /// The series' own sheet saved its changes.
+    func savedSeriesCategories() {
+        requestCategories = nil
+        notice = "Saved."
+    }
+
+    /// Replaces the categories the request carries.
+    func confirmRequestCategories(_ chosen: Set<Int>) {
+        guard case .request(let id, let card) = requestCategories, !categorySending, let app, let client else { return }
+        guard case .request(let categories) = Categories.browseAction(card, chosen: chosen) else {
+            requestCategories = nil
+            return
+        }
+        categorySending = true
+        sheetError = nil
+        Task {
+            defer { categorySending = false }
+            do {
+                let updated = try await client.setRequestCategories(id: id, categories: categories)
+                app.noteSuccess()
+                mine = mine.map { $0.id == updated.id ? updated : $0 }
+                requestCategories = nil
+                notice = Requests.categoriesSaved(categories)
+                // It arrived meanwhile: the server put the series in them straight away.
+                if Requests.status(updated) == .available {
+                    notice = "Saved."
+                    await app.lists.refresh()
+                    app.libraryChanged()
+                }
+            } catch {
+                let api = APIError.from(error)
+                app.noteFailure(api)
+                guard api.status == 409 || api.status == 404 else {
+                    sheetError = Requests.message(api)
+                    return
+                }
+                // Decided, or gone, meanwhile: what is listed is out of date.
+                requestCategories = nil
+                notice = Requests.message(api)
+                loadLists()
             }
         }
     }

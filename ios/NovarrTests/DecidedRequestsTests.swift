@@ -110,6 +110,22 @@ struct DecidedRequestsTests {
         #expect(Requests.decidedAgo(one, now: now) == nil)
     }
 
+    @Test func opensWhateverTheServerNames() {
+        func one(_ status: String, medium: String = "book", novelId: Int? = nil, audiobookId: Int? = nil) -> ReaderRequest {
+            ReaderRequest(id: 1, medium: medium, status: status, novelId: novelId, audiobookId: audiobookId)
+        }
+        // Whatever the status: declined and unknown ones too.
+        for status in ["approved", "available", "declined", "new-status"] {
+            #expect(Requests.decidedOpenTarget(one(status, novelId: 4)) == .novel(4))
+            #expect(Requests.decidedOpenTarget(one(status)) == nil)
+            #expect(Requests.decidedOpenTarget(one(status, medium: "audiobook", novelId: 4, audiobookId: 9)) == .audiobook(9))
+            // Its audiobook isn't here yet: the book is.
+            #expect(Requests.decidedOpenTarget(one(status, medium: "audiobook", novelId: 4)) == .novel(4))
+        }
+        #expect(Requests.decidedOpenTarget(one("available", novelId: 4, audiobookId: 9)) == .novel(4))
+        #expect(Requests.decidedOpenTarget(one("available", audiobookId: 9)) == nil)
+    }
+
     @Test func alsoWantedIsACountHereNotNames() {
         var one = request(1)
         #expect(Requests.alsoWantedLabel(one, named: false) == nil)
