@@ -14,7 +14,14 @@ struct MangaReaderView: View {
     @State private var model: MangaReaderModel
     @State private var chromeHidden = false
     @State private var showChapters = false
+    /// The page under the finger while the slider is dragged; the pages follow when it is let go.
+    @State private var sliding = PageSlider.Drag()
+    /// Within the safe area: the width of the bars.
+    @State private var readerWidth: CGFloat = 0
+    /// What an iPad's sidebar covers of the reader: pages stay beside it.
+    @State private var sidebar = EdgeInsets()
     @AppStorage(ReaderKeys.keepScreenOn) private var keepScreenOn = true
+    @AppStorage(ReaderKeys.twoPages) private var twoPages = true
 
     init(route: ReaderRoute) {
         _model = State(initialValue: MangaReaderModel(route: route))
@@ -32,6 +39,8 @@ struct MangaReaderView: View {
                 ProgressView().tint(Color(white: 0.6))
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { readerWidth = $0 }
+        .onGeometryChange(for: EdgeInsets.self) { ComicSpreads.sidebar($0.safeAreaInsets) } action: { sidebar = $0 }
         .environment(\.colorScheme, .dark)
         .hidesMiniPlayer()
         // Pages read on black: the window (bars, status bar) goes dark with them.
@@ -52,14 +61,20 @@ struct MangaReaderView: View {
         .statusBarHidden(chromeHidden)
         .animation(.easeInOut(duration: 0.2), value: chromeHidden)
         .overlay(alignment: .bottom) {
-            if let offer = model.latestOffer {
-                LatestPositionBanner(
-                    message: offer.message, theme: .black,
-                    onGo: { Task { await model.acceptLatestOffer(app: app) } },
-                    onStay: { model.declineLatestOffer(app: app) })
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+            VStack(spacing: 0) {
+                if let offer = model.latestOffer {
+                    LatestPositionBanner(
+                        message: offer.message, theme: .black,
+                        onGo: { Task { await model.acceptLatestOffer(app: app) } },
+                        onStay: { model.declineLatestOffer(app: app) })
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                if !chromeHidden { sliderRow }
             }
         }
+        .onChange(of: chromeHidden) { sliding = PageSlider.Drag() }
+        .onChange(of: model.chapterId) { sliding = PageSlider.Drag() }
+        .onChange(of: sliderInBar) { sliding = PageSlider.Drag() }
         .animation(.easeInOut(duration: 0.25), value: model.latestOffer)
         .sheet(isPresented: $showChapters) {
             ChapterListSheet(
@@ -68,6 +83,7 @@ struct MangaReaderView: View {
                 onChoose: { id in Task { await model.jump(toChapter: id, app: app) } }, unit: model.unit)
         }
         .onAppear { stack?.opened(model) }
+        .onDisappear { stack?.closed(model) }
         .task { await model.load(app: app) }
         .task { await model.checkLatestPosition(app: app) }
         // Keep the screen awake while reading, as the text reader's setting says.
@@ -122,11 +138,19 @@ struct MangaReaderView: View {
                     .multilineTextAlignment(.center)
                     .padding(32)
             } else if model.mode.isPaged {
-                PagedManga(pages: pages, model: model, onToggleChrome: { chromeHidden.toggle() },
-                           onTurn: { chromeHidden = true }, endPage: { endOfChapter(pages) })
+                GeometryReader { geo in
+                    let sideBySide = ComicSpreads.sideBySide(on: twoPages, size: geo.size)
+                    PagedManga(pages: pages, model: model, sideBySide: sideBySide, size: geo.size,
+                               keysActive: !showChapters, onToggleChrome: { chromeHidden.toggle() },
+                               onTurn: { chromeHidden = true }, endPage: { endOfChapter(pages) })
+                        // Laid out anew, at the same page, when it starts or stops showing two.
+                        .id(sideBySide)
+                }
+                .padding(sidebar)
+                .ignoresSafeArea()
             } else {
-                VerticalManga(pages: pages, model: model, onToggleChrome: { chromeHidden.toggle() },
-                              endPage: { endOfChapter(pages) })
+                VerticalManga(pages: pages, model: model, keysActive: !showChapters,
+                              onToggleChrome: { chromeHidden.toggle() }, endPage: { endOfChapter(pages) })
             }
         }
         // A new chapter or layout starts from fresh view state.
@@ -218,6 +242,59 @@ struct MangaReaderView: View {
         .foregroundStyle(Color(white: 0.9))
     }
 
+    // MARK: Page slider
+
+    /// Beside the page number where there is room (and little height to spare), else in a row of its own.
+    private var sliderInBar: Bool { readerWidth >= ComicSpreads.minimumWidth }
+
+    /// Above the bottom bar: the page being dragged to, and the slider when it isn't in the bar.
+    @ViewBuilder
+    private var sliderRow: some View {
+        if let value = sliding.value {
+            Text(PageSlider.label(PageSlider.page(value, count: model.pageCount), count: model.pageCount))
+                .font(.ui(.headline))
+                .monospacedDigit()
+                .foregroundStyle(Color(white: 0.9))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(Color.black, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color(white: 0.6)))
+                .padding(.bottom, 12)
+                .allowsHitTesting(false)
+                // VoiceOver hears it from the slider.
+                .accessibilityHidden(true)
+        }
+        if PageSlider.isOffered(count: model.pageCount), !sliderInBar {
+            pageSlider
+                .padding(.horizontal, 20)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity)
+                .background(Color.black)
+        }
+    }
+
+    /// Through the chapter's pages, running the way they are read.
+    private var pageSlider: some View {
+        let count = model.pageCount
+        return Slider(
+            value: Binding(get: { sliding.value ?? Double(model.currentPage) }, set: { sliding.move(to: $0) }),
+            in: 0...Double(max(count - 1, 1))
+        ) { dragging in
+            guard !dragging, let value = sliding.release() else { return }
+            model.jump(toPage: PageSlider.page(value, count: count))
+        }
+        .tint(Color(white: 0.85))
+        .environment(\.layoutDirection, model.mode.isRightToLeft ? .rightToLeft : .leftToRight)
+        .accessibilityElement()
+        .accessibilityLabel("Page")
+        .accessibilityValue(PageSlider.label(min(model.currentPage, count - 1), count: count))
+        .accessibilityAdjustableAction { direction in
+            if let page = PageSlider.step(forward: direction == .increment, from: model.shown, count: count) {
+                model.jump(toPage: page)
+            }
+        }
+    }
+
     // MARK: Chrome
 
     @ToolbarContentBuilder
@@ -278,6 +355,10 @@ struct MangaReaderView: View {
                         }
                     }
                 }
+                if model.mode.isPaged {
+                    Divider()
+                    Toggle("Two pages side by side in landscape", isOn: $twoPages)
+                }
             } label: {
                 // The icon shows the way the pages go in the mode in use.
                 Label("Reading mode: \(model.override.title)", systemImage: model.mode.symbol)
@@ -289,26 +370,37 @@ struct MangaReaderView: View {
             barButton(steps.left, onLeft: true)
             Spacer()
             if model.pageCount > 0 {
-                VStack(spacing: 1) {
-                    Text("\(min(model.currentPage, model.pageCount - 1) + 1) / \(model.pageCount)")
-                        .font(.uiMono(.caption))
-                    HStack(spacing: 3) {
-                        Image(systemName: model.mode.symbol)
-                        Text(model.mode.shortTitle)
+                // One item, so the page number stays centred when it is on its own.
+                HStack(spacing: 16) {
+                    if sliderInBar, PageSlider.isOffered(count: model.pageCount) {
+                        // The arrows and the page number keep their own room.
+                        pageSlider.frame(width: readerWidth - 340)
                     }
-                    .font(.ui(.caption2))
-                    .foregroundStyle(Color(white: 0.6))
+                    pageNumber
                 }
-                // The caption is never cut: the item takes the width it needs.
-                .lineLimit(1)
-                .fixedSize()
-                .foregroundStyle(Color(white: 0.85))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Page \(min(model.currentPage, model.pageCount - 1) + 1) of \(model.pageCount), \(model.mode.title)")
             }
             Spacer()
             barButton(steps.right, onLeft: false)
         }
+    }
+
+    private var pageNumber: some View {
+        VStack(spacing: 1) {
+            Text("\(min(model.currentPage, model.pageCount - 1) + 1) / \(model.pageCount)")
+                .font(.uiMono(.caption))
+            HStack(spacing: 3) {
+                Image(systemName: model.mode.symbol)
+                Text(model.mode.shortTitle)
+            }
+            .font(.ui(.caption2))
+            .foregroundStyle(Color(white: 0.6))
+        }
+        // The caption is never cut: the item takes the width it needs.
+        .lineLimit(1)
+        .fixedSize()
+        .foregroundStyle(Color(white: 0.85))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Page \(min(model.currentPage, model.pageCount - 1) + 1) of \(model.pageCount), \(model.mode.title)")
     }
 
     private func barButton(_ step: MangaReadingMode.ChapterStep, onLeft: Bool) -> some View {
@@ -323,55 +415,95 @@ struct MangaReaderView: View {
     }
 }
 
-/// Paged reading (ltr / rtl): one page per screen, then an end page with
-/// the chapter links. Right to left lays the pages out mirrored, so a swipe
-/// to the right and a tap on the left go forward.
+/// Paged reading (ltr / rtl): one page per screen, or two side by side
+/// (`ComicSpreads`), then an end page with the chapter links. Right to left
+/// lays the pages out mirrored, so a swipe to the right and a tap on the
+/// left go forward.
 private struct PagedManga<End: View>: View {
     @Environment(AppModel.self) private var app
     let pages: MangaPages
     let model: MangaReaderModel
+    let sideBySide: Bool
+    /// All of the reader, what is under the bars included.
+    let size: CGSize
+    /// A hardware keyboard turns pages (not while a sheet is over the reader).
+    let keysActive: Bool
     var onToggleChrome: () -> Void
     var onTurn: () -> Void
     @ViewBuilder var endPage: () -> End
 
-    /// The page settled on (0-based; `count` is the end page).
+    /// Which pages are shown together. Changes only for pages still to come.
+    @State private var layout: ComicSpreads
+    @State private var visible = VisibleSpreads()
+    /// The spread settled on, by its first page (0-based; `count` is the end page).
     @State private var page = 0
     /// The scroll view's position, by page id.
     @State private var shown: Int?
     @State private var started = false
+    /// The size the strip has settled at (`realign`).
+    @State private var laidOutSize = CGSize.zero
+    @State private var strip = ScrollViewFinder.Found()
+    @State private var realigning: Task<Void, Never>?
+    /// The reader in its window, for taps.
+    @State private var area = CGRect.zero
+
+    init(pages: MangaPages, model: MangaReaderModel, sideBySide: Bool, size: CGSize, keysActive: Bool,
+         onToggleChrome: @escaping () -> Void, onTurn: @escaping () -> Void, @ViewBuilder endPage: @escaping () -> End) {
+        self.pages = pages
+        self.model = model
+        self.sideBySide = sideBySide
+        self.size = size
+        self.keysActive = keysActive
+        self.onToggleChrome = onToggleChrome
+        self.onTurn = onTurn
+        self.endPage = endPage
+        _layout = State(initialValue: model.spreads(sideBySide: sideBySide))
+    }
 
     private var count: Int { pages.pages.count }
     private var rightToLeft: Bool { model.mode.isRightToLeft }
 
+    /// What the strip holds, each by its first page; `count` is the end page.
+    private var steps: [Int] { layout.spreads.map(\.first) + [count] }
+
+    /// The pages of a step. The end page is past the last image: it counts as that one.
+    private func spread(at step: Int) -> ComicSpreads.Spread {
+        step < count ? layout.spreads[layout.index(of: step)] : ComicSpreads.Spread(count - 1, count - 1)
+    }
+
     var body: some View {
         // A paging scroll view rather than a page-style TabView, which jumped
         // a page when the chrome hid (its safe area changed mid-turn).
+        let near = nearSteps
         ScrollView(.horizontal) {
-            LazyHStack(spacing: 0) {
-                ForEach(0...count, id: \.self) { index in
+            // Not lazy: a lazy stack guesses the width of what it hasn't laid
+            // out, and after a rotation stopped between two pages. Only the
+            // pages beside the one shown have anything in them.
+            HStack(spacing: 0) {
+                ForEach(steps, id: \.self) { step in
                     Group {
-                        if index < count {
-                            let item = pages.pages[index]
-                            ZoomablePage(onTap: { point, screen in
-                                perform(TapZones.action(x: point.x, width: screen.width, y: point.y,
-                                                        height: screen.height, rightToLeft: rightToLeft))
+                        if !near.contains(step) {
+                            Color.clear
+                        } else if step < count {
+                            let spread = spread(at: step)
+                            ZoomablePage(onTap: { point, _ in
+                                perform(TapZones.action(at: point, in: area, rightToLeft: rightToLeft))
                             }) {
-                                PageImage(url: model.source(for: item), index: index, count: count)
+                                images(spread)
                             }
                         } else {
                             endPage()
                                 .contentShape(Rectangle())
                                 .onTapGesture(coordinateSpace: .global) { location in
-                                    perform(TapZones.action(x: location.x, width: UIScreen.main.bounds.width,
-                                                            y: location.y, height: UIScreen.main.bounds.height,
-                                                            rightToLeft: rightToLeft))
+                                    perform(TapZones.action(at: location, in: area, rightToLeft: rightToLeft))
                                 }
                         }
                     }
                     // Pages keep their own (left-to-right) layout inside a mirrored strip.
                     .environment(\.layoutDirection, .leftToRight)
-                    .containerRelativeFrame([.horizontal, .vertical])
-                    .id(index)
+                    .background { if near.contains(step) { visibility(of: step) } }
+                    .frame(width: size.width, height: size.height)
+                    .id(step)
                 }
             }
             .scrollTargetLayout()
@@ -381,7 +513,10 @@ private struct PagedManga<End: View>: View {
         .scrollIndicators(.hidden)
         // Right to left: page 2 sits to the left of page 1.
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
-        .ignoresSafeArea()
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { area = $0 }
+        .background(ScrollViewFinder(found: strip))
+        .onChange(of: size) { realign() }
+        .background(HardwareKeys(active: keysActive) { perform($0.pageAction(rightToLeft: rightToLeft)) })
         .accessibilityAction(named: "Next page") { turn(forward: true) }
         .accessibilityAction(named: "Previous page") { turn(forward: false) }
         .onAppear(perform: start)
@@ -389,26 +524,112 @@ private struct PagedManga<End: View>: View {
         .task { await debugTurns() }
         #endif
         .onChange(of: shown) { _, value in
-            guard let value, value != page else { return }
+            // While the reader changes size the strip slides about: no turns.
+            guard let value, value != page, size == laidOutSize else { return }
             page = value
             if model.isTracking { onTurn() }
-            // The end page is past the last image: the last image already marked the chapter read.
-            model.pageShown(min(value, count - 1), app: app)
+            model.pagesShown(spread(at: value), app: app)
         }
         .onChange(of: model.scrollRequest) { _, request in
             guard let request else { return }
-            page = min(max(request.index, 0), count - 1)
-            shown = page
-            settle()
+            go(to: request.index)
+            if model.isTracking {
+                // Also when that page was on screen already.
+                model.pagesShown(spread(at: page), app: app)
+            } else {
+                model.laidOut(spread(at: page), app: app)
+                settle()
+            }
         }
+    }
+
+    /// The step shown (or being turned to) and the ones beside it, loaded
+    /// before they are turned to; and those still sliding out of view.
+    private var nearSteps: Set<Int> {
+        let steps = steps
+        var near = visible.steps
+        for step in [page, shown ?? page] {
+            guard let index = steps.firstIndex(of: step) else { continue }
+            near.formUnion(steps[max(index - 1, 0)...min(index + 1, steps.count - 1)])
+        }
+        return near
+    }
+
+    private func visibility(of step: Int) -> some View {
+        Color.clear
+            .onGeometryChange(for: Bool.self) { proxy in
+                let frame = proxy.frame(in: .scrollView(axis: .horizontal))
+                return frame.maxX > 1 && frame.minX < frame.width - 1
+            } action: { visible.set(step, $0) }
+            .onDisappear { visible.set(step, false) }
+    }
+
+    /// One page, or two that each get half the reader from the start, so
+    /// loading moves nothing, and meet in the middle.
+    @ViewBuilder
+    private func images(_ spread: ComicSpreads.Spread) -> some View {
+        if spread.isAlone {
+            image(spread.first)
+        } else {
+            HStack(spacing: 0) {
+                ForEach(Array(spread.leftToRight(rightToLeft: rightToLeft).enumerated()), id: \.element) { side, index in
+                    image(index, alignment: side == 0 ? .trailing : .leading)
+                        // Read in reading order.
+                        .accessibilitySortPriority(index == spread.first ? 1 : 0)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            // The series decides the order, not the device's language.
+            .environment(\.layoutDirection, .leftToRight)
+        }
+    }
+
+    private func image(_ index: Int, alignment: Alignment = .center) -> some View {
+        PageImage(url: model.source(for: pages.pages[index]), index: index, count: count,
+                  alignment: alignment) { imageLoaded(index, size: $0) }
+    }
+
+    /// A page the server gave no size for has loaded and is wide: the pages still to come are paired anew.
+    private func imageLoaded(_ index: Int, size: CGSize) {
+        guard model.imageLoaded(index, size: size) else { return }
+        let furthest = max(page, shown ?? page, visible.furthest)
+        layout = layout.foundWide(index, shownThrough: spread(at: furthest).last)
     }
 
     private func start() {
         guard !started else { return }
         started = true
-        page = min(max(model.currentPage, 0), count - 1)
-        shown = page
+        laidOutSize = size
+        go(to: model.keptPage)
+        model.laidOut(spread(at: page), app: app)
         settle()
+    }
+
+    /// To the spread with page `index`, without a turn.
+    private func go(to index: Int) {
+        page = layout.spreads[layout.index(of: index)].first
+        shown = page
+    }
+
+    /// The reader changed size with the same layout (a rotation with one page
+    /// at a time, a resized window): the strip stops between two pages, so
+    /// it is put back on the one it was on.
+    private func realign() {
+        realigning?.cancel()
+        realigning = Task {
+            // Once the strip has its new size.
+            try? await Task.sleep(for: .milliseconds(50))
+            guard !Task.isCancelled else { return }
+            if let view = strip.scrollView, let index = steps.firstIndex(of: page) {
+                // From the left: right to left, the first page is at the far end.
+                let place = rightToLeft ? steps.count - 1 - index : index
+                view.contentOffset.x = CGFloat(place) * size.width - view.adjustedContentInset.left
+            }
+            try? await Task.sleep(for: .milliseconds(50))
+            guard !Task.isCancelled else { return }
+            shown = page
+            laidOutSize = size
+        }
     }
 
     /// Positions count once the restored page has settled. As in the text
@@ -417,15 +638,17 @@ private struct PagedManga<End: View>: View {
         guard !model.isTracking else { return }
         Task {
             try? await Task.sleep(for: .milliseconds(600))
-            model.isTracking = true
-            if page >= count - 1 { model.reachedEnd(app: app) }
+            guard model.chapterId == pages.chapter.id else { return }
+            model.startTracking(app: app)
         }
     }
 
     private func turn(forward: Bool) {
-        let target = page + (forward ? 1 : -1)
-        if (0...count).contains(target) {
-            withAnimation(.easeOut(duration: 0.25)) { shown = target }
+        // From the page being turned to: quick key presses each count.
+        let steps = steps
+        let target = (steps.firstIndex(of: shown ?? page) ?? 0) + (forward ? 1 : -1)
+        if steps.indices.contains(target) {
+            withAnimation(.easeOut(duration: 0.25)) { shown = steps[target] }
         } else if forward, let next = pages.next, next.downloaded != false {
             // Past the end page: the next chapter, as its button would.
             Task { await model.go(to: next, app: app) }
@@ -457,6 +680,38 @@ private struct PagedManga<End: View>: View {
     #endif
 }
 
+/// The spreads with any part on screen (two during a turn), by their first
+/// page. Not observed: nothing is drawn from it.
+@MainActor
+private final class VisibleSpreads {
+    private(set) var steps: Set<Int> = []
+    var furthest: Int { steps.max() ?? 0 }
+
+    func set(_ step: Int, _ isVisible: Bool) {
+        if isVisible { steps.insert(step) } else { steps.remove(step) }
+    }
+}
+
+/// Finds the scroll view it is put behind.
+private struct ScrollViewFinder: UIViewRepresentable {
+    @MainActor
+    final class Found {
+        fileprivate weak var view: UIView?
+        var scrollView: UIScrollView? { view.flatMap(KeyScroller.scrollView(near:)) }
+    }
+
+    let found: Found
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        found.view = view
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {}
+}
+
 #if DEBUG
 @MainActor private enum DebugMangaTurns {
     static var done = false
@@ -470,6 +725,8 @@ private struct VerticalManga<End: View>: View {
     @Environment(AppModel.self) private var app
     let pages: MangaPages
     let model: MangaReaderModel
+    /// A hardware keyboard scrolls (not while a sheet is over the reader).
+    let keysActive: Bool
     var onToggleChrome: () -> Void
     @ViewBuilder var endPage: () -> End
 
@@ -501,11 +758,11 @@ private struct VerticalManga<End: View>: View {
             let width = min(geo.size.width, 900) * zoom
             ScrollView(zoom > 1.01 ? [.vertical, .horizontal] : .vertical) {
                 LazyVStack(spacing: 0) {
-                    ForEach(Array(pages.pages.enumerated()), id: \.element.page) { index, item in
+                    // By place, as `topPage` counts: by page number (from 1) going to a page went to the one before.
+                    ForEach(Array(pages.pages.enumerated()), id: \.offset) { index, item in
                         PageImage(url: model.source(for: item), index: index, count: count,
                                   fillWidth: true, aspect: item.aspect)
                             .frame(width: width)
-                            .id(index)
                             .modifier(LastPageBottom(active: index == count - 1, space: Self.space,
                                                      viewportHeight: geo.size.height) { lastBottomVisible = $0 })
                     }
@@ -536,6 +793,12 @@ private struct VerticalManga<End: View>: View {
                 withAnimation(.easeInOut(duration: 0.2)) { zoom = zoom > 1.01 ? 1 : 2 }
             }
             .onTapGesture { onToggleChrome() }
+            .background(ScrollKeys(active: keysActive, overlap: 48) { forward in
+                // Past the end: the next chapter, as its button would.
+                if forward, let next = pages.next, next.downloaded != false {
+                    Task { await model.go(to: next, app: app) }
+                }
+            })
         }
         .accessibilityAction(named: "Zoom in or out") { zoom = zoom > 1.01 ? 1 : 2 }
         .onAppear(perform: start)
@@ -555,23 +818,28 @@ private struct VerticalManga<End: View>: View {
         .onChange(of: model.scrollRequest) { _, request in
             guard let request else { return }
             topPage = min(max(request.index, 0), count - 1)
-            settle()
+            settle(reporting: started)
         }
     }
 
     private func start() {
         guard !started else { return }
-        topPage = min(max(model.currentPage, 0), count - 1)
+        let page = min(max(model.keptPage, 0), count - 1)
+        topPage = page
+        model.laidOut(ComicSpreads.Spread(page, page), app: app)
         settle()
     }
 
-    private func settle() {
+    /// `reporting`: gone to by the reader, perhaps on screen already, so
+    /// nothing else would notice.
+    private func settle(reporting: Bool = false) {
         Task {
             try? await Task.sleep(for: .milliseconds(600))
+            guard model.chapterId == pages.chapter.id else { return }
             started = true
             model.isTracking = true
             // A short chapter (or one restored near its end) shows the end straight away.
-            if lastBottomVisible || endPageVisible { report() }
+            if reporting || lastBottomVisible || endPageVisible { report() }
         }
     }
 }

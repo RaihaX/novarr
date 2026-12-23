@@ -26,6 +26,8 @@ struct ServerMeta: Codable, Sendable, Equatable {
     var favourites: Bool = false
     /// Comics (medium "comic": page images); absent on older servers: no Comics tab or request option.
     var comics: Bool = false
+    /// Full-text search inside chapters (`GET /search`); absent on older servers: the app hides it.
+    var search: Bool = false
 
     /// Only an explicit `auth.required: true` turns sign-in on.
     var requiresSignIn: Bool { auth?.required == true }
@@ -40,7 +42,7 @@ struct ServerMeta: Codable, Sendable, Equatable {
 extension ServerMeta {
     private enum CodingKeys: String, CodingKey {
         case app, apiVersion, serverVersion, auth, requests, updates, lists, books, bookUploads, audiobooks
-        case favourites, comics
+        case favourites, comics, search
     }
 
     init(from decoder: Decoder) throws {
@@ -58,6 +60,7 @@ extension ServerMeta {
         audiobooks = c.lenientBool(.audiobooks) ?? false
         favourites = c.lenientBool(.favourites) ?? false
         comics = c.lenientBool(.comics) ?? false
+        search = c.lenientBool(.search) ?? false
     }
 }
 

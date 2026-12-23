@@ -23,7 +23,9 @@ struct LayoutSwapTests {
         defaults.set(base.absoluteString, forKey: AppModel.serverDefaultsKey)
         let app = AppModel(defaults: defaults, credentials: CredentialStore(secure: InMemorySecureStore()), session: session,
                            storageBase: FileManager.default.temporaryDirectory.appending(path: "novarr-tests-\(id)"),
-                           refreshMetaOnLaunch: false)
+                           refreshMetaOnLaunch: false,
+                           readAloud: ReadAloudModel(engine: FakeSpeech(), audio: FakeSpeechAudio(),
+                                                     controls: FakeReadAloudControls(), defaults: defaults))
         let stacks = ScreenStacks()
         let home = stacks.stack(.home, session: app.sessionID)
         let route = ReaderRoute(novelId: 2, chapterId: 5)
@@ -47,6 +49,8 @@ struct LayoutSwapTests {
         let first = try #require(home.reader as? ReaderModel)
         await first.go(to: ChapterRef(id: 6, label: "n"), app: app)
         #expect(first.content?.id == 6)
+        first.readAloud(app: app)
+        #expect(app.readAloud.isReading(first))
 
         // At once, the old reader goes before the new one appears; animated (as
         // a turn of the device is), it goes only after.
@@ -71,9 +75,15 @@ struct LayoutSwapTests {
             try await eventually("\(name): awake and light once settled") {
                 UIApplication.shared.isIdleTimerDisabled && window.overrideUserInterfaceStyle == .light
             }
+            // Read aloud all the while, now by the new reader.
+            let reader = try #require(home.reader as? ReaderModel)
+            try await eventually("\(name): read-aloud") { app.readAloud.isReading(reader) }
         }
         #expect(!opened.value.dropFirst().contains("5"))
         #expect(home.path.count == 1)
+        // Closing the reader ends it.
+        home.path = NavigationPath()
+        try await eventually("the end of read-aloud") { app.readAloud.state == nil }
     }
 
     private func eventually(_ what: Comment, _ condition: @MainActor () async -> Bool) async throws {

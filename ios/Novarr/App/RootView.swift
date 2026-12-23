@@ -47,7 +47,13 @@ struct RootView: View {
     private func stack(_ tab: Tab) -> ScreenStack { stacks.stack(tab, session: app.sessionID) }
 
     /// "Listen" only on servers with audiobooks (meta `audiobooks`).
-    private var listenOffered: Bool { app.serverMeta?.audiobooks == true }
+    /// Until meta answers, as it was last time: a tab that turns up while a
+    /// reader is open (straight from the widget) brings the tab bar back over it.
+    private var listenOffered: Bool {
+        app.serverMeta?.audiobooks ?? (listenServer == app.serverURL?.absoluteString)
+    }
+    /// The server that last had audiobooks.
+    @AppStorage("tabs.listenServer") private var listenServer: String?
     /// Requests in the iPad sidebar only when the server offers them.
     private var requestsOffered: Bool { app.serverMeta?.requests == true }
 
@@ -95,8 +101,14 @@ struct RootView: View {
                     break
                 }
             }
+            .onContinueRoute { open($0) }
             .environment(\.openLibraryTab, OpenLibraryTabAction { selection = .library })
             .onOpenURL { url in
+                // The app's own links (the Continue widget); one that isn't known does nothing.
+                if AppLink.isOurs(url) {
+                    if let link = AppLink(url) { Task { await ContinueCenter.shared.open(link) } }
+                    return
+                }
                 if let files = IncomingFiles.receive(url) { incoming = files }
             }
             .sheet(item: $incoming) { files in
@@ -110,7 +122,10 @@ struct RootView: View {
                     .novarrDestinations()
                 }
             }
-            .task(id: app.serverMeta?.audiobooks) { applyStartOn() }
+            .task(id: app.serverMeta?.audiobooks) {
+                if let offered = app.serverMeta?.audiobooks { listenServer = offered ? app.serverURL?.absoluteString : nil }
+                applyStartOn()
+            }
             #if DEBUG
             .task { openDebugRoute() }
             .sheet(isPresented: $debugMatchSheet) {
@@ -118,6 +133,25 @@ struct RootView: View {
             }
             #endif
         }
+    }
+
+    /// From the widget or a Shortcuts action: the reader or the player over
+    /// Home, as Home's Continue opens it. One that is already open stays as it is.
+    private func open(_ route: ContinueRoute) {
+        startApplied = true // asked for by name: "Start on" doesn't take over
+        incoming = nil
+        let home = stack(.home)
+        var path = NavigationPath()
+        switch route {
+        case .reader(let reader):
+            if stack(selection).reader?.place.novelId == reader.novelId { return }
+            path.append(reader)
+        case .player(let id):
+            if app.listening.playerScreens > 0, app.listening.nowPlaying?.id == id { return }
+            path.append(PlayerRoute(id: id))
+        }
+        selection = .home
+        home.path = path
     }
 
     /// A section's screens, on its own stack.
@@ -293,20 +327,32 @@ extension EnvironmentValues {
 extension View {
     /// Room for the mini-player at the bottom while an audiobook is loaded.
     func miniPlayerInset() -> some View {
-        safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerBar() }
+        safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerBar().background(MiniPlayerRoom()) }
     }
 
     /// A reader on screen: the mini-player stays out of the way until it is left.
-    func hidesMiniPlayer() -> some View { modifier(HidesMiniPlayer()) }
+    /// `active`: only then (selecting: the selection's actions are at the foot
+    /// of the screen, where the mini-player would cover them).
+    func hidesMiniPlayer(_ active: Bool = true) -> some View { modifier(HidesMiniPlayer(active: active)) }
 }
 
 private struct HidesMiniPlayer: ViewModifier {
     @Environment(AppModel.self) private var app
+    let active: Bool
+    /// Whether this screen is keeping it away now, so each time counts once.
+    @State private var hiding = false
 
     func body(content: Content) -> some View {
         content
-            .onAppear { app.listening.readerAppeared() }
-            .onDisappear { app.listening.readerDisappeared() }
+            .onAppear { hide(active) }
+            .onChange(of: active) { _, active in hide(active) }
+            .onDisappear { hide(false) }
+    }
+
+    private func hide(_ hide: Bool) {
+        guard hide != hiding else { return }
+        hiding = hide
+        if hide { app.listening.readerAppeared() } else { app.listening.readerDisappeared() }
     }
 }
 

@@ -10,16 +10,21 @@ final class StatsModel {
     private(set) var range = StatsFormat.ranges[0]
     private(set) var stats: ReadingStats?
     private(set) var fromCache = false
+    /// Loads again when the server answers after a failed fetch.
+    let retry = SavedCopyRetry()
     private(set) var failure: String?
     private var loadToken = 0
 
     func select(_ newRange: Int, app: AppModel) async {
         guard newRange != range else { return }
         range = newRange
+        retry.fetchFailed = false // said of the other range
         await load(app: app)
     }
 
     func load(app: AppModel) async {
+        retry.began(app)
+        defer { retry.ended() }
         loadToken += 1
         let token = loadToken
         let wanted = range
@@ -35,6 +40,7 @@ final class StatsModel {
         guard token == loadToken, !result.wasCancelled else { return }
         if let value = result.value { stats = value }
         fromCache = result.fromCache
+        retry.fetchFailed = result.error != nil
         failure = result.value != nil ? nil : StatsFormat.failureMessage(result.error)
     }
 }

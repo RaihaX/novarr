@@ -7,6 +7,8 @@ final class HomeModel {
     private(set) var feed: HomeFeed?
     private(set) var phase: LoadPhase = .idle
     private(set) var isShowingCache = false
+    /// Loads again when the server answers after a failed fetch.
+    let retry = SavedCopyRetry()
     /// Why the last load failed, for the failure state's title.
     private(set) var failure: APIError?
     private var loadedRevision = -1
@@ -29,6 +31,9 @@ final class HomeModel {
     private(set) var audiobookResults: [AudiobookSummary] = []
     private(set) var searchingAudiobooks = false
     @ObservationIgnored private var audiobookSearch: Task<Void, Never>?
+    /// The search's scope is "In chapters": the server's full-text search, sent with the search key (`chapterSearch`).
+    private(set) var inChapters = false
+    let chapterSearch = ChapterSearchModel()
 
     /// Where Continue listening is saved for offline.
     static let listeningKey = OfflineStore.Key.custom("audiobooks/continue.json")
@@ -41,6 +46,8 @@ final class HomeModel {
     }
 
     func load(app: AppModel) async {
+        retry.began(app)
+        defer { retry.ended() }
         if feed == nil {
             phase = .loading
             if let cached = await app.cached(HomeFeed.self, .home) {
@@ -66,6 +73,7 @@ final class HomeModel {
             phase = .loaded
         }
         isShowingCache = result.fromCache || (result.error != nil && feed != nil)
+        retry.fetchFailed = result.error != nil
         await loadListening(app: app)
         // The library copy: fetched with every Home load (a pull too), the saved one first.
         await library.load(app: app, fetch: true)
@@ -104,8 +112,19 @@ final class HomeModel {
         }
     }
 
+    func chooseScope(chapters: Bool, app: AppModel) {
+        inChapters = chapters
+        // Titles again: what was typed meanwhile has not been looked up there.
+        search(query, app: app)
+    }
+
     func search(_ text: String, app: AppModel) {
         query = text
+        if inChapters, app.serverMeta?.search == true {
+            audiobookSearch?.cancel()
+            searchingAudiobooks = false
+            return
+        }
         seriesResults = HomeShelves.search(text, novels: library.novels.values)
         audiobookSearch?.cancel()
         let trimmed = text.trimmingCharacters(in: .whitespaces)

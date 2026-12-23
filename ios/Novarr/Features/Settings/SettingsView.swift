@@ -19,6 +19,7 @@ extension View {
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.openURL) private var openURL
     @State private var showConnect = false
     @State private var offlineBytes: Int64?
     @State private var imageBytes: Int64?
@@ -99,12 +100,13 @@ struct SettingsView: View {
                         Label("Downloaded", systemImage: "arrow.down.circle")
                     }
                 }
+                if app.serverMeta?.audiobooks != true { ChapterWifiToggle() }
                 LabeledContent("Cover images", value: imageBytes.map(\.byteString) ?? "…")
                 LabeledContent("All saved data", value: totalBytes.map(\.byteString) ?? "…")
                 Button("Clear Cache…", role: .destructive) { confirmClear = true }
                 if app.pendingWrites > 0 {
                     HStack {
-                        Text("\(app.pendingWrites) reading updates waiting to sync")
+                        Text("\(updates) waiting to sync")
                             .font(.ui(.callout))
                         Spacer()
                         if isSyncing {
@@ -135,6 +137,19 @@ struct SettingsView: View {
                 NavigationLink(value: SettingsRoute.fontLicences) {
                     Text("Font licences")
                 }
+                // The connected server's own page.
+                if let server = app.serverURL {
+                    Button { openURL(server.appending(path: "privacy")) } label: {
+                        LabeledContent("Privacy Policy") {
+                            Image(systemName: "arrow.up.right").foregroundStyle(.secondary)
+                        }
+                    }
+                    .foregroundStyle(.primary)
+                    .accessibilityLabel("Privacy Policy")
+                    .accessibilityHint("Opens in your browser")
+                    .accessibilityRemoveTraits(.isButton)
+                    .accessibilityAddTraits(.isLink)
+                }
             }
         }
         .brandBackground()
@@ -160,7 +175,7 @@ struct SettingsView: View {
             }
         } message: {
             Text(app.pendingWrites > 0
-                 ? "\(app.pendingWrites) reading updates haven't synced yet. They stay on this device and are sent the next time you sign in to this account."
+                 ? "\(updates) not synced yet. They stay on this device and are sent the next time you sign in to this account."
                  : "Your offline chapters for this account stay on this device.")
         }
         .task {
@@ -172,6 +187,9 @@ struct SettingsView: View {
             await measure()
         }
     }
+
+    /// Reading, highlights and audiobook bookmarks not sent yet.
+    private var updates: String { app.pendingWrites == 1 ? "1 update" : "\(app.pendingWrites) updates" }
 
     private var serverVersion: String {
         guard let meta = app.serverMeta else { return app.isReachable ? "…" : "Unavailable offline" }

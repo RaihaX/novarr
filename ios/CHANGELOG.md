@@ -3,6 +3,28 @@
 Newest first. Each section is `## <MARKETING_VERSION> (<CURRENT_PROJECT_VERSION>)`
 from `project.yml`, then a short list in plain English for readers.
 
+## 2.17 (19)
+
+- Read aloud: tap the headphones at the top of the text reader to have a chapter read to you, from the first paragraph on screen. The paragraph being read is marked and kept in view; pause, go back or forward a paragraph, or stop from the bar at the bottom, and choose the voice and its speed (0.8× to 1.5×). It carries on into the next chapter, saves your place, keeps reading with the screen locked, pauses for calls and unplugged headphones, and never plays over an audiobook.
+- Search inside your chapters: on Home, switch the search to "In chapters" and press search to find a word or phrase anywhere in your library. On a series page, turn on "Search in the text" to search just that series. Results show the text around each match in bold; tapping one opens the chapter at that spot without moving your saved place. Needs a connection.
+- A new "Continue" widget for the Home Screen and Lock Screen shows the book or audiobook you used last; a tap takes you back to your place. Siri and Shortcuts have "Continue reading" and "Resume audiobook". Signing out clears the widget.
+- Manga and comics have a page slider: drag it to see the page number, let go to jump there. It runs right to left in right-to-left series and works in vertical scroll too.
+- In landscape, on iPad and most iPhones, manga and comics show two pages side by side. Covers and double-page scans stay on their own. You can switch this off in the reading mode menu.
+- Bookmark an audiobook without a connection: it appears straight away and is sent when your server can be reached. A bookmark that hasn't been sent yet can be deleted offline too.
+- Listen: touch and hold an audiobook and choose Select to categorise, mark, download or remove downloads for several at once.
+- Player: Big button, in the ⋯ menu, makes the whole screen one play/pause button. Hold the button at the bottom to leave.
+- The main button on a series names the chapter it opens, and says "Read again" when you've finished. "Jump to where I am" takes you back to your chapter in a long list.
+- Download a web novel or book as an ePub from the series menu, to keep in Files or open in Books.
+- My requests: "Categories" changes the categories of a request you made or joined. Owner: decided requests can be opened whenever the library has the title, whatever was decided.
+- With a keyboard: arrows, space and Page Up/Down turn pages in paged reading and scroll a screenful in Scroll mode and vertical comics; in the audiobook player, space plays or pauses and the arrows skip.
+- Chapter and manga downloads try again after a brief connection or server problem, and can be set to use Wi-Fi only.
+- If the connection drops while streaming an audiobook, it carries on from the same place when the network returns within about two minutes. Pressing pause while an audiobook is still getting ready now always works.
+- "Offline · showing saved copy" now goes away by itself soon after your server can be reached again, and no longer shows while a page is still loading.
+- The mini-player no longer covers the end of a list: the last row of Settings, Home, Library, Listen and Requests scrolls clear of it, and it makes way for the buttons while you are selecting.
+- Vertical comics open at, and jump to, the right page instead of the one before.
+- On iPad, tapping the page after the end of a chapter works properly in Split View and Slide Over, comics stay on the same page when the window changes size, and pages sit beside the sidebar, not under it.
+- Settings › About has a Privacy Policy link to your server's page, and the app now carries Apple's privacy manifest (no tracking).
+
 ## 2.16 (18)
 
 - Owner: "To review" in Requests now has a "Decided" list too, with everyone's requests you've already approved or declined: who asked, what became of it and when you decided, with a button to open it once it's in the library.

@@ -53,6 +53,7 @@ struct BookSeriesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model.load(app: app) }
         .task { await model.load(app: app) }
+        .reloadsSavedCopy(model.retry, showingSaved: model.unreachable) { await model.load(app: app) }
     }
 
     private func header(_ detail: BookSeriesDetail) -> some View {

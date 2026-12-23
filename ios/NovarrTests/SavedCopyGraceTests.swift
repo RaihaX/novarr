@@ -439,6 +439,8 @@ struct ChapterChangeTests {
 
         #expect(!stack.hasReplaced(model))
         stack.opened(again)
+        #expect(stack.hasReplaced(model))
+        stack.closed(model)
         #expect(stack.hasReplaced(model) && !stack.hasReplaced(again))
 
         // Left: the same route opened again starts from its own chapter.
@@ -446,6 +448,24 @@ struct ChapterChangeTests {
         stack.path.append(route)
         #expect(stack.current(route) == route)
         #expect(!stack.hasReplaced(again)) // really left: it puts everything back
+    }
+
+    /// Turning a phone round, SwiftUI puts up two readers and takes the second away again.
+    @Test func aReaderThatWasUpForAMomentIsForgotten() {
+        let route = ReaderRoute(novelId: 2, chapterId: 5, manga: true)
+        let stack = ScreenStack()
+        let (first, staying, passing) = (MangaReaderModel(route: route), MangaReaderModel(route: route), MangaReaderModel(route: route))
+        stack.opened(first)
+        // At once: the old one goes first, and is still where the next one starts.
+        stack.closed(first)
+        #expect(stack.reader === first && !stack.hasReplaced(first))
+        stack.opened(staying)
+        #expect(stack.hasReplaced(first))
+        stack.opened(passing)
+        #expect(stack.hasReplaced(passing)) // it must not undo what the other set up
+        stack.closed(passing)
+        #expect(stack.reader === staying)
+        #expect(stack.hasReplaced(passing) && !stack.hasReplaced(staying))
     }
 
     @Test func aMangaReaderMadeAgainOpensThePageBeingRead() async throws {

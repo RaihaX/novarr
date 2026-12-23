@@ -14,6 +14,7 @@ struct HomeView: View {
     @Environment(\.openLibraryTab) private var openLibraryTab
     @State private var model = HomeModel()
     @State private var query = ""
+    @State private var searchPresented = false
     @State private var newCategory = false
 
     @AppStorage(HomeLayout.Key.showContinue) private var showContinue = false
@@ -32,15 +33,28 @@ struct HomeView: View {
     private var listsOffered: Bool { app.serverMeta?.lists == true }
     private var audiobooksOffered: Bool { app.serverMeta?.audiobooks == true }
     private var requestsOffered: Bool { app.serverMeta?.requests == true }
+    /// The search's second scope, only on servers that search inside chapters.
+    private var chapterSearchOffered: Bool { app.serverMeta?.search == true }
+    private var inChapters: Bool { chapterSearchOffered && model.inChapters }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if model.isShowingCache {
+                if SavedCopy.showsOfflinePill(showingSaved: model.isShowingCache, fetchFailed: model.retry.fetchFailed, reachable: app.isReachable) {
                     OfflinePill().frame(maxWidth: .infinity).padding(.bottom, 12)
                 }
+                // Out of the way until the search is used.
+                if chapterSearchOffered && (searchPresented || !model.query.isEmpty) {
+                    searchScope.padding(.bottom, 12)
+                }
                 if !model.query.trimmingCharacters(in: .whitespaces).isEmpty {
-                    searchResults
+                    if inChapters {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ChapterSearchResults(model: model.chapterSearch, typed: model.query)
+                        }
+                    } else {
+                        searchResults
+                    }
                 } else {
                     content
                 }
@@ -52,8 +66,9 @@ struct HomeView: View {
         }
         .brandBackground()
         .navigationTitle("Home")
-        .searchable(text: $query, prompt: "Search books, manga, web novels, audiobooks")
+        .searchable(text: $query, isPresented: $searchPresented, prompt: "Search books, manga, web novels, audiobooks")
         .onChange(of: query) { _, text in model.search(text, app: app) }
+        .onSubmit(of: .search) { if inChapters { model.chapterSearch.submit(query, app: app) } }
         .toolbar {
             if requestsOffered {
                 ToolbarItem(placement: .topBarTrailing) { RequestsToolbarButton() }
@@ -91,6 +106,7 @@ struct HomeView: View {
                 await model.load(app: app)
             }
         }
+        .reloadsSavedCopy(model.retry, showingSaved: model.isShowingCache) { await model.load(app: app) }
         .sheet(isPresented: $newCategory) { CategoryNameSheet(mode: .create) }
         .audiobookMarkToast()
     }
@@ -255,6 +271,15 @@ struct HomeView: View {
     }
 
     // MARK: Search
+
+    /// "Titles | In chapters": what the search looks through.
+    private var searchScope: some View {
+        Picker("Search in", selection: Binding(get: { model.inChapters }, set: { model.chooseScope(chapters: $0, app: app) })) {
+            Text(ChapterSearch.scopeTitles).tag(false)
+            Text(ChapterSearch.scopeChapters).tag(true)
+        }
+        .pickerStyle(.segmented)
+    }
 
     @ViewBuilder
     private var searchResults: some View {

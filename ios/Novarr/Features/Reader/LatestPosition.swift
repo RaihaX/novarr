@@ -344,6 +344,13 @@ struct PositionHold: Equatable {
         return true
     }
 
+    /// The same place now counts as `new`, without the reader having moved
+    /// (two comic pages side by side count as the second one), so an open
+    /// prompt doesn't take the difference for reading on.
+    mutating func stillAt(_ new: Int, was old: Int) {
+        if offerShown, offerBaseline == old { offerBaseline = new }
+    }
+
     /// Moving to another chapter: an implicit "stay", and the check (made
     /// for the chapter being left) no longer applies. Leaving a look-up
     /// drops its position; the next chapter is read as usual.
@@ -413,7 +420,7 @@ extension PendingWrite.Kind {
         switch self {
         case .progress(_, let progress, let read): progress != nil || read
         case .setRead(_, let read): read
-        case .bulkRead, .highlight, .lookupRead: false
+        case .bulkRead, .highlight, .audiobookBookmark, .lookupRead: false
         }
     }
 }

@@ -160,6 +160,27 @@ final class BulkActions {
         for id in ids { await app.downloads.remove(novelId: id, store: store) }
         return "Removed the downloaded chapters of \(seriesCount(ids.count))."
     }
+
+    /// Listen: each audiobook downloaded (on Wi-Fi only if Settings says so).
+    func downloadAudiobooks(_ books: [AudiobookSummary]) -> String {
+        guard let app, app.client != nil else { return "Not connected." }
+        for book in books { app.listening.downloads.start(book.id, title: book.title) }
+        return Self.audiobookDownloadMessage(books.count)
+    }
+
+    func removeAudiobookDownloads(_ books: [AudiobookSummary]) -> String {
+        guard let app else { return "Not connected." }
+        for book in books { app.listening.downloads.remove(book.id) }
+        return Self.audiobookRemovalMessage(books.count)
+    }
+
+    nonisolated static func audiobookDownloadMessage(_ count: Int) -> String {
+        count == 1 ? "Downloading 1 audiobook." : "Downloading \(count) audiobooks."
+    }
+
+    nonisolated static func audiobookRemovalMessage(_ count: Int) -> String {
+        count == 1 ? "Removed 1 downloaded audiobook." : "Removed \(count) downloaded audiobooks."
+    }
 }
 
 /// "1 series", "3 series".

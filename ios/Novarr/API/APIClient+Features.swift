@@ -307,6 +307,63 @@ extension APIClient {
             ?? SendState(status: "queued")
     }
 
+    // MARK: Download ePub
+
+    /// The series' ePub as the server has it. 422 for a manga or comic.
+    func epubState(novelId: Int) async throws -> EpubState {
+        try await call("GET", "novels/\(novelId)/epub", fresh: true, as: EpubEnvelope.self).epub
+    }
+
+    /// The series as the server has it now, never from the HTTP cache.
+    func freshSummary(novelId: Int) async throws -> NovelSummary {
+        try await call("GET", "novels/\(novelId)", fresh: true, as: NovelEnvelope.self).novel.summary
+    }
+
+    /// Has it made when it is missing, out of date or failed (202 building; 200
+    /// nothing to do). 422 for a manga or comic, or without downloaded chapters.
+    /// Never for a book: its ePub is the uploaded original (`EpubDownload`).
+    func buildEpub(novelId: Int) async throws -> EpubState {
+        try await call("POST", "novels/\(novelId)/epub", json: .object([:]), timeout: 60, as: EpubEnvelope.self).epub
+    }
+
+    /// Fetches the file a ready `state` names into a temporary folder of its own.
+    /// The web route takes the same bearer token as the API.
+    func downloadEpub(_ state: EpubState, progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> URL {
+        guard let url = EpubDownload.fileURL(state.downloadUrl, on: baseURL) else {
+            throw APIError.decoding("no download_url")
+        }
+        var request = makeRequest("GET", "", timeout: 120, fresh: true)
+        request.url = url
+        let temporary: URL
+        let response: URLResponse
+        do {
+            (temporary, response) = try await session.download(for: request, delegate: DownloadProgressWatcher(progress))
+        } catch {
+            if Task.isCancelled { throw CancellationError() }
+            throw APIError.from(error)
+        }
+        let files = FileManager.default
+        defer { try? files.removeItem(at: temporary) }
+        guard let http = response as? HTTPURLResponse else { throw APIError.unreachable("No HTTP response.") }
+        guard (200..<300).contains(http.statusCode) else {
+            if http.statusCode == 401 { onUnauthorized?(token) }
+            let body = (try? Data(contentsOf: temporary)) ?? Data()
+            throw APIError.rejected(Self.failure(status: http.statusCode, data: body, response: http))
+        }
+        // An ePub is a zip; a web page answered in its place is not one.
+        let start = try? FileHandle(forReadingFrom: temporary).read(upToCount: 2)
+        guard start == Data("PK".utf8) else { throw EpubDownload.Failure(message: EpubDownload.notAnEpub) }
+        let folder = files.temporaryDirectory.appending(path: "epub-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let file = folder.appending(path: EpubDownload.filename(state.filename))
+        do {
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+            try files.moveItem(at: temporary, to: file)
+        } catch {
+            throw EpubDownload.Failure(message: EpubDownload.notSaved)
+        }
+        return file
+    }
+
     // MARK: Stats
 
     /// The reader's own stats over the last `range` days (30, 90 or 365). An older server answers 404.
@@ -374,28 +431,53 @@ extension APIClient {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try Self.audiobookProgressBody(positionMs: positionMs, speed: speed, finished: finished,
                                                           recordedAt: recordedAt, playedMs: playedMs).encoded()
+        let (http, data) = try await delivered(request)
+        if http.statusCode == 204 { return AudiobookProgressResult() }
+        return try decode(AudiobookProgressResult.self, from: data)
+    }
+
+    /// Runs a queued write's request; returns only Novarr's own acceptance.
+    /// Any other answer is thrown as a `QueuedReply`, a 401 as `.rejected`.
+    private func delivered(_ request: URLRequest) async throws -> (HTTPURLResponse, Data) {
         let (http, data) = try await response(to: request)
         if http.statusCode == 401 {
             onUnauthorized?(token)
             throw APIError.rejected(Self.failure(status: 401, data: data, response: http))
         }
-        if http.statusCode == 204 { return AudiobookProgressResult() }
         let type = http.value(forHTTPHeaderField: "Content-Type")
         guard QueuedReplyRule.decide(status: http.statusCode, contentType: type, foreignSince: nil, now: Date()) == .delivered else {
             throw QueuedReply(status: http.statusCode, contentType: type,
                               message: Self.failure(status: http.statusCode, data: data, response: http).message)
         }
-        return try decode(AudiobookProgressResult.self, from: data)
+        return (http, data)
     }
 
-    /// 201 {bookmark}.
-    func createAudiobookBookmark(id: Int, positionMs: Int64, note: String?) async throws -> AudiobookBookmark {
+    /// 201 {bookmark}. Sent from the write queue: an answer that doesn't count
+    /// as delivered is thrown (`delivered`); nil when Novarr accepted it but
+    /// the answer can't be read. The server makes another one each time.
+    func createAudiobookBookmark(id: Int, positionMs: Int64, note: String?) async throws -> AudiobookBookmark? {
         var body: [String: JSONValue] = ["position_ms": .int64(max(positionMs, 0))]
-        if let note = note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
-            body["note"] = .string(String(note.prefix(500)))
-        }
-        return try await call("POST", "audiobooks/\(id)/bookmarks", json: .object(body),
-                              as: AudiobookBookmarkEnvelope.self).bookmark
+        if let note { body["note"] = .string(note) }
+        var request = makeRequest("POST", "audiobooks/\(id)/bookmarks")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONValue.object(body).encoded()
+        let (_, data) = try await delivered(request)
+        return (try? decode(AudiobookBookmarkEnvelope.self, from: data))?.bookmark
+    }
+
+    /// The reader's bookmarks in an audiobook, asked for by the write queue:
+    /// only Novarr's own answer counts (`delivered`). Empty when it can't be read.
+    func audiobookBookmarks(id: Int) async throws -> [AudiobookBookmark] {
+        let (_, data) = try await delivered(makeRequest("GET", "audiobooks/\(id)", fresh: true))
+        return (try? decode(AudiobookEnvelope.self, from: data))?.audiobook.bookmarks ?? []
+    }
+
+    /// Sends a queued bookmark (`AudiobookBookmarks.deliver`).
+    func deliver(_ write: BookmarkWrite) async throws -> AudiobookBookmark? {
+        try await AudiobookBookmarks.deliver(
+            write,
+            onServer: { try await audiobookBookmarks(id: write.audiobookId) },
+            create: { try await createAudiobookBookmark(id: write.audiobookId, positionMs: write.positionMs, note: write.note) })
     }
 
     /// 204; already gone (404) counts as deleted.

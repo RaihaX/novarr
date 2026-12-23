@@ -18,6 +18,8 @@ struct ScrollChapterView<Header: View, Footer: View, Missing: View>: View {
     let margin: CGFloat
     /// "Clock and progress": a strip at the foot, below the text.
     let statusLine: Bool
+    /// A hardware keyboard scrolls (not while a sheet is over the reader).
+    var keysActive = true
     var onToggleChrome: () -> Void
     var onHighlight: (String) -> Void
     @ViewBuilder var header: () -> Header
@@ -30,6 +32,7 @@ struct ScrollChapterView<Header: View, Footer: View, Missing: View>: View {
     @State private var bottomsVisible: Set<Int> = []
     @State private var width: CGFloat = 0
     @State private var viewportHeight: CGFloat = 0
+    @State private var taps = 0
 
     private static var space: String { "readerScroll" }
 
@@ -45,7 +48,22 @@ struct ScrollChapterView<Header: View, Footer: View, Missing: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             scroller
+                .background(ScrollKeys(active: keysActive, overlap: keyOverlap, taps: taps, onEnd: keyPastEnd))
             if statusLine { statusStrip }
+        }
+    }
+
+    /// A line and a half stays on screen when a key scrolls (as on Android).
+    private var keyOverlap: CGFloat {
+        max(48, (typography.bodyFont.lineHeight + typography.lineSpacing) * 1.5)
+    }
+
+    /// A key pressed at the end (or start) of the chapter: the next (previous) one, as in Pages.
+    private func keyPastEnd(forward: Bool) {
+        if forward {
+            if let next = content.next, next.downloaded != false { Task { await model.go(to: next, app: app) } }
+        } else if let prev = content.prev {
+            Task { await model.openAtEnd(prev, app: app) }
         }
     }
 
@@ -66,7 +84,8 @@ struct ScrollChapterView<Header: View, Footer: View, Missing: View>: View {
     }
 
     private var scroller: some View {
-        ScrollViewReader { proxy in
+        let spoken = app.readAloud.paragraph(in: content.id)
+        return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: typography.paragraphGap) {
                     header().id(Anchor.header)
@@ -78,6 +97,8 @@ struct ScrollChapterView<Header: View, Footer: View, Missing: View>: View {
                                 highlights: model.highlightRanges[index] ?? [],
                                 onHighlight: onHighlight)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(index == spoken ? Color(theme.spokenTint) : .clear,
+                                        in: RoundedRectangle(cornerRadius: 3))
                             .modifier(BottomOnScreen(
                                 active: index >= ReadMark.firstFinishingParagraph(paragraphCount: content.paragraphs.count),
                                 space: Self.space, viewportHeight: viewportHeight) { visible in
@@ -110,6 +131,9 @@ struct ScrollChapterView<Header: View, Footer: View, Missing: View>: View {
                 guard let request else { return }
                 withAnimation { proxy.scrollTo(request.index, anchor: .top) }
             }
+            .background(ReadAloudFollower(model: app.readAloud, chapterId: content.id, key: spokenSpot) { spot in
+                await show(spot, proxy)
+            })
             .onGeometryChange(for: CGSize.self) { $0.size } action: {
                 width = $0.width
                 viewportHeight = $0.height
@@ -117,7 +141,10 @@ struct ScrollChapterView<Header: View, Footer: View, Missing: View>: View {
             // Scrolling has no page turns: a tap ANYWHERE shows / hides the chrome
             // (it used to be the middle third only, so taps on the sides did
             // nothing). Buttons in the footer keep their own taps.
-            .onTapGesture { onToggleChrome() }
+            .onTapGesture {
+                onToggleChrome()
+                taps += 1
+            }
             .accessibilityAction(named: "Show or hide controls") { onToggleChrome() }
             .task {
                 // Let the lazy stack lay out before jumping to the saved spot
@@ -141,6 +168,41 @@ struct ScrollChapterView<Header: View, Footer: View, Missing: View>: View {
                 #endif
             }
         }
+    }
+
+    /// Where the voice is, as far as the scroll position cares.
+    private struct SpokenSpot: Equatable, Sendable {
+        var paragraph: Int
+        /// In a paragraph taller than the screen: how far down it.
+        var fraction: Double?
+    }
+
+    private func spokenSpot(_ place: ReadAloudModel.Place) -> SpokenSpot? {
+        guard viewportHeight > 0, content.paragraphs.indices.contains(place.paragraph) else { return nil }
+        let text = content.paragraphs[place.paragraph]
+        let column = max(min(width - margin * 2, columnWidth), 40)
+        let height = typography.height(of: text, width: column)
+        return SpokenSpot(paragraph: place.paragraph,
+                          fraction: ReadAloud.scrollFraction(offset: place.offset, length: text.utf16.count,
+                                                             height: height, viewport: viewportHeight))
+    }
+
+    /// Brings the paragraph being read to the middle of the screen, or the
+    /// lines being read of one that doesn't fit on it.
+    private func show(_ spot: SpokenSpot, _ proxy: ScrollViewProxy) async {
+        // Not over the restored position (`task` above).
+        while !model.isTracking {
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled else { return }
+        }
+        let anchor = spot.fraction.map { UnitPoint(x: 0.5, y: $0) } ?? .center
+        withAnimation { proxy.scrollTo(spot.paragraph, anchor: anchor) }
+        // Further down the same paragraph: it is measured already.
+        guard (spot.fraction ?? 0) == 0 else { return }
+        // One far away is placed by estimate the first time (as for the restored position).
+        try? await Task.sleep(for: .milliseconds(450))
+        guard !Task.isCancelled else { return }
+        proxy.scrollTo(spot.paragraph, anchor: anchor)
     }
 
     #if DEBUG

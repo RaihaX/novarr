@@ -10,7 +10,10 @@ final class NovelModel {
     private(set) var chapters: [ChapterListItem] = []
     private(set) var cachedIDs: Set<Int> = []
     private(set) var phase: LoadPhase = .idle
+    /// The last fetch failed: what shows is the saved copy.
     private(set) var isShowingCache = false
+    /// Loads again when the server answers after a failed fetch.
+    let retry = SavedCopyRetry()
     private(set) var actionError: String?
     /// The newest few highlights in this novel (empty when none, or the server has no highlights API).
     private(set) var highlights: [Highlight] = []
@@ -18,12 +21,17 @@ final class NovelModel {
     /// This series' writes not sent yet (the local resume rule).
     private(set) var unsentWrites: [PendingWrite] = []
     var chapterSearch = ""
+    /// "Search in the text" is on: the chapter search asks the server for this
+    /// series' text instead of filtering the list.
+    var searchesText = false
+    let textSearch: ChapterSearchModel
 
     static let highlightPreviewCount = 3
 
     init(route: NovelRoute) {
         novelId = route.id
         placeholder = route.summary
+        textSearch = ChapterSearchModel(novelId: route.id)
     }
 
     var summary: NovelSummary? { detail?.summary ?? placeholder }
@@ -64,11 +72,19 @@ final class NovelModel {
         ResumeRule.resolve(chapters: chapters, serverId: summary?.resumeChapterId, pending: unsentWrites)
     }
 
+    /// The main button: "Continue · <chapter>", "Start reading" or "Read again"; nil with nothing to open.
+    var continueAction: ContinueButton.Action? {
+        ContinueButton.action(finished: summary?.finished ?? false, started: hasStarted,
+                              resumeChapterId: resumeChapterId, chapters: chapters, unit: unit)
+    }
+
     var readCount: Int { chapters.isEmpty ? (summary?.chaptersRead ?? 0) : chapters.lazy.filter(\.read).count }
 
     // MARK: Loading
 
     func load(app: AppModel) async {
+        retry.began(app)
+        defer { retry.ended() }
         if detail == nil && chapters.isEmpty {
             phase = .loading
             // Seed from the library listing so the header shows at once.
@@ -93,6 +109,7 @@ final class NovelModel {
         if let value = c.value { chapters = value }
         guard !d.wasCancelled, !c.wasCancelled else { return }
         isShowingCache = d.error != nil || c.error != nil
+        retry.fetchFailed = isShowingCache
         if detail == nil && placeholder == nil && chapters.isEmpty {
             phase = .failed((d.error ?? c.error)?.localizedDescription ?? "Couldn't load this novel.")
         } else {

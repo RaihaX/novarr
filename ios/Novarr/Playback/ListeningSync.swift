@@ -169,6 +169,8 @@ struct ListeningPrefs: Sendable, Equatable {
     var wifiOnlyDownloads = true
     /// Audiobook uploads wait for Wi-Fi.
     var wifiOnlyUploads = true
+    /// Big button mode: the player is one play / pause button over the whole screen, kept until turned off.
+    var bigButton = false
 
     static func validSkip(_ seconds: Int?, default fallback: Int) -> Int {
         guard let seconds, skipChoices.contains(seconds) else { return fallback }
@@ -189,6 +191,7 @@ struct ListeningPrefs: Sendable, Equatable {
         static let speed = "listening.speed"
         static let wifiOnlyDownloads = "listening.wifiOnlyDownloads"
         static let wifiOnlyUploads = "listening.wifiOnlyUploads"
+        static let bigButton = "listening.bigButton"
     }
 
     static func load(_ defaults: UserDefaults = .standard) -> ListeningPrefs {
@@ -198,6 +201,7 @@ struct ListeningPrefs: Sendable, Equatable {
         if let speed = defaults.object(forKey: Key.speed) as? Double { prefs.speed = validSpeed(speed) }
         if let on = defaults.object(forKey: Key.wifiOnlyDownloads) as? Bool { prefs.wifiOnlyDownloads = on }
         if let on = defaults.object(forKey: Key.wifiOnlyUploads) as? Bool { prefs.wifiOnlyUploads = on }
+        prefs.bigButton = defaults.bool(forKey: Key.bigButton)
         return prefs
     }
 
@@ -207,5 +211,6 @@ struct ListeningPrefs: Sendable, Equatable {
         defaults.set(speed, forKey: Key.speed)
         defaults.set(wifiOnlyDownloads, forKey: Key.wifiOnlyDownloads)
         defaults.set(wifiOnlyUploads, forKey: Key.wifiOnlyUploads)
+        defaults.set(bigButton, forKey: Key.bigButton)
     }
 }

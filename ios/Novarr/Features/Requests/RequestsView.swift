@@ -746,8 +746,14 @@ private struct MineRow: View {
                 }
                 .accessibilityElement(children: .combine)
                 CatalogueLinksLine(request.catalogueLinks)
-                HStack(spacing: 8) {
-                    RequestOpenLink(request: request)
+                HStack(spacing: 16) {
+                    RequestOpenLink(request: request, target: Requests.openTarget(request))
+                    if app.lists.offered, Requests.offersCategories(request) {
+                        Button("Categories") { Task { await model.openRequestCategories(request) } }
+                            .buttonStyle(.borderless)
+                            .disabled(!app.isReachable || model.busy.contains(request.id))
+                            .accessibilityLabel("Categories for \(request.title)")
+                    }
                     if action != .none {
                         if model.busy.contains(request.id) {
                             ProgressView()
@@ -932,6 +938,8 @@ private struct ReviewCard: View {
                     // Settled on the website (a book's review page, an audiobook's search): open it there.
                     Link(destination: websiteURL) {
                         Label(Requests.openOnWebsite, systemImage: "arrow.up.right.square")
+                            // A list tints its labels' icons: here that is the button's own colour.
+                            .labelStyle(.titleAndIcon)
                     }
                     .buttonStyle(.borderedProminent)
                     .accessibilityHint("Opens in the browser")
@@ -1061,7 +1069,7 @@ private struct DecidedRow: View {
                 .accessibilityElement(children: .combine)
                 RequestLinkLine(link: request.link)
                 CatalogueLinksLine(request.catalogueLinks)
-                RequestOpenLink(request: request)
+                RequestOpenLink(request: request, target: Requests.decidedOpenTarget(request))
             }
         }
         .padding(.vertical, 10)
@@ -1073,9 +1081,10 @@ private struct DecidedRow: View {
 /// Open the series, or listen to the audiobook, a request became; nothing until there is one.
 private struct RequestOpenLink: View {
     let request: ReaderRequest
+    let target: Requests.OpenTarget?
 
     var body: some View {
-        switch Requests.openTarget(request) {
+        switch target {
         case .novel(let novelId):
             NavigationLink(value: NovelRoute(id: novelId, summary: nil)) { Text(Requests.openLabel(.novel(novelId))) }
                 .buttonStyle(.borderedProminent)
@@ -1150,6 +1159,18 @@ private struct RequestsSheets: ViewModifier {
                 if let result = model.categorySheet {
                     BrowseCategorySheet(result: result, sending: model.categorySending,
                                         onCancel: model.closeCategorySheet, onConfirm: model.confirmCategories)
+                }
+            }
+            .sheet(isPresented: Binding(get: { model.requestCategories != nil }, set: { if !$0 { model.closeRequestCategories() } })) {
+                switch model.requestCategories {
+                case .request(_, let card):
+                    BrowseCategorySheet(result: card, sending: model.categorySending, title: "Categories",
+                                        error: model.sheetError, onCancel: model.closeRequestCategories,
+                                        onConfirm: model.confirmRequestCategories)
+                case .series(let novelId):
+                    SetCategoriesSheet(novelIds: [novelId]) { _ in model.savedSeriesCategories() }
+                case nil:
+                    EmptyView()
                 }
             }
             .alert("Cancel this request?", isPresented: present(\.confirmCancel), presenting: model.confirmCancel) { request in

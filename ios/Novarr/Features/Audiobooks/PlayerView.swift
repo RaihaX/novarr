@@ -24,7 +24,9 @@ struct PlayerView: View {
         let listening = app.listening
         let now = listening.nowPlaying.flatMap { $0.id == audiobookId ? $0 : nil }
         Group {
-            if let now {
+            if let now, listening.prefs.bigButton {
+                BigButtonView(now: now, listening: listening)
+            } else if let now {
                 // Owner only: an unmatched audiobook says so near its title, with Match to a book.
                 let summary = now.detail.summary
                 PlayerBody(now: now, listening: listening, prefs: listening.prefs,
@@ -39,6 +41,15 @@ struct PlayerView: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .background(HardwareKeys(keys: [.space, .left, .right],
+                                 active: now != nil && sheet == nil && matching == nil && !confirmRemove) { key in
+            switch key.playerAction {
+            case .togglePlay: listening.togglePlay()
+            case .skipBack: listening.skipBack()
+            case .skipForward: listening.skipForward()
+            case nil: break
+            }
+        })
         .brandBackground()
         .navigationTitle("Now playing")
         .navigationBarTitleDisplayMode(.inline)
@@ -67,7 +78,7 @@ struct PlayerView: View {
                     case .speed: SpeedSheet(listening: listening)
                     case .sleep: SleepSheet(listening: listening) { sheet = nil }
                     case .chapters: ChaptersSheet(listening: listening) { sheet = nil }
-                    case .bookmarks: BookmarksSheet(listening: listening, show: show) { sheet = nil }
+                    case .bookmarks: BookmarksSheet(listening: listening) { sheet = nil }
                     }
                 }
                 .environment(app)
@@ -113,6 +124,12 @@ struct PlayerView: View {
                                cancel: { app.listening.downloads.cancel(audiobookId) },
                                remove: { confirmRemove = true })
                 Menu {
+                    Toggle(isOn: Bindable(app.listening).prefs.bigButton) {
+                        Text(BigButton.menuLabel)
+                        Text(BigButton.menuSupport)
+                        Image(systemName: "hand.tap")
+                    }
+                    Divider()
                     if let novelId = now.detail.summary.novelId {
                         NavigationLink(value: NovelRoute(id: novelId, summary: nil)) {
                             Label("Open the book", systemImage: "book")
@@ -535,7 +552,6 @@ private struct ChaptersSheet: View {
 
 private struct BookmarksSheet: View {
     let listening: ListeningModel
-    let show: (String) -> Void
     let close: () -> Void
     @State private var note = ""
     @State private var busy = false
@@ -564,13 +580,13 @@ private struct BookmarksSheet: View {
                     .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
                     TextField("Note for the bookmark (optional)", text: $note, axis: .vertical)
                         .lineLimit(1...4)
-                        .onChange(of: note) { _, value in if value.count > 500 { note = String(value.prefix(500)) } }
+                        .onChange(of: note) { _, value in let clipped = AudiobookBookmarks.clip(value); if clipped != value { note = clipped } }
                     if let error {
                         Text(error).font(.ui(.footnote)).foregroundStyle(.red)
                     }
                 }
                 Section {
-                    let bookmarks = (now?.bookmarks ?? []).sorted { $0.positionMs < $1.positionMs }
+                    let bookmarks = now?.bookmarks ?? []
                     if bookmarks.isEmpty {
                         Text("No bookmarks yet.").foregroundStyle(.secondary)
                     }
@@ -591,7 +607,8 @@ private struct BookmarksSheet: View {
                         }
                         .swipeActions {
                             Button("Delete", role: .destructive) {
-                                Task { if let message = await listening.deleteBookmark(bookmark.id) { show(message) } }
+                                // Said here: the player's own messages are under this sheet.
+                                Task { error = await listening.deleteBookmark(bookmark.id) }
                             }
                         }
                     }

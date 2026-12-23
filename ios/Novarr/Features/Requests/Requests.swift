@@ -313,6 +313,32 @@ enum Requests {
         return .none
     }
 
+    /// "Categories" on a request the reader made or joined: while the server
+    /// takes them (pending, approved), and once its series is here. Not for a
+    /// declined one, nor an audiobook that came without a book (the server
+    /// refuses both: `not_open`).
+    static func offersCategories(_ request: ReaderRequest) -> Bool {
+        guard request.mine == "requester" || request.isFollower else { return false }
+        return switch status(request) {
+        case .pending, .approved: true
+        case .available: request.novelId != nil
+        case .declined, .unknown: false
+        }
+    }
+
+    /// A request not in the library yet as the "Add to category" sheet takes
+    /// it, ticked with the categories it carries. One deleted meanwhile is left out.
+    static func categoriesCard(_ request: ReaderRequest, lists: [ReadingList]) -> SearchResult {
+        let known = Set(lists.map(\.id))
+        return SearchResult(key: "request-\(request.id)", title: request.title, medium: request.medium,
+                            requested: ResultRequested(status: request.status, byMe: true),
+                            requestedCategories: request.requestedCategories.filter(known.contains))
+    }
+
+    static func categoriesSaved(_ categories: [Int]) -> String {
+        categories.isEmpty ? "Saved." : "Saved: it goes into your categories once it's in the library."
+    }
+
     /// "Also wanted by Ana, Ben", "Also wanted by Ana and 2 more readers",
     /// "Also wanted by 3 readers"; nil when nobody joined. `named` false: always the count.
     static func alsoWantedLabel(_ request: ReaderRequest, named: Bool = true) -> String? {

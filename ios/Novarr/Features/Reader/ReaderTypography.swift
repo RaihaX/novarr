@@ -30,6 +30,13 @@ struct ReaderTypography: Hashable, Sendable {
         [.font: bodyFont, .paragraphStyle: paragraphStyle()]
     }
 
+    /// How tall a paragraph is at `width`.
+    func height(of text: String, width: CGFloat) -> CGFloat {
+        NSAttributedString(string: text, attributes: attributes())
+            .boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
+                          options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil).height
+    }
+
     /// A paragraph as shown in Scroll mode (highlights are drawn by `HighlightDrawing`).
     func attributed(_ text: String, color: UIColor) -> NSAttributedString {
         let string = NSMutableAttributedString(string: text, attributes: attributes())

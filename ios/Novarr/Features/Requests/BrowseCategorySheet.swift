@@ -7,6 +7,9 @@ struct BrowseCategorySheet: View {
     @Environment(AppModel.self) private var app
     let result: SearchResult
     let sending: Bool
+    var title = "Add to category"
+    /// Why the last save failed.
+    var error: String?
     let onCancel: () -> Void
     let onConfirm: (Set<Int>) -> Void
 
@@ -35,6 +38,7 @@ struct BrowseCategorySheet: View {
                              : OwnerWording.text(.browseRequest, isOwner: app.isOwner) ?? "")
                             .font(.ui(.footnote)).foregroundStyle(.secondary)
                     }
+                    if let error { Text(error).font(.ui(.footnote)).foregroundStyle(.red) }
                     if !online { Label("Offline · categories need a connection", systemImage: "icloud.slash").foregroundStyle(.secondary) }
                 }
                 Section("Categories") {
@@ -79,7 +83,7 @@ struct BrowseCategorySheet: View {
                     }
                 }
             }
-            .navigationTitle("Add to category")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel).disabled(sending) }

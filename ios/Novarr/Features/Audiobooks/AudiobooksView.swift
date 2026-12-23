@@ -12,7 +12,11 @@ final class AudiobooksModel {
     private(set) var loadingMore = false
     private(set) var failure: String?
     private(set) var fromCache = false
+    /// Loads again when the server answers after a failed fetch.
+    let retry = SavedCopyRetry()
     var search = ""
+    /// The multi-select, over audiobook ids (categories and book marks go to each one's book).
+    let selection = SeriesSelection()
     @ObservationIgnored private var page = 1
     @ObservationIgnored private var searchTask: Task<Void, Never>?
 
@@ -20,6 +24,9 @@ final class AudiobooksModel {
     static let continueKey = OfflineStore.Key.custom("audiobooks/continue.json")
 
     func load(app: AppModel) async {
+        retry.began(app)
+        defer { retry.ended() }
+        selection.attach(app)
         let query = search.trimmingCharacters(in: .whitespaces)
         if !loaded, query.isEmpty {
             if let cached = await app.cached(AudiobooksPage.self, Self.listKey) {
@@ -33,6 +40,7 @@ final class AudiobooksModel {
             guard !result.wasCancelled else { return }
             if let value = result.value { show(value) }
             fromCache = result.fromCache || (result.error != nil && loaded)
+            retry.fetchFailed = result.error != nil
             failure = loaded ? nil : (result.error?.errorDescription ?? "Couldn't load audiobooks.")
             let more = await app.load(Self.continueKey) { try await $0.continueListening() }
             if let value = more.value { continueItems = value }
@@ -42,6 +50,7 @@ final class AudiobooksModel {
                 show(try await client.audiobooks(page: 1, search: query))
                 failure = nil
                 fromCache = false
+                retry.fetchFailed = false
             } catch {
                 guard !Task.isCancelled else { return }
                 failure = APIError.from(error).errorDescription
@@ -96,7 +105,7 @@ struct AudiobooksView: View {
         let continueItems = app.listening.marks.continuing(model.continueItems)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 20) {
-                if model.fromCache {
+                if SavedCopy.showsOfflinePill(showingSaved: model.fromCache, fetchFailed: model.retry.fetchFailed, reachable: app.isReachable) {
                     OfflinePill().frame(maxWidth: .infinity)
                 }
                 if model.search.isEmpty {
@@ -118,6 +127,9 @@ struct AudiobooksView: View {
                                     }
                                 }
                             }
+                            // Not part of a selection: a tap here must not leave it for the player.
+                            .disabled(model.selection.active)
+                            .opacity(model.selection.active ? 0.4 : 1)
                         }
                         Text("All audiobooks")
                             .font(.ui(.title3, .semibold))
@@ -134,14 +146,17 @@ struct AudiobooksView: View {
         .searchable(text: $model.search, prompt: "Search audiobooks")
         .onChange(of: model.search) { _, _ in model.searchChanged(app: app) }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                // Readers can upload an audiobook they have (the owner approves it).
-                NavigationLink(value: AudiobookUploadRoute()) {
-                    Image(systemName: "square.and.arrow.up")
+            if !model.selection.active {
+                ToolbarItem(placement: .primaryAction) {
+                    // Readers can upload an audiobook they have (the owner approves it).
+                    NavigationLink(value: AudiobookUploadRoute()) {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Upload an audiobook")
                 }
-                .accessibilityLabel("Upload an audiobook")
             }
         }
+        .audiobookSelection(model.selection, shown: app.listening.marks.applied(model.items)) { matching = $0 }
         .audiobookMarkToast()
         .audiobookMatchSheet($matching, onMatched: { notice = $0 }) {
             Task { await model.load(app: app) }
@@ -152,6 +167,7 @@ struct AudiobooksView: View {
             await app.listening.uploads.refresh()
         }
         .task { await model.load(app: app) }
+        .reloadsSavedCopy(model.retry, showingSaved: model.fromCache) { await model.load(app: app) }
     }
 
     @ViewBuilder
@@ -171,13 +187,18 @@ struct AudiobooksView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: wide ? 150 : 104), spacing: wide ? 22 : 14, alignment: .top)],
                       alignment: .leading, spacing: 20) {
                 let items = app.listening.marks.applied(model.items)
-                if model.search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if model.search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !model.selection.active {
                     // Audiobooks of one book series (two or more listed) share a tile that opens the series.
-                    // Off while searching: the results are shown as found.
+                    // Off while searching (the results are shown as found) and while selecting (one by one).
                     ForEach(BookSeriesGrouping.audiobooks(items)) { entry in
                         switch entry {
                         case .single(let item): tile(item)
-                        case .group(let name, let audiobooks): BookSeriesAudiobookTile(name: name, audiobooks: audiobooks)
+                        case .group(let name, let audiobooks):
+                            BookSeriesAudiobookTile(name: name, audiobooks: audiobooks) {
+                                guard let first = audiobooks.first else { return }
+                                model.selection.longPress(first.id)
+                                model.selection.selectAll(audiobooks.map(\.id))
+                            }
                         }
                     }
                 } else {
@@ -201,11 +222,30 @@ struct AudiobooksView: View {
 
 extension AudiobooksView {
     fileprivate func tile(_ item: AudiobookSummary) -> some View {
-        NavigationLink(value: PlayerRoute(id: item.id)) {
-            AudiobookTile(item: item, notMatched: app.isOwner && AudiobookMatching.needsMatch(item))
+        let selection = model.selection
+        let selected = selection.contains(item.id)
+        let notMatched = app.isOwner && AudiobookMatching.needsMatch(item)
+        return Group {
+            if selection.active {
+                Button { selection.tap(item.id) } label: {
+                    AudiobookTile(item: item, notMatched: notMatched, selected: selected, hint: "Toggles the selection")
+                }
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            } else {
+                NavigationLink(value: PlayerRoute(id: item.id)) {
+                    AudiobookTile(item: item, notMatched: notMatched)
+                }
+            }
         }
         .buttonStyle(.plain)
-        .contextMenu { AudiobookTileMenu(item: item, match: matchAction(item)) }
+        .contextMenu {
+            if !selection.active {
+                Button("Select", systemImage: "checkmark.circle") { selection.longPress(item.id) }
+                Divider()
+                AudiobookTileMenu(item: item, match: matchAction(item))
+            }
+        }
+        .accessibilityAction(named: selection.active ? "Toggle selection" : "Select") { selection.longPress(item.id) }
     }
 
     /// Owner only: "Match to a book" in the menu of an audiobook without a book.
@@ -251,6 +291,9 @@ struct AudiobookTile: View {
     let item: AudiobookSummary
     /// Owner only: the audiobook waits for its book ("Not matched" badge).
     var notMatched = false
+    /// In a multi-select: the selected mark.
+    var selected = false
+    var hint = "Listen"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -261,6 +304,7 @@ struct AudiobookTile: View {
                             .padding(6)
                     }
                 }
+                .overlay { SelectedMark(selected: selected) }
             Text(item.title)
                 .font(.ui(.subheadline, .medium))
                 .lineLimit(2)
@@ -284,7 +328,8 @@ struct AudiobookTile: View {
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityHint("Listen")
+        .accessibilityValue(selected ? "Selected" : "")
+        .accessibilityHint(hint)
     }
 
     /// "FINISHED", "3 h 12 min left" or the book's length.

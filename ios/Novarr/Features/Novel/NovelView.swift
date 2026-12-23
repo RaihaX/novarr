@@ -12,6 +12,10 @@ struct NovelView: View {
     /// (the full player's own): pushed through `navigationDestination(item:)`.
     @State private var openReader: ReaderRoute?
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var epub = EpubDownloadModel()
+    @State private var rowsOnScreen = NovelRowsOnScreen()
+    @State private var searchPresented = false
 
     init(route: NovelRoute) {
         _model = State(initialValue: NovelModel(route: route))
@@ -21,13 +25,19 @@ struct NovelView: View {
         @Bindable var model = model
         ScrollViewReader { proxy in
             List {
-                if let summary = model.summary {
+                if offersText { searchInTextToggle }
+                if inText {
+                    ChapterSearchResults(model: model.textSearch, typed: model.chapterSearch, showsSeries: false)
+                        .listRowBackground(Color.appBackground)
+                } else if let summary = model.summary {
                     Section {
                         NovelHeader(summary: summary, detail: model.detail, synopsisExpanded: $synopsisExpanded)
+                            .onScreen { rowsOnScreen.header(.title, shown: $0) }
                             .listRowSeparator(.hidden)
                         progressBlock(summary)
                             .listRowSeparator(.hidden)
                         primaryButton(summary)
+                            .onScreen { rowsOnScreen.header(.primary, shown: $0) }
                             .listRowSeparator(.hidden)
                         // 2.0: each area's controls (categories, audiobook, book).
                         NovelCategoryActions(summary: summary)
@@ -42,6 +52,7 @@ struct NovelView: View {
                                 .listRowSeparator(.hidden)
                         }
                         downloadBlock
+                            .onScreen { rowsOnScreen.header(.downloads, shown: $0) }
                             .listRowSeparator(.hidden)
                         if let unavailable = model.detail?.sourceUnavailable, unavailable.count > 0 {
                             Label(unavailable.message.isEmpty
@@ -62,17 +73,27 @@ struct NovelView: View {
                         .listRowSeparator(.hidden)
                 }
 
-                highlightsSection
-                chaptersSection(proxy: proxy)
+                if !inText {
+                    highlightsSection
+                    chaptersSection(proxy: proxy)
+                }
             }
             .listStyle(.plain)
             .brandBackground()
             // On iPad a readable column, not rows stretched across the screen.
             .frame(maxWidth: sizeClass == .regular ? 860 : .infinity)
             .frame(maxWidth: .infinity)
-            .searchable(text: $model.chapterSearch, placement: .navigationBarDrawer(displayMode: .automatic),
-                        prompt: "Search \(model.unit.plural)")
+            .searchable(text: $model.chapterSearch, isPresented: $searchPresented, placement: .navigationBarDrawer(displayMode: .automatic),
+                        prompt: inText ? ChapterSearch.inTheText : "Search \(model.unit.plural)")
+            .onSubmit(of: .search) { if inText { model.textSearch.submit(model.chapterSearch, app: app) } }
             .toolbar { toolbarContent(proxy: proxy) }
+            .overlay(alignment: .bottom) {
+                JumpToPlaceButton(target: jumpTarget, rows: rowsOnScreen) { id in
+                    withAnimation { proxy.scrollTo(RowID.chapter(id), anchor: .center) }
+                }
+                // Above the "Offline" note when that is shown.
+                .padding(.bottom, model.isShowingCache ? 52 : 16)
+            }
             #if DEBUG
             // Debug builds only: `-debugScrollToLast YES` scrolls to the end of the list.
             .task(id: model.visibleChapters.last?.id) {
@@ -86,6 +107,12 @@ struct NovelView: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $openReader) { route in ReaderDestination(route: route) }
         .refreshable { await model.load(app: app) }
+        .sheet(isPresented: Binding(get: { epub.phase != nil }, set: { if !$0 { epub.stop() } })) {
+            if let phase = epub.phase { EpubDownloadSheet(phase: phase, model: epub) }
+        }
+        .toast($epub.notice)
+        .onChange(of: scenePhase) { _, now in epub.isActive = now == .active }
+        .onDisappear { epub.stop() }
         .task {
             await model.load(app: app)
             #if DEBUG
@@ -100,6 +127,7 @@ struct NovelView: View {
         .onChange(of: app.checks.revision(for: model.novelId)) {
             Task { await model.load(app: app) }
         }
+        .reloadsSavedCopy(model.retry, showingSaved: model.isShowingCache && model.phase == .loaded) { await model.load(app: app) }
         .overlay(alignment: .bottom) {
             if model.isShowingCache && model.phase == .loaded {
                 OfflinePill().padding(.bottom, 12)
@@ -132,7 +160,35 @@ struct NovelView: View {
         return "Mark every \(model.unit.noun) as \(request.read ? "read" : "unread")?"
     }
 
+    /// The chapter "Jump to where I am" goes to, when the list has it.
+    private var jumpTarget: Int? {
+        ChapterJump.target(model.continueAction, searching: inText || !model.chapterSearch.isEmpty)
+            .flatMap { id in model.chapters.contains { $0.id == id } ? id : nil }
+    }
+
+    /// The search's other scope, the series' text: while searching, on servers
+    /// that offer it, for a series that has text.
+    private var offersText: Bool {
+        app.serverMeta?.search == true && model.summary != nil && !model.isPaged
+            && (searchPresented || !model.chapterSearch.isEmpty)
+    }
+
+    private var inText: Bool { offersText && model.searchesText }
+
     // MARK: Sections
+
+    /// First in the list, where a search starts; the results take the page's place under it.
+    private var searchInTextToggle: some View {
+        Toggle(ChapterSearch.inTheText, systemImage: model.searchesText ? "checkmark" : "text.magnifyingglass", isOn: Bindable(model).searchesText)
+            .toggleStyle(.button)
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .font(.ui(.subheadline, .medium))
+            .tint(.brandAccent)
+            .frame(minHeight: 44)
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+    }
 
     @ViewBuilder
     private func progressBlock(_ summary: NovelSummary) -> some View {
@@ -163,15 +219,18 @@ struct NovelView: View {
 
     @ViewBuilder
     private func primaryButton(_ summary: NovelSummary) -> some View {
-        if let resume = model.resumeChapterId {
+        if let action = model.continueAction {
             // A real button (not an invisible link) so VoiceOver can activate
             // it; the destination is pushed on this stack.
             Button {
-                let route = model.readerRoute(chapterId: resume)
+                let route = model.readerRoute(chapterId: action.chapterId, offerLatest: !action.again)
                 if let stack { stack.path.append(route) } else { openReader = route }
             } label: {
-                Text(model.hasStarted ? "Continue reading" : "Start reading")
+                // A long chapter title ends in an ellipsis rather than a second line.
+                Text(action.label)
                     .font(.ui(.headline))
+                    .lineLimit(1)
+                    .padding(.horizontal, 12)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
                     .foregroundStyle(Color.onAccent)
@@ -194,7 +253,8 @@ struct NovelView: View {
         if let job = app.downloads.jobs[model.novelId] {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text("Saving for offline… \(job.done + job.failed) of \(job.total)")
+                    Text(job.waitingForWifi ? DownloadManager.waitingForWifi
+                         : "Saving for offline… \(job.done + job.failed) of \(job.total)")
                         .font(.ui(.footnote))
                     Spacer()
                     Button("Cancel") { app.downloads.cancel(novelId: model.novelId) }
@@ -306,6 +366,7 @@ struct NovelView: View {
             ChapterRow(chapter: chapter, isOffline: model.cachedIDs.contains(chapter.id), unit: model.unit)
         }
         .id(RowID.chapter(chapter.id))
+        .onScreen { rowsOnScreen.chapter(chapter.id, shown: $0) }
         .listRowBackground(Color.appBackground)
         .swipeActions(edge: .leading) {
             Button {
@@ -339,6 +400,7 @@ struct NovelView: View {
                 if let unread = model.firstUnread {
                     Button("Jump to First Unread", systemImage: "arrow.down.to.line") {
                         model.chapterSearch = ""
+                        model.searchesText = false
                         withAnimation { proxy.scrollTo(RowID.chapter(unread.id), anchor: .center) }
                     }
                 }
@@ -361,6 +423,13 @@ struct NovelView: View {
                 Divider()
                 downloadMenuItems
                     .disabled(model.chapters.isEmpty || !app.isReachable)
+                // Chapter text or a book's own file: not manga or comics.
+                if let summary = model.summary, !summary.isPaged {
+                    Button(EpubDownload.label, systemImage: "square.and.arrow.down") {
+                        epub.start(novelId: summary.id, isBook: summary.isBook, app: app)
+                    }
+                    .disabled(!app.isReachable)
+                }
             } label: {
                 Label("More", systemImage: "ellipsis.circle")
             }
