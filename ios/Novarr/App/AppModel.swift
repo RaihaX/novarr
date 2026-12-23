@@ -176,6 +176,7 @@ final class AppModel {
             await self?.flushWrites()
         }
         listening.sessionChanged()
+        ContinueCenter.shared.sessionChanged(self)
     }
 
     /// Ends the session without touching anything on disk: the queue file
@@ -197,6 +198,7 @@ final class AppModel {
         needsSignIn = true
         readStateRevision += 1
         listening.sessionChanged()
+        ContinueCenter.shared.sessionChanged(self)
     }
 
     func refreshMeta() async {
@@ -523,6 +525,7 @@ final class AppModel {
     func enqueue(_ write: PendingWrite.Kind, novelId: Int? = nil) async {
         guard let queue else { return }
         await queue.enqueue(write, novelId: novelId)
+        await ContinueCenter.shared.recorded(write, novelId: novelId, in: self)
         pendingWrites = await queue.count
         switch write {
         case .progress(_, _, let read) where !read: break
@@ -556,6 +559,7 @@ final class AppModel {
         // The session may have ended (401) while this flush ran.
         guard self.queue === queue else { return outcome }
         pendingWrites = await queue.count
+        ContinueCenter.shared.readingChanged(self)
         switch outcome {
         case .drained(let sent, _) where sent > 0:
             noteSuccess()

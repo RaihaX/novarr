@@ -22,6 +22,14 @@ targets:
     platform: iOS
     sources:
       - path: Novarr
+      - path: NovarrShared   # the widget's snapshot and the novarr:// links, in both targets
+    dependencies:
+      - target: NovarrWidgets
+    entitlements:
+      path: Novarr/App/Novarr.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.au.com.atomicinsights.novarr
     info:
       path: Novarr/App/Info.plist
       properties:
@@ -72,6 +80,12 @@ targets:
         # app's Inbox, never opened in place. No share extension (that would
         # need an App Group).
         LSSupportsOpeningDocumentsInPlace: false
+        # The app's own links (NovarrShared/AppLink.swift): the Continue widget.
+        CFBundleURLTypes:
+          - CFBundleURLName: au.com.atomicinsights.novarr
+            CFBundleTypeRole: Viewer
+            CFBundleURLSchemes:
+              - novarr
         CFBundleDocumentTypes:
           - CFBundleTypeName: ePub book
             CFBundleTypeRole: Viewer
@@ -95,6 +109,33 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ENABLE_PREVIEWS: YES
+
+  # The "Continue" widget. It reads the snapshot the app leaves in the App
+  # Group's container, nothing else (no network, no sign-in token).
+  NovarrWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: NovarrWidgets
+      - path: NovarrShared
+    entitlements:
+      path: NovarrWidgets/NovarrWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.au.com.atomicinsights.novarr
+    info:
+      path: NovarrWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Novarr
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: au.com.atomicinsights.novarr.widgets
+        PRODUCT_NAME: NovarrWidgets
+        TARGETED_DEVICE_FAMILY: "1,2"
 
   NovarrTests:
     type: bundle.unit-test

@@ -82,6 +82,17 @@ final class ListeningModel {
     /// Play was asked for and nothing has paused it since. Whatever gets the
     /// parts ready reads it at the end, so a pause meanwhile wins.
     @ObservationIgnored private var wantsPlay = false
+    /// The audiobook on its way from `open`. Asked for again meanwhile (the
+    /// player's screen coming up after "Resume audiobook"), it is joined: a
+    /// second load would stop what the first one has just started.
+    @ObservationIgnored private var opening: Opening?
+    private struct Opening {
+        let id: Int
+        let token = UUID()
+        var play: Bool
+        /// `pauses` when play was asked for.
+        var pauses: Int
+    }
     /// The audiobook whose parts are being made ready (`prepare`).
     @ObservationIgnored private var preparing: (id: Int, token: UUID)?
     /// Counts the pauses, for a play that is still opening its audiobook.
@@ -170,6 +181,7 @@ final class ListeningModel {
             remote.clear()
         }
         cancelWaitingToPlay()
+        opening = nil
         // No answer will come for these any more: what was played is kept.
         for held in placeChecks.values.compactMap(\.held) { save(held) }
         placeChecks = [:]
@@ -225,8 +237,14 @@ final class ListeningModel {
             if play { self.play() } else if !isUnderway(current) { checkPlace(id) }
             return
         }
-        let pausesBefore = pauses
+        if opening?.id == id {
+            if play { opening?.play = true; opening?.pauses = pauses }
+            return
+        }
+        let first = Opening(id: id, play: play, pauses: pauses)
+        opening = first
         Task {
+            defer { if opening?.token == first.token { opening = nil } }
             guard let app, let client = app.client, let offline = app.store, let session = storeSession else { return }
             // Leaving another book: its position is saved first.
             if nowPlaying != nil {
@@ -272,7 +290,8 @@ final class ListeningModel {
             guard storeSession == session, nowPlaying?.id == id else { return }
             // Asked again, with the usual wait.
             if late { checkPlace(id, late: true) }
-            if play && pauses == pausesBefore { start() }
+            let asked = opening.flatMap { $0.token == first.token ? $0 : nil } ?? first
+            if asked.play && pauses == asked.pauses { start() }
         }
     }
 
@@ -654,6 +673,7 @@ final class ListeningModel {
         }
         Task {
             await target.record(record, played: played)
+            if let app { ContinueCenter.shared.listeningChanged(app) }
             await flush()
         }
     }
@@ -722,6 +742,7 @@ final class ListeningModel {
             let stored = await store.recordMark(record, played: played)
             guard self.storeSession == session else { return }
             self.marks.set(stored)
+            if let app = self.app { ContinueCenter.shared.listeningChanged(app) }
             let notice = MarkNotice(audiobookId: audiobookId, mark: mark, previous: previous)
             if let announce { announce(notice) } else { self.markNotice = notice }
             await self.flush()
@@ -753,6 +774,7 @@ final class ListeningModel {
             let stored = await store.recordMark(record)
             guard self.storeSession == session else { return }
             self.marks.set(stored)
+            if let app = self.app { ContinueCenter.shared.listeningChanged(app) }
             await self.flush()
         }
         return true
@@ -767,6 +789,14 @@ final class ListeningModel {
         }
         now.positionMs = target
         playedSample = nil
+    }
+
+    /// This device's latest position of each of `ids` that has one (sent or not).
+    func latestRecords(_ ids: [Int]) async -> [ListeningRecord] {
+        guard let store else { return [] }
+        var found: [ListeningRecord] = []
+        for id in ids { if let record = await store.latest(id) { found.append(record) } }
+        return found
     }
 
     /// Sends unsent positions (also when the app returns and the network comes back).

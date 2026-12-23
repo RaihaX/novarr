@@ -60,6 +60,8 @@ enum BackgroundRefresh {
         schedule()
         let work = Task { @MainActor in
             await runDueChecks()
+            // The Continue widget: what was read or listened to on other devices.
+            if !Task.isCancelled { await ContinueCenter.shared.refresh(.fresh) }
             box.task.setTaskCompleted(success: true)
         }
         box.task.expirationHandler = { work.cancel() }
