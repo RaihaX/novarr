@@ -19,6 +19,7 @@ from `project.yml`, then a short list in plain English for readers.
 - With a keyboard: arrows, space and Page Up/Down turn pages in paged reading and scroll a screenful in Scroll mode and vertical comics; in the audiobook player, space plays or pauses and the arrows skip.
 - Chapter and manga downloads try again after a brief connection or server problem, and can be set to use Wi-Fi only.
 - If the connection drops while streaming an audiobook, it carries on from the same place when the network returns within about two minutes. Pressing pause while an audiobook is still getting ready now always works.
+- "Offline · showing saved copy" now goes away by itself soon after your server can be reached again, and no longer shows while a page is still loading.
 - The mini-player no longer covers the end of a list: the last row of Settings, Home, Library, Listen and Requests scrolls clear of it, and it makes way for the buttons while you are selecting.
 - Vertical comics open at, and jump to, the right page instead of the one before.
 - On iPad, tapping the page after the end of a chapter works properly in Split View and Slide Over, comics stay on the same page when the window changes size, and pages sit beside the sidebar, not under it.
