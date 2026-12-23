@@ -5,6 +5,7 @@ struct ReaderView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
     @Environment(ScreenStack.self) private var stack: ScreenStack?
+    @Environment(\.sidebarShown) private var sidebarShown
     @State private var model: ReaderModel
     private let route: ReaderRoute
     /// Set once the chapter turned out to be manga: the manga reader takes over.
@@ -86,7 +87,9 @@ struct ReaderView: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { readerWidth = $0 }
-        .onGeometryChange(for: EdgeInsets.self) { ComicSpreads.sidebar($0.safeAreaInsets) } action: { sidebar = $0 }
+        .onGeometryChange(for: EdgeInsets.self) { [sidebarShown] in
+            ComicSpreads.sidebar($0.safeAreaInsets, showing: sidebarShown)
+        } action: { sidebar = $0 }
         .modifier(ThemeScheme(scheme: theme.colorScheme))
         // The window follows a themed reader (light or dark) while it is
         // shown, so the navigation title, bar buttons and status bar stay

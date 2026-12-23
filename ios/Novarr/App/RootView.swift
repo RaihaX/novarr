@@ -238,6 +238,8 @@ struct RootView: View {
         }
         // Side by side in portrait too, as the iPad Settings app; collapsible.
         .navigationSplitViewStyle(.balanced)
+        // Out here: set inside the detail column it doesn't reach the screens pushed there.
+        .environment(\.sidebarShown, columns.isOut(reading: reading))
         .onChange(of: reading) { columns.readerChanged() }
         .onChange(of: selection, initial: true) { stacks.chosen = selection }
         .onChange(of: selection) { columns.readerChanged() }
@@ -330,7 +332,17 @@ private struct OpenLibraryTabKey: EnvironmentKey {
     static let defaultValue: OpenLibraryTabAction? = nil
 }
 
+private struct SidebarShownKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
+    /// The app's own sidebar is out beside this screen. False with the tab bar.
+    var sidebarShown: Bool {
+        get { self[SidebarShownKey.self] }
+        set { self[SidebarShownKey.self] = newValue }
+    }
+
     /// Nil outside the tabbed root (then Home pushes the Library instead).
     var openLibraryTab: OpenLibraryTabAction? {
         get { self[OpenLibraryTabKey.self] }

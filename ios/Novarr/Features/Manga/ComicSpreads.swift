@@ -89,11 +89,13 @@ struct ComicSpreads: Equatable {
         on && size.width > size.height && size.width >= minimumWidth
     }
 
-    /// What a sidebar covers of the reader, from its safe area. A sidebar lies
-    /// over it on one side; a phone on its side is inset the same on both,
-    /// and pages go all the way there.
-    static func sidebar(_ insets: EdgeInsets) -> EdgeInsets {
-        EdgeInsets(top: 0, leading: insets.leading > insets.trailing ? insets.leading : 0,
+    /// What the app's own sidebar covers of the reader, from its safe area:
+    /// it lies over the larger side. Without one `showing` nothing is covered,
+    /// however uneven the insets are: pages go under a phone's notch and the
+    /// bar a foldable iPhone keeps on one side.
+    static func sidebar(_ insets: EdgeInsets, showing: Bool) -> EdgeInsets {
+        guard showing else { return EdgeInsets() }
+        return EdgeInsets(top: 0, leading: insets.leading > insets.trailing ? insets.leading : 0,
                    bottom: 0, trailing: insets.trailing > insets.leading ? insets.trailing : 0)
     }
 

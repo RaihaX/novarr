@@ -88,6 +88,8 @@ struct SidebarColumns: Equatable {
 
     func shown(reading: Bool) -> NavigationSplitViewVisibility { reading ? besideReader : chosen }
 
+    func isOut(reading: Bool) -> Bool { shown(reading: reading) != .detailOnly }
+
     mutating func show(_ columns: NavigationSplitViewVisibility, reading: Bool) {
         if reading { besideReader = columns } else { chosen = columns }
     }

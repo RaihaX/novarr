@@ -31,6 +31,17 @@ struct SidebarColumnsTests {
         #expect(columns.shown(reading: true) == .detailOnly)
     }
 
+    @Test func theReaderIsToldWhetherTheSidebarIsOut() {
+        var columns = SidebarColumns()
+        #expect(columns.isOut(reading: false) && !columns.isOut(reading: true))
+        columns.show(.all, reading: true)
+        #expect(columns.isOut(reading: true))
+        columns.show(.doubleColumn, reading: true)
+        #expect(columns.isOut(reading: true))
+        columns.show(.detailOnly, reading: false)
+        #expect(!columns.isOut(reading: false))
+    }
+
     @Test func aSectionThatIsLeftKeepsItsScreens() {
         let stacks = ScreenStacks()
         // Nothing chosen yet: what is shown can be gone back in.

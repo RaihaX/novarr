@@ -11,6 +11,7 @@ struct MangaReaderView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
     @Environment(ScreenStack.self) private var stack: ScreenStack?
+    @Environment(\.sidebarShown) private var sidebarShown
     @State private var model: MangaReaderModel
     @State private var chromeHidden = false
     @State private var showChapters = false
@@ -40,7 +41,9 @@ struct MangaReaderView: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { readerWidth = $0 }
-        .onGeometryChange(for: EdgeInsets.self) { ComicSpreads.sidebar($0.safeAreaInsets) } action: { sidebar = $0 }
+        .onGeometryChange(for: EdgeInsets.self) { [sidebarShown] in
+            ComicSpreads.sidebar($0.safeAreaInsets, showing: sidebarShown)
+        } action: { sidebar = $0 }
         .environment(\.colorScheme, .dark)
         .hidesMiniPlayer()
         // Pages read on black: the window (bars, status bar) goes dark with them.
@@ -146,6 +149,8 @@ struct MangaReaderView: View {
                         // Laid out anew, at the same page, when it starts or stops showing two.
                         .id(sideBySide)
                 }
+                // The page beside this one never shows next to it.
+                .clipped()
                 .padding(sidebar)
                 .ignoresSafeArea()
             } else {
