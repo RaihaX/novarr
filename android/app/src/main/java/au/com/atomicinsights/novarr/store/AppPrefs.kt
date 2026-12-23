@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import au.com.atomicinsights.novarr.api.ServerUrl
+import au.com.atomicinsights.novarr.domain.AppAppearance
 import au.com.atomicinsights.novarr.domain.AppMove
 import au.com.atomicinsights.novarr.domain.EinkMode
 import au.com.atomicinsights.novarr.domain.MangaModeOverride
@@ -240,6 +241,10 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
     suspend fun checkLastRun(key: String): Long? = snapshot()[checkRunKey(key)]
     suspend fun setCheckLastRun(key: String, at: Long) = store.edit { it[checkRunKey(key)] = at }
 
+    /** Settings' "Appearance" (default System). */
+    val appearance: Flow<AppAppearance> = store.data.map { AppAppearance.from(it[APPEARANCE]) }
+    suspend fun setAppearance(value: AppAppearance) = store.edit { it[APPEARANCE] = value.name }
+
     /** Settings' "E-ink mode" (default Auto: on for Onyx Boox devices). */
     val einkMode: Flow<EinkMode> = store.data.map { EinkMode.from(it[EINK_MODE]) }
     suspend fun setEinkMode(mode: EinkMode) = store.edit { it[EINK_MODE] = mode.name }
@@ -432,6 +437,7 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
         val R_STATUS_LINE = booleanPreferencesKey("reader.statusLine")
         val R_SHARPER = booleanPreferencesKey("reader.sharper")
         val R_REFRESH_EVERY = intPreferencesKey("reader.refreshEvery")
+        val APPEARANCE = stringPreferencesKey("app.appearance")
         val EINK_MODE = stringPreferencesKey("eink.mode")
         val EINK_APPLIED = booleanPreferencesKey("eink.defaultsApplied")
         val SLEEP_COVER = booleanPreferencesKey("eink.sleepCover")

@@ -49,8 +49,8 @@ object SettingsSections {
     fun readingSummary(volumeKeys: Boolean?): String =
         "Reader defaults · Volume keys turn pages ${if (volumeKeys != false) "on" else "off"}"
 
-    /** Display: "E-ink mode Auto". */
-    fun displaySummary(einkMode: String): String = "E-ink mode $einkMode"
+    /** Display: "Appearance System · E-ink mode Auto". */
+    fun displaySummary(appearance: String, einkMode: String): String = "Appearance $appearance · E-ink mode $einkMode"
 
     /**
      * Notifications: the kinds this server offers, each on or off
@@ -84,6 +84,9 @@ object SettingsSections {
     /** About: "Version 2.4.0" or "Version 2.4.0 · Update available". */
     fun aboutSummary(version: String, updateAvailable: Boolean): String =
         "Version $version" + if (updateAvailable) " · Update available" else ""
+
+    /** The privacy page the connected server serves (public, no sign-in); null without a server. */
+    fun privacyUrl(server: String?): String? = server?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }?.let { "$it/privacy" }
 
     private fun onOff(on: Boolean) = if (on) "on" else "off"
 }
