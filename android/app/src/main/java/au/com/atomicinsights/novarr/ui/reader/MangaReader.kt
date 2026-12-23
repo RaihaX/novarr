@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.semantics.traversalIndex
@@ -147,6 +148,9 @@ class MangaReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateH
     /** The page a change of layout goes back to (ComicSpreads.place): [currentPage], or the page before it on the same screen. */
     private var place = 0
 
+    /** The pages on screen together. */
+    private var shown = ComicSpreads.Spread(0, 0)
+
     /** The page last counted as the position; still on screen, the reader hasn't moved. */
     private var counted = 0
 
@@ -208,6 +212,9 @@ class MangaReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateH
         currentPage = page
         scrollRequest = ScrollRequest(page)
     }
+
+    /** The slider was stepped to [page] without a finger on it (TalkBack): to the pages before or after those on screen. */
+    fun stepTo(page: Int) = jumpTo(PageSlider.step(page, currentPage, shown, itemCount))
 
     /** The chapter's pages as they are shown: two at a time ([sideBySide]) or one. */
     fun spreads(sideBySide: Boolean): ComicSpreads {
@@ -274,6 +281,7 @@ class MangaReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateH
         val restore = if (progress != null && (forced != null || progress < 100)) LatestPosition.itemIndex(progress, chapter.pages.size) else null
         currentPage = restore ?: 0
         place = currentPage
+        shown = ComicSpreads.Spread(currentPage, currentPage)
         counted = currentPage
         loaded(chapter.chapter.read, chapter.chapter.progress, restore)
     }
@@ -304,6 +312,7 @@ class MangaReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateH
     fun pagesShown(shown: ComicSpreads.Spread) {
         val index = shown.last
         currentPage = index
+        this.shown = shown
         place = ComicSpreads.place(place, shown)
         if (tracking) {
             // Opened, or rotated, on one of these two pages: not a move by the reader.
@@ -399,6 +408,7 @@ fun MangaReaderScreen(nav: NavController, route: ReaderRoute) {
                                 sliding?.let(model::jumpTo)
                                 sliding = null
                             },
+                            onStep = model::stepTo,
                         )
                     }
                 } else null
@@ -452,11 +462,11 @@ private fun Modifier.leaveRoom(end: Dp): Modifier = layout { measurable, constra
 
 /**
  * The slider through the chapter's pages, running the way they are read.
- * [onSlide] while it is dragged; [onLetGo] when it is let go (each step of
- * TalkBack's volume keys is one page: a slide and a let-go).
+ * [onSlide] while it is dragged; [onLetGo] when it is let go; [onStep] for
+ * TalkBack, whose volume keys ask for the page before or after [page].
  */
 @Composable
-private fun ChapterPageSlider(page: Int, count: Int, rightToLeft: Boolean, colors: ReaderColors, modifier: Modifier, onSlide: (Int) -> Unit, onLetGo: () -> Unit) {
+private fun ChapterPageSlider(page: Int, count: Int, rightToLeft: Boolean, colors: ReaderColors, modifier: Modifier, onSlide: (Int) -> Unit, onLetGo: () -> Unit, onStep: (Int) -> Unit) {
     val rest = if (colors.eink) Color(0xFFBBBBBB) else colors.text.copy(alpha = 0.3f)
     CompositionLocalProvider(LocalLayoutDirection provides if (rightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr) {
         Slider(
@@ -476,6 +486,12 @@ private fun ChapterPageSlider(page: Int, count: Int, rightToLeft: Boolean, color
             modifier = modifier.semantics {
                 contentDescription = "Page"
                 stateDescription = PageSlider.label(page, count)
+                // In place of the slider's own, which can't leave two pages shown together by one page back.
+                setProgress { value ->
+                    val target = PageSlider.page(value, count)
+                    if (target != page) onStep(target)
+                    target != page
+                }
             },
         )
     }

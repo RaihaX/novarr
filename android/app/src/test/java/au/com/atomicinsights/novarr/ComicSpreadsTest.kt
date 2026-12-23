@@ -155,4 +155,22 @@ class ComicSpreadsTest {
         assertEquals(0, PageSlider.page(-1f, 212))
         assertEquals("Page 80 of 212", PageSlider.label(79, 212))
     }
+
+    @Test
+    fun aStepOfTheSliderAlwaysTurnsToTheNextOrPreviousPages() {
+        for (layout in listOf(paired(12), paired(12, 6), paired(11, 1, 5), ComicSpreads.single(12))) {
+            val count = layout.spreads.last().last + 1
+            layout.spreads.forEachIndexed { index, shown ->
+                // The slider rests on the later page of two; a drag may have left it on the first.
+                for (from in setOf(shown.first, shown.last)) {
+                    val back = PageSlider.step((from - 1).coerceAtLeast(0), from, shown, count)
+                    val forward = PageSlider.step((from + 1).coerceAtMost(count - 1), from, shown, count)
+                    assertEquals((index - 1).coerceAtLeast(0), layout.indexOf(back))
+                    assertEquals((index + 1).coerceAtMost(layout.spreads.size - 1), layout.indexOf(forward))
+                }
+            }
+        }
+        // Asked for a page further off: that page.
+        assertEquals(9, PageSlider.step(9, 4, Spread(3, 4), 12))
+    }
 }

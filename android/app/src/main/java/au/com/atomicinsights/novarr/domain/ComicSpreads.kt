@@ -92,6 +92,22 @@ object PageSlider {
     /** The page the slider's [value] stands for. */
     fun page(value: Float, count: Int): Int = value.roundToInt().coerceIn(0, (count - 1).coerceAtLeast(0))
 
+    /**
+     * Where a step to [target] (TalkBack's volume keys: one page up or down)
+     * goes with [shown] on screen: the other page of the same two is no move
+     * at all, so it goes on to the page beyond them, before or after. [from]
+     * is the page the slider stands at.
+     */
+    fun step(target: Int, from: Int, shown: ComicSpreads.Spread, count: Int): Int {
+        val page = when {
+            target !in shown -> target
+            target < from -> shown.first - 1
+            target > from -> shown.last + 1
+            else -> from
+        }
+        return page.coerceIn(0, (count - 1).coerceAtLeast(0))
+    }
+
     /** "Page 80 of 212". */
     fun label(page: Int, count: Int): String = "Page ${page + 1} of $count"
 }
