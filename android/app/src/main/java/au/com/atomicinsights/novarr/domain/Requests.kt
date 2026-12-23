@@ -348,11 +348,23 @@ object Requests {
      */
     fun alsoWantedLabel(request: ReaderRequest): String? {
         val names = request.followers.mapNotNull { it.name?.trim()?.takeIf(String::isNotEmpty) }.distinct()
-        val count = maxOf(request.alsoWantedBy, request.followers.size)
-        if (names.isEmpty()) return if (count > 0) "Also wanted by ${readers(count)}" else null
+        val count = followerCount(request)
+        if (names.isEmpty()) return alsoWantedCountLabel(request)
         val more = count - names.size
         return if (more > 0) "Also wanted by ${names.joinToString(", ")} and ${readers(more, "more ")}"
         else "Also wanted by ${names.joinToString(", ")}"
+    }
+
+    /** "Also wanted by 3 readers": only how many joined, no names (the Decided list); null when nobody did. */
+    fun alsoWantedCountLabel(request: ReaderRequest): String? =
+        followerCount(request).takeIf { it > 0 }?.let { "Also wanted by ${readers(it)}" }
+
+    private fun followerCount(request: ReaderRequest) = maxOf(request.alsoWantedBy, request.followers.size)
+
+    /** Who asked and when, on the owner's lists: "Ana requested · 3 Nov 2026". */
+    fun askedLabel(request: ReaderRequest, zone: ZoneId = ZoneId.systemDefault()): String {
+        val who = request.requestedBy?.name?.takeIf { it.isNotBlank() } ?: "A reader"
+        return listOfNotNull("$who requested", date(request.createdAt, zone)).joinToString(" · ")
     }
 
     private fun readers(n: Int, prefix: String = "") = if (n == 1) "1 ${prefix}reader" else "$n ${prefix}readers"
