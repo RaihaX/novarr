@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\ChapterText;
 use App\Enums\NovelState;
 use App\Http\Controllers\NovelController;
 use App\Novel;
@@ -275,6 +276,38 @@ class Presenter
     public static function resumeChapterIds(?int $userId = null): array
     {
         return app(ResumePoint::class)->libraryChapterIds($userId);
+    }
+
+    /** What chapterSummary() reads (Eloquent select()): never the text itself. */
+    public static function chapterColumns(): array
+    {
+        return [
+            'id', 'chapter', 'book', 'label', 'status', 'kind', 'download_date', 'last_failure_reason', 'page_count',
+            'word_count' => ChapterText::query()->select('word_count')->whereColumn('chapter_texts.novel_chapter_id', 'novel_chapters.id'),
+        ];
+    }
+
+    /** A chapter in a list. Its read state must be loaded (App\Services\ReadState::load()). */
+    public static function chapterSummary(NovelChapter $c): array
+    {
+        $state = NovelController::chapterState($c);
+
+        return [
+            'id' => (int) $c->id,
+            'chapter' => static::number($c->chapter),
+            'book' => (int) $c->book,
+            'label' => static::label($c),
+            'downloaded' => (bool) $c->status,
+            'read' => $c->isRead(),
+            'read_progress' => $c->readProgress(),
+            'note' => $c->isNote(),
+            'state' => $state,
+            'reason' => $state === 'failed' ? NovelController::failureReasonText($c->last_failure_reason) : null,
+            'downloaded_at' => static::timestamp($c->download_date),
+            'word_count' => $c->word_count === null ? null : (int) $c->word_count,
+            // Pages of a downloaded manga chapter; null for text.
+            'page_count' => $c->page_count === null ? null : (int) $c->page_count,
+        ];
     }
 
     /** `{"id","label","chapter","book"}`, plus `downloaded` for reader prev/next. */

@@ -202,6 +202,18 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(30)->by('request-browse|' . ($reader->isGuest() ? $request->ip() : $reader->id()))
                 ->response(fn() => response()->json(['message' => 'Too many requests. Wait a minute and try again.', 'code' => 'throttled'], 429));
         });
+
+        // The apps' search in chapters (GET /api/v1/search): a scan of one
+        // series' text, or a full-text query over the library, per call.
+        RateLimiter::for('novarr-search', function (Request $request) {
+            $reader = app(CurrentReader::class);
+            if (Gate::allows('admin')) {
+                return Limit::none();
+            }
+
+            return Limit::perMinute(30)->by('search|' . ($reader->isGuest() ? $request->ip() : $reader->id()))
+                ->response(fn() => response()->json(['message' => 'Too many requests. Wait a minute and try again.', 'code' => 'throttled'], 429));
+        });
     }
 
     /**
