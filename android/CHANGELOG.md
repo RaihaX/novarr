@@ -24,6 +24,7 @@ characters: when a section is longer, write a shorter text for Play in
 - When the device is out of space, downloads stop and say so instead of failing quietly.
 - Listening progress that couldn't be sent is tried again, and Settings shows how many updates are waiting to sync.
 - A manga page that didn't load has a "Try again" button.
+- A manga page or cover that the server didn't have yet no longer stays missing once it does.
 - Settings › About links to your server's privacy policy.
 - Owner: a series' menu has "Open source page".
 
