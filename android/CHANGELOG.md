@@ -9,6 +9,24 @@ missing or still says "Notes to come". Google Play takes at most 500
 characters: when a section is longer, write a shorter text for Play in
 `play/release-notes/<versionCode>.txt`.
 
+## 1.43 (44)
+
+- Read aloud: tap the headphones in the text reader to have a chapter read to you from where you are. The paragraph being read is marked and kept in view, it carries on into the next chapter and with the screen off, and you choose the voice and speed. It pauses for calls and unplugged headphones, and never plays over an audiobook.
+- Search inside your chapters: on Home, switch the search to "In chapters", type a word or phrase and press search. In a series, open its chapter search and turn on "Search in the text". Results show the text around each match in bold; tapping one opens the chapter at that spot and leaves your reading place where it was. Needs a connection.
+- Hold the Novarr icon for "Continue reading" and "Resume audiobook", and add the new "Continue" widget to your home screen: it shows the book or audiobook you used last, with its cover and where you are. It is cleared when you sign out.
+- Manga and comics have a page slider: drag it to see the page number, let go to jump there. It runs right to left in right-to-left series and works in vertical scroll too.
+- In landscape, manga and comics show two pages side by side. Covers and double-page scans stay on their own. You can switch this off in the reading mode menu.
+- Bookmark an audiobook without a connection: it appears straight away and is sent when your server can be reached. A bookmark that hasn't been sent yet can be deleted offline too.
+- "Download ePub" in a web novel's or book's menu saves it as an ePub file on your device.
+- Settings › Display has an Appearance choice: follow the system, light or dark.
+- My requests: "Categories" changes the categories of a request you made or joined.
+- Chapter and manga downloads try again after a brief connection or server problem, and Settings › Offline can keep them to Wi-Fi only.
+- When the device is out of space, downloads stop and say so instead of failing quietly.
+- Listening progress that couldn't be sent is tried again, and Settings shows how many updates are waiting to sync.
+- A manga page that didn't load has a "Try again" button.
+- Settings › About links to your server's privacy policy.
+- Owner: a series' menu has "Open source page".
+
 ## 1.42 (43)
 
 - Owner: Requests has a "Decided" list under To review, with everyone's requests you have approved or declined: who asked, what became of each and when, and a button to open what is in the library.
