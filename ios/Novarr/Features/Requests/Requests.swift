@@ -314,10 +314,10 @@ enum Requests {
     }
 
     /// "Also wanted by Ana, Ben", "Also wanted by Ana and 2 more readers",
-    /// "Also wanted by 3 readers"; nil when nobody joined.
-    static func alsoWantedLabel(_ request: ReaderRequest) -> String? {
+    /// "Also wanted by 3 readers"; nil when nobody joined. `named` false: always the count.
+    static func alsoWantedLabel(_ request: ReaderRequest, named: Bool = true) -> String? {
         var names: [String] = []
-        for follower in request.followers {
+        for follower in request.followers where named {
             if let name = follower.name?.trimmingCharacters(in: .whitespaces), !name.isEmpty, !names.contains(name) {
                 names.append(name)
             }

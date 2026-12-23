@@ -50,14 +50,25 @@ private struct RequestsContent: View {
                 ContentUnavailableView("Requests are off", systemImage: "tray",
                                        description: Text("This server doesn't take requests right now."))
             } else {
-                Picker("Section", selection: Binding(get: { model.currentSection }, set: { model.section = $0 })) {
-                    ForEach(model.sections, id: \.self) { section in
+                Picker("Section", selection: Binding(get: { Requests.tab(of: model.currentSection) }, set: { model.section = $0 })) {
+                    ForEach(Requests.tabs(model.sections), id: \.self) { section in
                         Text(title(section)).tag(section)
                     }
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
+                // The owner's two lists, inside To review as on the web: a
+                // fourth segment above would cut off "To review (12)".
+                if Requests.tab(of: model.currentSection) == .review, model.sections.contains(.decided) {
+                    Picker("Show", selection: Binding(get: { model.currentSection }, set: { model.section = $0 })) {
+                        Text(Requests.reviewQueueHeader).tag(RequestsRoute.Section.review)
+                        Text(title(.decided)).tag(RequestsRoute.Section.decided)
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+                }
                 if !app.isReachable {
                     OfflinePill(text: "Offline · requests need a connection").padding(.bottom, 6)
                 }
@@ -65,6 +76,7 @@ private struct RequestsContent: View {
                 case .search: RequestsSearchPart(model: model)
                 case .mine: RequestsMinePart(model: model)
                 case .review: RequestsReviewPart(model: model)
+                case .decided: RequestsDecidedPart(model: model)
                 }
             }
         }
@@ -87,6 +99,7 @@ private struct RequestsContent: View {
         case .search: "Search"
         case .mine: "My requests"
         case .review: model.review.isEmpty ? "To review" : "To review (\(model.review.count))"
+        case .decided: "Decided"
         }
     }
 }
@@ -734,20 +747,7 @@ private struct MineRow: View {
                 .accessibilityElement(children: .combine)
                 CatalogueLinksLine(request.catalogueLinks)
                 HStack(spacing: 8) {
-                    switch Requests.openTarget(request) {
-                    case .novel(let novelId):
-                        NavigationLink(value: NovelRoute(id: novelId, summary: nil)) { Text(Requests.openLabel(.novel(novelId))) }
-                            .buttonStyle(.borderedProminent)
-                            .accessibilityLabel("Open \(request.title)")
-                    case .audiobook(let audiobookId):
-                        NavigationLink(value: PlayerRoute(id: audiobookId)) {
-                            Label(Requests.openLabel(.audiobook(audiobookId)), systemImage: "headphones")
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .accessibilityLabel("Listen to \(request.title)")
-                    case nil:
-                        EmptyView()
-                    }
+                    RequestOpenLink(request: request)
                     if action != .none {
                         if model.busy.contains(request.id) {
                             ProgressView()
@@ -859,8 +859,7 @@ private struct ReviewCard: View {
             HStack(alignment: .top, spacing: 14) {
                 CoverView(url: request.coverUrl, title: request.title, targetWidth: 72).frame(width: 72)
                 VStack(alignment: .leading, spacing: 3) {
-                    let who = request.requestedBy?.name.flatMap { $0.isEmpty ? nil : $0 } ?? "A reader"
-                    Text(["\(who) requested", Requests.date(request.createdAt)].compactMap { $0 }.joined(separator: " · "))
+                    Text(Requests.requestedLine(request))
                         .font(.ui(.caption, .medium)).foregroundStyle(.secondary)
                     Text(request.title).font(.literata(.headline, .semibold)).lineLimit(3)
                         .accessibilityAddTraits(.isHeader)
@@ -880,16 +879,7 @@ private struct ReviewCard: View {
             if let note = request.note, !note.isEmpty {
                 Text("Note: \(note)").font(.ui(.subheadline)).italic()
             }
-            if let link = request.link, !link.isEmpty {
-                HStack {
-                    Text(link).font(.uiMono(.caption)).foregroundStyle(.secondary).textSelection(.enabled).lineLimit(2)
-                    Spacer()
-                    if let target = URL(string: link), target.scheme?.hasPrefix("http") == true {
-                        Link(destination: target) { Label("Open link", systemImage: "arrow.up.right.square") }
-                            .font(.ui(.footnote, .semibold))
-                    }
-                }
-            }
+            RequestLinkLine(link: request.link)
             CatalogueLinksLine(request.catalogueLinks)
             if !shortlist.isEmpty {
                 HStack {
@@ -993,6 +983,130 @@ private struct CandidateRow: View {
         .buttonStyle(.plain)
         .disabled(!enabled)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+// MARK: - Decided (the owner)
+
+/// Everyone's requests already decided, newest request first, a page at a time.
+private struct RequestsDecidedPart: View {
+    @Environment(AppModel.self) private var app
+    @Bindable var model: RequestsModel
+    private var hub: NotificationHub { .shared }
+
+    var body: some View {
+        // A scroll view, not a List, for the rows' Open link (as My requests).
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                let list = model.decided
+                if list.requests.isEmpty, let failure = model.decidedFailure {
+                    LoadFailedView(title: "Can't reach your server", message: failure) { await model.reloadDecided() }
+                } else if !list.loaded {
+                    ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
+                } else {
+                    if list.requests.isEmpty {
+                        ContentUnavailableView(Requests.nothingDecided, systemImage: "checkmark.circle")
+                    }
+                    ForEach(list.requests) { request in
+                        DecidedRow(request: request)
+                        Divider().padding(.leading, 70)
+                    }
+                    if list.hasMore {
+                        Group {
+                            if model.decidedLoadingMore {
+                                ProgressView()
+                            } else {
+                                Button("Show more") { Task { await model.loadMoreDecided() } }
+                                    .disabled(!app.isReachable)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .padding(.vertical, 8)
+                    }
+                }
+            }
+            .frame(maxWidth: 720)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity)
+        }
+        .refreshable { await model.refreshDecided() }
+        // Each time the list is shown, and whenever the feed brought news.
+        .task(id: hub.feedRevision) { await model.reloadDecided() }
+    }
+}
+
+private struct DecidedRow: View {
+    let request: ReaderRequest
+
+    var body: some View {
+        let status = Requests.status(request)
+        HStack(alignment: .top, spacing: 14) {
+            CoverView(url: request.coverUrl, title: request.title, cornerRadius: 4, targetWidth: 56).frame(width: 56)
+            VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(Requests.requestedLine(request)).font(.ui(.caption, .medium)).foregroundStyle(.secondary)
+                    Text(request.title).font(.literata(.headline, .semibold)).lineLimit(2)
+                    StatusChip(status: status)
+                    Text(Requests.decidedByline(request)).font(.ui(.footnote)).foregroundStyle(.secondary)
+                    if let also = Requests.alsoWantedLabel(request, named: false) {
+                        Text(also).font(.ui(.footnote)).foregroundStyle(Color.brandAccent)
+                    }
+                    if status == .declined, let reason = request.declineReason, !reason.isEmpty {
+                        Text("Reason: \(reason)").font(.ui(.footnote))
+                    }
+                    if let note = request.note, !note.isEmpty {
+                        Text("Note: \(note)").font(.ui(.footnote)).italic().foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                RequestLinkLine(link: request.link)
+                CatalogueLinksLine(request.catalogueLinks)
+                RequestOpenLink(request: request)
+            }
+        }
+        .padding(.vertical, 10)
+    }
+}
+
+// MARK: - Parts of a request's row
+
+/// Open the series, or listen to the audiobook, a request became; nothing until there is one.
+private struct RequestOpenLink: View {
+    let request: ReaderRequest
+
+    var body: some View {
+        switch Requests.openTarget(request) {
+        case .novel(let novelId):
+            NavigationLink(value: NovelRoute(id: novelId, summary: nil)) { Text(Requests.openLabel(.novel(novelId))) }
+                .buttonStyle(.borderedProminent)
+                .accessibilityLabel("Open \(request.title)")
+        case .audiobook(let audiobookId):
+            NavigationLink(value: PlayerRoute(id: audiobookId)) {
+                Label(Requests.openLabel(.audiobook(audiobookId)), systemImage: "headphones")
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityLabel("Listen to \(request.title)")
+        case nil:
+            EmptyView()
+        }
+    }
+}
+
+/// The link the reader gave with the request, and "Open link" when it is a web address.
+private struct RequestLinkLine: View {
+    let link: String?
+
+    var body: some View {
+        if let link, !link.isEmpty {
+            HStack {
+                Text(link).font(.uiMono(.caption)).foregroundStyle(.secondary).textSelection(.enabled).lineLimit(2)
+                Spacer()
+                if let target = URL(string: link), target.scheme?.hasPrefix("http") == true {
+                    Link(destination: target) { Label("Open link", systemImage: "arrow.up.right.square") }
+                        .font(.ui(.footnote, .semibold))
+                }
+            }
+        }
     }
 }
 
