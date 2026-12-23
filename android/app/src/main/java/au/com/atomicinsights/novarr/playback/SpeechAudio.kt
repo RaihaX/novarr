@@ -6,7 +6,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTrack
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -68,6 +70,40 @@ class AndroidSpeechAudio(private val context: Context) : SpeechAudio {
             .apply { setReferenceCounted(false) }
     }
 
+    /**
+     * Silence, played for as long as the engine speaks. The speech itself
+     * comes from the engine's own process, and Android sends a headset's
+     * buttons to the app it last heard playing: without a sound of our own,
+     * "pause" went to the audiobook player, which started the last audiobook.
+     */
+    private var silence: AudioTrack? = null
+
+    private fun playSilence() {
+        if (silence != null) return
+        // Read-aloud works without it: a device that refuses the track only loses the headset's buttons.
+        silence = runCatching {
+            AudioTrack.Builder()
+                .setAudioAttributes(SpeechAudio.ATTRIBUTES)
+                .setAudioFormat(
+                    AudioFormat.Builder().setSampleRate(SILENCE_RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build(),
+                )
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(SILENCE_RATE * Short.SIZE_BYTES)
+                .build()
+                .apply {
+                    write(ShortArray(SILENCE_RATE), 0, SILENCE_RATE)
+                    setLoopPoints(0, SILENCE_RATE, -1)
+                    play()
+                }
+        }.getOrNull()
+    }
+
+    private fun stopSilence() {
+        silence?.release()
+        silence = null
+    }
+
     private val unplugged = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) onTaken?.invoke(false)
@@ -76,6 +112,7 @@ class AndroidSpeechAudio(private val context: Context) : SpeechAudio {
 
     private fun taken(forNow: Boolean) {
         ours = false
+        stopSilence()
         if (awake.isHeld) awake.release()
         onTaken?.invoke(forNow)
     }
@@ -88,12 +125,14 @@ class AndroidSpeechAudio(private val context: Context) : SpeechAudio {
             listening = true
         }
         awake.acquire(AWAKE_MS)
+        playSilence()
         return true
     }
 
     override fun giveBack() {
         manager.abandonAudioFocusRequest(request)
         ours = false
+        stopSilence()
         if (listening) {
             context.unregisterReceiver(unplugged)
             listening = false
@@ -104,5 +143,8 @@ class AndroidSpeechAudio(private val context: Context) : SpeechAudio {
     private companion object {
         /** Renewed with each piece; longer than any takes to speak. */
         const val AWAKE_MS = 10 * 60_000L
+
+        /** Samples a second of [silence], and its length: one second, repeated. */
+        const val SILENCE_RATE = 8_000
     }
 }
