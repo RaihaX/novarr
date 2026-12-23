@@ -83,6 +83,9 @@ struct ReaderRoute: Hashable {
     /// the saved progress, as a look-up (no position asked for or sent
     /// until the reader moves to another chapter).
     var highlight: Highlight? = nil
+    /// Opened from a search inside chapters: at the matched text, as a
+    /// look-up like a highlight's.
+    var passage: ChapterSearch.Passage? = nil
     /// A manga chapter: opens the manga reader (pages) instead of the text one.
     var manga = false
     /// Where in the chapter to open instead of the saved progress: the text

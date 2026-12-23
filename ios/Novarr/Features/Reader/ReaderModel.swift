@@ -78,6 +78,8 @@ final class ReaderModel: OpenReader {
     /// Opened from a highlight: the chapter opens at its passage, as a
     /// look-up (`PositionHold.startLookup`). Cleared on moving on.
     @ObservationIgnored private var lookupHighlight: Highlight?
+    /// Opened from a search inside chapters: the same, at the matched text.
+    @ObservationIgnored private var lookupPassage: ChapterSearch.Passage?
     /// Paging back from the next chapter: open this one at its end.
     @ObservationIgnored private var openAtEndId: Int?
 
@@ -127,6 +129,9 @@ final class ReaderModel: OpenReader {
         if let highlight = route.highlight, highlight.chapterId == route.chapterId {
             lookupHighlight = highlight
             hold.startLookup()
+        } else if let passage = route.passage {
+            lookupPassage = passage
+            hold.startLookup()
         }
     }
 
@@ -135,14 +140,15 @@ final class ReaderModel: OpenReader {
     var place: ReaderRoute {
         ReaderRoute(novelId: novelId, chapterId: chapterId,
                     offerLatest: offersLatest && (!positionFetched || latestOffer != nil),
-                    highlight: hold.lookup ? lookupHighlight : nil, manga: isMangaChapter,
+                    highlight: hold.lookup ? lookupHighlight : nil,
+                    passage: hold.lookup ? lookupPassage : nil, manga: isMangaChapter,
                     resumeAt: phase == .loaded && content?.id == chapterId ? anchorOffset
                         : resumeAt?.chapterId == chapterId ? resumeAt?.offset : nil)
     }
 
     var paragraphCount: Int { content?.paragraphs.count ?? 0 }
 
-    /// The chapter was opened at a highlight and nothing about the position is sent.
+    /// The chapter was opened at a highlight or a search result and nothing about the position is sent.
     var isLookup: Bool { hold.lookup }
 
     /// A latest-position check is waiting for the server (automatic or manual).
@@ -249,8 +255,8 @@ final class ReaderModel: OpenReader {
         let offsets = TextOffsets(paragraphs: loaded.paragraphs)
         let count = loaded.paragraphs.count
         // Where to open: "Go to latest", where the reader this one replaces
-        // was, a highlight's passage, the end (paging back), else the saved
-        // progress. A highlight not found in the text
+        // was, a highlight's or search result's passage, the end (paging back), else the saved
+        // progress. A passage not found in the text
         // falls back to the saved progress.
         var anchor: Int?
         if let forced {
@@ -259,6 +265,9 @@ final class ReaderModel: OpenReader {
             anchor = min(max(resumeAt.offset, 0), max(offsets.total - 1, 0))
         } else if let lookupHighlight, lookupHighlight.chapterId == id,
                   let found = HighlightMatcher.locate(lookupHighlight.excerpt, in: loaded.paragraphs) {
+            anchor = offsets.paragraphStart(found.start.paragraph) + found.start.offset
+        } else if let lookupPassage,
+                  let found = HighlightMatcher.locatePassage(lookupPassage.text, match: lookupPassage.match, in: loaded.paragraphs) {
             anchor = offsets.paragraphStart(found.start.paragraph) + found.start.offset
         } else if openAtEndId == id, count > 0 {
             restoreToEnd = true
@@ -404,6 +413,7 @@ final class ReaderModel: OpenReader {
         // concerned, and ends a look-up (its position is dropped).
         latestOffer = nil
         lookupHighlight = nil
+        lookupPassage = nil
         apply(hold.moveOn(), app: app)
         await leave(app: app, waitForServer: false)
         chapterId = id

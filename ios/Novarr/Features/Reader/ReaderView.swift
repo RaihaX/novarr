@@ -325,6 +325,7 @@ struct ReaderView: View {
             var manga = route
             manga.chapterId = model.chapterId
             manga.highlight = nil
+            manga.passage = nil
             manga.manga = true
             mangaRoute = manga
         }
