@@ -12,6 +12,11 @@ from `project.yml`, then a short list in plain English for readers.
 - Scrolling a list no longer makes Novarr say the server can't be reached.
 - Turning or resizing the screen keeps the chapter you're reading and the screen you were on.
 
+## 2.14 (16)
+
+- Reading: "Jump to latest" now takes you to the furthest place you have read on any of your other devices, even if another device opened an older chapter since.
+- The "read on another device" banner only offers places further on than where you are, never an older chapter.
+
 ## 2.13 (15)
 
 - Reading: a "Jump to latest" button at the top of the reader takes you to where you last read the book, on any device, without waiting for the "read on another device" banner. It says so when you're already there.
