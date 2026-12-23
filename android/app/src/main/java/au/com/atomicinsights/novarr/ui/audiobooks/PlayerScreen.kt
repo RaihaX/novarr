@@ -500,7 +500,8 @@ private fun PlayerColumn(modifier: Modifier, cover: @Composable () -> Unit, rows
             val placed = others.map { it.measure(Constraints(maxWidth = width)) }
             val under = spacers.map { it.measure(Constraints()) }
             val gap = 10.dp.roundToPx()
-            val full = (minOf(width, 280.dp.roundToPx()) * 0.72f).roundToInt()
+            // As before the fit: 72% of the width, 280 dp at most.
+            val full = minOf((width * 0.72f).roundToInt(), 280.dp.roundToPx())
             val fit = if (portrait) {
                 PlayerFit.fit(
                     room.roundToPx(), placed.sumOf { it.height }, placed.size, full,
