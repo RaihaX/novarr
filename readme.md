@@ -908,13 +908,13 @@ A new personal developer account also has to run a closed test with at least 12 
 
 - **Its `.env`**: `NOVARR_AUTH=on`; `NOVARR_PUBLIC_HOSTS` empty, since a public host always asks for [the second step](#the-second-step-public-address), which a reviewer cannot pass; `MAIL_MAILER=log` and `QUEUE_CONNECTION=sync`; and `NOVARR_BOOKS_LOOKUP=false`, `NOVARR_BOOK_SOURCES=`, `NOVARR_AUDIOBOOK_SOURCES=`, `NOVARR_REQUESTS=false`, `NOVARR_REQUESTS_BROWSE=false`, `NOVARR_AUDIOBOOK_UPLOADS=false`, so that nothing is looked up, requested or uploaded. No scheduler and no queue worker.
 - **Its web server**: an empty `NOVARR_PUBLIC_HOSTS` also turns off the protections of a public address, so refuse requests that arrive from the internet (through the tunnel) outside `/api/`, `/storage/`, `/build/` and `/privacy`. The apps use nothing else, and the web sign-in and settings pages then answer on the home network only.
-- **Keep it running and up to date**: Google signs in again at later reviews, and the app expects a server about as new as itself. After a deploy of the main install, run the copy's own `scripts/update-review-copy.sh` on the server:
+- **Keep it running and up to date**: Google signs in again at later reviews, and the app expects a server about as new as itself. `deploy.sh` updates the copy after every successful deploy of the main install when it is at `/var/www/novarr-demo` (or where `NOVARR_REVIEW_COPY_DIR` says). To do it by hand, run the copy's own `scripts/update-review-copy.sh` on the server:
 
   ```bash
   /path/to/the/copy/scripts/update-review-copy.sh --assets-from /path/to/the/main/install
   ```
 
-  It moves the copy to the commit the main install has checked out (fast-forward only), takes the built assets from there, then runs `composer install`, the migrations and the cache rebuild. It refuses, changing nothing, when the copy has uncommitted changes or cannot be fast-forwarded. `deploy.sh` is not for the copy: it deploys the main install, and refuses to start from anywhere else.
+  It moves the copy to the commit the main install has checked out (fast-forward only), takes the built assets from there, then runs `composer install`, the migrations and the cache rebuild. It refuses, changing nothing, when the copy has uncommitted changes or cannot be fast-forwarded. The copy's own `deploy.sh` is not for this: it deploys the main install, and refuses to start from anywhere else.
 - The app still shows its request and upload buttons there; the server refuses them. The screen recordings for the foreground-service declaration can be served from the same instance (`storage/app/public`).
 
 ### KOReader plugin (`koreader/`)
@@ -1011,7 +1011,8 @@ On a plain Linux box the repo's `deploy.sh` is the whole release process. It:
 5. pulls with `--ff-only`, installs dependencies (`composer install --no-dev`, `yarn install --frozen-lockfile`), builds assets;
 6. migrates from a cleared config, then clears and rebuilds the config/route/view caches one by one, without touching the application cache (so scheduler locks survive);
 7. restarts the queue worker, normalises `storage/` and `bootstrap/cache` ownership to `www-data`, and reloads any active `php*-fpm` service (opcache may hold the old code);
-8. leaves maintenance mode and **probes `/api/health`** (sent to `127.0.0.1` with the `APP_URL` host, or to `NOVARR_HEALTH_URL` if set). An unhealthy answer makes the script exit non-zero with the response; it does not roll back on its own.
+8. leaves maintenance mode and **probes `/api/health`** (sent to `127.0.0.1` with the `APP_URL` host, or to `NOVARR_HEALTH_URL` if set). An unhealthy answer makes the script exit non-zero with the response; it does not roll back on its own;
+9. brings the reviewers' copy ("A sign-in for Google's reviewers" above) to the same commit, when there is one at `/var/www/novarr-demo` (`NOVARR_REVIEW_COPY_DIR` names another directory, `NOVARR_SKIP_REVIEW_COPY=1` skips the step). A failure here is only a warning with the command to run by hand: the deploy still counts as successful. `--rollback` leaves the copy alone.
 
 **If a step fails** the script stops (the site stays in maintenance mode if it was) and prints an exact rollback recipe: the commit to reset to, the same `composer`/`yarn` commands, the dump to load (only when migrations had started), the cache rebuild and `php artisan up`. To run that recipe for you:
 
@@ -1340,7 +1341,7 @@ scripts/                   # android-release-json.php, play-publish.py (Google P
 ios/                       # iPhone/iPad app (SwiftUI; project.yml → Novarr.xcodeproj)
 koreader/                  # KOReader plugin: novarr.koplugin/ (served for Wi-Fi updates),
                            #   spec/ (unit tests), Makefile, README
-deploy.sh                  # Bare-metal release script (backup → down → pull → migrate → up)
+deploy.sh                  # Bare-metal release script (backup → down → pull → migrate → up → reviewers' copy)
 docker/ · Dockerfile · docker-compose.yml · Makefile   # Container stack
 ```
 
