@@ -748,6 +748,41 @@ struct SendEnvelope: Decodable, Sendable {
     }
 }
 
+/// A series' ePub (GET / POST /novels/{id}/epub): status missing | building | ready | failed.
+struct EpubState: Decodable, Hashable, Sendable {
+    var status: String
+    /// Ready, but chapters were downloaded since it was made.
+    var stale: Bool
+    var filename: String?
+    /// The website's download route, which takes the app's sign-in; nil while there is no file.
+    var downloadUrl: URL?
+    /// Why it failed, or can't be made.
+    var message: String?
+
+    enum CodingKeys: String, CodingKey { case status, stale, filename, downloadUrl, message }
+
+    init(status: String, stale: Bool = false, filename: String? = nil, downloadUrl: URL? = nil, message: String? = nil) {
+        self.status = status
+        self.stale = stale
+        self.filename = filename
+        self.downloadUrl = downloadUrl
+        self.message = message
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        status = c.lenientString(.status) ?? ""
+        stale = c.lenientBool(.stale) ?? false
+        filename = c.lenientString(.filename)
+        downloadUrl = c.lenientURL(.downloadUrl)
+        message = c.lenientString(.message)
+    }
+}
+
+struct EpubEnvelope: Decodable, Sendable {
+    var epub: EpubState
+}
+
 // MARK: - Books sent from the app ("Share to Novarr")
 
 /// `meta.book_uploads`: absent on servers that predate uploads from the app.

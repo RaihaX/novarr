@@ -64,6 +64,12 @@ final class NovelModel {
         ResumeRule.resolve(chapters: chapters, serverId: summary?.resumeChapterId, pending: unsentWrites)
     }
 
+    /// The main button: "Continue · <chapter>", "Start reading" or "Read again"; nil with nothing to open.
+    var continueAction: ContinueButton.Action? {
+        ContinueButton.action(finished: summary?.finished ?? false, started: hasStarted,
+                              resumeChapterId: resumeChapterId, chapters: chapters, unit: unit)
+    }
+
     var readCount: Int { chapters.isEmpty ? (summary?.chaptersRead ?? 0) : chapters.lazy.filter(\.read).count }
 
     // MARK: Loading

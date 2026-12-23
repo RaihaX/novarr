@@ -62,6 +62,14 @@ extension Requests {
 
     // MARK: A row
 
+    /// What the row opens: the audiobook of an audiobook request, else the
+    /// series, as soon as the server names one, whatever the status (the
+    /// website's `openLink()`; My requests waits, see `openTarget`).
+    static func decidedOpenTarget(_ request: ReaderRequest) -> OpenTarget? {
+        if request.isAudiobook, let id = request.audiobookId { return .audiobook(id) }
+        return request.novelId.map(OpenTarget.novel)
+    }
+
     /// "Sam requested · 3 Nov 2026".
     static func requestedLine(_ request: ReaderRequest, zone: TimeZone = .current) -> String {
         let who = request.requestedBy?.name.flatMap { $0.isEmpty ? nil : $0 } ?? "A reader"
