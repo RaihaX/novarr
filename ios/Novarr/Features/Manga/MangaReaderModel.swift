@@ -16,8 +16,15 @@ final class MangaReaderModel: OpenReader {
     private(set) var isShowingCache = false
     /// Downloaded page images of the open chapter, by page number.
     private(set) var localFiles: [Int: URL] = [:]
-    /// The page shown (0-based), for "3 / 12" and for re-laying out at the same page.
-    var currentPage = 0
+    /// The page shown (0-based; the later one of two side by side), for "3 / 12" and the slider.
+    var currentPage: Int { shown.last }
+    /// The page, or the two side by side, on screen.
+    private(set) var shown = ComicSpreads.Spread(0, 0)
+    /// The page a change of layout goes back to (`ComicSpreads.place`): the
+    /// one shown, or the one before it on the same screen.
+    private(set) var keptPage = 0
+    /// Pages that turned out wide when their image loaded, where the server gave no size.
+    @ObservationIgnored private var foundWide: Set<Int> = []
     /// This device's choice for the series (not sent to the server).
     private(set) var override: MangaModeOverride = .follow
     /// Positions are ignored until the view has shown the restored page.
@@ -73,7 +80,7 @@ final class MangaReaderModel: OpenReader {
     var place: ReaderRoute {
         ReaderRoute(novelId: novelId, chapterId: chapterId,
                     offerLatest: offersLatest && (!positionFetched || latestOffer != nil), manga: true,
-                    resumeAt: phase == .loaded && pages?.chapter.id == chapterId ? currentPage
+                    resumeAt: phase == .loaded && pages?.chapter.id == chapterId ? keptPage
                         : resumeAt?.chapterId == chapterId ? resumeAt?.page : nil)
     }
 
@@ -106,8 +113,30 @@ final class MangaReaderModel: OpenReader {
         if mode != before, pages != nil {
             // Positions wait until the new layout has settled on the page.
             isTracking = false
-            scrollRequest = ReaderModel.ScrollRequest(index: currentPage)
+            scrollRequest = ReaderModel.ScrollRequest(index: keptPage)
         }
+    }
+
+    // MARK: Pages side by side
+
+    /// The chapter's pages as they are shown: two at a time (`sideBySide`) or one.
+    func spreads(sideBySide: Bool) -> ComicSpreads {
+        let pages = pages?.pages ?? []
+        guard sideBySide else { return .single(pages.count) }
+        let wide = pages.indices.filter { ComicSpreads.isWide(width: pages[$0].width, height: pages[$0].height) }
+        return .paired(pages.count, wide: foundWide.union(wide))
+    }
+
+    /// The server gave no size for page `index`: its image says whether it is wide.
+    func isSizeUnknown(_ index: Int) -> Bool {
+        guard let pages = pages?.pages, pages.indices.contains(index) else { return false }
+        return pages[index].aspect == nil
+    }
+
+    /// The size of page `index`'s image, now that it has loaded; true when it is news that the page is wide.
+    func imageLoaded(_ index: Int, size: CGSize) -> Bool {
+        guard isSizeUnknown(index), size.width > size.height else { return false }
+        return foundWide.insert(index).inserted
     }
 
     // MARK: Loading
@@ -166,7 +195,7 @@ final class MangaReaderModel: OpenReader {
             // for the load that runs when it returns.
             if before == .loaded, let pages, pages.chapter.id == id {
                 tracker.reset(read: pages.chapter.read, progress: pages.chapter.progress)
-                scrollRequest = ReaderModel.ScrollRequest(index: currentPage)
+                scrollRequest = ReaderModel.ScrollRequest(index: keptPage)
                 phase = before
             } else {
                 phase = before == .loaded ? .idle : before
@@ -210,9 +239,11 @@ final class MangaReaderModel: OpenReader {
         resumeAt = nil
         pages = chapter
         chapters.opened(prev: chapter.prev, next: chapter.next)
-        currentPage = restore ?? 0
+        foundWide = []
+        keptPage = restore ?? 0
+        shown = ComicSpreads.Spread(keptPage, keptPage)
         tracker.reset(read: chapter.chapter.read, progress: chapter.chapter.progress)
-        scrollRequest = ReaderModel.ScrollRequest(index: currentPage)
+        scrollRequest = ReaderModel.ScrollRequest(index: keptPage)
         phase = .loaded
         await evaluateLatestOffer(app: app)
     }
@@ -256,11 +287,47 @@ final class MangaReaderModel: OpenReader {
 
     // MARK: Progress
 
-    /// A page is on screen (paged: the page turned to; vertical: the top
-    /// page, or the last one once its bottom is in view). The last page is
-    /// the end of the chapter (the read mark), not a position.
+    /// To `page` of this chapter: the slider was let go there, or another
+    /// device is there. Counts as a page turn once the view has gone there.
+    func jump(toPage page: Int) {
+        keptPage = page
+        shown = ComicSpreads.Spread(page, page)
+        scrollRequest = ReaderModel.ScrollRequest(index: page)
+    }
+
+    /// The chapter was laid out (opened, rotated, another mode) with `spread`
+    /// on screen. Not a move by the reader: no position goes out and a prompt
+    /// stays; only the end of the chapter counts.
+    func laidOut(_ spread: ComicSpreads.Spread, app: AppModel) {
+        stay(on: spread)
+        if spread.last >= pageCount - 1 { reachedEnd(app: app) }
+    }
+
+    /// The layout has settled: positions count from here on.
+    func startTracking(app: AppModel) {
+        isTracking = true
+        if shown.last >= pageCount - 1 { reachedEnd(app: app) }
+    }
+
+    private func stay(on spread: ComicSpreads.Spread) {
+        let before = shownProgress
+        shown = spread
+        keptPage = ComicSpreads.place(keptPage, shown: spread)
+        hold.stillAt(shownProgress, was: before)
+    }
+
+    /// One page is on screen (vertical: the top page, or the last one once
+    /// its bottom is in view).
     func pageShown(_ index: Int, app: AppModel) {
-        currentPage = index
+        pagesShown(ComicSpreads.Spread(index, index), app: app)
+    }
+
+    /// The reader turned to `spread`: the later page of two is the position.
+    /// The last page is the end of the chapter (the read mark), not a position.
+    func pagesShown(_ spread: ComicSpreads.Spread, app: AppModel) {
+        shown = spread
+        keptPage = ComicSpreads.place(keptPage, shown: spread)
+        let index = spread.last
         guard isTracking, pageCount > 0 else { return }
         if index >= pageCount - 1 {
             reachedEnd(app: app)
@@ -602,7 +669,7 @@ final class MangaReaderModel: OpenReader {
         apply(hold.goToLatest(), app: app)
         if target.chapterId == chapterId {
             guard let progress = target.progress else { return }
-            scrollRequest = ReaderModel.ScrollRequest(index: MangaProgress.page(progress: progress, count: pageCount) ?? 0)
+            jump(toPage: MangaProgress.page(progress: progress, count: pageCount) ?? 0)
         } else {
             forcedProgress = (target.chapterId, target.progress ?? 0)
             await go(to: ChapterRef(id: target.chapterId, label: ""), finishing: false, app: app)

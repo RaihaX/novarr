@@ -76,6 +76,10 @@ struct PageImage: View {
     /// Fill the width (vertical strip) rather than fit the screen (pages).
     var fillWidth = false
     var aspect: Double?
+    /// Which side of its space the page keeps to (two side by side meet in the middle).
+    var alignment: Alignment = .center
+    /// The image's size, once loaded (as decoded: only the proportions are the page's).
+    var onLoaded: ((CGSize) -> Void)?
 
     @Environment(\.displayScale) private var displayScale
     @State private var image: UIImage?
@@ -100,6 +104,7 @@ struct PageImage: View {
                 .resizable()
                 .interpolation(.high)
                 .aspectRatio(contentMode: .fit)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
         } else if failed {
             VStack(spacing: 10) {
                 Text("Couldn't load page \(index + 1)")
@@ -123,6 +128,7 @@ struct PageImage: View {
         guard !Task.isCancelled else { return }
         image = loaded
         failed = loaded == nil
+        if let loaded { onLoaded?(loaded.size) }
     }
 
     /// In a vertical strip a page is as tall as its aspect ratio says (a
