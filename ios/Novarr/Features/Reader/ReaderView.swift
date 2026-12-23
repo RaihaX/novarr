@@ -193,6 +193,7 @@ struct ReaderView: View {
                 ScrollChapterView(
                     content: content, model: model, typography: typography, theme: theme,
                     columnWidth: width.maxWidth, margin: margins.padding, statusLine: statusLine,
+                    keysActive: !showSettings && !showChapters && highlightRequest == nil,
                     onToggleChrome: { chromeHidden.toggle() },
                     onHighlight: { text in highlightRequest = HighlightRequest(text: text, narrowable: false) },
                     header: { header(content) },

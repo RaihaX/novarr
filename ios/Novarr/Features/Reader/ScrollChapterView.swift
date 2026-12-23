@@ -18,6 +18,8 @@ struct ScrollChapterView<Header: View, Footer: View, Missing: View>: View {
     let margin: CGFloat
     /// "Clock and progress": a strip at the foot, below the text.
     let statusLine: Bool
+    /// A hardware keyboard scrolls (not while a sheet is over the reader).
+    var keysActive = true
     var onToggleChrome: () -> Void
     var onHighlight: (String) -> Void
     @ViewBuilder var header: () -> Header
@@ -30,6 +32,7 @@ struct ScrollChapterView<Header: View, Footer: View, Missing: View>: View {
     @State private var bottomsVisible: Set<Int> = []
     @State private var width: CGFloat = 0
     @State private var viewportHeight: CGFloat = 0
+    @State private var taps = 0
 
     private static var space: String { "readerScroll" }
 
@@ -45,7 +48,22 @@ struct ScrollChapterView<Header: View, Footer: View, Missing: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             scroller
+                .background(ScrollKeys(active: keysActive, overlap: keyOverlap, taps: taps, onEnd: keyPastEnd))
             if statusLine { statusStrip }
+        }
+    }
+
+    /// A line and a half stays on screen when a key scrolls (as on Android).
+    private var keyOverlap: CGFloat {
+        max(48, (typography.bodyFont.lineHeight + typography.lineSpacing) * 1.5)
+    }
+
+    /// A key pressed at the end (or start) of the chapter: the next (previous) one, as in Pages.
+    private func keyPastEnd(forward: Bool) {
+        if forward {
+            if let next = content.next, next.downloaded != false { Task { await model.go(to: next, app: app) } }
+        } else if let prev = content.prev {
+            Task { await model.openAtEnd(prev, app: app) }
         }
     }
 
@@ -117,7 +135,10 @@ struct ScrollChapterView<Header: View, Footer: View, Missing: View>: View {
             // Scrolling has no page turns: a tap ANYWHERE shows / hides the chrome
             // (it used to be the middle third only, so taps on the sides did
             // nothing). Buttons in the footer keep their own taps.
-            .onTapGesture { onToggleChrome() }
+            .onTapGesture {
+                onToggleChrome()
+                taps += 1
+            }
             .accessibilityAction(named: "Show or hide controls") { onToggleChrome() }
             .task {
                 // Let the lazy stack lay out before jumping to the saved spot

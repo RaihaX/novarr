@@ -126,6 +126,8 @@ enum ReaderKeys {
     static let keepScreenOn = "reader.keepScreenOn"
     /// "Clock and progress" at the foot of the text reader; on by default.
     static let statusLine = "reader.statusLine"
+    /// Manga and comics: "Two pages side by side in landscape"; on by default.
+    static let twoPages = "reader.twoPages"
 }
 
 /// Reader appearance controls, used in the reader's sheet and in Settings.

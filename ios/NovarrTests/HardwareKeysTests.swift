@@ -52,7 +52,7 @@ struct HardwareKeysTests {
         window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         let root = UIViewController()
         let field = UITextField(frame: CGRect(x: 10, y: 100, width: 200, height: 40))
-        let keys = HardwareKeysView(keys: HardwareKey.allCases)
+        let keys = HardwareKeysView(keys: HardwareKey.paging)
         root.view.addSubview(field)
         root.view.addSubview(keys)
         window.rootViewController = root
