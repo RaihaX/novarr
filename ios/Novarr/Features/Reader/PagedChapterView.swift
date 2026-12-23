@@ -134,6 +134,8 @@ struct PagedChapterView<Header: View, Footer: View>: View {
     let statusLine: Bool
     /// A hardware keyboard turns pages (not while a sheet is over the reader).
     var keysActive = true
+    /// Taken at the foot by the read-aloud bar: the text ends above it.
+    var bottomRoom: CGFloat = 0
     var onToggleChrome: () -> Void
     /// A page was turned: the chrome hides so it doesn't cover the text.
     var onTurn: () -> Void
@@ -152,7 +154,7 @@ struct PagedChapterView<Header: View, Footer: View>: View {
             let insets = Self.windowInsets
             // Clear of the navigation bar and toolbar, so the chrome never covers a line.
             let topPad = insets.top + 48
-            let bottomPad = insets.bottom + 54
+            let bottomPad = insets.bottom + 54 + bottomRoom
             let available = geo.size.width - insets.left - insets.right
             let column = min(available, columnWidth)
             let spec = PageSpec(chapterId: content.id, textWidth: max(column - margin * 2, 40),
@@ -181,13 +183,13 @@ struct PagedChapterView<Header: View, Footer: View>: View {
                             theme: theme)
                         .frame(width: spec.textWidth)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                        .padding(.bottom, insets.bottom + 14)
+                        .padding(.bottom, insets.bottom + 14 + bottomRoom)
                     } else {
                         Text("\(min(page, measured.pages.count - 1) + 1) / \(measured.pages.count)")
                             .font(.ui(.caption2).monospacedDigit())
                             .foregroundStyle(theme.secondaryText.opacity(0.8))
                             .frame(maxHeight: .infinity, alignment: .bottom)
-                            .padding(.bottom, insets.bottom + 14)
+                            .padding(.bottom, insets.bottom + 14 + bottomRoom)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
                     }
@@ -200,11 +202,30 @@ struct PagedChapterView<Header: View, Footer: View>: View {
         }
         .ignoresSafeArea()
         .background(HardwareKeys(active: keysActive) { perform($0.pageAction()) })
+        .background(ReadAloudFollower(model: app.readAloud, chapterId: content.id, key: spokenPage) { spot in
+            guard let measured, measured.spec == spot.spec else { return }
+            show(spot.page, in: measured, report: true, following: true)
+        })
         .onChange(of: model.scrollRequest) { _, request in
             // "Go to latest" within this chapter: the page holding that paragraph.
             guard request != nil, let measured else { return }
             show(Pagination.page(for: model.anchorOffset, in: measured.pages), in: measured, report: true)
         }
+    }
+
+    /// The page the voice is on, in the layout shown.
+    private struct SpokenPage: Equatable, Sendable {
+        var page: Int
+        /// Each paragraph brings back a page the reader turned away from.
+        var paragraph: Int
+        var spec: PageSpec
+    }
+
+    private func spokenPage(_ place: ReadAloudModel.Place) -> SpokenPage? {
+        guard let measured else { return nil }
+        let offset = model.offsets.paragraphStart(place.paragraph) + place.offset
+        return SpokenPage(page: Pagination.page(for: offset, in: measured.pages),
+                          paragraph: place.paragraph, spec: measured.spec)
     }
 
     private struct PageID: Hashable {
@@ -309,11 +330,12 @@ struct PagedChapterView<Header: View, Footer: View>: View {
         }
     }
 
-    private func show(_ index: Int, in measured: MeasuredChapter, report: Bool) {
+    /// `following`: turned by read-aloud, which keeps the position itself.
+    private func show(_ index: Int, in measured: MeasuredChapter, report: Bool, following: Bool = false) {
         let index = min(max(index, 0), totalPages(measured) - 1)
         guard index != page else { return }
         self.forward = index > page
-        onTurn()
+        if !following { onTurn() }
         withAnimation(.easeOut(duration: 0.22)) { page = index }
         let texts = textPages(measured)
         // The place is kept even before tracking starts, so a re-pagination stays on this text.
@@ -322,7 +344,7 @@ struct PagedChapterView<Header: View, Footer: View>: View {
         // The last text page (or the end page after it) is the end of the chapter.
         let last = index >= texts - 1
         model.endVisible(last, app: app)
-        if !last {
+        if !last && !following {
             let start = measured.pages[index].startOffset
             model.scrolled(toParagraph: model.offsets.paragraphAt(start), offset: start, app: app)
         }
@@ -356,6 +378,7 @@ struct PagedChapterView<Header: View, Footer: View>: View {
             ZStack(alignment: .topLeading) {
                 PageCanvas(measured: measured, page: current, textColor: theme.uiText,
                            tint: theme.highlightTint, highlights: model.highlightRanges,
+                           spoken: app.readAloud.paragraph(in: content.id), spokenTint: theme.spokenTint,
                            onAction: perform, onLongPress: onLongPress)
                     .accessibilityElement()
                     .accessibilityLabel(measured.text(of: current))
@@ -405,6 +428,9 @@ private struct PageCanvas: UIViewRepresentable {
     let textColor: UIColor
     let tint: UIColor
     let highlights: [Int: [NSRange]]
+    /// The paragraph being read aloud.
+    let spoken: Int?
+    let spokenTint: UIColor
     var onAction: (TapZones.Action) -> Void
     var onLongPress: (Int) -> Void
 
@@ -420,12 +446,14 @@ private struct PageCanvas: UIViewRepresentable {
         view.onAction = onAction
         view.onLongPress = onLongPress
         let changed = view.measured !== measured || view.page != page || view.textColor != textColor
-            || view.tint != tint || view.highlights != highlights
+            || view.tint != tint || view.highlights != highlights || view.spoken != spoken
         view.measured = measured
         view.page = page
         view.textColor = textColor
         view.tint = tint
         view.highlights = highlights
+        view.spoken = spoken
+        view.spokenTint = spokenTint
         if changed { view.setNeedsDisplay() }
     }
 }
@@ -436,6 +464,8 @@ final class PageCanvasView: UIView {
     var textColor: UIColor = .label
     var tint: UIColor = .systemYellow
     var highlights: [Int: [NSRange]] = [:]
+    var spoken: Int?
+    var spokenTint: UIColor = .clear
     var onAction: ((TapZones.Action) -> Void)?
     var onLongPress: ((Int) -> Void)?
 
@@ -486,6 +516,10 @@ final class PageCanvasView: UIView {
             context.saveGState()
             // Only this slice's lines: the rest of the paragraph is on other pages.
             context.clip(to: CGRect(x: -bounds.width, y: slice.y, width: bounds.width * 3, height: slice.height))
+            if slice.block - 1 == spoken {
+                spokenTint.setFill()
+                UIBezierPath(roundedRect: CGRect(x: 0, y: slice.y, width: bounds.width, height: slice.height), cornerRadius: 3).fill()
+            }
             HighlightDrawing.fill(highlights[slice.block - 1] ?? [], manager: manager, container: layout.container,
                                   within: glyphs, origin: origin,
                                   lineHeight: measured.spec.typography.bodyFont.lineHeight, tint: tint)

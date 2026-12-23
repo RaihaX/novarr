@@ -126,6 +126,9 @@ enum ReaderKeys {
     static let keepScreenOn = "reader.keepScreenOn"
     /// "Clock and progress" at the foot of the text reader; on by default.
     static let statusLine = "reader.statusLine"
+    /// Read-aloud's "Voice speed", and its voice (absent: the system default).
+    static let readAloudSpeed = "reader.readAloudSpeed"
+    static let readAloudVoice = "reader.readAloudVoice"
 }
 
 /// Reader appearance controls, used in the reader's sheet and in Settings.

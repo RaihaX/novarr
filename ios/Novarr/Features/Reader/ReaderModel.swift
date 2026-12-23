@@ -70,7 +70,7 @@ final class ReaderModel: OpenReader {
     /// Scroll positions wait here while a check or its prompt is open.
     /// Observed: "Jump to latest" is disabled while a check runs.
     private var hold = PositionHold()
-    @ObservationIgnored private var backgroundedAt: Date?
+    @ObservationIgnored private(set) var backgroundedAt: Date?
     /// "Go to latest" into another chapter: restore here, ignoring local progress.
     @ObservationIgnored private var forcedProgress: (chapterId: Int, progress: Int)?
     /// Taking the place of a reader that was open (`ReaderRoute.resumeAt`): the offset it was at.
@@ -88,6 +88,9 @@ final class ReaderModel: OpenReader {
     @ObservationIgnored private var highlightsFetched = false
     @ObservationIgnored private var savedHere: [Highlight] = []
     @ObservationIgnored private var previewIds = 0
+
+    /// What read-aloud needs to know of this reader (ReaderReadAloud.swift).
+    @ObservationIgnored var aloud = ReaderReadAloud()
 
     /// The book's chapters (the Chapters sheet, and "Chapter 12 of 323").
     let chapters: ReaderChapterList
@@ -373,7 +376,7 @@ final class ReaderModel: OpenReader {
     }
 
     /// The chapter on screen is the one asked for and has text to read.
-    private var hasLoadedText: Bool {
+    var hasLoadedText: Bool {
         guard phase == .loaded, let content else { return false }
         return content.id == chapterId && content.downloaded && !content.paragraphs.isEmpty
     }
@@ -399,7 +402,18 @@ final class ReaderModel: OpenReader {
         await open(chapterId: ref.id, app: app)
     }
 
+    /// Read-aloud goes on into `ref`: opened as Next and Previous do, but
+    /// from its start, whatever was read of it before.
+    func readOn(into ref: ChapterRef, app: AppModel) async {
+        aloud.openingId = ref.id
+        resumeAt = (ref.id, 0)
+        await go(to: ref, app: app)
+        if aloud.openingId == ref.id { aloud.openingId = nil }
+    }
+
     private func open(chapterId id: Int, app: AppModel) async {
+        // Anywhere it isn't going itself ends read-aloud.
+        if aloud.openingId != id { app.readAloud.leave(self) }
         // Moving on answers the prompt ("stay") as far as this reader is
         // concerned, and ends a look-up (its position is dropped).
         latestOffer = nil
@@ -659,6 +673,7 @@ final class ReaderModel: OpenReader {
         apply(hold.goToLatest(), app: app)
         if target.chapterId == chapterId {
             guard let progress = target.progress else { return }
+            app.readAloud.leave(self)
             let index = LatestPosition.paragraphIndex(progress: progress, paragraphCount: paragraphCount) ?? 0
             anchorOffset = offsets.paragraphStart(index)
             scrollRequest = ScrollRequest(index: index)
@@ -666,6 +681,11 @@ final class ReaderModel: OpenReader {
             forcedProgress = (target.chapterId, target.progress ?? 0)
             await open(chapterId: target.chapterId, app: app)
         }
+    }
+
+    /// Asks the view to go to the reading position: read-aloud moved it out of sight.
+    func showPlace() {
+        scrollRequest = ScrollRequest(index: offsets.paragraphAt(anchorOffset))
     }
 
     /// "Stay here": don't offer this position again.
@@ -678,7 +698,7 @@ final class ReaderModel: OpenReader {
         apply(hold.stay(), app: app)
     }
 
-    private func show(_ text: String) {
+    func show(_ text: String) {
         note = ReaderNote(text: text)
     }
 
@@ -692,6 +712,12 @@ final class ReaderModel: OpenReader {
     /// Called as the top visible paragraph changes (scroll mode), or a page
     /// is turned to (pages mode: `offset` is the page's first line).
     func scrolled(toParagraph index: Int, offset: Int? = nil, app: AppModel) {
+        guard !app.readAloud.keepsPlace(self) else { return }
+        moved(toParagraph: index, offset: offset, app: app)
+    }
+
+    /// The reading position is at paragraph `index`: scrolled or turned to, or read aloud.
+    func moved(toParagraph index: Int, offset: Int? = nil, app: AppModel) {
         guard isTracking, paragraphCount > 0, content?.downloaded == true else { return }
         anchorOffset = offset ?? offsets.paragraphStart(index)
         // While the end is on screen the read mark stands (and the label shows 100%).

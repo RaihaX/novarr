@@ -66,7 +66,8 @@ struct ScrollChapterView<Header: View, Footer: View, Missing: View>: View {
     }
 
     private var scroller: some View {
-        ScrollViewReader { proxy in
+        let spoken = app.readAloud.paragraph(in: content.id)
+        return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: typography.paragraphGap) {
                     header().id(Anchor.header)
@@ -78,6 +79,8 @@ struct ScrollChapterView<Header: View, Footer: View, Missing: View>: View {
                                 highlights: model.highlightRanges[index] ?? [],
                                 onHighlight: onHighlight)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(index == spoken ? Color(theme.spokenTint) : .clear,
+                                        in: RoundedRectangle(cornerRadius: 3))
                             .modifier(BottomOnScreen(
                                 active: index >= ReadMark.firstFinishingParagraph(paragraphCount: content.paragraphs.count),
                                 space: Self.space, viewportHeight: viewportHeight) { visible in
@@ -110,6 +113,9 @@ struct ScrollChapterView<Header: View, Footer: View, Missing: View>: View {
                 guard let request else { return }
                 withAnimation { proxy.scrollTo(request.index, anchor: .top) }
             }
+            .background(ReadAloudFollower(model: app.readAloud, chapterId: content.id, key: spokenSpot) { spot in
+                await show(spot, proxy)
+            })
             .onGeometryChange(for: CGSize.self) { $0.size } action: {
                 width = $0.width
                 viewportHeight = $0.height
@@ -141,6 +147,41 @@ struct ScrollChapterView<Header: View, Footer: View, Missing: View>: View {
                 #endif
             }
         }
+    }
+
+    /// Where the voice is, as far as the scroll position cares.
+    private struct SpokenSpot: Equatable, Sendable {
+        var paragraph: Int
+        /// In a paragraph taller than the screen: how far down it.
+        var fraction: Double?
+    }
+
+    private func spokenSpot(_ place: ReadAloudModel.Place) -> SpokenSpot? {
+        guard viewportHeight > 0, content.paragraphs.indices.contains(place.paragraph) else { return nil }
+        let text = content.paragraphs[place.paragraph]
+        let column = max(min(width - margin * 2, columnWidth), 40)
+        let height = typography.height(of: text, width: column)
+        return SpokenSpot(paragraph: place.paragraph,
+                          fraction: ReadAloud.scrollFraction(offset: place.offset, length: text.utf16.count,
+                                                             height: height, viewport: viewportHeight))
+    }
+
+    /// Brings the paragraph being read to the middle of the screen, or the
+    /// lines being read of one that doesn't fit on it.
+    private func show(_ spot: SpokenSpot, _ proxy: ScrollViewProxy) async {
+        // Not over the restored position (`task` above).
+        while !model.isTracking {
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled else { return }
+        }
+        let anchor = spot.fraction.map { UnitPoint(x: 0.5, y: $0) } ?? .center
+        withAnimation { proxy.scrollTo(spot.paragraph, anchor: anchor) }
+        // Further down the same paragraph: it is measured already.
+        guard (spot.fraction ?? 0) == 0 else { return }
+        // One far away is placed by estimate the first time (as for the restored position).
+        try? await Task.sleep(for: .milliseconds(450))
+        guard !Task.isCancelled else { return }
+        proxy.scrollTo(spot.paragraph, anchor: anchor)
     }
 
     #if DEBUG

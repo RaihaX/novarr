@@ -13,6 +13,9 @@ struct ReaderView: View {
     @State private var showSettings = false
     @State private var showChapters = false
     @State private var highlightRequest: HighlightRequest?
+    @State private var showReadAloud = false
+    /// The read-aloud bar's height: the page's text ends above it.
+    @State private var readAloudHeight = ReadAloudBar.height
 
     @AppStorage(ReaderKeys.fontSize) private var fontSize = 19.0
     @AppStorage(ReaderKeys.font) private var font = ReaderFont.standard
@@ -72,6 +75,12 @@ struct ReaderView: View {
                 ProgressView().tint(theme.secondaryText)
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if isReadingAloud, let state = app.readAloud.state {
+                ReadAloudBar(state: state, model: app.readAloud, theme: theme) { showReadAloud = true }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { readAloudHeight = $0 }
+            }
+        }
         .modifier(ThemeScheme(scheme: theme.colorScheme))
         // The window follows a themed reader (light or dark) while it is
         // shown, so the navigation title, bar buttons and status bar stay
@@ -103,6 +112,13 @@ struct ReaderView: View {
         }
         .animation(.easeInOut(duration: 0.25), value: model.latestOffer)
         .sheet(isPresented: $showSettings) { ReaderSettingsSheet() }
+        .sheet(isPresented: $showReadAloud) { ReadAloudSheet(model: app.readAloud) }
+        // It ended with its sheet open: not to open by itself the next time.
+        .onChange(of: isReadingAloud) { _, on in if !on { showReadAloud = false } }
+        .onChange(of: model.phase) { _, phase in
+            // This reader took the place of the one read-aloud started from.
+            if phase == .loaded { model.takeOverReadAloud(app: app) }
+        }
         .sheet(isPresented: $showChapters) {
             ChapterListSheet(
                 source: model.chapters, title: bookTitle, current: model.chapterId,
@@ -122,6 +138,7 @@ struct ReaderView: View {
             await debugHighlightSheet()
         }
         .task { await debugSwitchMode() }
+        .task { await debugReadAloud() }
         #endif
         // Keep the screen awake while reading (setting, on by default).
         .onAppear { setScreenAwake(keepScreenOn) }
@@ -134,6 +151,7 @@ struct ReaderView: View {
         }
         .onDisappear {
             if stack?.hasReplaced(model) != true { setScreenAwake(false) }
+            leaveReadAloud()
             Task { await model.leave(app: app) }
         }
         // A check found chapters after this one: offer "Next chapter" without reloading the page.
@@ -180,7 +198,8 @@ struct ReaderView: View {
                 PagedChapterView(
                     content: content, model: model, typography: typography, theme: theme,
                     columnWidth: width.maxWidth, margin: margins.padding, statusLine: statusLine,
-                    keysActive: !showSettings && !showChapters && highlightRequest == nil,
+                    keysActive: !showSettings && !showChapters && !showReadAloud && highlightRequest == nil,
+                    bottomRoom: isReadingAloud ? readAloudHeight : 0,
                     onToggleChrome: { chromeHidden.toggle() },
                     onTurn: { chromeHidden = true },
                     onLongPress: { index in
@@ -371,6 +390,16 @@ struct ReaderView: View {
                 .accessibilityHint("Shows the chapter list")
             }
         }
+        if !isReadingAloud, model.hasLoadedText {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    model.readAloud(app: app)
+                } label: {
+                    Label("Read aloud", systemImage: "headphones")
+                }
+                .accessibilityHint("Starts at the first paragraph on screen.")
+            }
+        }
         // Asks now, for when the automatic prompt didn't come (kept on
         // screen, a slow answer, an earlier "Stay here"). Up here: the bottom bar is full.
         ToolbarItem(placement: .topBarTrailing) {
@@ -444,6 +473,21 @@ extension ReaderView {
         return "Chapter \(position.number) of \(position.count), \(percent)"
     }
 
+    private var isReadingAloud: Bool { app.readAloud.isReading(model) }
+
+    /// The reader went away, and read-aloud with it: at once when it was
+    /// closed, but when the window's layout changed another reader may be
+    /// about to take its place (`ScreenStack`), and reads on.
+    private func leaveReadAloud() {
+        guard isReadingAloud else { return }
+        guard stack?.reader === model || stack?.hasReplaced(model) == true else { return app.readAloud.leave(model) }
+        Task { [model, app] in
+            try? await Task.sleep(for: .seconds(stack?.hasReplaced(model) == true ? 5 : 0.5))
+            // Nobody took over: leave() does nothing once another reader has.
+            app.readAloud.leave(model)
+        }
+    }
+
     /// Locking the phone or switching apps: the position is queued and
     /// sent with a little background time, so it reaches the server before
     /// iOS suspends the app.
@@ -479,6 +523,14 @@ extension ReaderView {
             try? await Task.sleep(for: .seconds(5))
             mode = mode == .pages ? .scroll : .pages
         }
+    }
+
+    /// Debug builds only: `-debugReadAloud <paragraph>` reads the chapter
+    /// aloud from there three seconds after it opened.
+    private func debugReadAloud() async {
+        guard let raw = UserDefaults.standard.string(forKey: "debugReadAloud"), let paragraph = Int(raw) else { return }
+        try? await Task.sleep(for: .seconds(3))
+        model.readAloud(from: paragraph, app: app)
     }
 
     /// Debug builds only: `-debugSaveHighlight "<excerpt>"` saves that

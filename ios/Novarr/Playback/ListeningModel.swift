@@ -431,6 +431,7 @@ final class ListeningModel {
         cancelWaitingToPlay()
         guard let now = nowPlaying else { return }
         interrupted = false
+        onStart()
         stopWanting() // a new start: an earlier drop no longer counts
         wantsPlay = true
         activateAudioSession()
@@ -593,6 +594,19 @@ final class ListeningModel {
         guard nowPlaying != nil else { return }
         refreshFromPlayer()
         record()
+    }
+
+    // MARK: Read-aloud
+
+    /// An audiobook starts to play: read-aloud stops (`AppModel` sets it).
+    @ObservationIgnored var onStart: () -> Void = {}
+
+    /// Read-aloud has the sound: what plays here is paused, and the lock
+    /// screen and headset are its own until it is done (false).
+    func yield(toReadAloud yielded: Bool) {
+        if yielded, let now = nowPlaying, isUnderway(now) || isAboutToPlay { pause() }
+        remote.yielded = yielded
+        if !yielded { showRemote() }
     }
 
     // MARK: Player screens
