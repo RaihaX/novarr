@@ -79,6 +79,16 @@ final class ListeningModel {
     @ObservationIgnored private var storage: AudioStorage?
     /// The audiobook whose parts are on the player (nil: nothing, or another one).
     @ObservationIgnored private var preparedFor: Int?
+    /// Play was asked for and nothing has paused it since. Whatever gets the
+    /// parts ready reads it at the end, so a pause meanwhile wins.
+    @ObservationIgnored private var wantsPlay = false
+    /// The audiobook whose parts are being made ready (`prepare`).
+    @ObservationIgnored private var preparing: (id: Int, token: UUID)?
+    /// Counts the pauses, for a play that is still opening its audiobook.
+    @ObservationIgnored private var pauses = 0
+    /// Streaming stopped with the connection and plays on when it is back.
+    @ObservationIgnored private var recovery: StreamRecovery?
+    @ObservationIgnored private var recoveryWait: Task<Void, Never>?
     @ObservationIgnored private var ticker: Task<Void, Never>?
     @ObservationIgnored private var lastSyncAt: Int64 = 0
     /// The last sample of real playback (`PlayedTime`); nil: no baseline.
@@ -153,6 +163,8 @@ final class ListeningModel {
             saveNow()
             if playerMade { player.clear() }
             preparedFor = nil
+            stopWanting()
+            preparing = nil
             ticker?.cancel()
             nowPlaying = nil
             remote.clear()
@@ -213,6 +225,7 @@ final class ListeningModel {
             if play { self.play() } else if !isUnderway(current) { checkPlace(id) }
             return
         }
+        let pausesBefore = pauses
         Task {
             guard let app, let client = app.client, let offline = app.store, let session = storeSession else { return }
             // Leaving another book: its position is saved first.
@@ -259,7 +272,7 @@ final class ListeningModel {
             guard storeSession == session, nowPlaying?.id == id else { return }
             // Asked again, with the usual wait.
             if late { checkPlace(id, late: true) }
-            if play { start() }
+            if play && pauses == pausesBefore { start() }
         }
     }
 
@@ -272,6 +285,8 @@ final class ListeningModel {
         let resolved = ListeningSync.resolve(local, detail.summary.progress)
         let start = ListeningSync.startPosition(resolved, totalMs: timeline.totalMs)
         cancelWaitingToPlay()
+        stopWanting()
+        preparing = nil
         preparedFor = nil
         if playerMade { player.clear() }
         playedSample = nil
@@ -343,12 +358,26 @@ final class ListeningModel {
 
     private func toggle(_ play: () -> Void) {
         guard let now = nowPlaying else { return }
-        if isUnderway(now) || waitingToPlay != nil { pause() } else { play() }
+        if isUnderway(now) || isAboutToPlay { pause() } else { play() }
     }
 
     /// Playing, or about to (waiting for data): neither checked nor moved.
     private func isUnderway(_ now: NowPlaying) -> Bool {
         now.playing || playerMade && player.wantsToPlay && preparedFor == now.id
+    }
+
+    /// Play was pressed, but the place check, the parts or the connection are still awaited.
+    private var isAboutToPlay: Bool { waitingToPlay != nil || isGettingReady }
+
+    /// Past the place check: it plays as soon as the parts or the connection are there.
+    private var isGettingReady: Bool { wantsPlay && (preparing != nil || recovery != nil) }
+
+    /// Paused, stopped or replaced: nothing starts by itself any more.
+    private func stopWanting() {
+        wantsPlay = false
+        recovery = nil
+        recoveryWait?.cancel()
+        recoveryWait = nil
     }
 
     /// Plays the loaded audiobook. Unless the server was asked just now, it is
@@ -382,7 +411,7 @@ final class ListeningModel {
     }
 
     private func needsCheck(_ now: NowPlaying) -> Bool {
-        !isUnderway(now) && ListeningSync.needsPlaceCheck(answeredAt: placeAnsweredAt[now.id], now: clock())
+        !isUnderway(now) && !isGettingReady && ListeningSync.needsPlaceCheck(answeredAt: placeAnsweredAt[now.id], now: clock())
     }
 
     /// The wait for the check is over (answered, too slow, or no longer needed): play.
@@ -402,9 +431,11 @@ final class ListeningModel {
         cancelWaitingToPlay()
         guard let now = nowPlaying else { return }
         interrupted = false
+        stopWanting() // a new start: an earlier drop no longer counts
+        wantsPlay = true
         activateAudioSession()
         if preparedFor != now.id || !player.hasItems {
-            Task { await prepare(play: true) }
+            beginPreparing()
         } else {
             if now.positionMs >= now.timeline.totalMs { seekTo(0) }
             player.play()
@@ -414,7 +445,9 @@ final class ListeningModel {
     }
 
     func pause() {
+        pauses += 1
         cancelWaitingToPlay()
+        stopWanting()
         player.pause()
         nowPlaying?.playing = false
         nowPlaying?.buffering = false
@@ -436,6 +469,7 @@ final class ListeningModel {
         }
         rebasePlayed(at: target)
         now.positionMs = target
+        recovery?.positionMs = target
         now.sleep = SleepTimer.retarget(now.sleep, now.timeline, positionMs: target)
         nowPlaying = now
         record(chosen: true)
@@ -538,7 +572,10 @@ final class ListeningModel {
     func close() {
         refreshFromPlayer()
         saveNow()
+        pauses += 1
         cancelWaitingToPlay()
+        stopWanting()
+        preparing = nil
         if playerMade { player.clear() }
         preparedFor = nil
         playedSample = nil
@@ -650,6 +687,7 @@ final class ListeningModel {
             // and nothing of the old position is recorded after the mark.
             refreshFromPlayer()
             cancelWaitingToPlay()
+            stopWanting()
             now = nowPlaying ?? now
             holdPosition = audiobookId
             interrupted = false
@@ -780,36 +818,113 @@ final class ListeningModel {
             now.buffering = false
             now.sleep = .off
             nowPlaying = now
+            stopWanting()
             record(finished: true)
             showRemote()
-        case .failed(let message):
-            guard let now = nowPlaying else { return }
-            let clock = SleepTimer.monotonicNow()
+        case .failed(let message, let network):
+            // One failure can be told twice; the first took the parts off (`preparedFor`).
+            guard let now = nowPlaying, preparedFor == now.id else { return }
+            partFailed(now, message: message, network: network || !self.network.connected)
+        }
+    }
+
+    /// The part playing couldn't play on (`StreamRecovery.onFailure`). In every
+    /// case its parts are put on the player afresh before it plays again.
+    private func partFailed(_ now: NowPlaying, message: String, network: Bool) {
+        refreshFromPlayer()
+        player.pause()
+        saveNow()
+        preparedFor = nil
+        nowPlaying?.playing = false
+        nowPlaying?.buffering = false
+        let monotonic = SleepTimer.monotonicNow()
+        switch StreamRecovery.onFailure(wantsPlay: wantsPlay, local: now.local, network: network,
+                                        reloadedLately: monotonic - lastUrlRefresh <= 60_000) {
+        case .stayPaused:
+            break
+        case .reload:
             // The pre-signed part URLs last 24 h: fetch fresh ones and carry on from here (once a minute at most).
-            if !now.local, clock - lastUrlRefresh > 60_000 {
-                lastUrlRefresh = clock
-                Task { await reloadParts(play: true) }
-                return
+            lastUrlRefresh = monotonic
+            beginPreparing(freshDetail: true)
+        case .recover:
+            let first = recovery == nil
+            if first {
+                recovery = StreamRecovery(at: clock(), positionMs: nowPlaying?.positionMs ?? now.positionMs)
+            } else {
+                recovery?.failedAgain(at: clock())
             }
-            refreshFromPlayer()
-            nowPlaying?.playing = false
+            nowPlaying?.buffering = true
+            // Often only the connection that was open is gone: one try at once.
+            if first && self.network.connected { beginPreparing(freshDetail: true) } else { waitForConnection() }
+        case .giveUp:
+            giveUp(now.local ? "The downloaded audio couldn't be played (\(message))." : Self.streamFailed)
+        }
+        showRemote()
+    }
+
+    private static let streamFailed =
+        "Can't play this audio right now. Check your connection, or download the audiobook to listen offline."
+
+    /// It won't play by itself any more: paused where it is, with `message`.
+    private func giveUp(_ message: String) {
+        stopWanting()
+        nowPlaying?.playing = false
+        nowPlaying?.buffering = false
+        nowPlaying?.error = message
+        showRemote()
+    }
+
+    /// Waits for the network and tries again (`StreamRecovery.step`), or gives
+    /// up. `stopWanting` ends it.
+    private func waitForConnection() {
+        recoveryWait?.cancel()
+        // Silent, the app would soon be suspended in the background.
+        let time = BackgroundTime("Wait for the connection")
+        recoveryWait = Task { [weak self] in
+            defer { time.end() }
+            while let self, !Task.isCancelled,
+                  let step = self.recovery?.step(now: self.clock(), connected: self.network.connected) {
+                switch step {
+                case .retry: return self.beginPreparing(freshDetail: true)
+                case .giveUp: return self.giveUp(Self.streamFailed)
+                case .wait: try? await Task.sleep(for: .milliseconds(500))
+                }
+            }
+        }
+    }
+
+    /// Makes the loaded audiobook's parts ready, unless that is under way; it
+    /// plays then if play is still wanted. `freshDetail`: with new addresses.
+    private func beginPreparing(freshDetail: Bool = false) {
+        guard let now = nowPlaying else { return }
+        nowPlaying?.buffering = true
+        nowPlaying?.error = nil
+        guard preparing?.id != now.id else { return }
+        let token = UUID()
+        preparing = (now.id, token)
+        Task {
+            if freshDetail { await refreshDetail(now.id) }
+            if preparing?.token == token { await prepare(token) }
+            guard preparing?.token == token else { return }
+            preparing = nil
+            // Nothing went on the player (no parts, no addresses): it isn't about to play.
+            guard preparedFor != now.id else { return }
+            stopWanting()
             nowPlaying?.buffering = false
-            nowPlaying?.error = now.local ? "The downloaded audio couldn't be played (\(message))."
-                : "Can't play this audio right now. Check your connection, or download the audiobook to listen offline."
-            player.pause()
-            saveNow()
             showRemote()
         }
     }
 
-    /// Puts the loaded audiobook's parts on the player at the current position.
-    private func prepare(play: Bool) async {
+    /// Puts the loaded audiobook's parts on the player at the current
+    /// position, playing if that is still wanted by then (`token`: unless
+    /// another audiobook was loaded meanwhile).
+    private func prepare(_ token: UUID) async {
         guard var now = nowPlaying else { return }
         var files = downloads.localFiles(now.id, partCount: now.detail.parts.count)
         // Streaming from a cached detail: its signed URLs may have expired, so try for fresh ones first.
         if files == nil, detailFetchedAt.map({ Date().timeIntervalSince($0) > Self.urlMaxAge }) ?? true {
             await refreshDetail(now.id)
-            guard let refreshed = nowPlaying, refreshed.id == now.id else { return }
+            guard preparing?.token == token, let refreshed = nowPlaying, refreshed.id == now.id else { return }
             now = refreshed
             files = downloads.localFiles(now.id, partCount: now.detail.parts.count)
         }
@@ -822,11 +937,14 @@ final class ListeningModel {
             nowPlaying?.error = "Can't reach your server. Download the audiobook to listen offline."
             return
         }
+        // Suspended while it was on its way: too late to start by itself.
+        if recovery?.isOver(clock()) == true { return giveUp(Self.streamFailed) }
         let part = now.timeline.toPart(now.positionMs)
         // New parts on the player: a new baseline (anything before was counted when it was read).
         playedSample = nil
-        player.load(urls, part: part.partIndex, offsetMs: part.offsetMs, speed: prefs.speed, play: play)
+        player.load(urls, part: part.partIndex, offsetMs: part.offsetMs, speed: prefs.speed, play: wantsPlay)
         preparedFor = now.id
+        nowPlaying?.buffering = wantsPlay
         nowPlaying?.local = files != nil
         nowPlaying?.speed = prefs.speed
         nowPlaying?.error = nil
@@ -883,20 +1001,13 @@ final class ListeningModel {
         }
     }
 
-    private func reloadParts(play: Bool) async {
-        refreshFromPlayer()
-        guard let now = nowPlaying else { return }
-        await refreshDetail(now.id)
-        preparedFor = nil
-        await prepare(play: play)
-    }
-
     /// Reads the player's position into `nowPlaying` (as a whole-book position).
     private func refreshFromPlayer() {
         guard playerMade, var now = nowPlaying, preparedFor == now.id, let position = player.position else { return }
         now.positionMs = now.timeline.toBook(position.part, position.offsetMs)
         now.playing = player.isPlaying
         now.buffering = player.isBuffering || waitingToPlay?.id == now.id
+        if now.playing, recovery?.hasRecovered(positionMs: now.positionMs) == true { recovery = nil }
         if now != nowPlaying { nowPlaying = now }
         samplePlayed(positionMs: now.positionMs, playing: now.playing)
     }
@@ -950,10 +1061,13 @@ final class ListeningModel {
         case .fade(let volume):
             if now.playing { player.volume = volume }
         case .stop:
+            cancelWaitingToPlay()
+            stopWanting()
             player.pause()
             player.volume = 1
             nowPlaying?.sleep = .off
             nowPlaying?.playing = false
+            nowPlaying?.buffering = false
             saveNow()
             showRemote()
         }
@@ -1008,10 +1122,13 @@ final class ListeningModel {
         switch type {
         case .began:
             // About to play counts too: it must not start in the middle of the call.
-            if nowPlaying?.playing == true || waitingToPlay != nil { interrupted = true }
+            if nowPlaying?.playing == true || isAboutToPlay { interrupted = true }
+            pauses += 1
             cancelWaitingToPlay()
+            stopWanting()
             refreshFromPlayer()
             nowPlaying?.playing = false
+            nowPlaying?.buffering = false
             saveNow()
             showRemote()
         case .ended:

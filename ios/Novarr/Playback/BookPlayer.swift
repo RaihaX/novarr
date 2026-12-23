@@ -15,8 +15,8 @@ final class BookPlayer {
         case changed
         /// The last part played to its end.
         case ended
-        /// The current part couldn't play.
-        case failed(String)
+        /// The part playing (or about to) couldn't play; `network`: for want of a connection.
+        case failed(String, network: Bool)
     }
 
     let player = AVQueuePlayer()
@@ -25,12 +25,18 @@ final class BookPlayer {
     private var urls: [URL] = []
     /// Which part each queued item is.
     private var parts: [ObjectIdentifier: Int] = [:]
+    /// Items that left the queue without playing to their end: the queue moves past one that fails.
+    private var passed: [ObjectIdentifier: Int] = [:]
     private var observations: [NSKeyValueObservation] = []
     private var itemObservations: [ObjectIdentifier: NSKeyValueObservation] = [:]
     private var notificationTokens: [NSObjectProtocol] = []
     private var speed: Float = 1
     /// The part a seek is moving to (the queue is being rebuilt), for positions read meanwhile.
     private var pendingPosition: (part: Int, offsetMs: Int64)?
+    /// The last offset read in each part while it could play, for one that failed since.
+    private var offsets: [Int: Int64] = [:]
+    /// Asked to play and not paused since: a part put on the player late follows it.
+    private var playRequested = false
 
     init() {
         player.actionAtItemEnd = .advance
@@ -46,8 +52,8 @@ final class BookPlayer {
         notificationTokens.append(center.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: nil,
                                                      queue: .main) { [weak self] note in
             let item = note.object.map { ObjectIdentifier($0 as AnyObject) }
-            let message = (note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)?.localizedDescription
-            MainActor.assumeIsolated { self?.itemFailed(item, message: message) }
+            let failure = PartFailure(note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)
+            MainActor.assumeIsolated { self?.itemFailed(item, failure) }
         })
     }
 
@@ -67,8 +73,11 @@ final class BookPlayer {
         guard hasItems else { return nil }
         if let pendingPosition { return pendingPosition }
         guard let item = player.currentItem, let part = parts[ObjectIdentifier(item)] else { return nil }
+        if item.status == .failed { return (part, offsets[part] ?? 0) }
         let seconds = item.currentTime().seconds
-        return (part, seconds.isFinite ? Int64((seconds * 1000).rounded()) : 0)
+        let offset = seconds.isFinite ? Int64((seconds * 1000).rounded()) : 0
+        offsets[part] = offset
+        return (part, offset)
     }
 
     var volume: Float {
@@ -90,7 +99,7 @@ final class BookPlayer {
         if let item = player.currentItem, parts[ObjectIdentifier(item)] == part {
             pendingPosition = (part, offsetMs)
             item.seek(to: Self.time(offsetMs), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-                Task { @MainActor in self?.pendingPosition = nil }
+                Task { @MainActor in self?.seekEnded() }
             }
         } else {
             rebuild(from: part, offsetMs: offsetMs, play: wantsToPlay)
@@ -99,10 +108,14 @@ final class BookPlayer {
 
     func play() {
         guard hasItems else { return }
+        playRequested = true
         player.playImmediately(atRate: speed)
     }
 
-    func pause() { player.pause() }
+    func pause() {
+        playRequested = false
+        player.pause()
+    }
 
     func setSpeed(_ speed: Double) {
         self.speed = Float(speed)
@@ -112,30 +125,36 @@ final class BookPlayer {
 
     /// Nothing on the player any more.
     func clear() {
-        player.pause()
+        pause()
         player.removeAllItems()
         urls = []
         parts = [:]
+        passed = [:]
         itemObservations = [:]
         pendingPosition = nil
+        offsets = [:]
         volume = 1
     }
 
     // Internals
 
     private func rebuild(from part: Int, offsetMs: Int64, play: Bool) {
+        playRequested = play
+        offsets = [:]
         player.pause()
         player.removeAllItems()
         parts = [:]
+        passed = [:]
         itemObservations = [:]
         guard urls.indices.contains(part) else { return }
+        offsets[part] = offsetMs
         let first = makeItem(part)
         player.insert(first, after: nil)
         if urls.indices.contains(part + 1) { player.insert(makeItem(part + 1), after: first) }
         pendingPosition = (part, offsetMs)
         if offsetMs > 0 {
             player.seek(to: Self.time(offsetMs), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-                Task { @MainActor in self?.pendingPosition = nil }
+                Task { @MainActor in self?.seekEnded() }
             }
         } else {
             pendingPosition = nil
@@ -144,13 +163,21 @@ final class BookPlayer {
         onEvent(.changed)
     }
 
+    /// A seek is over. In a part that failed it went nowhere: the place asked
+    /// for stands (the part itself would say 0, and that would be recorded).
+    private func seekEnded() {
+        guard player.currentItem?.status != .failed else { return }
+        pendingPosition = nil
+    }
+
     private func makeItem(_ part: Int) -> AVPlayerItem {
         let item = AVPlayerItem(asset: AVURLAsset(url: urls[part]))
         item.audioTimePitchAlgorithm = .timeDomain
         item.preferredForwardBufferDuration = 60
         let id = ObjectIdentifier(item)
         parts[id] = part
-        itemObservations[id] = Self.observeStatus(item) { [weak self] message in self?.itemFailed(id, message: message) }
+        passed[id] = nil
+        itemObservations[id] = Self.observeStatus(item) { [weak self] failure in self?.itemFailed(id, failure) }
         return item
     }
 
@@ -162,6 +189,7 @@ final class BookPlayer {
         }
         // Forget items that already went by.
         let queued = Set(player.items().map(ObjectIdentifier.init))
+        passed.merge(parts.filter { !queued.contains($0.key) }) { _, new in new }
         parts = parts.filter { queued.contains($0.key) }
         itemObservations = itemObservations.filter { queued.contains($0.key) }
         let lastQueued = player.items().last.flatMap { parts[ObjectIdentifier($0)] } ?? part
@@ -172,13 +200,29 @@ final class BookPlayer {
     }
 
     private func itemEnded(_ item: ObjectIdentifier?) {
-        guard let item, let part = parts[item] else { return }
-        if part == urls.count - 1 { onEvent(.ended) }
+        guard let item, let part = parts[item] ?? passed[item] else { return }
+        parts[item] = nil
+        passed[item] = nil
+        if part == urls.count - 1 {
+            onEvent(.ended)
+        } else if !parts.values.contains(part + 1) {
+            // The next part failed while it was queued (`itemFailed`): it gets its try now.
+            rebuild(from: part + 1, offsetMs: 0, play: playRequested)
+        }
     }
 
-    private func itemFailed(_ item: ObjectIdentifier?, message: String?) {
-        guard let item, parts[item] != nil else { return }
-        onEvent(.failed(message ?? "This audio couldn't be played."))
+    private func itemFailed(_ item: ObjectIdentifier?, _ failure: PartFailure) {
+        guard let item, let part = parts[item] ?? passed[item] else { return }
+        if let current = player.currentItem, let playing = parts[ObjectIdentifier(current)], playing < part {
+            // Only queued: the part playing carries on, and this one is tried again when it is reached.
+            if let queued = player.items().first(where: { ObjectIdentifier($0) == item }) { player.remove(queued) }
+            parts[item] = nil
+            itemObservations[item] = nil
+            return
+        }
+        // The queue may be on the next part already: the place is still where this one stopped.
+        if pendingPosition?.part != part { pendingPosition = (part, offsets[part] ?? 0) }
+        onEvent(.failed(failure.message ?? "This audio couldn't be played.", network: failure.network))
     }
 
     private static func time(_ ms: Int64) -> CMTime { CMTime(value: max(ms, 0), timescale: 1000) }
@@ -194,11 +238,36 @@ final class BookPlayer {
     }
 
     private nonisolated static func observeStatus(_ item: AVPlayerItem,
-                                                  onFailure: @escaping @MainActor (String?) -> Void) -> NSKeyValueObservation {
+                                                  onFailure: @escaping @MainActor (PartFailure) -> Void) -> NSKeyValueObservation {
         item.observe(\.status, options: [.new]) { item, _ in
             guard item.status == .failed else { return }
-            let message = item.error?.localizedDescription
-            Task { @MainActor in onFailure(message) }
+            let failure = PartFailure(item.error)
+            Task { @MainActor in onFailure(failure) }
         }
+    }
+}
+
+/// Why a part couldn't play.
+struct PartFailure: Sendable, Equatable {
+    var message: String?
+    /// There was no connection, or it dropped (AVFoundation wraps the URL error in its own).
+    var network: Bool
+
+    init(_ error: Error?) {
+        message = error?.localizedDescription
+        network = Self.isNetwork(error as NSError?)
+    }
+
+    private static let networkCodes: Set<Int> = [
+        NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorTimedOut,
+        NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost, NSURLErrorDNSLookupFailed,
+        NSURLErrorDataNotAllowed, NSURLErrorInternationalRoamingOff, NSURLErrorCallIsActive,
+        NSURLErrorSecureConnectionFailed,
+    ]
+
+    private static func isNetwork(_ error: NSError?) -> Bool {
+        guard let error else { return false }
+        if error.domain == NSURLErrorDomain, networkCodes.contains(error.code) { return true }
+        return isNetwork(error.userInfo[NSUnderlyingErrorKey] as? NSError)
     }
 }

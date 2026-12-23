@@ -2,7 +2,7 @@ import Foundation
 import Network
 import Observation
 
-/// The network as audiobook transfers see it: connected at all, and whether
+/// The network as audiobook transfers and chapter downloads see it: connected at all, and whether
 /// the path is expensive (cellular, a personal hotspot). "On Wi-Fi only"
 /// downloads and uploads wait while it is.
 @MainActor
@@ -28,7 +28,13 @@ final class NetworkConditions {
 
     /// Returns once a transfer may run (at once when it already may). Cancellation ends the wait.
     func waitUntilAllowed(wifiOnly: @MainActor () -> Bool) async {
-        while !allows(wifiOnly: wifiOnly()), !Task.isCancelled {
+        await wait { allows(wifiOnly: wifiOnly()) }
+    }
+
+    /// Returns once `condition` holds, looking again whenever the network (or
+    /// a setting: `wakeAll`) changed. Cancellation ends the wait.
+    func wait(until condition: @MainActor () -> Bool) async {
+        while !condition(), !Task.isCancelled {
             await withTaskCancellationHandler {
                 await withCheckedContinuation { waiters.append($0) }
             } onCancel: {
@@ -44,7 +50,8 @@ final class NetworkConditions {
         all.forEach { $0.resume() }
     }
 
-    private func update(connected: Bool, expensive: Bool) {
+    /// The path changed (called by the monitor, and by tests).
+    func update(connected: Bool, expensive: Bool) {
         self.connected = connected
         self.expensive = expensive
         wakeAll()
