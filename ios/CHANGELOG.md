@@ -3,6 +3,10 @@
 Newest first. Each section is `## <MARKETING_VERSION> (<CURRENT_PROJECT_VERSION>)`
 from `project.yml`, then a short list in plain English for readers.
 
+## 2.16 (18)
+
+- Owner: "To review" in Requests now has a "Decided" list too, with everyone's requests you've already approved or declined: who asked, what became of it and when you decided, with a button to open it once it's in the library.
+
 ## 2.15 (17)
 
 - Requests, and the pages of series, books, comics and audiobooks, have a "Details" line with links to the title's page on its catalogue (Comic Vine, NovelUpdates, Audible, Open Library, Hardcover and others), or a search there when Novarr doesn't know the exact page. They open in your browser.

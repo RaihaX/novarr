@@ -69,6 +69,13 @@ final class RequestsModel {
     private(set) var listsFailure: String?
     @ObservationIgnored private var rankTask: Task<Void, Never>?
 
+    /// The owner's Decided list, loaded only once its section is shown.
+    private(set) var decided = Requests.DecidedList()
+    private(set) var decidedFailure: String?
+    private(set) var decidedLoadingMore = false
+    /// A newer load of the list makes the answers of an older one void.
+    @ObservationIgnored private var decidedGeneration = 0
+
     /// Requests with an action running.
     private(set) var busy: Set<Int> = []
     /// The chosen shortlist candidate per request; unset means the best one.
@@ -150,7 +157,7 @@ final class RequestsModel {
         }
         loadBrowse()
         #if DEBUG
-        // Debug builds: `-debugRequestsSection mine|review` and `-debugRequestsQuery <text>`
+        // Debug builds: `-debugRequestsSection mine|review|decided` and `-debugRequestsQuery <text>`
         // (searches at once), for simulator screenshots without UI automation.
         let defaults = UserDefaults.standard
         if let raw = defaults.string(forKey: "debugRequestsSection") { self.section = .from(raw) }
@@ -177,16 +184,13 @@ final class RequestsModel {
 
     var decidesElsewhere: Bool { listsLoaded && Requests.decidesElsewhere(isAdmin: isAdmin, canDecide: canDecide) }
 
-    /// Search, My requests, and To review for the owner.
+    /// Search, My requests, and To review and Decided for the owner.
     var sections: [RequestsRoute.Section] {
-        canDecide || decidesElsewhere ? [.search, .mine, .review] : [.search, .mine]
+        Requests.sections(isAdmin: isAdmin, canDecide: canDecide, loaded: listsLoaded)
     }
 
-    /// The section shown: a review asked for before the lists say whether this account may decide shows My requests.
-    var currentSection: RequestsRoute.Section {
-        if sections.contains(section) { return section }
-        return section == .review && !listsLoaded ? .mine : .search
-    }
+    /// The section shown (`Requests.section`).
+    var currentSection: RequestsRoute.Section { Requests.section(section, in: sections, loaded: listsLoaded) }
 
     // MARK: Medium and the shelf
 
@@ -902,6 +906,56 @@ final class RequestsModel {
             all += next.requests
         } while next.hasMore && page < Self.maxPages
         return Requests.reviewQueue(all)
+    }
+
+    /// Everyone's decided requests from the first page, as many pages as were
+    /// already shown, so coming back to the list keeps its place. What is
+    /// shown stays until all of them are in. Never asked for a reader who can't decide.
+    func reloadDecided() async {
+        guard canDecide, let client else { return }
+        decidedGeneration += 1
+        let generation = decidedGeneration
+        let wanted = max(decided.page, 1)
+        do {
+            var fresh = Requests.DecidedList()
+            repeat {
+                let next = try await client.requests(scope: "all", page: fresh.nextPage)
+                guard generation == decidedGeneration else { return }
+                fresh.add(next)
+            } while fresh.hasMore && fresh.page < wanted
+            decided = fresh
+            decidedFailure = nil
+            app?.noteSuccess()
+        } catch {
+            let api = APIError.from(error)
+            guard api != .cancelled, generation == decidedGeneration else { return }
+            app?.noteFailure(api)
+            decidedFailure = Requests.message(api)
+        }
+    }
+
+    /// Pull to refresh on Decided: the other lists too, which say whether this address still decides.
+    func refreshDecided() async {
+        await reloadLists()
+        if listsFailure == nil { await reloadDecided() }
+    }
+
+    /// "Show more": the next page of the decided list.
+    func loadMoreDecided() async {
+        guard canDecide, let client, decided.hasMore, !decidedLoadingMore else { return }
+        let generation = decidedGeneration
+        decidedLoadingMore = true
+        defer { decidedLoadingMore = false }
+        do {
+            let next = try await client.requests(scope: "all", page: decided.nextPage)
+            app?.noteSuccess()
+            if generation == decidedGeneration { decided.add(next) }
+        } catch {
+            let api = APIError.from(error)
+            guard api != .cancelled else { return }
+            app?.noteFailure(api)
+            notice = Requests.message(api)
+        }
     }
 
     /// While a manga shortlist is being ranked, look again every few seconds (screen visible only).

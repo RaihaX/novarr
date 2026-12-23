@@ -40,6 +40,8 @@ struct RequestsRoute: Hashable {
         case mine
         /// The owner's review queue (admins only).
         case review
+        /// Everyone's requests already decided (the owner, where the server lets them decide).
+        case decided
     }
 
     var section: Section = .search
