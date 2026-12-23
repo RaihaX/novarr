@@ -156,8 +156,12 @@ struct RootView: View {
 
     /// A section's screens, on its own stack.
     private func screens(_ tab: Tab, @ViewBuilder root: () -> some View) -> some View {
-        @Bindable var stack = stack(tab)
-        return NavigationStack(path: $stack.path) { root().novarrDestinations(stack: stack) }
+        let stack = stack(tab)
+        let path = Binding<NavigationPath>(get: { stack.path }, set: { path in
+            guard stacks.takesChange(to: tab, shown: selection, sidebar: sizeClass == .regular) else { return }
+            stack.path = path
+        })
+        return NavigationStack(path: path) { root().novarrDestinations(stack: stack) }
     }
 
     /// iPhone (and compact iPad windows): the tab bar.
@@ -197,7 +201,11 @@ struct RootView: View {
 
     /// iPad at regular width: a sidebar of sections, each with its own stack.
     private var sidebarLayout: some View {
-        let sidebar = Binding<Tab?>(get: { selection }, set: { if let value = $0 { selection = value } })
+        let sidebar = Binding<Tab?>(get: { selection }, set: { value in
+            guard let value else { return }
+            stacks.chosen = value
+            selection = value
+        })
         let reading = stack(selection).isReading
         let visibility = Binding<NavigationSplitViewVisibility>(
             get: { columns.shown(reading: reading) }, set: { columns.show($0, reading: reading) })
@@ -231,6 +239,7 @@ struct RootView: View {
         // Side by side in portrait too, as the iPad Settings app; collapsible.
         .navigationSplitViewStyle(.balanced)
         .onChange(of: reading) { columns.readerChanged() }
+        .onChange(of: selection, initial: true) { stacks.chosen = selection }
         .onChange(of: selection) { columns.readerChanged() }
     }
 

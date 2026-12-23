@@ -15,6 +15,8 @@ struct ReaderView: View {
     @State private var highlightRequest: HighlightRequest?
     @State private var showReadAloud = false
     @State private var readerWidth: CGFloat = 0
+    /// What a sidebar covers of the reader: pages are laid out beside it.
+    @State private var sidebar = EdgeInsets()
     /// The read-aloud bar's height: the page's text ends above it.
     @State private var readAloudHeight = ReadAloudBar.height
 
@@ -84,6 +86,7 @@ struct ReaderView: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { readerWidth = $0 }
+        .onGeometryChange(for: EdgeInsets.self) { ComicSpreads.sidebar($0.safeAreaInsets) } action: { sidebar = $0 }
         .modifier(ThemeScheme(scheme: theme.colorScheme))
         // The window follows a themed reader (light or dark) while it is
         // shown, so the navigation title, bar buttons and status bar stay
@@ -204,6 +207,7 @@ struct ReaderView: View {
                     columnWidth: width.maxWidth, margin: margins.padding, statusLine: statusLine,
                     keysActive: !showSettings && !showChapters && !showReadAloud && highlightRequest == nil,
                     bottomRoom: isReadingAloud ? readAloudHeight : 0,
+                    sidebar: sidebar,
                     controlsShown: !chromeHidden,
                     onToggleChrome: { chromeHidden.toggle() },
                     onTurn: { chromeHidden = true },

@@ -136,6 +136,8 @@ struct PagedChapterView<Header: View, Footer: View>: View {
     var keysActive = true
     /// Taken at the foot by the read-aloud bar: the text ends above it.
     var bottomRoom: CGFloat = 0
+    /// Covered by a sidebar on one side: the text, and the taps, keep to the rest.
+    var sidebar = EdgeInsets()
     /// The bars are up: the bottom one's buttons lie where the line at the foot is.
     var controlsShown = false
     var onToggleChrome: () -> Void
@@ -157,7 +159,10 @@ struct PagedChapterView<Header: View, Footer: View>: View {
             // Clear of the navigation bar and toolbar, so the chrome never covers a line.
             let topPad = insets.top + 48
             let bottomPad = insets.bottom + 54 + bottomRoom
-            let available = geo.size.width - insets.left - insets.right
+            let left = max(insets.left, sidebar.leading)
+            let right = max(insets.right, sidebar.trailing)
+            let available = geo.size.width - left - right
+            let area = Self.uncovered(geo.frame(in: .global), sidebar: sidebar)
             let column = min(available, columnWidth)
             let spec = PageSpec(chapterId: content.id, textWidth: max(column - margin * 2, 40),
                                 pageHeight: max(geo.size.height - topPad - bottomPad, 80),
@@ -166,11 +171,13 @@ struct PagedChapterView<Header: View, Footer: View>: View {
                 if let measured {
                     // Under the page: the margins and the strips above and below the
                     // text turn pages too (the page itself only covers the text column).
-                    PageTouchSurface(onAction: perform)
+                    PageTouchSurface(area: area, onAction: perform)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .accessibilityHidden(true)
-                    pageView(measured, column: column, pageHeight: spec.pageHeight, area: geo.frame(in: .global))
+                    pageView(measured, column: column, pageHeight: spec.pageHeight, area: area)
                         .padding(.top, topPad)
+                        .padding(.leading, left)
+                        .padding(.trailing, right)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                         .id(PageID(chapter: content.id, page: page))
                         .transition(.asymmetric(
@@ -197,6 +204,8 @@ struct PagedChapterView<Header: View, Footer: View>: View {
                                 .accessibilityHidden(true)
                         }
                     }
+                    .padding(.leading, left)
+                    .padding(.trailing, right)
                     // Whole or not at all: the buttons covered parts of it.
                     .opacity(controlsShown ? 0 : 1)
                     // Larger than this it would reach up into the page's last line.
@@ -249,6 +258,12 @@ struct PagedChapterView<Header: View, Footer: View>: View {
         var insets = window?.safeAreaInsets ?? .zero
         insets.top = max(insets.top, 20)
         return insets
+    }
+
+    /// The reader without what the sidebar covers of it: what taps divide in thirds.
+    static func uncovered(_ reader: CGRect, sidebar: EdgeInsets) -> CGRect {
+        CGRect(x: reader.minX + sidebar.leading, y: reader.minY,
+               width: max(reader.width - sidebar.leading - sidebar.trailing, 0), height: reader.height)
     }
 
     // MARK: Layout
@@ -389,7 +404,7 @@ struct PagedChapterView<Header: View, Footer: View>: View {
                 PageCanvas(measured: measured, page: current, textColor: theme.uiText,
                            tint: theme.highlightTint, highlights: model.highlightRanges,
                            spoken: app.readAloud.paragraph(in: content.id), spokenTint: theme.spokenTint,
-                           onAction: perform, onLongPress: onLongPress)
+                           area: area, onAction: perform, onLongPress: onLongPress)
                     .accessibilityElement()
                     .accessibilityLabel(measured.text(of: current))
                     .accessibilityAddTraits(.causesPageTurn)
@@ -441,6 +456,8 @@ private struct PageCanvas: UIViewRepresentable {
     /// The paragraph being read aloud.
     let spoken: Int?
     let spokenTint: UIColor
+    /// The reader in its window: taps divide it in thirds, not the page.
+    let area: CGRect
     var onAction: (TapZones.Action) -> Void
     var onLongPress: (Int) -> Void
 
@@ -453,6 +470,7 @@ private struct PageCanvas: UIViewRepresentable {
     }
 
     func updateUIView(_ view: PageCanvasView, context: Context) {
+        view.area = area
         view.onAction = onAction
         view.onLongPress = onLongPress
         let changed = view.measured !== measured || view.page != page || view.textColor != textColor
@@ -476,6 +494,7 @@ final class PageCanvasView: UIView {
     var highlights: [Int: [NSRange]] = [:]
     var spoken: Int?
     var spokenTint: UIColor = .clear
+    var area = CGRect.zero
     var onAction: ((TapZones.Action) -> Void)?
     var onLongPress: ((Int) -> Void)?
 
@@ -501,7 +520,7 @@ final class PageCanvasView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     @objc private func tapped(_ gesture: UITapGestureRecognizer) {
-        onAction?(zoneAction(at: gesture.location(in: self)))
+        onAction?(zoneAction(at: gesture.location(in: self), in: area))
     }
 
     @objc private func swiped(_ gesture: UISwipeGestureRecognizer) {
@@ -541,12 +560,11 @@ final class PageCanvasView: UIView {
 }
 
 extension UIView {
-    /// What a tap at `point` (in this view) does: thirds of the whole screen,
-    /// not of this view, so the zones are the same wherever the tap lands.
-    func zoneAction(at point: CGPoint) -> TapZones.Action {
-        let host: UIView = window ?? self
-        let inHost = convert(point, to: host)
-        return TapZones.action(x: inHost.x, width: host.bounds.width, y: inHost.y, height: host.bounds.height)
+    /// What a tap at `point` (in this view) does: thirds of the whole reader
+    /// (`area`, in the window), not of this view, so the zones are the same
+    /// wherever the tap lands.
+    func zoneAction(at point: CGPoint, in area: CGRect) -> TapZones.Action {
+        TapZones.action(at: convert(point, to: nil), in: area)
     }
 }
 
@@ -556,14 +574,19 @@ extension UIView {
 /// this a thumb on the edge of the screen, where a phone is held, turned
 /// nothing. Same zones and swipes as the page; no long press (no text there).
 private struct PageTouchSurface: UIViewRepresentable {
+    let area: CGRect
     var onAction: (TapZones.Action) -> Void
 
     func makeUIView(context: Context) -> PageTouchSurfaceView { PageTouchSurfaceView() }
 
-    func updateUIView(_ view: PageTouchSurfaceView, context: Context) { view.onAction = onAction }
+    func updateUIView(_ view: PageTouchSurfaceView, context: Context) {
+        view.area = area
+        view.onAction = onAction
+    }
 }
 
 final class PageTouchSurfaceView: UIView {
+    var area = CGRect.zero
     var onAction: ((TapZones.Action) -> Void)?
 
     override init(frame: CGRect) {
@@ -582,7 +605,7 @@ final class PageTouchSurfaceView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     @objc private func tapped(_ gesture: UITapGestureRecognizer) {
-        onAction?(zoneAction(at: gesture.location(in: self)))
+        onAction?(zoneAction(at: gesture.location(in: self), in: area))
     }
 
     @objc private func swiped(_ gesture: UISwipeGestureRecognizer) {
