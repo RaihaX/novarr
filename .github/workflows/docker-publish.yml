@@ -141,6 +141,11 @@ jobs:
         if: matrix.db == 'sqlite' && matrix.php == '8.3'
         run: yarn test:js
 
+      # scripts/play-publish.py; standard library only, no network, no key.
+      - name: Python script tests
+        if: matrix.db == 'sqlite' && matrix.php == '8.3'
+        run: python3 -m unittest discover -s tests/scripts
+
       - name: composer audit (advisory)
         if: matrix.db == 'sqlite' && matrix.php == '8.3'
         continue-on-error: true

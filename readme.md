@@ -888,7 +888,7 @@ Build with the Gradle wrapper from `android/` (JDK 17 and the Android SDK; AGP 9
 
 **Two builds.** The app is built in two variants with the same package, version and signing key: **direct** (the APK above, which readers download from their server and which updates itself in the app) and **play** (an Android App Bundle for Google Play, which has no in-app updater, no update notifications and no permission to install apps, since Google Play updates it). `make release-android` builds the direct APK; `make bundle-play` builds the signed bundle at `android/app/build/outputs/bundle/playRelease/app-play-release.aab` (`DRY_RUN=1` prints what it would run) and uploads nothing.
 
-**Publishing to Google Play.** `scripts/play-publish.py` (Python 3 and the `openssl` command, nothing to install) publishes through the Play Developer API as a service account. Its key file stays outside the repository (`NOVARR_PLAY_KEY`; the package is `NOVARR_PLAY_PACKAGE`, else the `applicationId` in `android/app/build.gradle.kts`). `make release-play` builds the bundle and puts it on a track with that version's notes from `android/CHANGELOG.md` (Play allows 500 characters): `PLAY_TRACK` is `internal` (the default), `alpha` (the Play Console's "Closed testing - Alpha"), `beta` (open testing) or `production`, and `PLAY_STATUS` is `draft` (the default) or `completed`. `make play-listing` sends the store listing in `android/play/listing/<language>/` (title, short and full description, icon, feature graphic, screenshots), and `python3 scripts/play-publish.py check` prints what is on each track and changes nothing. `DRY_RUN=1` has Play check the change and then discards it; every command is one edit, kept whole or not at all. What the script cannot do is done in the Play Console:
+**Publishing to Google Play.** `scripts/play-publish.py` (Python 3 and the `openssl` command, nothing to install) publishes through the Play Developer API as a service account. Its key file stays outside the repository (`NOVARR_PLAY_KEY`; the package is `NOVARR_PLAY_PACKAGE`, else the `applicationId` in `android/app/build.gradle.kts`). `make release-play` builds the bundle and puts it on a track with that version's notes from `android/CHANGELOG.md`. Play allows 500 characters: when the section is longer, write a shorter text in `android/play/release-notes/<versionCode>.txt`, which is then sent instead. The notes are checked before anything is built, and `make play-notes` shows them without needing the key. `PLAY_TRACK` is `internal` (the default), `alpha` (the Play Console's "Closed testing - Alpha"), `beta` (open testing) or `production`, and `PLAY_STATUS` is `draft` (the default) or `completed`. `make play-listing` sends the store listing in `android/play/listing/<language>/` (title, short and full description, icon, feature graphic, screenshots), and `python3 scripts/play-publish.py check` prints what is on each track and changes nothing. `DRY_RUN=1` has Play check the change and then discards it; every command is one edit, kept whole or not at all. What the script cannot do is done in the Play Console:
 
 - **The first release of a track.** Until the app's first release has been rolled out Play takes only a `draft`, and a draft is not sent for review. Open it in the Console (the track → **Edit release** → **Next** → **Save**), then send everything waiting from **Publishing overview** (**Send changes for review**). After that, `PLAY_STATUS=completed` releases without the Console.
 - **App content**: the declarations listed below, and the sign-in for Google's reviewers.
@@ -1062,7 +1062,7 @@ For PWA installs you'll want HTTPS in front of the stack — terminate TLS at yo
 
 ### Continuous integration
 
-`.github/workflows/docker-publish.yml` runs on every push and pull request to `master`. The **test** job has three legs. PHP 8.3 with sqlite installs the image's extensions and the locked Composer and Yarn dependencies, builds the assets, then runs `php artisan test --fail-on-incomplete` and `yarn test:js`; `composer audit` and `yarn audit` run there as advisory steps that never fail the build. PHP 8.3 against a `mariadb:10.11` service runs the PHP suite on the production engine, migrations included. PHP 8.5 with sqlite runs it on the Docker image's PHP version. The **stack** job then builds the image and boots `docker-compose.yml` on amd64 and arm64. Only after the tests pass does the **build** job (pushes and tags only, not pull requests) publish `ghcr.io/raihax/novarr`.
+`.github/workflows/docker-publish.yml` runs on every push and pull request to `master`. The **test** job has three legs. PHP 8.3 with sqlite installs the image's extensions and the locked Composer and Yarn dependencies, builds the assets, then runs `php artisan test --fail-on-incomplete`, `yarn test:js` and the Python tests in `tests/scripts`; `composer audit` and `yarn audit` run there as advisory steps that never fail the build. PHP 8.3 against a `mariadb:10.11` service runs the PHP suite on the production engine, migrations included. PHP 8.5 with sqlite runs it on the Docker image's PHP version. The **stack** job then builds the image and boots `docker-compose.yml` on amd64 and arm64. Only after the tests pass does the **build** job (pushes and tags only, not pull requests) publish `ghcr.io/raihax/novarr`.
 
 ### Publishing on the internet with a Cloudflare Tunnel
 
@@ -1323,9 +1323,10 @@ tests/
 ├── Feature/ · Unit/       # PHP suite (incl. Golden*Test adapters-over-fixtures)
 ├── fixtures/              # Saved source pages + expected JSON per adapter
 ├── js/                    # node --test suites: offline queue, service worker, palette, perf
+├── scripts/               # python3 -m unittest suite: Google Play release notes
 └── Support/FakeFetcher    # Network fake that fails any un-faked URL
 android/                   # Android app (Kotlin, Jetpack Compose; Gradle wrapper; CHANGELOG.md = release notes;
-                           # play/listing = the Google Play store listing)
+                           # play/listing = the Google Play store listing, play/release-notes = short notes for Play)
 cloudflare/books-inbox/    # Email Worker for books by email (worker.js, deploy.sh)
 scripts/                   # android-release-json.php, play-publish.py (Google Play), offsite-backup.sh + systemd/ units
 ios/                       # iPhone/iPad app (SwiftUI; project.yml → Novarr.xcodeproj)
@@ -1345,6 +1346,7 @@ yarn build        # production assets (Bootstrap trimmed, Latin-only font faces,
 php artisan serve # local app server
 php artisan test  # PHP suite (golden adapter tests make no network calls)
 yarn test:js      # JS suites: offline queue, service worker, palette, bundle guards
+python3 -m unittest discover -s tests/scripts  # scripts/play-publish.py: release notes (no network, no key)
 ```
 
 `GOLDEN_UPDATE=1 php artisan test --filter Golden` regenerates the adapter expectations (and marks those tests incomplete; CI runs with `--fail-on-incomplete`, so the flag can never make CI green). Tests flush the cache per test; `phpunit.xml` pins the array cache/session drivers.

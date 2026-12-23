@@ -18,7 +18,7 @@
         artisan \
         queue-work queue-restart queue-failed queue-retry queue-clear queue-health \
         maintenance-on maintenance-off storage-link storage-permissions key-generate \
-        release-android release-android-dry announce-android bundle-play release-play play-listing
+        release-android release-android-dry announce-android bundle-play play-notes release-play play-listing
 
 # POSIX shell: the servers this runs on (Debian, Unraid) have no zsh.
 SHELL := /bin/sh
@@ -64,7 +64,7 @@ help: ## Show this help message
 	@grep -E '^(artisan|queue-[a-z]+|maintenance-on|maintenance-off|storage-link|storage-permissions|key-generate):.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  $(CYAN)%-20s$(NC) %s\n", $$1, $$2}'
 	@echo ""
 	@echo "$(GREEN)Android App:$(NC)"
-	@grep -E '^(release-android|release-android-dry|announce-android|bundle-play|release-play|play-listing):.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  $(CYAN)%-20s$(NC) %s\n", $$1, $$2}'
+	@grep -E '^(release-android|release-android-dry|announce-android|bundle-play|play-notes|release-play|play-listing):.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  $(CYAN)%-20s$(NC) %s\n", $$1, $$2}'
 	@echo ""
 	@echo "$(YELLOW)Examples:$(NC)"
 	@echo "  make deploy                      # Build the image, start, migrate"
@@ -373,6 +373,8 @@ ANDROID_RELEASE_JSON := android/app/build/outputs/apk/direct/release/novarr.apk.
 # The "play" flavor: the App Bundle for Google Play (no self-updater; Play updates it).
 ANDROID_PLAY_BUNDLE := android/app/build/outputs/bundle/playRelease/app-play-release.aab
 ANDROID_CHANGELOG := android/CHANGELOG.md
+# Short Google Play release notes, <versionCode>.txt, for a changelog section over Play's 500 characters.
+ANDROID_PLAY_NOTES := android/play/release-notes
 # The Novarr checkout on the server and the user its PHP runs as (the announce step).
 NOVARR_SERVER_APP ?= /var/www/novarr
 NOVARR_SERVER_USER ?= www-data
@@ -449,19 +451,34 @@ bundle-play: ## Build the signed Android App Bundle for Google Play (DRY_RUN=1: 
 # track: PLAY_TRACK (internal by default) as PLAY_STATUS (draft by default;
 # Play takes only a draft until the app's first release has been rolled out
 # in the Play Console, after that pass PLAY_STATUS=completed). The release
-# notes are the version's section of android/CHANGELOG.md. `play-listing`
+# notes are the version's section of android/CHANGELOG.md, or, when that is
+# over Play's 500 characters, android/play/release-notes/<versionCode>.txt;
+# `play-notes` checks them first, before anything is built. `play-listing`
 # sends android/play/listing (texts and images). DRY_RUN=1 has Play check
 # the change and discards it.
 PLAY_TRACK ?= internal
 PLAY_STATUS ?= draft
 
-release-play: bundle-play ## Build the App Bundle and put it on a Google Play track (PLAY_TRACK, PLAY_STATUS; DRY_RUN=1: checked, not kept)
+play-notes: ## Show the release notes Google Play would get, or why it can't take them (500 characters at most)
+	@set -e; \
+	version=$$(sed -n 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' $(ANDROID_GRADLE_FILE) | head -n 1); \
+	build=$$(sed -n 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' $(ANDROID_GRADLE_FILE) | head -n 1); \
+	if [ -z "$$version" ] || [ -z "$$build" ]; then echo "$(YELLOW)Couldn't read versionName/versionCode from $(ANDROID_GRADLE_FILE)$(NC)"; exit 1; fi; \
+	echo "$(CYAN)Google Play release notes for $$version (build $$build)$(NC)"; \
+	python3 scripts/play-publish.py notes --notes-dir "$(ANDROID_PLAY_NOTES)" \
+		--changelog "$(ANDROID_CHANGELOG)" --version "$$version" --build "$$build"
+
+# bundle-play is a step here, not a second prerequisite: under `make -j` it
+# would start before play-notes has passed. It keeps a recipe line of its own,
+# because `make -n` really runs a line that calls $(MAKE).
+release-play: play-notes ## Build the App Bundle and put it on a Google Play track (PLAY_TRACK, PLAY_STATUS; DRY_RUN=1: checked, not kept)
+	@$(MAKE) --no-print-directory bundle-play
 	@set -e; \
 	version=$$(sed -n 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' $(ANDROID_GRADLE_FILE) | head -n 1); \
 	build=$$(sed -n 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' $(ANDROID_GRADLE_FILE) | head -n 1); \
 	if [ -n "$(DRY_RUN)" ] && [ ! -f "$(ANDROID_PLAY_BUNDLE)" ]; then echo "$(YELLOW)Dry run: no bundle built, nothing to check with Play.$(NC)"; exit 0; fi; \
 	python3 scripts/play-publish.py release "$(ANDROID_PLAY_BUNDLE)" --track "$(PLAY_TRACK)" --status "$(PLAY_STATUS)" \
-		--changelog "$(ANDROID_CHANGELOG)" --version "$$version" --build "$$build" $(if $(DRY_RUN),--dry-run,)
+		--notes-dir "$(ANDROID_PLAY_NOTES)" --changelog "$(ANDROID_CHANGELOG)" --version "$$version" --build "$$build" $(if $(DRY_RUN),--dry-run,)
 
 play-listing: ## Send the Google Play store listing in android/play/listing (DRY_RUN=1: checked, not kept)
 	@python3 scripts/play-publish.py listing $(if $(DRY_RUN),--dry-run,)
