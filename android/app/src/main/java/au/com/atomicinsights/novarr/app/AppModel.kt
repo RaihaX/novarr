@@ -221,6 +221,10 @@ class AppModel(private val context: Context) {
     private val _comicsOffered = MutableStateFlow(false)
     val comicsOffered: StateFlow<Boolean> = _comicsOffered.asStateFlow()
 
+    /** Whether the current server searches inside chapters (meta `search`; saved, so known offline). Without it that search is hidden. */
+    private val _chapterSearchOffered = MutableStateFlow(false)
+    val chapterSearchOffered: StateFlow<Boolean> = _chapterSearchOffered.asStateFlow()
+
     /** Whether meta has answered since launch (a saved "not offered" is only acted on after a real answer). */
     val metaKnown: Boolean get() = _meta.value != null
 
@@ -300,6 +304,7 @@ class AppModel(private val context: Context) {
                 _audiobooksOffered.value = prefs.featureOffered(server, FEATURE_AUDIOBOOKS) == true
                 _favouritesOffered.value = prefs.featureOffered(server, FEATURE_FAVOURITES) == true
                 _comicsOffered.value = prefs.featureOffered(server, FEATURE_COMICS) == true
+                _chapterSearchOffered.value = prefs.featureOffered(server, FEATURE_SEARCH) == true
                 configure(server, notice = null)
                 started.complete(Unit)
                 // Learn whether the server now wants a sign-in (it may have turned auth on
@@ -325,6 +330,7 @@ class AppModel(private val context: Context) {
         _audiobooksOffered.value = meta.audiobooks
         _favouritesOffered.value = meta.favourites
         _comicsOffered.value = meta.comics
+        _chapterSearchOffered.value = meta.search
         noteRequestsOffered(server, meta.requests)
         noteFeaturesOffered(server, meta)
         configure(server, notice = null)
@@ -523,11 +529,13 @@ class AppModel(private val context: Context) {
             _audiobooksOffered.value = meta.audiobooks
             _favouritesOffered.value = meta.favourites
             _comicsOffered.value = meta.comics
+            _chapterSearchOffered.value = meta.search
         }
         prefs.setFeatureOffered(server, FEATURE_LISTS, meta.lists)
         prefs.setFeatureOffered(server, FEATURE_FAVOURITES, meta.favourites)
         prefs.setFeatureOffered(server, FEATURE_AUDIOBOOKS, meta.audiobooks)
         prefs.setFeatureOffered(server, FEATURE_COMICS, meta.comics)
+        prefs.setFeatureOffered(server, FEATURE_SEARCH, meta.search)
         if (prefs.featureOffered(server, FEATURE_UPDATES) == meta.updates) return
         prefs.setFeatureOffered(server, FEATURE_UPDATES, meta.updates)
         if (!meta.updates) chapterUpdates.reset()
@@ -975,5 +983,6 @@ class AppModel(private val context: Context) {
         const val FEATURE_AUDIOBOOKS = "audiobooks"
         const val FEATURE_FAVOURITES = "favourites"
         const val FEATURE_COMICS = "comics"
+        const val FEATURE_SEARCH = "search"
     }
 }

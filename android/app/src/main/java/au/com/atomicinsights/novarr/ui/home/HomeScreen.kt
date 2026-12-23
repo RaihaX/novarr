@@ -86,7 +86,17 @@ import coil3.compose.AsyncImage
 import au.com.atomicinsights.novarr.api.NovelSummary
 import au.com.atomicinsights.novarr.api.rethrowIfCancellation
 import au.com.atomicinsights.novarr.domain.AutoSearch
+import au.com.atomicinsights.novarr.domain.ChapterSearch
 import au.com.atomicinsights.novarr.domain.HomeShelves
+import au.com.atomicinsights.novarr.ui.search.ChapterSearchModel
+import au.com.atomicinsights.novarr.ui.search.chapterSearchResults
+import au.com.atomicinsights.novarr.ui.search.readerRoute
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import au.com.atomicinsights.novarr.store.HomeLayout
 import au.com.atomicinsights.novarr.ui.FolderRoute
 import au.com.atomicinsights.novarr.ui.CategoriesRoute
@@ -168,8 +178,24 @@ class HomeViewModel(private val app: AppModel) : ViewModel() {
         private set
     private var audiobookSearch: Job? = null
 
+    /** The search's scope is "In chapters": the server's full-text search, sent with the search key. */
+    var inChapters by mutableStateOf(false)
+        private set
+    val chapterSearch = ChapterSearchModel(app, viewModelScope)
+
+    fun chooseScope(chapters: Boolean) {
+        inChapters = chapters
+        // Titles again: what was typed meanwhile has not been looked up there.
+        search(query)
+    }
+
     fun search(text: String) {
         query = text
+        if (inChapters && app.chapterSearchOffered.value) {
+            audiobookSearch?.cancel()
+            searchingAudiobooks = false
+            return
+        }
         seriesResults = HomeShelves.search(text, library.novels.values)
         audiobookSearch?.cancel()
         if (text.isBlank() || !app.audiobooksOffered.value) {
@@ -320,6 +346,12 @@ fun HomeScreen(nav: NavController, statsCard: (@Composable () -> Unit)? = null) 
         if (listsOffered && model.library.loaded && allListIds.any { it !in model.library.novels }) model.refreshLibrary()
     }
     var newFolder by remember { mutableStateOf(false) }
+    // The search's second scope, only on servers that search inside chapters (meta `search`).
+    val chapterSearchOffered by app.chapterSearchOffered.collectAsStateWithLifecycle()
+    val inChapters = chapterSearchOffered && model.inChapters
+    val reachable by app.isReachable.collectAsStateWithLifecycle()
+    var searchFocused by remember { mutableStateOf(false) }
+    val keyboard = LocalSoftwareKeyboardController.current
     val hPad = if (wide) 28.dp else 16.dp
 
     Scaffold(
@@ -356,7 +388,26 @@ fun HomeScreen(nav: NavController, statsCard: (@Composable () -> Unit)? = null) 
                 if (model.fromCache) item { OfflinePill(modifier = Modifier.padding(bottom = 12.dp)) }
                 // Search everything: the library (this device's copy) and, online, the server's audiobooks.
                 item(key = "search") {
-                    HomeSearchField(model.query, onChange = model::search, modifier = Modifier.readableWidth(1000.dp).padding(bottom = 12.dp))
+                    Column(Modifier.readableWidth(1000.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HomeSearchField(
+                            model.query,
+                            onChange = model::search,
+                            modifier = Modifier.onFocusChanged { searchFocused = it.isFocused },
+                            onSubmit = if (inChapters) ({ if (model.chapterSearch.submit(model.query)) keyboard?.hide() }) else null,
+                        )
+                        // Out of the way until the search is used.
+                        if (chapterSearchOffered && (searchFocused || inChapters || model.query.isNotEmpty())) SearchScope(inChapters, model::chooseScope)
+                    }
+                }
+                if (inChapters && model.query.isNotBlank()) {
+                    chapterSearchResults(
+                        model.chapterSearch,
+                        typed = model.query,
+                        offline = !reachable,
+                        showsSeries = true,
+                        rowModifier = Modifier.readableWidth(1000.dp),
+                    ) { nav.navigate(readerRoute(it)) }
+                    return@LazyColumn
                 }
                 if (model.query.isNotBlank()) {
                     searchResults(model, nav)
@@ -629,7 +680,7 @@ private fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun HomeSearchField(query: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun HomeSearchField(query: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, onSubmit: (() -> Unit)? = null) {
     OutlinedTextField(
         value = query,
         onValueChange = onChange,
@@ -641,8 +692,27 @@ private fun HomeSearchField(query: String, onChange: (String) -> Unit, modifier:
         singleLine = true,
         shape = RoundedCornerShape(28.dp),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        // Null (titles, found while typing): the key does what it does by default.
+        keyboardActions = KeyboardActions(onSearch = onSubmit?.let { submit -> { submit() } }),
         modifier = modifier.fillMaxWidth(),
     )
+}
+
+/** "Titles | In chapters": what Home's search looks through. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SearchScope(inChapters: Boolean, onChoose: (chapters: Boolean) -> Unit) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        listOf(false to ChapterSearch.SCOPE_TITLES, true to ChapterSearch.SCOPE_CHAPTERS).forEachIndexed { index, (chapters, label) ->
+            SegmentedButton(
+                selected = chapters == inChapters,
+                onClick = { onChoose(chapters) },
+                shape = SegmentedButtonDefaults.itemShape(index, 2),
+                modifier = Modifier.heightIn(min = 48.dp),
+                label = { Text(label) },
+            )
+        }
+    }
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.searchResults(model: HomeViewModel, nav: NavController) {

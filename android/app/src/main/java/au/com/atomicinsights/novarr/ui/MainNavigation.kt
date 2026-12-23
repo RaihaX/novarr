@@ -94,6 +94,8 @@ import au.com.atomicinsights.novarr.ui.theme.LocalEink
  * [lookupExcerpt]: opened at a highlight (its excerpt): the reader starts at
  * that passage instead of the saved position, and treats the chapter as a
  * look-up, sending no reading position for it (BaseReaderViewModel).
+ * [lookupMatch]: opened from a search inside chapters: the words found, which
+ * [lookupExcerpt] starts with (domain.ChapterSearch.passage).
  * [chapterId] stays the chapter the reader was opened on; the one being read
  * is in the reader's saved state.
  */
@@ -103,6 +105,7 @@ import au.com.atomicinsights.novarr.ui.theme.LocalEink
     val manga: Boolean = false,
     val offerLatest: Boolean = false,
     val lookupExcerpt: String = "",
+    val lookupMatch: String = "",
 )
 
 /** All highlights, or one series' when [novelId] > 0. */

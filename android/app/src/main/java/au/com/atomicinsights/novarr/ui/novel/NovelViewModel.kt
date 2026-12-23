@@ -39,6 +39,7 @@ import au.com.atomicinsights.novarr.domain.ResumeRule
 import au.com.atomicinsights.novarr.store.OfflineStore
 import au.com.atomicinsights.novarr.store.PendingWrite
 import au.com.atomicinsights.novarr.store.WriteKind
+import au.com.atomicinsights.novarr.ui.search.ChapterSearchModel
 
 /** A series page: detail, chapter list, read marks and offline downloads (the iOS NovelModel). */
 class NovelViewModel(private val app: AppModel, val novelId: Int) : ViewModel() {
@@ -67,6 +68,10 @@ class NovelViewModel(private val app: AppModel, val novelId: Int) : ViewModel() 
     var hasMoreHighlights by mutableStateOf(false)
         private set
     var chapterSearch by mutableStateOf("")
+
+    /** "Search in the text" is on: the chapter search asks the server for this series' text instead of filtering the list. */
+    var searchesText by mutableStateOf(false)
+    val textSearch = ChapterSearchModel(app, viewModelScope, novelId)
 
     /** Audiobook id to its language when not the library's, from the saved Listen list (see [audiobookLanguage]). */
     private var savedAudiobookLanguages by mutableStateOf<Map<Int, String>>(emptyMap())
