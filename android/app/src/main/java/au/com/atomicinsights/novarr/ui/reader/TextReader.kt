@@ -132,6 +132,7 @@ import au.com.atomicinsights.novarr.api.ChapterRef
 import au.com.atomicinsights.novarr.api.Highlight
 import au.com.atomicinsights.novarr.api.rethrowIfCancellation
 import au.com.atomicinsights.novarr.app.AppModel
+import au.com.atomicinsights.novarr.app.SavedCopyRetry
 import au.com.atomicinsights.novarr.domain.BookProgress
 import au.com.atomicinsights.novarr.domain.Highlights
 import au.com.atomicinsights.novarr.domain.LatestPosition
@@ -154,6 +155,7 @@ import au.com.atomicinsights.novarr.ui.components.CenteredNote
 import au.com.atomicinsights.novarr.ui.components.CheckForChaptersControl
 import au.com.atomicinsights.novarr.ui.components.LocalApp
 import au.com.atomicinsights.novarr.ui.components.LoadingIndicator
+import au.com.atomicinsights.novarr.ui.components.ReloadWhenServerAnswers
 import au.com.atomicinsights.novarr.domain.Eink
 import au.com.atomicinsights.novarr.domain.PageKeyMap
 import au.com.atomicinsights.novarr.domain.ChapterArrows
@@ -290,6 +292,7 @@ class TextReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateHa
                 val answer = SavedCopyGrace.answer(cached != null, SavedCopyGrace.CHAPTER_MS) { session.client.chapter(id) }
                 if (answer != null) {
                     var fresh: ChapterContent = answer
+                    SavedCopyRetry.noteAnswer()
                     app.noteSuccess()
                     if (fresh.novelId == 0) fresh = fresh.copy(novelId = novelId)
                     // Unsent local progress for this chapter is newer than what the server knows.
@@ -306,6 +309,7 @@ class TextReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateHa
             }
         }
         if (id != chapterId) return // the user moved on meanwhile
+        retry.ended(failure)
         if (loaded == null && PageReaderRedirect.applies(failure)) {
             pagedChapterId = id
             app.readAloud.leave(aloud)
@@ -523,6 +527,7 @@ fun TextReaderScreen(nav: NavController, route: ReaderRoute) {
     LifecycleEventEffect(Lifecycle.Event.ON_START) { model.started() }
     LaunchedEffect(checkRevisions[model.novelId]) { if (checkRevisions[model.novelId] != null) model.refreshNext() }
     ReaderNoticeToast(model)
+    ReloadWhenServerAnswers(model.retry, showingSaved = false, showingError = model.phase is ReaderPhase.Failed) { model.load() }
     // A page chapter (manga or a comic) opened here: the page reader takes this screen's place.
     LaunchedEffect(model.pagedChapterId) {
         val id = model.pagedChapterId ?: return@LaunchedEffect

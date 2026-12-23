@@ -64,6 +64,7 @@ import au.com.atomicinsights.novarr.domain.ChapterList
 import au.com.atomicinsights.novarr.domain.MediumUnit
 import au.com.atomicinsights.novarr.ui.components.LoadingIndicator
 import au.com.atomicinsights.novarr.ui.components.NovarrBottomSheet
+import au.com.atomicinsights.novarr.ui.components.ReloadWhenServerAnswers
 import au.com.atomicinsights.novarr.ui.novel.chapterSubtitle
 import au.com.atomicinsights.novarr.ui.theme.LocalEink
 
@@ -119,6 +120,13 @@ fun ChapterListSheet(model: BaseReaderViewModel, title: String, onDismiss: () ->
         // The sheet closes in its own time; the chapter is already loading behind it.
         if (eink) onDismiss() else scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
     }
+
+    ReloadWhenServerAnswers(
+        model.chapterListRetry,
+        showingSaved = false,
+        showingError = chapters == null && model.chapterListError != null,
+        reload = model::loadChapterList,
+    )
 
     NovarrBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         // This sheet's own window: its keyboard, not the reader's.

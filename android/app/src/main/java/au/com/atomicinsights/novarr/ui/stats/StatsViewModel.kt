@@ -55,7 +55,7 @@ class StatsViewModel(private val app: AppModel) : ViewModel() {
             val result = app.load(OfflineStore.Key.stats(wanted)) { it.stats(wanted) }
             result.value?.let { stats = it }
             fromCache = result.fromCache
-            retry.fetchFailed = result.error != null
+            retry.ended(result.error)
             failure = if (result.value != null) null else StatsFormat.failureMessage(result.error)
             refreshing = false
         }

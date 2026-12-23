@@ -45,4 +45,25 @@ class SavedCopyTest {
         assertFalse(reloads(fetchFailed = false))
         assertFalse(reloads(loading = true))
     }
+
+    private fun reloadsError(showingError: Boolean = true, unreachable: Boolean = true, loading: Boolean = false, answers: Int = 4, seen: Int = 3) =
+        SavedCopy.reloadsError(showingError, unreachable, loading, answers, answersSeen = seen)
+
+    @Test
+    fun anErrorPageLoadsAgainOncePerAnswerWhenTheServerCouldNotBeReached() {
+        assertTrue(reloadsError())
+        assertFalse(reloadsError(answers = 3))
+    }
+
+    @Test
+    fun whatTheServerAnsweredIsNotAskedAgain() {
+        // 404, 403, validation: an answer, so nothing new to expect.
+        assertFalse(reloadsError(unreachable = false))
+    }
+
+    @Test
+    fun anErrorPageIsNotLoadedAgainWhenGoneOrDuringALoad() {
+        assertFalse(reloadsError(showingError = false))
+        assertFalse(reloadsError(loading = true))
+    }
 }

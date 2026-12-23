@@ -268,7 +268,7 @@ class LibraryViewModel(private val app: AppModel) : ViewModel() {
         failure = if (novels.isEmpty() && result.value == null) result.error?.userMessage ?: "Couldn't load the library." else null
         if (failure == null) loaded = true
         fromCache = result.fromCache || (result.error != null && novels.isNotEmpty())
-        retry.fetchFailed = result.error != null
+        retry.ended(result.error)
         lists.join()
         refreshing = false
     }
@@ -281,7 +281,7 @@ fun LibraryScreen(nav: NavController) {
     val model = viewModel { LibraryViewModel(app) }
     val revision by app.readStateRevision.collectAsStateWithLifecycle()
     LaunchedEffect(revision) { model.refreshIfStale() }
-    ReloadWhenServerAnswers(model.retry, model.fromCache) { model.load() }
+    ReloadWhenServerAnswers(model.retry, model.fromCache, showingError = model.failure != null) { model.load() }
     val reachable by app.isReachable.collectAsStateWithLifecycle()
     val wide = isWide()
     var overflow by remember { mutableStateOf(false) }

@@ -101,7 +101,7 @@ class LibraryNovels(private val app: AppModel) {
         val result = app.load(OfflineStore.Key.novels) { it.novels() }
         result.value?.let { novels = it.associateBy { n -> n.id }; loaded = true }
         fromCache = result.fromCache || (result.error != null && loaded)
-        retry.fetchFailed = result.error != null
+        retry.ended(result.error)
         failure = if (!loaded) result.error?.userMessage ?: "Couldn't load your library." else null
     }
 
@@ -159,7 +159,7 @@ fun FolderScreen(nav: NavController, listId: Int) {
     // Read state changed elsewhere (a mark sent, reading): the covers follow.
     val revision by app.readStateRevision.collectAsStateWithLifecycle()
     LaunchedEffect(revision) { if (model.library.loaded) model.load(fetch = true) }
-    ReloadWhenServerAnswers(model.library.retry, model.library.fromCache) { model.load(fetch = true) }
+    ReloadWhenServerAnswers(model.library.retry, model.library.fromCache, showingError = model.library.failure != null) { model.load(fetch = true) }
     val snackbar = remember { SnackbarHostState() }
     val selection = model.selection
     SelectionEffects(selection, snackbar)

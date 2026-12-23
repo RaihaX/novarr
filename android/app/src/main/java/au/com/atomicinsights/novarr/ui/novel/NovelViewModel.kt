@@ -143,7 +143,7 @@ class NovelViewModel(private val app: AppModel, val novelId: Int) : ViewModel() 
         dr.value?.let { detail = it }
         cr.value?.let { chapters = it }
         fromCache = dr.error != null || cr.error != null
-        retry.fetchFailed = fromCache
+        retry.ended(dr.error ?: cr.error)
         failure = if (detail == null && chapters.isEmpty()) (dr.error ?: cr.error)?.userMessage ?: "Couldn't load this series." else null
         refreshUnsentWrites()
         loaded = true

@@ -60,6 +60,7 @@ import au.com.atomicinsights.novarr.ui.components.EmptyState
 import au.com.atomicinsights.novarr.ui.components.LoadFailed
 import au.com.atomicinsights.novarr.ui.components.LocalApp
 import au.com.atomicinsights.novarr.ui.components.OfflinePill
+import au.com.atomicinsights.novarr.ui.components.ReloadWhenServerAnswers
 import au.com.atomicinsights.novarr.ui.components.LabelBadge
 import au.com.atomicinsights.novarr.ui.components.isWide
 import au.com.atomicinsights.novarr.ui.components.readableWidth
@@ -76,6 +77,7 @@ import au.com.atomicinsights.novarr.ui.components.readableWidth
 fun AudiobookMatchScreen(nav: NavController, route: AudiobookMatchRoute) {
     val app = LocalApp.current
     val model = viewModel { AudiobookMatchViewModel(app, route.id) }
+    ReloadWhenServerAnswers(model.retry, showingSaved = false, showingError = model.match.failure != null) { model.search() }
     val match = model.match
     val reachable by app.isReachable.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }

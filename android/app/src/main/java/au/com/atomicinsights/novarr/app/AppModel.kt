@@ -470,6 +470,7 @@ class AppModel(private val context: Context) {
             if (currentServer != server) return
             metaFetchedAt = System.currentTimeMillis()
             apply(meta, server)
+            SavedCopyRetry.noteAnswer()
             noteSuccess()
         } catch (e: Exception) {
             e.rethrowIfCancellation()
@@ -966,6 +967,15 @@ class AppModel(private val context: Context) {
 
     fun noteFailure(error: ApiError) {
         if (error.isConnectivity) _reachable.value = false
+    }
+
+    /**
+     * An image couldn't be fetched because its host wasn't reached. That may
+     * not be the server, so nothing is marked: the server is asked, which
+     * tells (and has it asked again until it answers, if it doesn't).
+     */
+    fun imageUnreachable() {
+        if (_reachable.value && !metaRefreshing) scope.launch { refreshMeta() }
     }
 
     private fun watchConnectivity() {

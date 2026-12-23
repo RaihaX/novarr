@@ -114,6 +114,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import coil3.compose.SubcomposeAsyncImage
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -123,8 +124,10 @@ import au.com.atomicinsights.novarr.api.MangaPage
 import au.com.atomicinsights.novarr.api.MangaPages
 import au.com.atomicinsights.novarr.api.rethrowIfCancellation
 import au.com.atomicinsights.novarr.app.AppModel
+import au.com.atomicinsights.novarr.app.SavedCopyRetry
 import au.com.atomicinsights.novarr.domain.LatestPosition
 import au.com.atomicinsights.novarr.domain.ReadingMode
+import au.com.atomicinsights.novarr.domain.SavedCopy
 import au.com.atomicinsights.novarr.domain.SavedCopyGrace
 import au.com.atomicinsights.novarr.domain.ShownPage
 import au.com.atomicinsights.novarr.store.ReaderTheme
@@ -132,6 +135,7 @@ import au.com.atomicinsights.novarr.ui.ReaderRoute
 import au.com.atomicinsights.novarr.ui.components.CenteredNote
 import au.com.atomicinsights.novarr.ui.components.CheckForChaptersControl
 import au.com.atomicinsights.novarr.ui.components.LocalApp
+import au.com.atomicinsights.novarr.ui.components.ReloadWhenServerAnswers
 
 class MangaReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateHandle) :
     BaseReaderViewModel(app, route.novelId, route.chapterId, route.offerLatest, saved) {
@@ -246,6 +250,7 @@ class MangaReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateH
                 val answer = SavedCopyGrace.answer(cached != null, SavedCopyGrace.CHAPTER_MS) { session.client.mangaPages(id) }
                 if (answer != null) {
                     var fresh: MangaPages = answer
+                    SavedCopyRetry.noteAnswer()
                     app.noteSuccess()
                     // Unsent local progress for this chapter is newer than what the server knows.
                     if (cached != null && (unsentBefore || app.hasUnsentWrite(id))) {
@@ -260,6 +265,7 @@ class MangaReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateH
             }
         }
         if (id != chapterId) return
+        retry.ended(failure)
         showingCache = loaded == null && cached != null
         var chapter = loaded ?: cached ?: run {
             phase = ReaderPhase.Failed(failure?.userMessage ?: "This ${unit.singular} isn't available.")
@@ -349,6 +355,7 @@ fun MangaReaderScreen(nav: NavController, route: ReaderRoute) {
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { model.stopped() }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { model.started() }
     ReaderNoticeToast(model)
+    ReloadWhenServerAnswers(model.retry, showingSaved = false, showingError = model.phase is ReaderPhase.Failed) { model.load() }
     // Always awake, except on e-ink, where the reader setting decides (the panel holds the page anyway).
     ReaderSystemBars(hidden = chromeHidden, darkSurface = colors.isDark, keepScreenOn = if (eink) settings.keepScreenOn else true)
 
@@ -795,7 +802,9 @@ private fun PageImage(
 ) {
     // "Try again" on a page that didn't load: a new request for this page only.
     var attempt by remember(data) { mutableIntStateOf(0) }
+    val app = LocalApp.current
     key(attempt) {
+        val seen = remember(data) { app.serverAnswered.value }
         SubcomposeAsyncImage(
             model = data,
             contentDescription = "Page ${index + 1} of $count",
@@ -804,7 +813,15 @@ private fun PageImage(
             modifier = modifier,
             onSuccess = { onLoaded(it.result.image.width, it.result.image.height) },
             loading = { Box(Modifier.fillMaxWidth().heightIn(min = 300.dp), contentAlignment = Alignment.Center) { LoadingIndicator(color = if (colors.eink) colors.secondary else Color.Unspecified) } },
-            error = {
+            error = { failed ->
+                // An answer (gone, not allowed) is an HttpException; anything else from the network got none.
+                val unreachable = data is String && failed.result.throwable is IOException
+                val answered by app.serverAnswered.collectAsStateWithLifecycle()
+                // Asked once per page: the answer to it is worth one more try, and no further question.
+                LaunchedEffect(Unit) { if (unreachable && attempt == 0) app.imageUnreachable() }
+                LaunchedEffect(answered) {
+                    if (SavedCopy.reloadsError(showingError = true, unreachable, loading = false, answers = answered, answersSeen = seen)) attempt++
+                }
                 Box(Modifier.fillMaxWidth().heightIn(min = 300.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Couldn't load page ${index + 1}", color = if (colors.eink) colors.text else Color(0xFFBDBDBD), textAlign = TextAlign.Center)

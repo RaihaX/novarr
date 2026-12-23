@@ -130,6 +130,7 @@ import au.com.atomicinsights.novarr.ui.components.LanguageBadge
 import au.com.atomicinsights.novarr.ui.components.LoadFailed
 import au.com.atomicinsights.novarr.ui.components.LocalApp
 import au.com.atomicinsights.novarr.ui.components.NovarrBottomSheet
+import au.com.atomicinsights.novarr.ui.components.ReloadWhenServerAnswers
 import au.com.atomicinsights.novarr.ui.components.formatBytes
 import au.com.atomicinsights.novarr.ui.components.readableWidth
 import au.com.atomicinsights.novarr.ui.components.rememberNotificationPermissionRequest
@@ -172,6 +173,9 @@ fun PlayerScreen(nav: NavController, audiobookId: Int) {
         matchNotice = null
     }
     val now = nowPlaying?.takeIf { it.id == audiobookId }
+    ReloadWhenServerAnswers(listening.openRetry, showingSaved = false, showingError = now == null && openError != null) {
+        listening.open(audiobookId, play = false)
+    }
     val download by remember(audiobookId) { app.audiobookDownloads.state(audiobookId) }.collectAsStateWithLifecycle(AudiobookDownloadState.None)
     // Big button mode: the whole screen plays / pauses and nothing on it seeks (a reader who cannot look at the phone).
     val bigButton = prefs.bigButton && now != null
