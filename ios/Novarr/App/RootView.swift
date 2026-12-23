@@ -293,7 +293,7 @@ extension EnvironmentValues {
 extension View {
     /// Room for the mini-player at the bottom while an audiobook is loaded.
     func miniPlayerInset() -> some View {
-        safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerBar() }
+        safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerBar().background(MiniPlayerRoom()) }
     }
 
     /// A reader on screen: the mini-player stays out of the way until it is left.
