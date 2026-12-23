@@ -83,6 +83,7 @@ struct MangaReaderView: View {
                 onChoose: { id in Task { await model.jump(toChapter: id, app: app) } }, unit: model.unit)
         }
         .onAppear { stack?.opened(model) }
+        .onDisappear { stack?.closed(model) }
         .task { await model.load(app: app) }
         .task { await model.checkLatestPosition(app: app) }
         // Keep the screen awake while reading, as the text reader's setting says.

@@ -131,6 +131,7 @@ struct ReaderView: View {
             }
         }
         .onAppear { stack?.opened(model) }
+        .onDisappear { stack?.closed(model) }
         .task { await model.load(app: app) }
         #if DEBUG
         .task(id: model.phase) {

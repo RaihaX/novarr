@@ -24,22 +24,43 @@ final class ScreenStack {
     var path = NavigationPath() {
         // Something was pushed, or the reader was left: opening the same
         // chapter again later starts afresh.
-        didSet { if path != oldValue { reader = nil } }
+        didSet { if path != oldValue { readers = [] } }
     }
 
-    /// The reader on top. A reader never pushes a screen, so there is one at most.
-    @ObservationIgnored private(set) var reader: (any OpenReader)?
+    /// The reader on top. A reader never pushes a screen, so there is one at
+    /// most, but for the moment one takes another's place.
+    var reader: (any OpenReader)? { readers.last }
+
+    /// Those on screen, in the order they came up; the last one to go stays
+    /// until another comes up, which starts where it was.
+    @ObservationIgnored private var readers: [any OpenReader] = []
+    /// The last one has gone.
+    @ObservationIgnored private var isEmpty = false
 
     func opened(_ reader: any OpenReader) {
-        self.reader = reader
+        if isEmpty { readers = [] }
+        isEmpty = false
+        readers.removeAll { $0 === reader }
+        readers.append(reader)
     }
 
-    /// Whether another reader has come up in `reader`'s place. When the change
-    /// is animated the old one goes away only after the new one appeared, and
-    /// must leave what that has set up for the whole app (the screen kept
-    /// awake, the window's light or dark style) as it is.
+    /// `reader` went away. Not always the older one: turning a phone round,
+    /// SwiftUI can put up two and take the second away again at once.
+    func closed(_ reader: any OpenReader) {
+        guard readers.contains(where: { $0 === reader }) else { return }
+        if readers.count > 1 {
+            readers.removeAll { $0 === reader }
+        } else {
+            isEmpty = true
+        }
+    }
+
+    /// Whether another reader is up in `reader`'s place, asked as that goes
+    /// away. When the change is animated the old one goes only after the new
+    /// one appeared, and must leave what that has set up for the whole app
+    /// (the screen kept awake, the window's light or dark style) as it is.
     func hasReplaced(_ reader: any OpenReader) -> Bool {
-        self.reader != nil && self.reader !== reader
+        readers.contains { $0 !== reader }
     }
 
     /// Where a reader made for `route` starts: where the one it replaces was, if there was one.
