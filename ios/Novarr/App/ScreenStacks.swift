@@ -24,8 +24,16 @@ final class ScreenStack {
     var path = NavigationPath() {
         // Something was pushed, or the reader was left: opening the same
         // chapter again later starts afresh.
-        didSet { if path != oldValue { readers = [] } }
+        didSet {
+            guard path != oldValue else { return }
+            readers = []
+            isReading = false
+        }
     }
+
+    /// A reader is on top, on screen or not (another section or the other
+    /// layout may be showing): from when it comes up until it is left.
+    private(set) var isReading = false
 
     /// The reader on top. A reader never pushes a screen, so there is one at
     /// most, but for the moment one takes another's place.
@@ -40,6 +48,7 @@ final class ScreenStack {
     func opened(_ reader: any OpenReader) {
         if isEmpty { readers = [] }
         isEmpty = false
+        if !isReading { isReading = true }
         readers.removeAll { $0 === reader }
         readers.append(reader)
     }
@@ -68,6 +77,23 @@ final class ScreenStack {
         guard let place = reader?.place, place.novelId == route.novelId else { return route }
         return place
     }
+}
+
+/// Whether the sidebar is out. A reader gets the whole width: the sidebar goes
+/// away as one opens and is back as it was when it is left. Brought out beside
+/// a reader with the system's button, it stays for that reader only.
+struct SidebarColumns: Equatable {
+    private var chosen = NavigationSplitViewVisibility.all
+    private var besideReader = NavigationSplitViewVisibility.detailOnly
+
+    func shown(reading: Bool) -> NavigationSplitViewVisibility { reading ? besideReader : chosen }
+
+    mutating func show(_ columns: NavigationSplitViewVisibility, reading: Bool) {
+        if reading { besideReader = columns } else { chosen = columns }
+    }
+
+    /// Another reader or section: a reader starts with the whole width.
+    mutating func readerChanged() { besideReader = .detailOnly }
 }
 
 /// Every section's stack, made as it is first shown. Another server or
