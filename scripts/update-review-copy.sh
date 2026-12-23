@@ -92,6 +92,12 @@ MAIN_DIR="$(CDPATH='' cd -- "$ASSETS_FROM" 2>/dev/null && pwd -P)" || refuse "$A
 [[ "$MAIN_DIR" != "$APP_DIR" ]] || refuse "--assets-from is this copy itself ($APP_DIR); give the main install's directory."
 is_novarr_checkout "$APP_DIR" || refuse "$APP_DIR is not a Novarr checkout."
 is_novarr_checkout "$MAIN_DIR" || refuse "$MAIN_DIR is not a Novarr checkout."
+# deploy.sh names the main install (its APP_DIR): that one is deployed, never
+# updated from another copy, even when the two are on the same commit.
+deploy_target="$(sed -n 's/^APP_DIR=//p' "$APP_DIR/deploy.sh" | head -n 1)"
+if [[ -n "$deploy_target" && "$(CDPATH='' cd -- "$deploy_target" 2>/dev/null && pwd -P)" == "$APP_DIR" ]]; then
+    refuse "$APP_DIR is the main install: it is deployed with deploy.sh."
+fi
 [[ -f "$MAIN_DIR/public/build/manifest.json" ]] || refuse "$MAIN_DIR has no built assets (public/build/manifest.json)."
 
 cd "$APP_DIR"

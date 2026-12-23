@@ -137,6 +137,17 @@ class UpdateReviewCopyScriptTest extends TestCase
         $this->assertRefused($this->update('--assets-from', $this->main), 'has no built assets');
     }
 
+    public function test_it_refuses_to_run_in_the_install_that_deploy_sh_deploys(): void
+    {
+        // deploy.sh names this very directory as the main install: it is never updated from another copy.
+        file_put_contents("{$this->copy}/deploy.sh", 'APP_DIR=' . realpath($this->copy) . "\n");
+        $this->assertRefused($this->update('--assets-from', $this->main), 'is the main install');
+
+        // Naming another directory, or one that is not there, is the usual case.
+        file_put_contents("{$this->copy}/deploy.sh", "APP_DIR={$this->sandbox}/nowhere\n");
+        $this->assertRefused($this->update('--assets-from', $this->main), 'has uncommitted changes');
+    }
+
     public function test_it_refuses_uncommitted_changes_to_tracked_files_only(): void
     {
         file_put_contents("{$this->copy}/artisan", 'edited');
