@@ -11,6 +11,8 @@ struct ConnectView: View {
     @State private var errorMessage: String?
     @FocusState private var fieldFocused: Bool
 
+    private static let addressRow = "address"
+
     var body: some View {
         NavigationStack {
             Form {
@@ -43,6 +45,7 @@ struct ConnectView: View {
                         .focused($fieldFocused)
                         .onSubmit { Task { await verify() } }
                         .disabled(isChecking)
+                        .id(Self.addressRow)
                 } header: {
                     Text("Server address")
                 } footer: {
@@ -78,6 +81,8 @@ struct ConnectView: View {
                 .padding(.vertical, 12)
                 .background(.bar)
             }
+            // The system keeps the field clear of the keyboard only, not of the button on it.
+            .modifier(KeepsClearOfKeyboard(row: Self.addressRow, active: fieldFocused))
             .navigationTitle(isInitialSetup ? "" : "Server")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -110,6 +115,22 @@ struct ConnectView: View {
             if !isInitialSetup { dismiss() }
         } catch {
             errorMessage = APIError.from(error).localizedDescription
+        }
+    }
+}
+
+/// Scrolls a form to `row` once the keyboard is up, when it isn't in view above
+/// it and what is pinned under the form (a short screen: a foldable iPhone closed).
+private struct KeepsClearOfKeyboard: ViewModifier {
+    let row: String
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { form in
+            content.onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                guard active else { return }
+                withAnimation { form.scrollTo(row) }
+            }
         }
     }
 }
