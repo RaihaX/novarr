@@ -45,6 +45,9 @@ class OfflineStore(val root: File) {
             val novels = Key("novels.json", ListSerializer(NovelSummary.serializer()))
             val home = Key("home.json", HomeFeed.serializer())
 
+            /** What was read here since [home] was saved, sent or not (app.ContinueSurfaces). */
+            val recentReading = Key("recent-reading.json", ListSerializer(PendingWrite.serializer()))
+
             /** The reader's lists, saved with each library refresh so they show offline (read-only). */
             val lists = Key("lists.json", ListSerializer(ReadingList.serializer()))
 
@@ -152,6 +155,9 @@ class OfflineStore(val root: File) {
     suspend fun <T> save(value: T, key: Key<T>) = io { writeQuietly(File(root, key.path), key.serializer, value) }
 
     suspend fun <T> load(key: Key<T>): T? = io { read(File(root, key.path), key.serializer) }
+
+    /** When [key] was last saved (epoch ms); null when it never was. */
+    suspend fun savedAt(key: Key<*>): Long? = io { File(root, key.path).lastModified().takeIf { it > 0 } }
 
     // Chapter content
 

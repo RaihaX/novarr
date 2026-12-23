@@ -83,6 +83,10 @@ object Artwork {
 
     private fun dir(context: Context) = File(context.filesDir, "artwork").apply { mkdirs() }
 
+    /** The copy of a cover already on this device, if any; nothing is fetched. */
+    fun saved(context: Context, url: String): File? =
+        url.trim().toHttpUrlOrNull()?.let { File(dir(context), "${keyFor(it.toString())}.img") }?.takeIf { it.isFile && it.length() > 0 }
+
     /** Fetches covers ahead (a downloaded book's, for the car offline); quiet on failure. */
     suspend fun prefetch(context: Context, urls: List<String?>) = withContext(Dispatchers.IO) {
         urls.forEach { url -> uri(url)?.let { keyOf(it) }?.let { runCatching { fetchBlocking(context, it) } } }

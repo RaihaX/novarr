@@ -167,6 +167,8 @@ class BackgroundCheckWorker(context: Context, params: WorkerParameters) : Corout
         val prefs = model.prefs
         val server = prefs.serverUrl()?.let(ServerUrl::normalize) ?: return Result.success()
         sendUnsent(model)
+        // From what is on the device: never fails, needs no network.
+        model.continueSurfaces.refresh(redraw = true)
         val now = System.currentTimeMillis()
         val due = BackgroundSchedule.dueChecks(BackgroundChecks.specs(prefs), now)
         for (check in BackgroundChecks.all.filter { it.key in due }) {

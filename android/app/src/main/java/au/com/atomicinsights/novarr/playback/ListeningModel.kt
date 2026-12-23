@@ -121,6 +121,13 @@ class ListeningModel(private val context: Context, private val app: AppModel) : 
      * one, or parts to be replaced at the next play, see [PreparedItems]).
      */
     private var preparedFor: Int? = null
+
+    /** The session whose last audiobook is back on the player, if it had one ([restoreLast]). */
+    private val restoredSession = MutableStateFlow<String?>(null)
+
+    /** Bumped whenever a place was recorded on this device (played, sought, marked). */
+    private val _placeRevision = MutableStateFlow(0)
+    val placeRevision: StateFlow<Int> = _placeRevision.asStateFlow()
     private var prefs = ListeningPrefs()
     private var ticker: Job? = null
     private var lastSyncAt = 0L
@@ -621,6 +628,7 @@ class ListeningModel(private val context: Context, private val app: AppModel) : 
         savedPlace = ListeningSync.Place(now.id, now.positionMs, record.finished)
         scope.launch {
             target.record(record, played)
+            _placeRevision.update { it + 1 }
             flush()
         }
     }
@@ -635,6 +643,7 @@ class ListeningModel(private val context: Context, private val app: AppModel) : 
         }
         scope.launch {
             target.record(held)
+            _placeRevision.update { it + 1 }
             flush()
         }
     }
@@ -768,6 +777,7 @@ class ListeningModel(private val context: Context, private val app: AppModel) : 
         val record = withContext(NonCancellable) { target.mark(audiobookId, state, System.currentTimeMillis(), meter.take()) }
         lastSyncAt = SystemClock.elapsedRealtime()
         _marks.update { it + (audiobookId to AudiobookMarks.Overlay.of(record)) }
+        _placeRevision.update { it + 1 }
         scope.launch { flush() }
     }
 
@@ -798,11 +808,13 @@ class ListeningModel(private val context: Context, private val app: AppModel) : 
         storeSession = id
         // Never the last account's positions while this one's file is being read.
         store = null
+        restoredSession.value = null
         _unsent.value = 0
         store = (session as? Session.Active)?.let { ListeningStore.open(it.store.listeningFile) }
         openedSession.value = id
         if (session is Session.Active) {
             restoreLast(session)
+            restoredSession.value = id
             flush()
         }
     }
@@ -1042,6 +1054,17 @@ class ListeningModel(private val context: Context, private val app: AppModel) : 
 
     /** This device's last recorded position for [audiobookId] (the car's progress marks). */
     suspend fun localRecord(audiobookId: Int): ListeningRecord? = app.active?.let { storeFor(it) }?.latest(audiobookId)
+
+    /** Every place recorded on this device, for the widget and the shortcuts (empty until [awaitRestored]). */
+    suspend fun localPlaces(): List<ListeningStore.Entry> = app.active?.let { storeFor(it) }?.entries().orEmpty()
+
+    /**
+     * Waits until [sessionId]'s places are read and its last audiobook is
+     * back on the player: opening one before that would start it from the
+     * server's place and be undone by the restore. False when that session is over.
+     */
+    suspend fun awaitRestored(sessionId: String): Boolean =
+        withTimeoutOrNull(STORE_WAIT_MS) { restoredSession.first { it == sessionId } } != null
 
     /** The audiobook last played on this device (kept across launches). */
     suspend fun lastAudiobookId(): Int? = app.active?.let { storeFor(it) }?.lastAudiobookId()

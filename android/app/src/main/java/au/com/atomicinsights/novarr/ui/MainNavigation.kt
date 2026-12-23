@@ -49,6 +49,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import kotlinx.serialization.Serializable
+import au.com.atomicinsights.novarr.app.ContinueSurfaces
 import au.com.atomicinsights.novarr.ui.audiobooks.AudiobookMatchScreen
 import au.com.atomicinsights.novarr.ui.audiobooks.AudiobookUploadScreen
 import au.com.atomicinsights.novarr.ui.audiobooks.AudiobookUploadViewModel
@@ -197,6 +198,8 @@ fun MainNavigation() {
     LaunchedEffect(audiobooksOffered) {
         if (startApplied) return@LaunchedEffect
         val start = app.prefs.homeLayout.first().startOn
+        // A shortcut or the widget opened something meanwhile: that is where this launch starts.
+        if (startApplied) return@LaunchedEffect
         val tab = when (start) {
             StartOn.HOME -> null
             StartOn.LIBRARY -> libraryTab
@@ -262,6 +265,34 @@ fun MainNavigation() {
         lastTab = 0
         nav.navigate(NovelRoute(novelId))
         app.seriesOpened()
+    }
+
+    // A shortcut or the widget: the reader or the player, over Home. Already on it: it stays as it is.
+    val openScreen by app.continueSurfaces.openScreen.collectAsStateWithLifecycle()
+    LaunchedEffect(openScreen) {
+        val screen = openScreen ?: return@LaunchedEffect
+        startApplied = true
+        val shown = nav.currentBackStackEntry
+        val (route, alreadyShown) = when (screen) {
+            is ContinueSurfaces.Screen.Reader -> {
+                val open = shown?.takeIf { it.destination.hasRoute(ReaderRoute::class) }?.toRoute<ReaderRoute>()
+                ReaderRoute(screen.novelId, screen.chapterId, manga = screen.manga, offerLatest = true) to
+                    (open?.novelId == screen.novelId && open.lookupExcerpt.isEmpty())
+            }
+            is ContinueSurfaces.Screen.Player -> {
+                val open = shown?.takeIf { it.destination.hasRoute(PlayerRoute::class) }?.toRoute<PlayerRoute>()
+                PlayerRoute(screen.audiobookId) to (open?.id == screen.audiobookId)
+            }
+        }
+        if (!alreadyShown) {
+            nav.navigate(HomeRoute) {
+                popUpTo(nav.graph.findStartDestination().id)
+                launchSingleTop = true
+            }
+            lastTab = 0
+            nav.navigate(route)
+        }
+        app.continueSurfaces.screenOpened()
     }
 
     // Requests: in the rail on tablets (only when the server offers them); on phones Home's top bar has it.
