@@ -510,7 +510,7 @@ class ApiClient(
     /** 422 for manga and comics. */
     suspend fun epub(novelId: Int): EpubState = get("novels/$novelId/epub", EpubEnvelope.serializer(), fresh = true).epub
 
-    /** Starts a build unless one is running or the file is up to date. Never for a book: it would replace the uploaded file. */
+    /** Starts a build unless one is running or the file is up to date. Not for a book: its ePub is the uploaded file, there is nothing to build. */
     suspend fun buildEpub(novelId: Int): EpubState =
         decode(EpubEnvelope.serializer(), execute(prepare("POST", "novels/$novelId/epub", body = JsonObject(emptyMap())))).epub
 

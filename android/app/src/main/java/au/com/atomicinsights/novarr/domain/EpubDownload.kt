@@ -54,8 +54,8 @@ object EpubDownload {
      * another chapter has arrived meanwhile. Before that, a missing, stale
      * or failed ePub is built.
      *
-     * A book ([isBook]) is NEVER built: its ePub is the file that was
-     * uploaded, and the server's build would write over that original.
+     * A book ([isBook]) is never built: its ePub is the file that was
+     * uploaded, which the server hands out as it is (a build does nothing).
      */
     fun next(state: EpubState, isBook: Boolean, asked: Boolean): Step {
         val file = !state.downloadUrl.isNullOrBlank()
