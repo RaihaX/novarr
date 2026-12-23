@@ -26,6 +26,7 @@ import {
 import { showLatestPrompt } from '../reader/latest-prompt.js';
 import { createLatestCheck, fetchLatestPosition } from '../reader/latest-check.js';
 import { createProgress, readLocalPosition, isMangaLookup } from './progress.js';
+import { createHandMoves, watchHandMoves } from '../reader/hand-move.js';
 import { createPagedView } from './paged.js';
 import { createVerticalView } from './vertical.js';
 import { chapterUrl } from './endcard.js';
@@ -127,6 +128,11 @@ export function mount(root) {
     // Opened as a look-up (?lookup=1): no page progress for this chapter.
     const lookup = isMangaLookup({ lookup: ds.lookup, id: chapterId }, chapterId);
     const retryIcon = $('mrIconRetry');
+    // ... and it is marked read at its end only once the reader has moved by
+    // their own hand (scrolling the stage, or a page turn).
+    const hand = createHandMoves();
+    const markIfAtEnd = () => { if (view?.lastOnScreen) progress?.markRead(); };
+    if (lookup) watchHandMoves(stage, hand, { signal, onMove: markIfAtEnd });
 
     document.body.classList.add('mr-open');
 
@@ -254,6 +260,7 @@ export function mount(root) {
         paintPage(p);
         paintSteps(p);
         if (mode !== 'vertical') announce.textContent = pageLabel(p, count);
+        if (user && mode !== 'vertical') hand.note();   // vertical: onUserMove, or the scroll itself
         // Progress: the page on open, then only pages the reader moved to (a
         // layout settling in vertical mode is not a move).
         if (!reportedOnce || user) {
@@ -408,12 +415,18 @@ export function mount(root) {
             stage, pages: data.pages, chapter: data.chapter, next: data.next,
             novelUrl: ds.novelUrl, novelName: ds.novelName, retryIcon, reducedMotion,
             onPage, onAction: run,
-            onEnd: () => paintSteps(count, true),
+            onEnd: () => {
+                paintSteps(count, true);
+                // Turned past the last page: for a look-up that opened on it, the first move.
+                hand.note();
+                if (lookup) progress?.markRead();
+            },
         };
         if (mode === 'vertical') {
             view = createVerticalView({
                 ...common,
                 onLastSeen: () => progress?.markRead(),
+                onUserMove: () => hand.note(),
                 onScrollDir: (dir) => setChromeHidden(dir === 'down'),
             });
             view.show(startPage);
@@ -498,7 +511,7 @@ export function mount(root) {
 
         progress = createProgress({
             chapterId, url: ds.progressUrl, stored: json.chapter.progress, read: json.chapter.read,
-            count, signal, storage: places, lookup,
+            count, signal, storage: places, lookup, moved: () => hand.moved,
             onWrite: () => markLocalWrite(places, novelId),
         });
         render(start);

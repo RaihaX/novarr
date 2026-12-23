@@ -23,6 +23,8 @@ class ApiV1Test extends TestCase
         'id', 'name', 'author', 'cover_url', 'cover_large_url', 'state', 'completed', 'paused', 'origin', 'origin_country', 'tags',
         'chapters_total', 'chapters_downloaded', 'chapters_read', 'chapters_new', 'read_percent', 'download_percent',
         'finished', 'last_read_at', 'updated_at', 'resume_chapter_id',
+        // When the reader's place in it last moved (null: no place in it).
+        'position_at',
         // Manga phase 1: 'novel' | 'manga'.
         'medium',
         // Books: the series and the book's number in it (null when none).
@@ -318,12 +320,13 @@ class ApiV1Test extends TestCase
             $this->assertStringNotContainsString('select * from "novels"', $sql);
         }
 
-        // Warm caches: only the three statements that load the novels, and
-        // the reader's built-in lists' ids ("Want to read" and "Favourites", one statement).
+        // Warm caches: only the three statements that load the novels, the
+        // reader's built-in lists' ids ("Want to read" and "Favourites", one
+        // statement) and the reader's positions (position_at, one statement).
         DB::flushQueryLog();
         DB::enableQueryLog();
         $this->getJson('/api/v1/novels')->assertOk();
-        $this->assertCount(4, DB::getQueryLog());
+        $this->assertCount(5, DB::getQueryLog());
         DB::disableQueryLog();
     }
 

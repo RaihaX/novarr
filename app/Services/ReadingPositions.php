@@ -339,6 +339,22 @@ class ReadingPositions
             ->exists();
     }
 
+    /**
+     * When the reader's position in each series was recorded, keyed by novel
+     * id (as stored, in the app timezone) — the API summaries' position_at.
+     * Series without one are absent. One statement.
+     *
+     * @return array<int, string>
+     */
+    public function recordedTimes(?int $userId = null): array
+    {
+        return ReadingPosition::where('user_id', $userId ?? app(CurrentReader::class)->id())
+            ->whereNotNull('recorded_at')
+            ->toBase()
+            ->pluck('recorded_at', 'novel_id')
+            ->all();
+    }
+
     private function row(int $novelId, ?int $userId): ?ReadingPosition
     {
         return ReadingPosition::where('user_id', $userId ?? app(CurrentReader::class)->id())
