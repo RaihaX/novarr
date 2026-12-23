@@ -39,7 +39,7 @@ private struct AudiobookMarkToast: ViewModifier {
                 VStack(spacing: 8) {
                     if let mark = listening.markNotice {
                         Toast(text: mark.message, action: "Undo") {
-                            if !listening.undoMark(mark) { notice = "Too late to undo: it was already played." }
+                            if !listening.undoMarks(mark) { notice = "Too late to undo: it was already played." }
                         }
                         .id(mark.id)
                         .task(id: mark.id) {

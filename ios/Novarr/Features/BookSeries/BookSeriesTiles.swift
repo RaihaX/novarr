@@ -144,6 +144,8 @@ struct BookSeriesLibraryTile: View {
 struct BookSeriesAudiobookTile: View {
     let name: String
     let audiobooks: [AudiobookSummary]
+    /// Starts selecting with the series' audiobooks (the grid then shows them one by one).
+    let select: () -> Void
 
     var body: some View {
         let total = audiobooks.reduce(Int64(0)) { $0 + max($1.durationMs, 0) }
@@ -168,5 +170,9 @@ struct BookSeriesAudiobookTile: View {
             .accessibilityHint("Opens the series")
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            Button("Select these audiobooks", systemImage: "checkmark.circle", action: select)
+        }
+        .accessibilityAction(named: "Select these audiobooks", select)
     }
 }

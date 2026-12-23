@@ -674,7 +674,9 @@ final class ListeningModel {
     /// Marks an audiobook unread or finished: recorded and sent like any
     /// position (kept offline, sent later), shown everywhere at once, with a
     /// toast offering Undo. `progress` is the server's, as the screen has it.
-    func mark(_ mark: AudiobookMark, audiobookId: Int, server progress: AudiobookProgress?) {
+    /// `announce` takes the toast's notice instead (several marked at once share one).
+    func mark(_ mark: AudiobookMark, audiobookId: Int, server progress: AudiobookProgress?,
+              announce: (@MainActor (MarkNotice) -> Void)? = nil) {
         guard let session = storeSession, store != nil else { return }
         // Every screen shows it at once (the stored record follows, the same or newer).
         marks.set(AudiobookMarks.record(mark, audiobookId: audiobookId, from: markState(audiobookId, server: progress),
@@ -720,7 +722,8 @@ final class ListeningModel {
             let stored = await store.recordMark(record, played: played)
             guard self.storeSession == session else { return }
             self.marks.set(stored)
-            self.markNotice = MarkNotice(audiobookId: audiobookId, mark: mark, previous: previous)
+            let notice = MarkNotice(audiobookId: audiobookId, mark: mark, previous: previous)
+            if let announce { announce(notice) } else { self.markNotice = notice }
             await self.flush()
         }
     }

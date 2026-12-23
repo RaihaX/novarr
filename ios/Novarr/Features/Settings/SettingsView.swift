@@ -19,6 +19,7 @@ extension View {
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.openURL) private var openURL
     @State private var showConnect = false
     @State private var offlineBytes: Int64?
     @State private var imageBytes: Int64?
@@ -135,6 +136,19 @@ struct SettingsView: View {
                 }
                 NavigationLink(value: SettingsRoute.fontLicences) {
                     Text("Font licences")
+                }
+                // The connected server's own page.
+                if let server = app.serverURL {
+                    Button { openURL(server.appending(path: "privacy")) } label: {
+                        LabeledContent("Privacy Policy") {
+                            Image(systemName: "arrow.up.right").foregroundStyle(.secondary)
+                        }
+                    }
+                    .foregroundStyle(.primary)
+                    .accessibilityLabel("Privacy Policy")
+                    .accessibilityHint("Opens in your browser")
+                    .accessibilityRemoveTraits(.isButton)
+                    .accessibilityAddTraits(.isLink)
                 }
             }
         }
