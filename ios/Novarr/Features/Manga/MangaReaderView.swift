@@ -417,6 +417,11 @@ struct MangaReaderView: View {
         .lineLimit(1)
         .fixedSize()
         .foregroundStyle(Color(white: 0.85))
+        // With the slider in the bar there is no black row behind it: since iOS 26
+        // the bar is see-through there, and a light page hid the number.
+        .padding(.horizontal, sliderInBar ? 10 : 0)
+        .padding(.vertical, sliderInBar ? 3 : 0)
+        .background(Color.black.opacity(sliderInBar ? 0.85 : 0), in: Capsule())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Page \(min(model.currentPage, model.pageCount - 1) + 1) of \(model.pageCount), \(model.mode.title)")
     }
