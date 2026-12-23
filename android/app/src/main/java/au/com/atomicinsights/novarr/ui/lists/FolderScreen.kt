@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -54,6 +55,7 @@ import androidx.navigation.NavController
 import kotlinx.coroutines.launch
 import au.com.atomicinsights.novarr.api.NovelSummary
 import au.com.atomicinsights.novarr.app.AppModel
+import au.com.atomicinsights.novarr.app.SavedCopyRetry
 import au.com.atomicinsights.novarr.domain.Categories
 import au.com.atomicinsights.novarr.domain.HomeShelves
 import androidx.compose.material3.SnackbarHost
@@ -64,9 +66,11 @@ import au.com.atomicinsights.novarr.store.OfflineStore
 import au.com.atomicinsights.novarr.ui.NovelRoute
 import au.com.atomicinsights.novarr.ui.components.CenteredProgress
 import au.com.atomicinsights.novarr.ui.components.EmptyState
+import au.com.atomicinsights.novarr.ui.components.KeepPillInView
 import au.com.atomicinsights.novarr.ui.components.LoadFailed
 import au.com.atomicinsights.novarr.ui.components.LocalApp
 import au.com.atomicinsights.novarr.ui.components.OfflinePill
+import au.com.atomicinsights.novarr.ui.components.ReloadWhenServerAnswers
 import au.com.atomicinsights.novarr.ui.components.isWide
 import au.com.atomicinsights.novarr.ui.library.LibraryCell
 
@@ -79,9 +83,8 @@ class LibraryNovels(private val app: AppModel) {
     /** Showing the saved copy (not yet the server's). */
     var fromCache by mutableStateOf(false)
         private set
-    /** The last fetch failed (with [fromCache]: offline, see [SavedCopy]). */
-    var fetchFailed by mutableStateOf(false)
-        private set
+    /** Whether the last fetch failed (with [fromCache]: offline, see [SavedCopy]), and when to try again. */
+    val retry = SavedCopyRetry(app.serverAnswered)
     var failure by mutableStateOf<String?>(null)
         private set
 
@@ -91,10 +94,14 @@ class LibraryNovels(private val app: AppModel) {
             app.cached(OfflineStore.Key.novels)?.let { novels = it.associateBy { n -> n.id }; loaded = true; fromCache = true }
         }
         if (!fetch && loaded) return
+        retry.run { fetch() }
+    }
+
+    private suspend fun fetch() {
         val result = app.load(OfflineStore.Key.novels) { it.novels() }
         result.value?.let { novels = it.associateBy { n -> n.id }; loaded = true }
         fromCache = result.fromCache || (result.error != null && loaded)
-        fetchFailed = result.error != null
+        retry.fetchFailed = result.error != null
         failure = if (!loaded) result.error?.userMessage ?: "Couldn't load your library." else null
     }
 
@@ -152,6 +159,7 @@ fun FolderScreen(nav: NavController, listId: Int) {
     // Read state changed elsewhere (a mark sent, reading): the covers follow.
     val revision by app.readStateRevision.collectAsStateWithLifecycle()
     LaunchedEffect(revision) { if (model.library.loaded) model.load(fetch = true) }
+    ReloadWhenServerAnswers(model.library.retry, model.library.fromCache) { model.load(fetch = true) }
     val snackbar = remember { SnackbarHostState() }
     val selection = model.selection
     SelectionEffects(selection, snackbar)
@@ -209,7 +217,11 @@ fun FolderScreen(nav: NavController, listId: Int) {
             },
             modifier = Modifier.fillMaxSize().padding(padding),
         ) {
+            val offline = SavedCopy.showsOfflinePill(model.library.fromCache, model.library.retry.fetchFailed, reachable)
+            val rows = rememberLazyGridState()
+            KeepPillInView(offline, rows)
             LazyVerticalGrid(
+                state = rows,
                 columns = GridCells.Adaptive(if (wide) 150.dp else 104.dp),
                 contentPadding = PaddingValues(horizontal = if (wide) 24.dp else 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(if (wide) 22.dp else 14.dp),
@@ -217,7 +229,7 @@ fun FolderScreen(nav: NavController, listId: Int) {
                 modifier = Modifier.fillMaxSize(),
             ) {
                 val full: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
-                if (SavedCopy.showsOfflinePill(model.library.fromCache, model.library.fetchFailed, reachable)) item(span = full) { Box(contentAlignment = Alignment.Center) { OfflinePill() } }
+                if (offline) item(span = full) { Box(contentAlignment = Alignment.Center) { OfflinePill() } }
                 when {
                     list == null && loadedLists -> item(span = full) {
                         EmptyState("This category is gone", "It may have been deleted on another device.", Icons.Outlined.Folder)

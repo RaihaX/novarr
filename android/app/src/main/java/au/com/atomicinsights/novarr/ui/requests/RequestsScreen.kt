@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -114,6 +115,7 @@ import au.com.atomicinsights.novarr.domain.DecidedRequests.ReviewList
 import au.com.atomicinsights.novarr.domain.OwnerWording
 import au.com.atomicinsights.novarr.domain.Requests
 import au.com.atomicinsights.novarr.ui.lists.AddToCategorySheet
+import au.com.atomicinsights.novarr.ui.lists.SetCategoriesSheet
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.composed
@@ -170,6 +172,7 @@ fun RequestsScreen(nav: NavController, route: RequestsRoute) {
     }
     // First load, and again whenever the feed brought news (a decision, a new request).
     LaunchedEffect(feedRevision) { model.loadLists() }
+    LaunchedEffect(reachable) { if (reachable) model.serverIsBack() }
     LaunchedEffect(model.notice) {
         model.notice?.let { snackbar.showSnackbar(it) }
         model.notice = null
@@ -787,6 +790,7 @@ private fun Synopsis(text: String?, key: String, lines: Int = 3) {
 @Composable
 private fun MinePart(model: RequestsViewModel, online: Boolean, nav: NavController) {
     val audiobooksOffered by LocalApp.current.audiobooksOffered.collectAsStateWithLifecycle()
+    val listsOffered by LocalApp.current.listsOffered.collectAsStateWithLifecycle()
     PullToRefreshBox(model.refreshing, onRefresh = { model.loadLists(pull = true) }, modifier = Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
             when {
@@ -815,12 +819,12 @@ private fun MinePart(model: RequestsViewModel, online: Boolean, nav: NavControll
                     val split = ComingSoon.split(model.mine)
                     if (split.hasComingSoon) {
                         item(key = "coming-soon-header") { GroupHeader(ComingSoon.header(), Modifier.readableWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp)) }
-                        mineRows(split.comingSoon, model, online, nav)
+                        mineRows(split.comingSoon, model, online, listsOffered, nav)
                         if (split.rest.isNotEmpty()) {
                             item(key = "rest-header") { GroupHeader(ComingSoon.MINE_REST_HEADER, Modifier.readableWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp)) }
                         }
                     }
-                    mineRows(split.rest, model, online, nav)
+                    mineRows(split.rest, model, online, listsOffered, nav)
                 }
             }
         }
@@ -828,7 +832,7 @@ private fun MinePart(model: RequestsViewModel, online: Boolean, nav: NavControll
 }
 
 /** My requests' rows for [requests], each with a divider under it. */
-private fun LazyListScope.mineRows(requests: List<ReaderRequest>, model: RequestsViewModel, online: Boolean, nav: NavController) {
+private fun LazyListScope.mineRows(requests: List<ReaderRequest>, model: RequestsViewModel, online: Boolean, categories: Boolean, nav: NavController) {
     items(requests, key = { "mine-${it.id}" }) { request ->
         MineRow(
             request,
@@ -839,6 +843,7 @@ private fun LazyListScope.mineRows(requests: List<ReaderRequest>, model: Request
             onOpen = { nav.open(it) },
             onCancel = { model.confirmCancel = request },
             onLeave = { model.confirmLeave = request },
+            onCategories = if (categories && Categories.changeable(request)) ({ model.openRequestCategories(request) }) else null,
         )
         HorizontalDivider(Modifier.readableWidth().padding(horizontal = 16.dp))
     }
@@ -865,6 +870,8 @@ private fun MineRow(
     onOpen: (RequestFormats.OpenTarget) -> Unit,
     onCancel: () -> Unit,
     onLeave: () -> Unit,
+    /** "Categories"; null when they can't be changed. */
+    onCategories: (() -> Unit)?,
 ) {
     val status = Requests.status(request)
     val action = Requests.mineAction(request)
@@ -899,10 +906,13 @@ private fun MineRow(
                 }
             }
             CatalogueLinksLine(request.catalogueLinks)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 RequestFormats.openTarget(request)?.let { target ->
                     val label = RequestFormats.openLabel(target)
                     Button(onClick = { onOpen(target) }, modifier = Modifier.semantics { contentDescription = "$label ${request.title}" }) { Text(label) }
+                }
+                onCategories?.let { open ->
+                    TextButton(onClick = open, enabled = online && !busy, modifier = Modifier.semantics { contentDescription = "Categories for ${request.title}" }) { Text("Categories") }
                 }
                 if (action != Requests.MineAction.NONE) {
                     if (busy) {
@@ -1253,6 +1263,22 @@ private fun CandidateRow(candidate: RequestCandidate, selected: Boolean, onSelec
 private fun Sheets(model: RequestsViewModel, online: Boolean) {
     model.categorySheet?.let { result ->
         AddToCategorySheet(result, sending = model.categorySending, onDismiss = model::closeCategorySheet, onConfirm = model::confirmCategories)
+    }
+
+    model.requestCategories?.let { request ->
+        val novelId = request.novelId
+        if (Requests.status(request) == Status.AVAILABLE && novelId != null) {
+            // In the library: the series' own categories (the server's request call only adds, so unticking would do nothing).
+            SetCategoriesSheet(listOf(novelId), onDismiss = model::closeRequestCategories) { model.requestCategoriesSaved() }
+        } else {
+            AddToCategorySheet(
+                Categories.asCard(request),
+                sending = model.requestCategoriesSending,
+                onDismiss = model::closeRequestCategories,
+                title = "Categories",
+                onConfirm = model::saveRequestCategories,
+            )
+        }
     }
 
     model.requestSheet?.let { result ->

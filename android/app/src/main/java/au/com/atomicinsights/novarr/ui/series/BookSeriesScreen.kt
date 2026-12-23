@@ -55,9 +55,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
-import kotlinx.coroutines.launch
 import au.com.atomicinsights.novarr.ui.components.LanguageBadge
 import au.com.atomicinsights.novarr.app.AppModel
+import au.com.atomicinsights.novarr.app.SavedCopyRetry
 import au.com.atomicinsights.novarr.domain.BookSeries
 import au.com.atomicinsights.novarr.store.OfflineStore
 import au.com.atomicinsights.novarr.ui.NovelRoute
@@ -66,6 +66,7 @@ import au.com.atomicinsights.novarr.ui.RequestsRoute
 import au.com.atomicinsights.novarr.ui.components.Cover
 import au.com.atomicinsights.novarr.ui.components.LocalApp
 import au.com.atomicinsights.novarr.ui.components.OfflinePill
+import au.com.atomicinsights.novarr.ui.components.ReloadWhenServerAnswers
 import au.com.atomicinsights.novarr.ui.components.isWide
 import au.com.atomicinsights.novarr.ui.components.readableWidth
 import au.com.atomicinsights.novarr.ui.theme.BrandFonts
@@ -95,6 +96,9 @@ class BookSeriesViewModel(private val app: AppModel, val name: String) : ViewMod
     /** What [full] shows is the saved copy (the server couldn't be reached). */
     var fromCache by mutableStateOf(false)
         private set
+
+    /** Loads again when the server answers after a failed fetch. */
+    val retry = SavedCopyRetry(app.serverAnswered)
     var refreshing by mutableStateOf(false)
         private set
 
@@ -104,7 +108,7 @@ class BookSeriesViewModel(private val app: AppModel, val name: String) : ViewMod
         return BookSeries.localPage(name, seed?.first.orEmpty(), seed?.second.orEmpty())
     }
 
-    fun load(pull: Boolean = false) = viewModelScope.launch {
+    fun load(pull: Boolean = false) = retry.launch(viewModelScope) {
         if (pull) refreshing = true
         if (!full) {
             // Fill in from the saved lists too (a restart loses the hand-over; Listen's tile knows no books).
@@ -122,6 +126,7 @@ class BookSeriesViewModel(private val app: AppModel, val name: String) : ViewMod
             full = true
         }
         fromCache = result.fromCache
+        retry.fetchFailed = result.error != null
         offline = result.error?.isConnectivity == true
         refreshing = false
     }
@@ -136,6 +141,8 @@ fun BookSeriesScreen(nav: NavController, name: String) {
     val readRevision by app.readStateRevision.collectAsStateWithLifecycle()
     // On open, and when coming back from reading one of its books.
     LaunchedEffect(readRevision) { model.load() }
+    // While either "Offline" line below shows.
+    ReloadWhenServerAnswers(model.retry, model.offline && (model.fromCache || !model.full)) { model.load() }
     val page = model.page
     val wide = isWide()
 

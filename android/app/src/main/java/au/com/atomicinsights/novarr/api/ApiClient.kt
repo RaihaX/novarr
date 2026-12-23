@@ -1,5 +1,6 @@
 package au.com.atomicinsights.novarr.api
 
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -142,6 +143,8 @@ class ApiClient(
             is WriteKind.BulkRead -> post("chapters/bulk-read", bulkBody(kind.request, age), headers)
             // 201 new, 200 when the chapter already had this excerpt (its note is replaced).
             is WriteKind.CreateHighlight -> post("highlights", highlightBody(kind), headers)
+            // The app sends these through ListeningModel.sendBookmark, which needs the answer.
+            is WriteKind.CreateBookmark -> createAudiobookBookmark(kind.audiobookId, kind.positionMs, kind.note)
         }
     }
 
@@ -171,6 +174,23 @@ class ApiClient(
         } catch (e: ApiError.Http) {
             if (e.status != 404) throw e
         }
+    }
+
+    // Search inside chapters (meta `search`)
+
+    /**
+     * Chapters whose title or text has [query] (2 to 200 characters), 40 a
+     * page, in the whole library or in one series. The server allows 30 a
+     * minute per reader, so it is only asked when the reader submits a
+     * search or scrolls to the next page. Long timeout: a big series is read through.
+     */
+    suspend fun searchChapters(query: String, novelId: Int? = null, page: Int = 1): ChapterHitsPage {
+        val parameters = buildMap {
+            put("q", query.trim())
+            if (novelId != null) put("novel_id", novelId.toString())
+            put("page", page.toString())
+        }
+        return get("search", ChapterHitsPage.serializer(), query = parameters, timeout = 60, fresh = true)
     }
 
     // Reader requests (search every source, request, the owner decides).
@@ -448,13 +468,28 @@ class ApiClient(
         return runCatching { decode(AudiobookProgressResult.serializer(), answer) }.getOrDefault(AudiobookProgressResult())
     }
 
-    /** 201 {bookmark}. */
-    suspend fun createAudiobookBookmark(id: Int, positionMs: Long, note: String?): AudiobookBookmark {
+    /**
+     * 201 {bookmark}. Sent from the write queue, so it returns once Novarr
+     * accepted it; null when its answer can't be read. The server makes
+     * another one each time (it does not recognise a repeat).
+     */
+    suspend fun createAudiobookBookmark(id: Int, positionMs: Long, note: String?): AudiobookBookmark? {
         val body = buildJsonObject {
             put("position_ms", positionMs.coerceAtLeast(0))
             note?.trim()?.takeIf { it.isNotEmpty() }?.let { put("note", it.take(500)) }
         }
-        return decode(AudiobookBookmarkEnvelope.serializer(), execute(prepare("POST", "audiobooks/$id/bookmarks", body = body))).bookmark
+        val answer = deliver(prepare("POST", "audiobooks/$id/bookmarks", body = body))
+        return runCatching { decode(AudiobookBookmarkEnvelope.serializer(), answer) }.getOrNull()?.bookmark
+    }
+
+    /**
+     * The reader's bookmarks in an audiobook, asked for by the write queue:
+     * only Novarr's own answer counts (anything else throws as unreachable,
+     * so the queue keeps the write). Empty when that answer can't be read.
+     */
+    suspend fun audiobookBookmarks(id: Int): List<AudiobookBookmark> {
+        val answer = deliver(prepare("GET", "audiobooks/$id", fresh = true))
+        return runCatching { decode(AudiobookEnvelope.serializer(), answer) }.getOrNull()?.audiobook?.bookmarks.orEmpty()
     }
 
     /** 204; already gone (404) counts as deleted. */
@@ -502,6 +537,43 @@ class ApiClient(
     /** Admin: queues a scan of the drop-in folder now. */
     suspend fun scanAudiobooks() {
         execute(prepare("POST", "audiobooks/scan", body = JsonObject(emptyMap())))
+    }
+
+    // A series as an ePub (domain/EpubDownload decides what to do with each answer)
+
+    /** 422 for manga and comics. */
+    suspend fun epub(novelId: Int): EpubState = get("novels/$novelId/epub", EpubEnvelope.serializer(), fresh = true).epub
+
+    /** Starts a build unless one is running or the file is up to date. Not for a book: its ePub is the uploaded file, there is nothing to build. */
+    suspend fun buildEpub(novelId: Int): EpubState =
+        decode(EpubEnvelope.serializer(), execute(prepare("POST", "novels/$novelId/epub", body = JsonObject(emptyMap())))).epub
+
+    /**
+     * Downloads the ePub at [url] (EpubDownload.fileUrl: this server's own
+     * address) into [file]. [onProgress] gets (bytes so far, total or -1) on
+     * OkHttp's thread. LocalFileException: this device couldn't write it.
+     */
+    suspend fun downloadEpub(url: HttpUrl, file: File, onProgress: (Long, Long) -> Unit) {
+        // Not under /api/v1, but built from prepare() so the sign-in is added in its one place.
+        val prepared = prepare("GET", "", timeout = 0)
+        val request = prepared.request.newBuilder().url(url).cacheControl(CacheControl.Builder().noStore().build()).build()
+        exchange(prepared.copy(request = request)) { response ->
+            if (!response.isSuccessful) return@exchange response.body.string()
+            val total = response.body.contentLength()
+            val source = response.body.source()
+            val buffer = ByteArray(64 * 1024)
+            var done = 0L
+            local { file.outputStream() }.use { out ->
+                while (true) {
+                    val read = source.read(buffer)
+                    if (read < 0) break
+                    local { out.write(buffer, 0, read) }
+                    done += read
+                    onProgress(done, total)
+                }
+            }
+            ""
+        }
     }
 
     // Books sent from the app ("Share to Novarr")
@@ -782,9 +854,14 @@ class ApiClient(
         exchange(prepared, reportUnauthorized, via).body
 
     /** [execute], with the status and type of the 2xx too. */
-    private suspend fun exchange(prepared: Prepared, reportUnauthorized: Boolean = true, via: OkHttpClient = http): Reply {
+    private suspend fun exchange(
+        prepared: Prepared,
+        reportUnauthorized: Boolean = true,
+        via: OkHttpClient = http,
+        read: (Response) -> String = { it.body.string() },
+    ): Reply {
         val reply = try {
-            via.newCall(prepared.request).apply { timeout().timeout(prepared.timeoutSeconds, TimeUnit.SECONDS) }.await()
+            via.newCall(prepared.request).apply { timeout().timeout(prepared.timeoutSeconds, TimeUnit.SECONDS) }.await(read)
         } catch (e: IOException) {
             throw ApiError.from(e)
         }
@@ -908,8 +985,17 @@ private fun List<Int>.toJsonArray(): JsonArray = JsonArray(map { JsonPrimitive(i
 
 private class Reply(val status: Int, val body: String, val retryAfter: String?, val contentType: String?)
 
-/** The whole reply; the body is read on OkHttp's thread. */
-private suspend fun Call.await(): Reply = suspendCancellableCoroutine { cont ->
+/** This device couldn't write a downloaded file (not the network's fault, so not an IOException). */
+class LocalFileException(cause: IOException) : Exception(cause)
+
+private inline fun <T> local(write: () -> T): T = try {
+    write()
+} catch (e: IOException) {
+    throw LocalFileException(e)
+}
+
+/** The whole reply; [read] takes the body on OkHttp's thread. */
+private suspend fun Call.await(read: (Response) -> String): Reply = suspendCancellableCoroutine { cont ->
     cont.invokeOnCancellation { cancel() }
     enqueue(object : Callback {
         override fun onFailure(call: Call, e: IOException) {
@@ -918,8 +1004,8 @@ private suspend fun Call.await(): Reply = suspendCancellableCoroutine { cont ->
 
         override fun onResponse(call: Call, response: Response) {
             val result = try {
-                response.use { Reply(it.code, it.body.string(), it.header("Retry-After"), it.header("Content-Type") ?: it.body.contentType()?.toString()) }
-            } catch (e: IOException) {
+                response.use { Reply(it.code, read(it), it.header("Retry-After"), it.header("Content-Type") ?: it.body.contentType()?.toString()) }
+            } catch (e: Exception) {
                 cont.resumeWithException(e)
                 return
             }

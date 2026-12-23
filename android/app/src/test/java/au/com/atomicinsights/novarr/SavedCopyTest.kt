@@ -29,4 +29,20 @@ class SavedCopyTest {
         assertFalse(SavedCopy.showsOfflinePill(showingSaved = false, fetchFailed = false, reachable = false))
         assertFalse(SavedCopy.showsOfflinePill(showingSaved = false, fetchFailed = true, reachable = true))
     }
+
+    private fun reloads(showingSaved: Boolean = true, fetchFailed: Boolean = true, loading: Boolean = false, answers: Int = 4, seen: Int = 3) =
+        SavedCopy.reloads(showingSaved, fetchFailed, loading, answers, answersSeen = seen)
+
+    @Test
+    fun anAnswerSinceTheFailedFetchLoadsTheScreenAgain() {
+        assertTrue(reloads())
+        assertFalse(reloads(answers = 3))
+    }
+
+    @Test
+    fun nothingIsLoadedAgainWithoutAFailedFetchOrDuringALoad() {
+        assertFalse(reloads(showingSaved = false))
+        assertFalse(reloads(fetchFailed = false))
+        assertFalse(reloads(loading = true))
+    }
 }

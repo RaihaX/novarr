@@ -57,6 +57,19 @@ class ListeningStore(private val file: File, private val now: () -> Long = Syste
         data class Stalled(val sent: Int, val remaining: Int) : FlushOutcome()
         data class Unauthenticated(val sent: Int, val remaining: Int) : FlushOutcome()
         data object Busy : FlushOutcome()
+
+        /**
+         * Whether to try again by itself, with [remaining] positions still
+         * unsent; null: another flush is running, and its outcome decides.
+         */
+        fun needsRetry(remaining: Int): Boolean? = when (this) {
+            is Stalled -> true
+            // Recorded while the last one was on its way: its own flush was turned away as Busy.
+            is Drained -> remaining > 0
+            // Nothing goes through until the next sign-in.
+            is Unauthenticated -> false
+            Busy -> null
+        }
     }
 
     private val lock = Mutex()
@@ -126,12 +139,18 @@ class ListeningStore(private val file: File, private val now: () -> Long = Syste
         state.entries.firstOrNull { it.record.audiobookId == audiobookId }?.record
     }
 
+    /** Every audiobook's latest position on this device, and whether it is still to be sent. */
+    suspend fun entries(): List<Entry> = lock.withLock { state.entries }
+
     /** Positions still to be sent, oldest first. */
     suspend fun pending(): List<ListeningRecord> = lock.withLock {
         state.entries.filter { it.pending }.map { it.record }.sortedBy { it.recordedAt }
     }
 
     suspend fun pendingCount(): Int = lock.withLock { state.entries.count { it.pending } }
+
+    /** Waits for a flush that is running, if any. */
+    suspend fun awaitIdle() = flushing.withLock { }
 
     suspend fun lastAudiobookId(): Int? = lock.withLock { state.lastAudiobookId }
 

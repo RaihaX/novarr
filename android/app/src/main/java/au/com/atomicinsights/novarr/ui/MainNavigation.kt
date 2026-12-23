@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -49,6 +50,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import kotlinx.serialization.Serializable
+import au.com.atomicinsights.novarr.app.ContinueSurfaces
 import au.com.atomicinsights.novarr.ui.audiobooks.AudiobookMatchScreen
 import au.com.atomicinsights.novarr.ui.audiobooks.AudiobookUploadScreen
 import au.com.atomicinsights.novarr.ui.audiobooks.AudiobookUploadViewModel
@@ -65,6 +67,7 @@ import au.com.atomicinsights.novarr.ui.lists.FolderScreen
 import au.com.atomicinsights.novarr.ui.lists.ManageCategoriesScreen
 import au.com.atomicinsights.novarr.ui.lists.WantToReadScreen
 import au.com.atomicinsights.novarr.store.StartOn
+import au.com.atomicinsights.novarr.ui.components.ReloadWhenServerAnswers
 import au.com.atomicinsights.novarr.ui.novel.NovelScreen
 import au.com.atomicinsights.novarr.ui.reader.MangaReaderScreen
 import au.com.atomicinsights.novarr.ui.reader.ReaderSettingsScreen
@@ -94,6 +97,8 @@ import au.com.atomicinsights.novarr.ui.theme.LocalEink
  * [lookupExcerpt]: opened at a highlight (its excerpt): the reader starts at
  * that passage instead of the saved position, and treats the chapter as a
  * look-up, sending no reading position for it (BaseReaderViewModel).
+ * [lookupMatch]: opened from a search inside chapters: the words found, which
+ * [lookupExcerpt] starts with (domain.ChapterSearch.passage).
  * [chapterId] stays the chapter the reader was opened on; the one being read
  * is in the reader's saved state.
  */
@@ -103,6 +108,7 @@ import au.com.atomicinsights.novarr.ui.theme.LocalEink
     val manga: Boolean = false,
     val offerLatest: Boolean = false,
     val lookupExcerpt: String = "",
+    val lookupMatch: String = "",
 )
 
 /** All highlights, or one series' when [novelId] > 0. */
@@ -197,6 +203,8 @@ fun MainNavigation() {
     LaunchedEffect(audiobooksOffered) {
         if (startApplied) return@LaunchedEffect
         val start = app.prefs.homeLayout.first().startOn
+        // A shortcut or the widget opened something meanwhile: that is where this launch starts.
+        if (startApplied) return@LaunchedEffect
         val tab = when (start) {
             StartOn.HOME -> null
             StartOn.LIBRARY -> libraryTab
@@ -216,6 +224,7 @@ fun MainNavigation() {
     val listsOffered by app.listsOffered.collectAsStateWithLifecycle()
     val reachable by app.isReachable.collectAsStateWithLifecycle()
     LaunchedEffect(listsLoaded, listsFromCache, listsOffered, reachable) { app.lists.carryOverHomeRows() }
+    ReloadWhenServerAnswers(app.lists.retry, listsFromCache) { app.scope.launch { app.lists.refresh() } }
 
     // The playback notification: the full-screen player, over whatever was on screen.
     val openPlayer by app.openPlayerRequest.collectAsStateWithLifecycle()
@@ -262,6 +271,34 @@ fun MainNavigation() {
         lastTab = 0
         nav.navigate(NovelRoute(novelId))
         app.seriesOpened()
+    }
+
+    // A shortcut or the widget: the reader or the player, over Home. Already on it: it stays as it is.
+    val openScreen by app.continueSurfaces.openScreen.collectAsStateWithLifecycle()
+    LaunchedEffect(openScreen) {
+        val screen = openScreen ?: return@LaunchedEffect
+        startApplied = true
+        val shown = nav.currentBackStackEntry
+        val (route, alreadyShown) = when (screen) {
+            is ContinueSurfaces.Screen.Reader -> {
+                val open = shown?.takeIf { it.destination.hasRoute(ReaderRoute::class) }?.toRoute<ReaderRoute>()
+                ReaderRoute(screen.novelId, screen.chapterId, manga = screen.manga, offerLatest = true) to
+                    (open?.novelId == screen.novelId && open.lookupExcerpt.isEmpty())
+            }
+            is ContinueSurfaces.Screen.Player -> {
+                val open = shown?.takeIf { it.destination.hasRoute(PlayerRoute::class) }?.toRoute<PlayerRoute>()
+                PlayerRoute(screen.audiobookId) to (open?.id == screen.audiobookId)
+            }
+        }
+        if (!alreadyShown) {
+            nav.navigate(HomeRoute) {
+                popUpTo(nav.graph.findStartDestination().id)
+                launchSingleTop = true
+            }
+            lastTab = 0
+            nav.navigate(route)
+        }
+        app.continueSurfaces.screenOpened()
     }
 
     // Requests: in the rail on tablets (only when the server offers them); on phones Home's top bar has it.

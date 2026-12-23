@@ -16,11 +16,12 @@ import au.com.atomicinsights.novarr.api.ApiError
 import au.com.atomicinsights.novarr.api.BulkReadRequest
 import au.com.atomicinsights.novarr.api.NovarrJson
 import au.com.atomicinsights.novarr.api.rethrowIfCancellation
+import au.com.atomicinsights.novarr.domain.AudiobookBookmarks
 import au.com.atomicinsights.novarr.domain.QueuedReply
 import au.com.atomicinsights.novarr.domain.QueuedReply.ForeignRefusals
 import au.com.atomicinsights.novarr.domain.WriteOrder
 
-/** A write for the server (read state, or a new highlight), as sent. */
+/** A write for the server (read state, or a new highlight or audiobook bookmark), as sent. */
 @Serializable
 sealed class WriteKind {
     /**
@@ -52,8 +53,26 @@ sealed class WriteKind {
     data class CreateHighlight(val chapterId: Int, val excerpt: String, val note: String? = null) : WriteKind()
 
     /**
+     * POST audiobooks/{id}/bookmarks: a whole-book position with an optional
+     * note, both as the server will store them ([AudiobookBookmarks.write]).
+     * [localId] (negative) names it in the list until the server's id does,
+     * [madeAt] is device time. [tried]: a send was started before, so the
+     * server may have it already.
+     */
+    @Serializable
+    @SerialName("audiobook_bookmark")
+    data class CreateBookmark(
+        val localId: Int,
+        val audiobookId: Int,
+        val positionMs: Long,
+        val note: String? = null,
+        val madeAt: Long,
+        val tried: Boolean = false,
+    ) : WriteKind()
+
+    /**
      * Writes that move the series' latest position on the server (bulk
-     * marking, marking unread, look-ups and highlights don't): the
+     * marking, marking unread, look-ups, highlights and bookmarks don't): the
      * latest-position contract.
      */
     val movesPosition: Boolean
@@ -61,7 +80,7 @@ sealed class WriteKind {
             is Progress -> !lookup && (progress != null || read)
             is SetRead -> read
             is BulkRead -> false
-            is CreateHighlight -> false
+            is CreateHighlight, is CreateBookmark -> false
         }
 
     /** Writes that change read state, so list screens should reload once they are queued. */
@@ -69,7 +88,7 @@ sealed class WriteKind {
         get() = when (this) {
             is Progress -> read
             is SetRead, is BulkRead -> true
-            is CreateHighlight -> false
+            is CreateHighlight, is CreateBookmark -> false
         }
 }
 
@@ -107,7 +126,7 @@ fun hasUnsentChapterWrite(writes: List<PendingWrite>, chapterId: Int): Boolean =
         when (val kind = it.kind) {
             is WriteKind.Progress -> kind.chapterId == chapterId
             is WriteKind.SetRead -> kind.chapterId == chapterId
-            is WriteKind.BulkRead, is WriteKind.CreateHighlight -> false
+            is WriteKind.BulkRead, is WriteKind.CreateHighlight, is WriteKind.CreateBookmark -> false
         }
     }
 
@@ -115,8 +134,12 @@ fun hasUnsentChapterWrite(writes: List<PendingWrite>, chapterId: Int): Boolean =
 fun unsentHighlights(writes: List<PendingWrite>, novelId: Int): List<WriteKind.CreateHighlight> =
     writes.filter { it.novelId == novelId }.mapNotNull { it.kind as? WriteKind.CreateHighlight }
 
+/** The bookmarks waiting in [writes] for audiobook [audiobookId], oldest first. */
+fun unsentBookmarks(writes: List<PendingWrite>, audiobookId: Int): List<WriteKind.CreateBookmark> =
+    writes.mapNotNull { it.kind as? WriteKind.CreateBookmark }.filter { it.audiobookId == audiobookId }
+
 /**
- * A persistent FIFO of read-state writes (and new highlights). Every write goes through here: it
+ * A persistent FIFO of read-state writes (and new highlights and audiobook bookmarks). Every write goes through here: it
  * is persisted first, then sent; it leaves the queue only when the server
  * accepted it (or rejected it permanently), so nothing is lost offline and
  * nothing is lost on a 401 either.
@@ -151,6 +174,9 @@ class WriteQueue(private val file: File, private val now: () -> Long = System::c
     suspend fun items(): List<PendingWrite> = lock.withLock { items.toList() }
 
     suspend fun count(): Int = lock.withLock { items.size }
+
+    /** Waits for a flush that is running, if any. */
+    suspend fun awaitIdle() = flushing.withLock { }
 
     suspend fun enqueue(kind: WriteKind, novelId: Int? = null) = lock.withLock {
         // A newer scroll position supersedes an older unsent one for the same
@@ -207,6 +233,7 @@ class WriteQueue(private val file: File, private val now: () -> Long = System::c
                     // One write is sent and removed as a unit: a cancellation
                     // landing between the two would send it again later.
                     withContext(NonCancellable) {
+                        noteTried(next)
                         send(next.kind, next.age(now()))
                         remove(next.id)
                     }
@@ -241,6 +268,27 @@ class WriteQueue(private val file: File, private val now: () -> Long = System::c
             persist()
         }
         return false
+    }
+
+    /**
+     * Before a bookmark's first send, on disk: if its answer is lost (or the
+     * app dies first), the next send knows the server may have it. [write]
+     * itself goes out as it was.
+     */
+    private suspend fun noteTried(write: PendingWrite) {
+        val kind = write.kind as? WriteKind.CreateBookmark ?: return
+        if (kind.tried) return
+        lock.withLock {
+            items.replaceAll { if (it.id == write.id) it.copy(kind = kind.copy(tried = true)) else it }
+            persist()
+        }
+    }
+
+    /** Takes an unsent bookmark off the queue (deleted before it was sent); false when it isn't there. */
+    suspend fun discardBookmark(localId: Int): Boolean = lock.withLock {
+        val removed = items.removeAll { (it.kind as? WriteKind.CreateBookmark)?.localId == localId }
+        if (removed) persist()
+        removed
     }
 
     private suspend fun remove(id: String) = lock.withLock {
@@ -304,7 +352,13 @@ internal fun <T : Any> readOrSetAside(file: File, now: Long = System.currentTime
 /** Write to a temp file then rename, so a crash never leaves half a file. */
 internal fun atomicWrite(target: File, bytes: ByteArray) {
     val tmp = File(target.parentFile, ".${target.name}.tmp")
-    tmp.writeBytes(bytes)
+    try {
+        tmp.writeBytes(bytes)
+    } catch (e: java.io.IOException) {
+        // A full disk: the part that did fit would only keep it full.
+        tmp.delete()
+        throw e
+    }
     if (!tmp.renameTo(target)) {
         target.delete()
         if (!tmp.renameTo(target)) {

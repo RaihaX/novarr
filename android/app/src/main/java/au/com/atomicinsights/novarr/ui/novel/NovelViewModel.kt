@@ -6,14 +6,24 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlin.math.floor
+import android.content.Context
+import android.net.Uri
 import android.os.SystemClock
+import android.provider.DocumentsContract
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import au.com.atomicinsights.novarr.api.AudiobookRef
+import au.com.atomicinsights.novarr.api.ApiClient
 import au.com.atomicinsights.novarr.api.ApiError
+import au.com.atomicinsights.novarr.api.LocalFileException
 import au.com.atomicinsights.novarr.api.rethrowIfCancellation
 import au.com.atomicinsights.novarr.domain.Requests
 import au.com.atomicinsights.novarr.domain.SendToKindle
@@ -23,11 +33,14 @@ import au.com.atomicinsights.novarr.api.Highlight
 import au.com.atomicinsights.novarr.api.NovelDetail
 import au.com.atomicinsights.novarr.api.NovelSummary
 import au.com.atomicinsights.novarr.app.AppModel
+import au.com.atomicinsights.novarr.app.SavedCopyRetry
 import au.com.atomicinsights.novarr.domain.ChapterList
+import au.com.atomicinsights.novarr.domain.EpubDownload
 import au.com.atomicinsights.novarr.domain.ResumeRule
 import au.com.atomicinsights.novarr.store.OfflineStore
 import au.com.atomicinsights.novarr.store.PendingWrite
 import au.com.atomicinsights.novarr.store.WriteKind
+import au.com.atomicinsights.novarr.ui.search.ChapterSearchModel
 
 /** A series page: detail, chapter list, read marks and offline downloads (the iOS NovelModel). */
 class NovelViewModel(private val app: AppModel, val novelId: Int) : ViewModel() {
@@ -43,6 +56,10 @@ class NovelViewModel(private val app: AppModel, val novelId: Int) : ViewModel() 
         private set
     var fromCache by mutableStateOf(false)
         private set
+
+    /** Loads again when the server answers after a failed fetch. */
+    val retry = SavedCopyRetry(app.serverAnswered)
+
     var refreshing by mutableStateOf(false)
         private set
 
@@ -56,6 +73,10 @@ class NovelViewModel(private val app: AppModel, val novelId: Int) : ViewModel() 
     var hasMoreHighlights by mutableStateOf(false)
         private set
     var chapterSearch by mutableStateOf("")
+
+    /** "Search in the text" is on: the chapter search asks the server for this series' text instead of filtering the list. */
+    var searchesText by mutableStateOf(false)
+    val textSearch = ChapterSearchModel(app, viewModelScope, novelId)
 
     /** Audiobook id to its language when not the library's, from the saved Listen list (see [audiobookLanguage]). */
     private var savedAudiobookLanguages by mutableStateOf<Map<Int, String>>(emptyMap())
@@ -108,7 +129,7 @@ class NovelViewModel(private val app: AppModel, val novelId: Int) : ViewModel() 
 
     val readCount: Int get() = if (chapters.isEmpty()) summary?.chaptersRead ?: 0 else chapters.count { it.read }
 
-    fun load(pull: Boolean = false) = viewModelScope.launch {
+    fun load(pull: Boolean = false) = retry.launch(viewModelScope) {
         if (pull) refreshing = true
         if (!loaded) {
             app.cached(OfflineStore.Key.novel(novelId))?.let { detail = it }
@@ -122,6 +143,7 @@ class NovelViewModel(private val app: AppModel, val novelId: Int) : ViewModel() 
         dr.value?.let { detail = it }
         cr.value?.let { chapters = it }
         fromCache = dr.error != null || cr.error != null
+        retry.fetchFailed = fromCache
         failure = if (detail == null && chapters.isEmpty()) (dr.error ?: cr.error)?.userMessage ?: "Couldn't load this series." else null
         refreshUnsentWrites()
         loaded = true
@@ -278,6 +300,162 @@ class NovelViewModel(private val app: AppModel, val novelId: Int) : ViewModel() 
     fun dismissSend() {
         sendJob?.cancel()
         send = null
+    }
+
+    // Download ePub
+
+    /** The ePub download's state; null when nothing is going on. */
+    var epub by mutableStateOf<EpubDownload.UiState?>(null)
+        private set
+
+    /** How much of the file has arrived (0–1); null while its size is unknown. */
+    var epubProgress by mutableStateOf<Float?>(null)
+        private set
+    private var epubJob: Job? = null
+    private var epubLink: String? = null
+    private var epubName: String? = null
+
+    /** A build was started, or found running, for this download ([EpubDownload.next]). */
+    private var epubAsked = false
+
+    fun downloadEpub() {
+        if (epub != null) return
+        epubAsked = false
+        epubLink = null
+        epub = EpubDownload.UiState.Checking
+        watchEpub()
+    }
+
+    /** The server is only asked about a build while the series screen is in front. */
+    fun screenShown(shown: Boolean) {
+        if (epub != EpubDownload.UiState.Checking && epub != EpubDownload.UiState.Building) return
+        if (shown) watchEpub() else epubJob?.cancel()
+    }
+
+    /** Asks for the ePub's state, starts a build when one is needed, and asks again until the file is there. */
+    private fun watchEpub() {
+        epubJob?.cancel()
+        val client = app.active?.client ?: return dismissEpub()
+        epubJob = viewModelScope.launch {
+            val began = SystemClock.elapsedRealtime()
+            try {
+                while (true) {
+                    when (val step = epubStep(client)) {
+                        EpubDownload.Step.Download -> {
+                            epub = EpubDownload.UiState.Ready(EpubDownload.filename(epubName, summary?.name))
+                            return@launch
+                        }
+                        is EpubDownload.Step.Fail -> {
+                            epub = EpubDownload.UiState.Failed(step.message)
+                            return@launch
+                        }
+                        else -> {
+                            epubAsked = true
+                            epub = EpubDownload.UiState.Building
+                        }
+                    }
+                    delay(EpubDownload.pollDelayMs(SystemClock.elapsedRealtime() - began))
+                }
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                app.noteFailure(ApiError.from(e))
+                epub = EpubDownload.UiState.Failed(EpubDownload.message(e))
+            }
+        }
+    }
+
+    private suspend fun epubStep(client: ApiClient): EpubDownload.Step {
+        var state = try {
+            client.epub(novelId).also { app.noteSuccess() }
+        } catch (e: ApiError) {
+            if (!epubAsked || !EpubDownload.keepWaiting(e)) throw e
+            return EpubDownload.Step.Wait
+        }
+        var step = EpubDownload.next(state, isBook, epubAsked)
+        if (step == EpubDownload.Step.Build) {
+            // The page may be a saved copy: a book's uploaded file must never be built over, so ask what it is now.
+            if (client.novel(novelId).summary.isBook) {
+                step = EpubDownload.next(state, isBook = true, asked = false)
+            } else {
+                state = client.buildEpub(novelId)
+                epubAsked = true
+                step = EpubDownload.next(state, isBook = false, asked = true)
+            }
+        }
+        epubLink = state.downloadUrl
+        epubName = state.filename
+        return step
+    }
+
+    /** The "save as" picker is opening; [opened] false: the device has none. */
+    fun epubPicker(opened: Boolean) {
+        epub = if (opened) EpubDownload.UiState.Choosing else EpubDownload.UiState.Failed(EpubDownload.NO_PICKER)
+    }
+
+    /**
+     * Fetches the file and writes it to the document the reader made ([uri];
+     * null: they changed their mind). It is downloaded whole first, so a lost
+     * connection leaves no half ePub there.
+     */
+    fun saveEpub(uri: Uri?, context: Context) {
+        val client = app.active?.client
+        if (uri == null || client == null) return dismissEpub()
+        val resolver = context.contentResolver
+        epubProgress = null
+        epub = EpubDownload.UiState.Saving
+        epubJob?.cancel()
+        epubJob = viewModelScope.launch {
+            val temp = File(context.cacheDir, "epub-$novelId-${System.nanoTime()}.tmp")
+            var writing = false
+            var saved = false
+            try {
+                // Android may have closed the app behind the picker: then the address is asked for again.
+                val link = epubLink ?: client.epub(novelId).downloadUrl
+                val url = EpubDownload.fileUrl(client.baseUrl, link) ?: throw EpubProblem(EpubDownload.NOT_AN_EPUB)
+                client.downloadEpub(url, temp) { done, total -> epubProgress = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else null }
+                app.noteSuccess()
+                withContext(Dispatchers.IO) {
+                    val start = temp.inputStream().use { input -> ByteArray(2).also { input.read(it) } }
+                    if (!EpubDownload.looksLikeEpub(start)) throw EpubProblem(EpubDownload.NOT_AN_EPUB)
+                    writing = true
+                    try {
+                        val out = resolver.openOutputStream(uri, "wt") ?: throw IOException("no stream")
+                        out.use { o -> temp.inputStream().use { it.copyTo(o) } }
+                    } catch (e: IOException) {
+                        throw LocalFileException(e)
+                    } catch (e: SecurityException) {
+                        throw LocalFileException(IOException(e))
+                    }
+                }
+                saved = true
+                epub = EpubDownload.UiState.Saved
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                val message = when (e) {
+                    is EpubProblem -> e.text
+                    is LocalFileException -> EpubDownload.SAVE_FAILED
+                    else -> EpubDownload.message(e).also { app.noteFailure(ApiError.from(e)) }
+                }
+                epub = EpubDownload.UiState.Failed(message)
+            } finally {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    temp.delete()
+                    // The empty document the picker made (or a half-written one) goes; a file chosen to be replaced and not touched yet stays.
+                    if (!saved) runCatching {
+                        val size = if (writing) 0L else resolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+                        if (size == 0L) DocumentsContract.deleteDocument(resolver, uri)
+                    }
+                }
+            }
+        }
+    }
+
+    private class EpubProblem(val text: String) : Exception(text)
+
+    /** Closes it: a build carries on at the server; a file being saved is given up. */
+    fun dismissEpub() {
+        epubJob?.cancel()
+        epub = null
     }
 
     companion object {

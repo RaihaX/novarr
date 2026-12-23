@@ -1,6 +1,10 @@
 package au.com.atomicinsights.novarr.ui.theme
 
 import android.app.Activity
+import android.os.Build
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -181,6 +185,9 @@ private val Eink = lightColorScheme(
     onErrorContainer = Color.Black,
 )
 
+/** The app's colours for what is drawn outside [NovarrTheme] (the home-screen widget). */
+internal fun brandScheme(dark: Boolean, eink: Boolean): ColorScheme = if (eink) Eink else if (dark) Dark else Light
+
 /** Whether e-ink mode is on (resolved from Settings and the device, provided at the root). */
 val LocalEink = staticCompositionLocalOf { false }
 
@@ -222,15 +229,23 @@ private val EinkTypography = NovarrTypography.run {
     )
 }
 
+// enableEdgeToEdge's own defaults, which it keeps private.
+private val LightBarScrim = 0xE6FFFFFF.toInt()
+private val DarkBarScrim = 0x801B1B1B.toInt()
+
 /** [eink]: the e-ink scheme and type whatever the system dark setting, and no ripples. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NovarrTheme(dark: Boolean = isSystemInDarkTheme(), eink: Boolean = false, content: @Composable () -> Unit) {
     // System bar icons follow the scheme (enableEdgeToEdge only knows the system setting).
+    // So does the three-button bar's backing before Android 10, or its icons could vanish into it.
     val view = LocalView.current
     LaunchedEffect(eink, dark) {
         val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
         val light = eink || !dark
+        if (!eink && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            (view.context as? ComponentActivity)?.enableEdgeToEdge(navigationBarStyle = SystemBarStyle.auto(LightBarScrim, DarkBarScrim) { dark })
+        }
         WindowCompat.getInsetsController(window, view).apply {
             isAppearanceLightStatusBars = light
             isAppearanceLightNavigationBars = light
@@ -239,7 +254,7 @@ fun NovarrTheme(dark: Boolean = isSystemInDarkTheme(), eink: Boolean = false, co
     // One tree either way: switching modes in Settings must keep navigation and screen state.
     val ripple = LocalRippleConfiguration.current
     MaterialTheme(
-        colorScheme = if (eink) Eink else if (dark) Dark else Light,
+        colorScheme = brandScheme(dark, eink),
         typography = if (eink) EinkTypography else NovarrTypography,
     ) {
         CompositionLocalProvider(LocalRippleConfiguration provides if (eink) null else ripple, content = content)

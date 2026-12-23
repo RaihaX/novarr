@@ -4,13 +4,19 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -18,8 +24,13 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import au.com.atomicinsights.novarr.api.ApiClient
+import au.com.atomicinsights.novarr.api.ApiError
 import au.com.atomicinsights.novarr.api.MangaPages
 import au.com.atomicinsights.novarr.api.rethrowIfCancellation
+import au.com.atomicinsights.novarr.domain.ChapterDownloads
+import au.com.atomicinsights.novarr.domain.LocalWriteException
+import au.com.atomicinsights.novarr.domain.LowStorage
+import au.com.atomicinsights.novarr.domain.localWrite
 import au.com.atomicinsights.novarr.store.OfflineStore
 import au.com.atomicinsights.novarr.store.atomicWrite
 
@@ -28,6 +39,7 @@ import au.com.atomicinsights.novarr.store.atomicWrite
  * App-wide so a download keeps going when the user leaves the series page.
  * Text chapters are saved as JSON; manga chapters as their page images
  * (fetched from the pre-signed URLs, without headers) plus the pages index.
+ * A chapter that fails for a passing reason is tried again ([ChapterDownloads]).
  */
 class DownloadManager(private val app: AppModel) {
     data class Progress(val total: Int, val done: Int = 0, val failed: Int = 0) {
@@ -43,6 +55,14 @@ class DownloadManager(private val app: AppModel) {
 
     private val _messages = MutableStateFlow<Map<Int, String>>(emptyMap())
     val messages: StateFlow<Map<Int, String>> = _messages.asStateFlow()
+
+    /** "Download chapters on Wi-Fi only" is on and there is no Wi-Fi: downloads hold until there is (or it is switched off). */
+    private val heldForWifi: Flow<Boolean> = combine(app.prefs.wifiOnlyChapters, app.onWifi) { wifiOnly, onWifi -> wifiOnly && !onWifi }
+    val waitingForWifi: StateFlow<Boolean> = heldForWifi.stateIn(app.scope, SharingStarted.Eagerly, false)
+
+    private suspend fun awaitWifiIfWanted() {
+        heldForWifi.first { !it }
+    }
 
     private val tasks = mutableMapOf<Int, Job>()
 
@@ -72,20 +92,31 @@ class DownloadManager(private val app: AppModel) {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 finish(novelId, cancelled = true)
                 throw e
+            } catch (e: LocalWriteException) {
+                // The rest was stopped. What is really on the device is counted there: some may have been saved just then.
+                val wanted = chapterIds.toSet()
+                val saved = withContext(NonCancellable) { session.store.cachedChapterIds(novelId).count { it in wanted } }
+                finish(novelId, cancelled = false, LowStorage.chaptersMessage(saved, e.outOfSpace))
             }
         }
     }
 
+    /** False when the chapter couldn't be fetched; throws a LocalWriteException when this device can't store it. */
     private suspend fun fetch(client: ApiClient, store: OfflineStore, novelId: Int, chapterId: Int, manga: Boolean): Boolean = try {
-        if (manga) {
-            saveManga(client.mangaPages(chapterId), novelId, store)
-        } else {
-            val chapter = client.chapter(chapterId)
-            store.saveChapter(chapter.copy(novelId = if (chapter.novelId == 0) novelId else chapter.novelId))
-            chapter.hasText
+        ChapterDownloads.withRetries {
+            awaitWifiIfWanted()
+            if (manga) {
+                // Pages already here are kept, so another attempt carries on where the last one stopped.
+                saveManga(client.mangaPages(chapterId), novelId, store)
+            } else {
+                val chapter = client.chapter(chapterId)
+                if (chapter.hasText) store.saveDownloadedChapter(chapter.copy(novelId = if (chapter.novelId == 0) novelId else chapter.novelId))
+                chapter.hasText
+            }
         }
     } catch (e: Exception) {
         e.rethrowIfCancellation()
+        if (e is LocalWriteException) throw e
         false
     }
 
@@ -95,24 +126,25 @@ class DownloadManager(private val app: AppModel) {
         for (page in pages.pages) {
             val target = store.pageFile(novelId, pages.chapter.id, page.page)
             if (target.exists() && target.length() > 0) continue
-            if (!downloadImage(page.url, target)) return false
+            awaitWifiIfWanted()
+            downloadImage(page.url, target)
         }
         store.saveMangaIndex(pages, novelId)
         return true
     }
 
-    private suspend fun downloadImage(url: String, target: File): Boolean = withContext(Dispatchers.IO) {
-        runCatching {
-            val call = app.imageHttp.newCall(Request.Builder().url(url).build())
-            call.timeout().timeout(60, TimeUnit.SECONDS)
-            call.execute().use { response ->
-                if (!response.isSuccessful) return@runCatching false
-                ensureActive()
+    private suspend fun downloadImage(url: String, target: File) = withContext(Dispatchers.IO) {
+        val call = app.imageHttp.newCall(Request.Builder().url(url).build())
+        call.timeout().timeout(60, TimeUnit.SECONDS)
+        call.execute().use { response ->
+            if (!response.isSuccessful) throw ApiError.Http(response.code, null)
+            ensureActive()
+            val bytes = response.body.bytes()
+            localWrite {
                 target.parentFile?.mkdirs()
-                atomicWrite(target, response.body.bytes())
-                true
+                atomicWrite(target, bytes)
             }
-        }.getOrDefault(false)
+        }
     }
 
     fun cancel(novelId: Int) {
@@ -143,9 +175,9 @@ class DownloadManager(private val app: AppModel) {
         }
     }
 
-    private fun finish(novelId: Int, cancelled: Boolean) {
+    private fun finish(novelId: Int, cancelled: Boolean, stopped: String? = null) {
         _jobs.value[novelId]?.let { job ->
-            val message = when {
+            val message = stopped ?: when {
                 cancelled -> "Download cancelled after ${job.done} chapters."
                 job.failed > 0 -> "Saved ${job.done} chapters; ${job.failed} couldn't be fetched."
                 else -> "Saved ${job.done} chapters for offline reading."

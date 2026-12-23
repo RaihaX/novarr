@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -33,17 +34,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
-import kotlinx.coroutines.launch
 import au.com.atomicinsights.novarr.api.WantToReadItem
 import au.com.atomicinsights.novarr.app.AppModel
+import au.com.atomicinsights.novarr.app.SavedCopyRetry
 import au.com.atomicinsights.novarr.domain.ReadingLists
+import au.com.atomicinsights.novarr.domain.SavedCopy
 import au.com.atomicinsights.novarr.store.OfflineStore
 import au.com.atomicinsights.novarr.ui.NovelRoute
 import au.com.atomicinsights.novarr.ui.components.CenteredProgress
 import au.com.atomicinsights.novarr.ui.components.EmptyState
+import au.com.atomicinsights.novarr.ui.components.KeepPillInView
 import au.com.atomicinsights.novarr.ui.components.LoadFailed
 import au.com.atomicinsights.novarr.ui.components.LocalApp
 import au.com.atomicinsights.novarr.ui.components.OfflinePill
+import au.com.atomicinsights.novarr.ui.components.ReloadWhenServerAnswers
 import au.com.atomicinsights.novarr.ui.components.isWide
 import au.com.atomicinsights.novarr.ui.library.LibraryCell
 
@@ -57,10 +61,14 @@ class WantToReadViewModel(private val app: AppModel) : ViewModel() {
         private set
     var fromCache by mutableStateOf(false)
         private set
+
+    /** Loads again when the server answers after a failed fetch. */
+    val retry = SavedCopyRetry(app.serverAnswered)
+
     var refreshing by mutableStateOf(false)
         private set
 
-    fun load(pull: Boolean = false) = viewModelScope.launch {
+    fun load(pull: Boolean = false) = retry.launch(viewModelScope) {
         if (pull) refreshing = true
         if (!loaded) {
             app.cached(OfflineStore.Key.wantToRead)?.let { items = it.items; loaded = true; fromCache = true }
@@ -69,6 +77,7 @@ class WantToReadViewModel(private val app: AppModel) : ViewModel() {
         result.value?.let { items = it.items; loaded = true }
         failure = if (!loaded) result.error?.userMessage ?: "Couldn't load Want to read." else null
         fromCache = result.fromCache || (result.error != null && loaded)
+        retry.fetchFailed = result.error != null
         refreshing = false
     }
 }
@@ -89,6 +98,8 @@ fun WantToReadScreen(nav: NavController) {
     LaunchedEffect(list?.novelIds) {
         if (model.loaded && ReadingLists.needsRefetch(model.items, list)) model.load()
     }
+    ReloadWhenServerAnswers(model.retry, model.fromCache) { model.load() }
+    val reachable by app.isReachable.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -107,7 +118,11 @@ fun WantToReadScreen(nav: NavController) {
         ) {
             // Taken off since (here or elsewhere): gone at once.
             val shown = ReadingLists.shown(model.items, list)
+            val offline = SavedCopy.showsOfflinePill(model.fromCache, model.retry.fetchFailed, reachable)
+            val rows = rememberLazyGridState()
+            KeepPillInView(offline, rows)
             LazyVerticalGrid(
+                state = rows,
                 columns = GridCells.Adaptive(if (wide) 150.dp else 104.dp),
                 contentPadding = PaddingValues(horizontal = if (wide) 24.dp else 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(if (wide) 22.dp else 14.dp),
@@ -115,7 +130,7 @@ fun WantToReadScreen(nav: NavController) {
                 modifier = Modifier.fillMaxSize(),
             ) {
                 val full: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
-                if (model.fromCache) {
+                if (offline) {
                     item(span = full) { Box(contentAlignment = Alignment.Center) { OfflinePill() } }
                 }
                 when {

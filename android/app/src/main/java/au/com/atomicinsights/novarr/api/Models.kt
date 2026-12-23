@@ -68,6 +68,8 @@ data class ServerMeta(
     val favourites: Boolean = false,
     /** The server knows comics (medium "comic": page images, like manga); absent on older servers, and the app then hides the Comics tab and request option. */
     val comics: Boolean = false,
+    /** Full-text search inside chapters (`GET /search`); absent on older servers, and the app then hides it. */
+    val search: Boolean = false,
 ) {
     /** Only an explicit `auth.required: true` turns sign-in on. */
     val requiresSignIn: Boolean get() = auth?.required == true
@@ -497,6 +499,32 @@ data class HighlightsPage(
     @SerialName("has_more") val hasMore: Boolean = false,
 )
 
+/** Characters [start, start + length) of a [ChapterHit.excerpt], in UTF-16 units (String indices). */
+@Serializable
+data class TextMatch(val start: Int, val length: Int)
+
+/**
+ * One chapter `GET /search` found. [excerpt] is plain text around the first
+ * match, empty for chapters without text; [matches] are the ranges to show
+ * in bold (none when only the title matched).
+ */
+@Serializable
+data class ChapterHit(
+    val chapter: ChapterListItem,
+    val novel: NovelSummary,
+    val excerpt: String = "",
+    @Serializable(with = TextMatchList::class) val matches: List<TextMatch> = emptyList(),
+)
+
+/** `GET /search`: one page of chapters whose title, then whose text, matches. */
+@Serializable
+data class ChapterHitsPage(
+    val query: String = "",
+    val page: Int = 1,
+    @SerialName("has_more") val hasMore: Boolean = false,
+    @Serializable(with = ChapterHitList::class) val results: List<ChapterHit>,
+)
+
 @Serializable
 data class NovelCheck(
     val status: String = "idle",
@@ -556,6 +584,8 @@ object NewChaptersList : LossyListSerializer<NewChaptersItem>(NewChaptersItem.se
 object WantToReadList : LossyListSerializer<WantToReadItem>(WantToReadItem.serializer())
 object MangaPageList : LossyListSerializer<MangaPage>(MangaPage.serializer())
 object HighlightList : LossyListSerializer<Highlight>(Highlight.serializer())
+object TextMatchList : LossyListSerializer<TextMatch>(TextMatch.serializer())
+object ChapterHitList : LossyListSerializer<ChapterHit>(ChapterHit.serializer())
 object StringList : LossyListSerializer<String>(String.serializer())
 object MissingIssueRunList : LossyListSerializer<MissingIssueRun>(MissingIssueRun.serializer())
 

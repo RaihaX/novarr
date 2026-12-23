@@ -9,6 +9,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.core.content.IntentCompat
@@ -18,6 +19,7 @@ import au.com.atomicinsights.novarr.app.Notifications
 import android.provider.OpenableColumns
 import au.com.atomicinsights.novarr.domain.AudiobookUploads
 import au.com.atomicinsights.novarr.domain.BookUploads
+import au.com.atomicinsights.novarr.domain.AppAppearance
 import au.com.atomicinsights.novarr.domain.Eink
 import au.com.atomicinsights.novarr.domain.EinkMode
 import au.com.atomicinsights.novarr.domain.Requests
@@ -46,8 +48,9 @@ class ShareEpubActivity : ComponentActivity() {
         setContent {
             val einkMode by app.prefs.einkMode.collectAsStateWithLifecycle(null)
             val eink = Eink.resolve(einkMode ?: EinkMode.AUTO, Build.MANUFACTURER, Build.BRAND)
+            val appearance by app.prefs.appearance.collectAsStateWithLifecycle(AppAppearance.SYSTEM)
             CompositionLocalProvider(LocalEink provides eink) {
-                NovarrTheme(eink = eink) {
+                NovarrTheme(dark = appearance.isDark(isSystemInDarkTheme()), eink = eink) {
                     CompositionLocalProvider(LocalApp provides app) {
                         if (audio) {
                             // Audio files: the audiobook upload (chunked, in the background).

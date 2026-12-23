@@ -49,7 +49,7 @@ class SettingsSectionsTest {
         // Untouched volume keys show on, as the switch does.
         assertEquals("Reader defaults · Volume keys turn pages on", SettingsSections.readingSummary(null))
         assertEquals("Reader defaults · Volume keys turn pages off", SettingsSections.readingSummary(false))
-        assertEquals("E-ink mode Auto", SettingsSections.displaySummary("Auto"))
+        assertEquals("Appearance System · E-ink mode Auto", SettingsSections.displaySummary("System", "Auto"))
         assertEquals("App updates on", SettingsSections.notificationsSummary(true, null, null))
         assertEquals("App updates off · Requests on · New chapters off", SettingsSections.notificationsSummary(false, true, false))
         // The Google Play build: no app-update switch, so no word about updates.
@@ -64,7 +64,14 @@ class SettingsSectionsTest {
     fun offlineSaysWaitingUpdatesFirst() {
         assertEquals("Downloaded … · All saved data …", SettingsSections.offlineSummary(null, null, 0))
         assertEquals("Downloaded 12 MB · All saved data 40 MB", SettingsSections.offlineSummary("12 MB", "40 MB", 0))
-        assertEquals("1 reading update waiting to sync · Downloaded 12 MB · All saved data 40 MB", SettingsSections.offlineSummary("12 MB", "40 MB", 1))
-        assertEquals("3 reading updates waiting to sync · Downloaded 12 MB · All saved data 40 MB", SettingsSections.offlineSummary("12 MB", "40 MB", 3))
+        assertEquals("1 update waiting to sync · Downloaded 12 MB · All saved data 40 MB", SettingsSections.offlineSummary("12 MB", "40 MB", 1))
+        assertEquals("3 updates waiting to sync · Downloaded 12 MB · All saved data 40 MB", SettingsSections.offlineSummary("12 MB", "40 MB", 3))
+    }
+
+    @Test
+    fun privacyPageOfTheConnectedServer() {
+        assertEquals("http://10.0.2.2:8150/privacy", SettingsSections.privacyUrl("http://10.0.2.2:8150"))
+        assertEquals("https://books.example.com/privacy", SettingsSections.privacyUrl("https://books.example.com/"))
+        assertEquals(null, SettingsSections.privacyUrl(null))
     }
 }
