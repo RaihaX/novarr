@@ -24,7 +24,9 @@ struct PlayerView: View {
         let listening = app.listening
         let now = listening.nowPlaying.flatMap { $0.id == audiobookId ? $0 : nil }
         Group {
-            if let now {
+            if let now, listening.prefs.bigButton {
+                BigButtonView(now: now, listening: listening)
+            } else if let now {
                 // Owner only: an unmatched audiobook says so near its title, with Match to a book.
                 let summary = now.detail.summary
                 PlayerBody(now: now, listening: listening, prefs: listening.prefs,
@@ -113,6 +115,12 @@ struct PlayerView: View {
                                cancel: { app.listening.downloads.cancel(audiobookId) },
                                remove: { confirmRemove = true })
                 Menu {
+                    Toggle(isOn: Bindable(app.listening).prefs.bigButton) {
+                        Text(BigButton.menuLabel)
+                        Text(BigButton.menuSupport)
+                        Image(systemName: "hand.tap")
+                    }
+                    Divider()
                     if let novelId = now.detail.summary.novelId {
                         NavigationLink(value: NovelRoute(id: novelId, summary: nil)) {
                             Label("Open the book", systemImage: "book")
