@@ -197,6 +197,26 @@ class UpdateReviewCopyScriptTest extends TestCase
         $this->assertSame('new', file_get_contents("{$this->copy}/public/build/manifest.json"));
     }
 
+    public function test_it_updates_the_copy_named_in_the_environment_and_keeps_the_script_it_was_started_from(): void
+    {
+        // As deploy.sh runs it: the main install's script, on another directory.
+        $script = "{$this->main}/scripts/update-review-copy.sh";
+        copy(base_path('scripts/update-review-copy.sh'), $script);
+
+        $process = $this->runInSandbox([$script, '--assets-from', $this->main], null, ['NOVARR_REVIEW_COPY_DIR' => "{$this->copy}/"]);
+
+        $this->assertSame(0, $process->getExitCode(), $process->getOutput() . $process->getErrorOutput());
+        $this->assertSame($this->second, $this->git($this->copy, 'rev-parse', 'HEAD'));
+        $this->assertFileEquals(base_path('scripts/update-review-copy.sh'), $script);
+        $this->assertNoTempFilesLeft();
+
+        $process = $this->runInSandbox([$script, '--assets-from', $this->main], null, ['NOVARR_REVIEW_COPY_DIR' => "{$this->sandbox}/nowhere"]);
+        $this->assertSame(2, $process->getExitCode());
+        $this->assertStringContainsString("{$this->sandbox}/nowhere is not a directory that can be opened. Nothing was changed.", $process->getErrorOutput());
+        $this->assertFileExists($script);
+        $this->assertNoTempFilesLeft();
+    }
+
     public function test_help_prints_the_usage(): void
     {
         $process = $this->update('--help');
