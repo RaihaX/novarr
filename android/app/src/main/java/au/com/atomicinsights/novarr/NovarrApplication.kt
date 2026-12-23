@@ -12,6 +12,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import kotlinx.coroutines.launch
 import okio.Path.Companion.toOkioPath
 import au.com.atomicinsights.novarr.app.AppModel
+import au.com.atomicinsights.novarr.app.ImageCacheRule
 
 /** Manual wiring: one AppModel for the process, and Coil set up to use its image client. */
 class NovarrApplication : Application(), SingletonImageLoader.Factory {
@@ -51,7 +52,7 @@ class NovarrApplication : Application(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
             // Covers and manga pages are public or pre-signed: no credentials ever go with them.
-            .components { add(OkHttpNetworkFetcherFactory(callFactory = { model.imageHttp })) }
+            .components { add(OkHttpNetworkFetcherFactory(callFactory = { model.imageHttp }, cacheStrategy = { ImageCacheRule })) }
             .diskCache {
                 DiskCache.Builder()
                     .directory(model.coverCacheDir().toOkioPath())
