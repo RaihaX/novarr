@@ -128,6 +128,9 @@ enum ReaderKeys {
     static let statusLine = "reader.statusLine"
     /// Manga and comics: "Two pages side by side in landscape"; on by default.
     static let twoPages = "reader.twoPages"
+    /// Read-aloud's "Voice speed", and its voice (absent: the system default).
+    static let readAloudSpeed = "reader.readAloudSpeed"
+    static let readAloudVoice = "reader.readAloudVoice"
 }
 
 /// Reader appearance controls, used in the reader's sheet and in Settings.

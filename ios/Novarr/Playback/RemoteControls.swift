@@ -19,6 +19,12 @@ final class RemoteControls {
         var seek: (Int64) -> Void
     }
 
+    /// Read-aloud has the lock screen and the headset (`ReadAloudControls`):
+    /// nothing is shown or answered here until it is done.
+    var yielded = false {
+        didSet { shownKey = nil }
+    }
+
     private var actions: Actions?
     /// The cover arrived: show the current state again (with it).
     var onArtwork: () -> Void = {}
@@ -62,6 +68,7 @@ final class RemoteControls {
     /// Shows (or updates) what is playing. Cheap to call often: the info is
     /// only rewritten when something the system can't work out itself changed.
     func show(_ now: NowPlaying) {
+        guard !yielded else { return }
         setEnabled(true)
         let rate = now.playing ? now.speed : 0
         let chapter = now.timeline.chapterAt(now.positionMs)
@@ -102,18 +109,21 @@ final class RemoteControls {
     func clear() {
         shownKey = nil
         shownAt = nil
+        guard !yielded else { return }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         MPNowPlayingInfoCenter.default().playbackState = .stopped
         setEnabled(false)
     }
 
     private func run(_ action: (Actions) -> Void) -> MPRemoteCommandHandlerStatus {
+        guard !yielded else { return .success } // read-aloud answers it
         guard let actions else { return .noActionableNowPlayingItem }
         action(actions)
         return .success
     }
 
     private func setEnabled(_ on: Bool) {
+        guard !yielded else { return }
         let center = MPRemoteCommandCenter.shared()
         for command in [center.playCommand, center.pauseCommand, center.togglePlayPauseCommand,
                         center.skipForwardCommand, center.skipBackwardCommand, center.nextTrackCommand,

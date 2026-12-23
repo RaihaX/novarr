@@ -67,6 +67,8 @@ final class AppModel {
     let lists = ListsModel()
     /// The audiobook player, its downloads and uploads (Listen).
     let listening = ListeningModel()
+    /// The text reader's read-aloud (one voice for the whole app).
+    let readAloud: ReadAloudModel
 
     /// This install's identity, sent with read-state writes and sign-in.
     let device: DeviceIdentity
@@ -95,16 +97,20 @@ final class AppModel {
          credentials: CredentialStore = CredentialStore(),
          session: URLSession = .novarr,
          storageBase: URL = OfflineStore.defaultBase,
-         refreshMetaOnLaunch: Bool = true) {
+         refreshMetaOnLaunch: Bool = true,
+         readAloud: ReadAloudModel? = nil) {
         self.defaults = defaults
         self.credentials = credentials
         self.session = session
         self.storageBase = storageBase
         downloads = DownloadManager(network: listening.network, defaults: defaults)
+        self.readAloud = readAloud ?? ReadAloudModel(defaults: defaults)
         device = DeviceIdentity.loadOrCreate(defaults: defaults, name: DeviceIdentity.currentName())
         checks.onChaptersChanged = { [weak self] _ in self?.libraryChanged() }
         lists.attach(self)
         listening.attach(self)
+        self.readAloud.onHoldingSound = { [weak listening] in listening?.yield(toReadAloud: $0) }
+        listening.onStart = { [weak self] in self?.readAloud.stop(forAudiobook: true) }
         // Also honours `-serverURL http://…` as a launch argument (argument domain).
         if let raw = defaults.string(forKey: Self.serverDefaultsKey), let url = ServerURL.normalize(raw) {
             configure(url)
@@ -177,6 +183,7 @@ final class AppModel {
         }
         listening.sessionChanged()
         ContinueCenter.shared.sessionChanged(self)
+        readAloud.stop()
     }
 
     /// Ends the session without touching anything on disk: the queue file
@@ -199,6 +206,7 @@ final class AppModel {
         readStateRevision += 1
         listening.sessionChanged()
         ContinueCenter.shared.sessionChanged(self)
+        readAloud.stop()
     }
 
     func refreshMeta() async {
