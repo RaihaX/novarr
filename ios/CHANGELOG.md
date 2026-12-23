@@ -3,6 +3,13 @@
 Newest first. Each section is `## <MARKETING_VERSION> (<CURRENT_PROJECT_VERSION>)`
 from `project.yml`, then a short list in plain English for readers.
 
+## 2.19 (21)
+
+- Opening a search result or a highlight no longer marks the chapter as read. It counts once you scroll or turn a page yourself and reach the end.
+- The "Continue" widget and Siri actions now pick up a chapter you half-read on another device, instead of an older audiobook.
+- With a keyboard, the right arrow key is always the next page and the left arrow the previous one, in right-to-left manga too, as in the Android app. Taps, swipes and the page slider still follow the series' reading direction.
+- On iPad and large iPhones held sideways, bringing the sidebar back no longer covers the page you are reading, and switching to another section no longer closes your book: it is still open at the same place when you come back.
+
 ## 2.18 (20)
 
 - The "saved copy" labels in the text reader, the manga and comic reader and Discover now go away by themselves once your server can be reached again. Your place in the chapter doesn't move.
