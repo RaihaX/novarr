@@ -23,6 +23,22 @@
 # assets, database, caches) from that state file.
 set -euo pipefail
 
+APP_DIR=/var/www/novarr
+
+# Every checkout has this file, but it always deploys $APP_DIR: started from
+# another copy it would deploy the main install by mistake. Checked before the
+# re-exec below only, as the private copy lives in a temp directory. A symlink
+# to the script counts as the script itself.
+if [[ "${NOVARR_DEPLOY_COPY:-}" != 1 ]]; then
+    own_file="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")"
+    own_dir="$(CDPATH='' cd -- "$(dirname -- "$own_file")" && pwd -P)"
+    if [[ "$own_dir" != "$(CDPATH='' cd -- "$APP_DIR" 2>/dev/null && pwd -P)" ]]; then
+        echo "!! This copy of Novarr is at $own_dir, but deploy.sh deploys $APP_DIR. Nothing was changed." >&2
+        echo "!! To update another copy, use its scripts/update-review-copy.sh." >&2
+        exit 2
+    fi
+fi
+
 # bash reads its script lazily from the open file, and `git pull` below
 # rewrites deploy.sh — so run from a private copy, or a deploy could execute
 # a mix of the old and new script.
@@ -34,7 +50,6 @@ if [[ "${NOVARR_DEPLOY_COPY:-}" != 1 ]]; then
 fi
 SCRIPT_COPY="${BASH_SOURCE[0]}"
 
-APP_DIR=/var/www/novarr
 # Pre-deploy dumps and the rollback point. DEPLOY_BACKUP_DIR in .env (an
 # absolute path) moves them off the app's disk, e.g. onto the library disk.
 # Read with grep, not phpdotenv: this must work before vendor/ is usable and

@@ -913,7 +913,7 @@ A new personal developer account also has to run a closed test with at least 12 
   /path/to/the/copy/scripts/update-review-copy.sh --assets-from /path/to/the/main/install
   ```
 
-  It moves the copy to the commit the main install has checked out (fast-forward only), takes the built assets from there, then runs `composer install`, the migrations and the cache rebuild. It refuses, changing nothing, when the copy has uncommitted changes or cannot be fast-forwarded. `deploy.sh` is not for the copy: it deploys the main install.
+  It moves the copy to the commit the main install has checked out (fast-forward only), takes the built assets from there, then runs `composer install`, the migrations and the cache rebuild. It refuses, changing nothing, when the copy has uncommitted changes or cannot be fast-forwarded. `deploy.sh` is not for the copy: it deploys the main install, and refuses to start from anywhere else.
 - The app still shows its request and upload buttons there; the server refuses them. The screen recordings for the foreground-service declaration can be served from the same instance (`storage/app/public`).
 
 ### KOReader plugin (`koreader/`)
@@ -1003,7 +1003,7 @@ Unraid: [UNRAID_DEPLOYMENT.md](UNRAID_DEPLOYMENT.md).
 
 On a plain Linux box the repo's `deploy.sh` is the whole release process. It:
 
-1. re-executes itself from a temp copy (so the pull can't change the running script);
+1. refuses to run from any other checkout than `/var/www/novarr` (the one it deploys), then re-executes itself from a temp copy (so the pull can't change the running script);
 2. **dumps the database** into `storage/backups/` (five copies kept, written through a private credentials file and verified with `gzip -t`) and refuses to continue if the dump fails — nothing has changed yet. Only when the commits about to be pulled touch `database/migrations` or migrations are pending: a code-only deploy skips the dump (about 10 minutes on a large library) and is undone by its code alone; the nightly backup runs either way. `--backup` always dumps, `--no-backup` never does (or `NOVARR_DEPLOY_BACKUP=always|never|auto`);
 3. records the current commit and that dump (if any) in `storage/backups/last-deploy.state` (the rollback point);
 4. enters maintenance mode, printing a bypass secret;
