@@ -11,6 +11,11 @@ such bullets is not emailed to readers. Google Play takes at most 500
 characters: when a section is longer, write a shorter text for Play in
 `play/release-notes/<versionCode>.txt`.
 
+## 1.45 (46)
+
+- Opening a search result or a highlight no longer marks the chapter as read. It counts once you scroll or turn a page yourself and reach the end.
+- The "Continue" widget and shortcuts now pick up a chapter you half-read on another device, instead of an older audiobook.
+
 ## 1.44 (45)
 
 - Pages that couldn't load now load by themselves when your server can be reached again; "Try again" is still there.
