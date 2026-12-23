@@ -3,7 +3,12 @@ import UIKit
 
 /// The keys of a hardware keyboard that the readers and the player answer to.
 enum HardwareKey: CaseIterable {
-    case left, right, space, shiftSpace, pageUp, pageDown
+    case left, right, up, down, space, shiftSpace, pageUp, pageDown
+
+    /// The ones that turn pages in a paged reader.
+    static let paging: [HardwareKey] = [.left, .right, .space, .shiftSpace, .pageUp, .pageDown]
+    /// The ones that scroll a reader that isn't paged.
+    static let scrolling: [HardwareKey] = [.up, .down, .space, .shiftSpace, .pageUp, .pageDown]
 
     /// What it does in a paged reader. The arrows follow the tap zones: right
     /// to left (manga), the left one goes forward. Space and the page keys go
@@ -12,8 +17,8 @@ enum HardwareKey: CaseIterable {
         switch self {
         case .left: rightToLeft ? .next : .previous
         case .right: rightToLeft ? .previous : .next
-        case .space, .pageDown: .next
-        case .shiftSpace, .pageUp: .previous
+        case .down, .space, .pageDown: .next
+        case .up, .shiftSpace, .pageUp: .previous
         }
     }
 
@@ -25,7 +30,7 @@ enum HardwareKey: CaseIterable {
         case .space: .togglePlay
         case .left: .skipBack
         case .right: .skipForward
-        case .shiftSpace, .pageUp, .pageDown: nil
+        case .up, .down, .shiftSpace, .pageUp, .pageDown: nil
         }
     }
 
@@ -33,6 +38,8 @@ enum HardwareKey: CaseIterable {
         switch self {
         case .left: (UIKeyCommand.inputLeftArrow, [])
         case .right: (UIKeyCommand.inputRightArrow, [])
+        case .up: (UIKeyCommand.inputUpArrow, [])
+        case .down: (UIKeyCommand.inputDownArrow, [])
         case .space: (" ", [])
         case .shiftSpace: (" ", .shift)
         case .pageUp: (UIKeyCommand.inputPageUp, [])
@@ -46,7 +53,7 @@ enum HardwareKey: CaseIterable {
 /// is being typed in is the first responder instead, so the keys are its own.
 /// They come before the system's own use of them (scrolling, moving the focus).
 struct HardwareKeys: UIViewRepresentable {
-    var keys: [HardwareKey] = HardwareKey.allCases
+    var keys: [HardwareKey] = HardwareKey.paging
     let active: Bool
     let onKey: (HardwareKey) -> Void
 
@@ -58,6 +65,82 @@ struct HardwareKeys: UIViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: HardwareKeysView, context: Context) -> CGSize? { .zero }
+}
+
+/// `HardwareKeys` for a reader that scrolls: a screenful at a time, put
+/// behind the scroll view it moves (Android's `PageKeyMap.scrollStep`).
+struct ScrollKeys: UIViewRepresentable {
+    let active: Bool
+    /// How much of what was on screen stays there.
+    let overlap: CGFloat
+    /// Changes when the reader is tapped: text that was selected had the keys until then.
+    var taps = 0
+    /// A key pressed with nothing further to scroll to that way.
+    let onEnd: (_ forward: Bool) -> Void
+
+    func makeCoordinator() -> KeyScroller { KeyScroller() }
+
+    func makeUIView(context: Context) -> HardwareKeysView { HardwareKeysView(keys: HardwareKey.scrolling) }
+
+    func updateUIView(_ view: HardwareKeysView, context: Context) {
+        let scroller = context.coordinator
+        view.onKey = { [weak view, overlap, onEnd] key in
+            guard let scrollView = view.flatMap(KeyScroller.scrollView(near:)) else { return }
+            let forward = key.pageAction() == .next
+            if !scroller.scroll(scrollView, forward: forward, overlap: overlap) { onEnd(forward) }
+        }
+        view.active = active
+        if scroller.taps != taps {
+            scroller.taps = taps
+            view.claimSoon()
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: HardwareKeysView, context: Context) -> CGSize? { .zero }
+}
+
+/// Scrolls a scroll view by about a screenful for each key press.
+@MainActor
+final class KeyScroller {
+    fileprivate var taps = 0
+    /// Where the last press is still scrolling to: quick presses each count.
+    private var target: (y: CGFloat, until: Date)?
+
+    /// A screen less `overlap`, so the last lines stay in view; never less than half of it.
+    nonisolated static func step(viewport: CGFloat, overlap: CGFloat) -> CGFloat {
+        max(viewport - max(overlap, 0), viewport / 2, 1)
+    }
+
+    /// False when it is at that end already.
+    func scroll(_ view: UIScrollView, forward: Bool, overlap: CGFloat) -> Bool {
+        let top = -view.adjustedContentInset.top
+        let bottom = max(view.contentSize.height + view.adjustedContentInset.bottom - view.bounds.height, top)
+        let now = view.contentOffset.y
+        guard forward ? now < bottom - 1 : now > top + 1 else { return false }
+        // Clear of the bars: what is under them isn't being read.
+        let visible = view.bounds.height - view.safeAreaInsets.top - view.safeAreaInsets.bottom
+        let step = Self.step(viewport: visible, overlap: overlap)
+        var from = now
+        if let target, target.until > Date(), !view.isTracking { from = target.y }
+        let y = min(max(from + (forward ? step : -step), top), bottom)
+        target = (y, Date().addingTimeInterval(0.35))
+        view.setContentOffset(CGPoint(x: view.contentOffset.x, y: y), animated: true)
+        return true
+    }
+
+    /// The scroll view beside `view` (not a text view, which is one too).
+    static func scrollView(near view: UIView) -> UIScrollView? {
+        var above = view.superview
+        while let container = above {
+            var level = container.subviews
+            while !level.isEmpty {
+                if let found = level.lazy.compactMap({ $0 as? UIScrollView }).first(where: { !($0 is UITextView) }) { return found }
+                level = level.flatMap(\.subviews)
+            }
+            above = container.superview
+        }
+        return nil
+    }
 }
 
 final class HardwareKeysView: UIView {
@@ -104,7 +187,7 @@ final class HardwareKeysView: UIView {
     }
 
     /// Now, and once a sheet that is closing has gone.
-    @objc private func claimSoon() {
+    @objc func claimSoon() {
         for delay in [0, 0.7] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.claim() }
         }
@@ -115,9 +198,13 @@ final class HardwareKeysView: UIView {
         becomeFirstResponder()
     }
 
-    /// Text is being typed in `view` or below it.
+    /// Text is being typed, or is selected, in `view` or below it.
     static func isTyping(in view: UIView) -> Bool {
-        if view.isFirstResponder { return view is UITextInput }
+        if view.isFirstResponder {
+            // Text that is only read keeps the keys for as long as some of it is selected.
+            if let text = view as? UITextView, !text.isEditable { return text.selectedRange.length > 0 }
+            return view is UITextInput
+        }
         return view.subviews.contains(where: isTyping)
     }
 
