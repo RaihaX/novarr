@@ -366,6 +366,86 @@ class AndroidReleaseAnnouncementTest extends TestCase
         $this->assertNull(Setting::get(AnnounceAndroidRelease::ANNOUNCED_KEY));
     }
 
+    public function test_owner_only_notes_are_left_out_of_the_readers_emails(): void
+    {
+        Mail::fake();
+        $this->enableSignIn();
+        $this->ownerWithEmail();
+        $this->androidReader('ann');
+        $this->publish(notes: ['Owner: Requests has a list.', 'A Stats page.']);
+
+        $this->artisan('app:announce-android')
+            ->expectsOutputToContain('to 2 people.')
+            ->doesntExpectOutputToContain('skipped')
+            ->assertSuccessful();
+
+        Mail::assertSent(AndroidReleaseMail::class, 2);
+        Mail::assertSent(AndroidReleaseMail::class, fn(AndroidReleaseMail $m) => $m->hasTo('owner@example.test')
+            && $m->notes === ['Owner: Requests has a list.', 'A Stats page.']);
+        Mail::assertSent(AndroidReleaseMail::class, fn(AndroidReleaseMail $m) => $m->hasTo('ann@example.test')
+            && $m->notes === ['A Stats page.']);
+    }
+
+    public function test_a_version_with_only_owner_notes_goes_to_the_owner_alone_and_is_recorded(): void
+    {
+        Mail::fake();
+        $this->enableSignIn();
+        $this->ownerWithEmail();
+        $this->androidReader('ann');
+        $this->androidReader('ben');
+        $this->publish(notes: ['Owner: Requests has a list.']);
+
+        $this->artisan('app:announce-android --dry-run')
+            ->expectsOutputToContain('Dry run: would announce Novarr 1.17 (build 18) to 1 person.')
+            ->expectsOutputToContain('2 readers skipped: this version has nothing for them')
+            ->doesntExpectOutputToContain('ann@example.test')
+            ->assertSuccessful();
+        Mail::assertNothingSent();
+        $this->assertNull(Setting::get(AnnounceAndroidRelease::ANNOUNCED_KEY));
+
+        $this->artisan('app:announce-android')
+            ->expectsOutputToContain('2 readers skipped: this version has nothing for them')
+            ->expectsOutputToContain('1 sent, 0 failed.')
+            ->assertSuccessful();
+        Mail::assertSent(AndroidReleaseMail::class, 1);
+        Mail::assertSent(AndroidReleaseMail::class, fn(AndroidReleaseMail $m) => $m->hasTo('owner@example.test') && $m->notes === ['Owner: Requests has a list.']);
+        $this->assertSame('18', Setting::get(AnnounceAndroidRelease::ANNOUNCED_KEY));
+
+        $this->artisan('app:announce-android')->expectsOutputToContain('was already announced')->assertSuccessful();
+        Mail::assertSent(AndroidReleaseMail::class, 1);
+    }
+
+    public function test_a_version_for_the_owner_is_recorded_even_when_nobody_is_emailed(): void
+    {
+        Mail::fake();
+        $this->enableSignIn();
+        $this->ownerWithEmail()->forceFill(['app_update_emails_off_at' => now()])->save();
+        $this->androidReader('ann');
+        $this->publish(notes: ['Owner: Requests has a list.']);
+
+        $this->artisan('app:announce-android')
+            ->expectsOutputToContain('1 reader skipped: this version has nothing for them')
+            ->expectsOutputToContain('0 sent, 0 failed.')
+            ->assertSuccessful();
+
+        Mail::assertNothingSent();
+        $this->assertSame('18', Setting::get(AnnounceAndroidRelease::ANNOUNCED_KEY));
+    }
+
+    public function test_a_version_without_any_notes_still_goes_to_everyone(): void
+    {
+        Mail::fake();
+        $this->enableSignIn();
+        $this->ownerWithEmail();
+        $this->androidReader('ann');
+        $this->publish(notes: null);
+
+        $this->artisan('app:announce-android')
+            ->expectsOutputToContain('to 2 people (no release notes).')
+            ->assertSuccessful();
+        Mail::assertSent(AndroidReleaseMail::class, 2);
+    }
+
     public function test_nothing_is_announced_without_a_published_version_or_mail(): void
     {
         Mail::fake();

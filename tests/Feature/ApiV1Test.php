@@ -102,7 +102,7 @@ class ApiV1Test extends TestCase
         $json = $this->getJson('/api/v1/meta')->assertOk()->json();
 
         // `auth`: added by sign-in (auth contract); off by default. `requests`: reader requests offered.
-        $this->assertSame(['android', 'android_app', 'api_version', 'app', 'audiobooks', 'auth', 'book_uploads', 'books', 'comics', 'favourites', 'instance', 'lists', 'manga_cbz', 'requests', 'server_version', 'updates'], $this->sorted(array_keys($json)));
+        $this->assertSame(['android', 'android_app', 'api_version', 'app', 'audiobooks', 'auth', 'book_uploads', 'books', 'comics', 'favourites', 'instance', 'lists', 'manga_cbz', 'requests', 'search', 'server_version', 'updates'], $this->sorted(array_keys($json)));
         $this->assertTrue($json['requests']);
         // No APK published in tests; the instance id is stable and not the key.
         $this->assertNull($json['android']);
@@ -490,6 +490,11 @@ class ApiV1Test extends TestCase
         $book = $this->novel('Linked Book', ['medium' => Novel::MEDIUM_BOOK, 'translator_url' => 'book://library/' . sha1('linked'), 'isbn' => '9780306406157']);
         $links = $this->getJson("/api/v1/novels/{$book->id}")->assertOk()->json('novel.catalogue_links');
         $this->assertSame(['https://openlibrary.org/isbn/9780306406157'], array_column($links, 'url'));
+        // Unless Open Library is known not to have it: a search.
+        $book->forceFill(['isbn_known' => false])->save();
+        $links = $this->getJson("/api/v1/novels/{$book->id}")->assertOk()->json('novel.catalogue_links');
+        $this->assertSame([false], array_column($links, 'exact'));
+        $this->assertStringNotContainsString('/isbn/', $links[0]['url']);
 
         // Not in the list's summaries.
         $this->assertArrayNotHasKey('catalogue_links', $this->getJson('/api/v1/novels')->assertOk()->json('novels.0'));

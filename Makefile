@@ -343,6 +343,13 @@ key-generate: ## Print a new APP_KEY (put it in .env; the image has no .env to w
 # DRY_RUN=1 (or release-android-dry) prints the build and copy commands
 # instead of running them.
 #
+# Before the copy, the APK and JSON published now are kept on the server,
+# beside them, as novarr-<version>.apk.bak and novarr-<version>.apk.json.bak
+# (scripts/android-keep-previous-apk.sh, run there over ssh; "previous" when
+# the JSON has no readable version). Publishing the same version again keeps
+# the backup it already has. If the backup fails, nothing is copied. The
+# backups are never deleted: remove old ones by hand.
+#
 # Release notes: the "## <versionName> (<versionCode>)" section of
 # android/CHANGELOG.md goes into the sidecar as "notes" (the app's update
 # prompt, the download page, the email). The release stops before building
@@ -373,6 +380,8 @@ ANDROID_RELEASE_JSON := android/app/build/outputs/apk/direct/release/novarr.apk.
 # The "play" flavor: the App Bundle for Google Play (no self-updater; Play updates it).
 ANDROID_PLAY_BUNDLE := android/app/build/outputs/bundle/playRelease/app-play-release.aab
 ANDROID_CHANGELOG := android/CHANGELOG.md
+# Runs on the server: keeps the published APK before it is overwritten.
+ANDROID_KEEP_PREVIOUS := scripts/android-keep-previous-apk.sh
 # Short Google Play release notes, <versionCode>.txt, for a changelog section over Play's 500 characters.
 ANDROID_PLAY_NOTES := android/play/release-notes
 # The Novarr checkout on the server and the user its PHP runs as (the announce step).
@@ -399,6 +408,13 @@ release-android: ## Build the signed Android APK and publish it to the server (D
 		printf '%s\n' "$$sidecar" > "$(ANDROID_RELEASE_JSON)"; \
 	else \
 		echo "  would write $(ANDROID_RELEASE_JSON):"; printf '%s\n' "$$sidecar" | sed 's/^/    /'; \
+	fi; \
+	keep="sh -s -- '$(NOVARR_ANDROID_APK_DEST)' '$$version'"; \
+	if [ -n "$(DRY_RUN)" ]; then \
+		echo "  would run: ssh $(NOVARR_DEPLOY_HOST) $$keep < $(ANDROID_KEEP_PREVIOUS)   (keeps the published APK as novarr-<its version>.apk.bak)"; \
+	else \
+		ssh "$(NOVARR_DEPLOY_HOST)" "$$keep" < "$(ANDROID_KEEP_PREVIOUS)" \
+			|| { echo "$(YELLOW)Not released: the published APK could not be backed up on $(NOVARR_DEPLOY_HOST). Nothing was copied.$(NC)"; exit 1; }; \
 	fi; \
 	run scp "$(ANDROID_RELEASE_APK)" "$(NOVARR_DEPLOY_HOST):$(NOVARR_ANDROID_APK_DEST)"; \
 	run scp "$(ANDROID_RELEASE_JSON)" "$(NOVARR_DEPLOY_HOST):$(NOVARR_ANDROID_APK_DEST).json"; \

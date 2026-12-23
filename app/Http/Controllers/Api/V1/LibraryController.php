@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\ChapterText;
 use App\Comics\MissingIssues;
 use App\Console\Commands\ChapterScraper;
 use App\Http\Controllers\Controller;
@@ -75,6 +74,8 @@ class LibraryController extends Controller
             // Comics & graphic novels (medium "comic", page chapters like manga):
             // ?medium=comic on the listings, requests of medium "comic".
             'comics' => true,
+            // GET /api/v1/search (full-text search in chapters) is offered.
+            'search' => true,
             // The built-in "Favourites" list (GET /api/v1/favourites, PUT / DELETE
             // /api/v1/novels/{id}/favourite, `favourite` on novel summaries) is offered.
             'favourites' => true,
@@ -245,36 +246,11 @@ class LibraryController extends Controller
         $chapters = NovelChapter::where('novel_id', $id)
             ->where('blacklist', 0)
             ->ordered()
-            ->select(['id', 'chapter', 'book', 'label', 'status', 'kind', 'download_date', 'last_failure_reason', 'page_count'])
-            ->selectSub(
-                ChapterText::query()->select('word_count')->whereColumn('chapter_texts.novel_chapter_id', 'novel_chapters.id'),
-                'word_count'
-            )
+            ->select(Presenter::chapterColumns())
             ->get();
         app(ReadState::class)->load($chapters, null, (int) $id);
 
-        $chapters = $chapters->map(function (NovelChapter $c) {
-                $state = NovelController::chapterState($c);
-
-                return [
-                    'id' => (int) $c->id,
-                    'chapter' => Presenter::number($c->chapter),
-                    'book' => (int) $c->book,
-                    'label' => Presenter::label($c),
-                    'downloaded' => (bool) $c->status,
-                    'read' => $c->isRead(),
-                    'read_progress' => $c->readProgress(),
-                    'note' => $c->isNote(),
-                    'state' => $state,
-                    'reason' => $state === 'failed' ? NovelController::failureReasonText($c->last_failure_reason) : null,
-                    'downloaded_at' => Presenter::timestamp($c->download_date),
-                    'word_count' => $c->word_count === null ? null : (int) $c->word_count,
-                    // Pages of a downloaded manga chapter; null for text.
-                    'page_count' => $c->page_count === null ? null : (int) $c->page_count,
-                ];
-            });
-
-        return response()->json(['chapters' => $chapters]);
+        return response()->json(['chapters' => $chapters->map(fn(NovelChapter $c) => Presenter::chapterSummary($c))]);
     }
 
     /** Synopsis HTML as plain text: paragraphs separated by a blank line. */

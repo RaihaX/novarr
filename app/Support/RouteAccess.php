@@ -152,6 +152,7 @@ final class RouteAccess
         'api.v1.novels',
         'api.v1.home',
         'api.v1.stats',
+        'api.v1.search', // full-text search in chapters, as the web's search.index
         'api.v1.novels.show',
         'api.v1.novels.chapters',
         'api.v1.novels.position',

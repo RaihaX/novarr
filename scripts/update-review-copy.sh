@@ -5,10 +5,11 @@
 #
 #   scripts/update-review-copy.sh --assets-from /path/to/the/main/install
 #
-# It works on the copy it lives in and only reads the main install. The built
-# assets (public/build) come from there instead of a second yarn build, so the
-# code has to be the very same commit. deploy.sh is not for this: it deploys
-# the main install, wherever it is started from.
+# It works on the copy it lives in, or on the one NOVARR_REVIEW_COPY_DIR names
+# (deploy.sh runs the main install's script that way after a deploy), and only
+# reads the main install. The built assets (public/build) come from there
+# instead of a second yarn build, so the code has to be the very same commit.
+# The copy's own deploy.sh is not for this: it deploys the main install.
 #
 # Order: checks (nothing changed until they pass) -> code (fast-forward only)
 #   -> composer -> public/build -> config:clear -> migrate -> clear + rebuild
@@ -19,13 +20,19 @@ set -euo pipefail
 
 # bash reads its script lazily from the open file, and the git step below can
 # rewrite this file, so run from a private copy (as deploy.sh does). The app
-# directory is worked out first: the private copy lives elsewhere.
-if [[ -z "${NOVARR_REVIEW_COPY_DIR:-}" ]]; then
-    NOVARR_REVIEW_COPY_DIR="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+# directory is worked out first: the private copy lives elsewhere. A marker of
+# its own says "this is the private copy", which is deleted at the end: never
+# NOVARR_REVIEW_COPY_DIR, which the caller may set.
+if [[ "${NOVARR_REVIEW_COPY_SCRIPT:-}" != 1 ]]; then
+    review_copy="${NOVARR_REVIEW_COPY_DIR:-$(dirname -- "${BASH_SOURCE[0]}")/..}"
+    if ! NOVARR_REVIEW_COPY_DIR="$(CDPATH='' cd -- "$review_copy" 2>/dev/null && pwd -P)"; then
+        echo "!! $review_copy is not a directory that can be opened. Nothing was changed." >&2
+        exit 2
+    fi
     export NOVARR_REVIEW_COPY_DIR
     tmp="$(mktemp)"
     cp "${BASH_SOURCE[0]}" "$tmp"
-    exec bash "$tmp" "$@"
+    NOVARR_REVIEW_COPY_SCRIPT=1 exec bash "$tmp" "$@"
 fi
 SCRIPT_COPY="${BASH_SOURCE[0]}"
 APP_DIR="$NOVARR_REVIEW_COPY_DIR"
@@ -51,7 +58,8 @@ usage() {
 Usage: update-review-copy.sh --assets-from <dir>
 
 Updates the Novarr copy this script lives in to the commit the main install
-has checked out, and takes the built assets from there.
+has checked out, and takes the built assets from there. Set
+NOVARR_REVIEW_COPY_DIR to update the copy in that directory instead.
 
   --assets-from <dir>   The main install (required; it is only read). It must
                         be a Novarr checkout with its assets built.

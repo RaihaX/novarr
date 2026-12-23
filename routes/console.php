@@ -352,6 +352,17 @@ $oneServer(Schedule::command('books:charts')
     ->withoutOverlapping(30)
     ->runInBackground());
 
+// Whether Open Library has a page for each book's ISBN (App\Books\
+// OpenLibraryIsbn), for the book's Details link: nightly, up to 200 books
+// never checked, or not found there over 90 days ago, one request a second.
+// Usually only the day's new books; a new library is done within days.
+// 05:50: after the other book jobs. Stops when Open Library is not answering.
+$oneServer(Schedule::command('books:check-isbn --limit=200')
+    ->dailyAt('05:50')
+    ->name('books_check_isbn')
+    ->withoutOverlapping(60)
+    ->runInBackground());
+
 // Audiobooks dropped into the inbox folder (App\Audiobooks\AudiobookInbox):
 // every 10 minutes, the entries whose files have settled (not changed for
 // novarr.audiobooks.settle_seconds) are probed, moved into the library and

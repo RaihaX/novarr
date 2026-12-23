@@ -46,10 +46,13 @@ trait RunsShellScripts
         return is_file($log) ? file($log, FILE_IGNORE_NEW_LINES) : [];
     }
 
-    /** @param string[] $command */
-    protected function runInSandbox(array $command, ?string $cwd = null): Process
+    /**
+     * @param string[] $command
+     * @param array<string, string> $env
+     */
+    protected function runInSandbox(array $command, ?string $cwd = null, array $env = []): Process
     {
-        $process = new Process($command, $cwd ?? $this->sandbox, [
+        $process = new Process($command, $cwd ?? $this->sandbox, $env + [
             'PATH' => "{$this->sandbox}/bin:" . getenv('PATH'),
             'TMPDIR' => "{$this->sandbox}/tmp",
             'GIT_CONFIG_GLOBAL' => '/dev/null',
@@ -59,7 +62,7 @@ trait RunsShellScripts
             // Never inherited from the shell that runs the tests.
             'GIT_DIR' => false, 'GIT_WORK_TREE' => false, 'GIT_INDEX_FILE' => false, 'CDPATH' => false,
             'NOVARR_DEPLOY_COPY' => false, 'NOVARR_DEPLOY_BACKUP' => false, 'NOVARR_HEALTH_URL' => false,
-            'NOVARR_REVIEW_COPY_DIR' => false,
+            'NOVARR_REVIEW_COPY_DIR' => false, 'NOVARR_REVIEW_COPY_SCRIPT' => false, 'NOVARR_SKIP_REVIEW_COPY' => false,
         ], null, 60);
         $process->run();
 

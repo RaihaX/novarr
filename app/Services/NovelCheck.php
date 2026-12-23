@@ -43,6 +43,11 @@ class NovelCheck
 
     public const ALREADY_RUNNING = 'This novel was already being updated by another task, so this check was skipped. Try again in a few minutes.';
 
+    public const GAVE_UP = 'The check did not finish within ' . (self::STALE_AFTER_MINUTES / 60) . ' hours and was given up. Try again.';
+
+    /** What a reader is told when a check failed with details that are the owner's to see. */
+    public const FAILED_FOR_READERS = 'The check failed. Try again later.';
+
     public static function key(int $novelId): string
     {
         return "api_novel_check_{$novelId}";
@@ -163,6 +168,33 @@ class NovelCheck
         ];
     }
 
+    /**
+     * A `check` object (state(), start()) as anyone but the owner gets it:
+     * its message never says where the chapters are fetched from. The queued
+     * message names the source, and a failure's detail is the command's own
+     * error, which can hold an address ("cURL error 28 … for https://…").
+     * Only messages known to be free of both pass unchanged.
+     */
+    public static function forReader(array $check): array
+    {
+        $message = $check['message'];
+        if ($message === null || in_array($message, [self::ALREADY_RUNNING, self::GAVE_UP], true)
+            || preg_match('/^The check failed \(exit code -?\d+\)\.$/D', $message)) {
+            return $check;
+        }
+
+        if ($check['status'] === 'done') {
+            // queuedMessage(): the same sentence, "the same source" for its name.
+            $check['message'] = preg_match('/Another download from .+? is running; (.+)$/', $message, $m)
+                ? "Another download from the same source is running; {$m[1]}"
+                : null;
+        } else {
+            $check['message'] = self::FAILED_FOR_READERS;
+        }
+
+        return $check;
+    }
+
     /** The finished record for a running one, or null while it still runs. */
     private function resolve(array $record): ?array
     {
@@ -188,7 +220,7 @@ class NovelCheck
             return array_merge($record, [
                 'status' => 'failed',
                 'finished_at' => now()->toIso8601String(),
-                'message' => 'The check did not finish within ' . intdiv(self::STALE_AFTER_MINUTES, 60) . ' hours and was given up. Try again.',
+                'message' => self::GAVE_UP,
             ]);
         }
 

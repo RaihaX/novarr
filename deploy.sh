@@ -11,7 +11,8 @@
 #   (abort if it fails; site untouched) -> record rollback point ->
 #   maintenance mode -> pull (fast-forward only) -> deps/assets ->
 #   config:clear -> migrate -> clear + rebuild caches -> queue:restart ->
-#   ownership -> php-fpm reload -> up -> health probe.
+#   ownership -> php-fpm reload -> up -> health probe -> the reviewers' copy,
+#   when there is one (its failure never fails the deploy).
 # New code never serves against the old schema: everything from the pull to
 # the cache rebuild happens while the app is down.
 #
@@ -24,6 +25,10 @@
 set -euo pipefail
 
 APP_DIR=/var/www/novarr
+# The second install Google's reviewers sign in to (readme.md, "A sign-in for
+# Google's reviewers"): brought to the same commit after a successful deploy.
+# NOVARR_SKIP_REVIEW_COPY=1 leaves it alone.
+REVIEW_COPY_DIR="${NOVARR_REVIEW_COPY_DIR:-/var/www/novarr-demo}"
 
 # Every checkout has this file, but it always deploys $APP_DIR: started from
 # another copy it would deploy the main install by mistake. Checked before the
@@ -107,6 +112,10 @@ Usage: deploy.sh [--backup | --no-backup] [--rollback [--yes]]
                 anything written since is lost.
   --yes, -y     Do not ask for confirmation (--rollback only).
   --help, -h    Show this help.
+
+After a successful deploy the reviewers' copy, if there is one, is updated to
+the same commit (NOVARR_REVIEW_COPY_DIR, default /var/www/novarr-demo).
+NOVARR_SKIP_REVIEW_COPY=1 skips that.
 USAGE
 }
 
@@ -561,6 +570,34 @@ finish_release() {
     probe_health
 }
 
+# Brings the reviewers' copy to the commit just deployed. The deploy is over and
+# good by now, so this always returns 0: a failure is a warning with the
+# command to run by hand.
+update_review_copy() {
+    local script="$APP_DIR/scripts/update-review-copy.sh"
+    if [[ "${NOVARR_SKIP_REVIEW_COPY:-}" == 1 ]]; then
+        echo "==> Reviewers' copy: skipped (NOVARR_SKIP_REVIEW_COPY=1)"
+        return 0
+    fi
+    # .git, not a git command: one that git refuses to read (e.g. for its
+    # owner) must end in the warning, not pass for absent.
+    if [[ ! -e "$REVIEW_COPY_DIR/.git" ]]; then
+        echo "==> Reviewers' copy: none at $REVIEW_COPY_DIR"
+        return 0
+    fi
+    echo "==> Updating the reviewers' copy at $REVIEW_COPY_DIR"
+    if NOVARR_REVIEW_COPY_DIR="$REVIEW_COPY_DIR" "$script" --assets-from "$APP_DIR"; then
+        echo "==> Reviewers' copy: updated ($REVIEW_COPY_DIR)"
+        return 0
+    fi
+    {
+        echo "!! Reviewers' copy: NOT updated ($REVIEW_COPY_DIR). The deploy itself succeeded."
+        echo "!! Fix the error above, then run:"
+        printf '    NOVARR_REVIEW_COPY_DIR=%q %q --assets-from %q\n' "$REVIEW_COPY_DIR" "$script" "$APP_DIR"
+    } >&2
+    return 0
+}
+
 if [[ $MODE == rollback ]]; then
     if [[ ! -f "$STATE_FILE" ]]; then
         echo "!! No rollback point: $STATE_FILE does not exist (it is written by a deploy, and consumed by a rollback)." >&2
@@ -674,3 +711,5 @@ echo "==> Deployed $(git rev-parse --short HEAD) ($(git log -1 --format=%s))"
 if [[ $NEW_ROLLBACK_POINT -eq 1 ]]; then
     echo "    Undo with: $APP_DIR/deploy.sh --rollback (back to $(git rev-parse --short "$PREV_COMMIT"))"
 fi
+
+update_review_copy
