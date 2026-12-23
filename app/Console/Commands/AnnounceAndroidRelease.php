@@ -10,6 +10,7 @@ use App\Mail\NewChapters;
 use App\Services\SecondStep;
 use App\Setting;
 use App\Support\AndroidApp;
+use App\Support\AndroidChangelog;
 use App\Support\AuthMode;
 use App\Support\CurrentReader;
 use App\Support\DeviceDescription;
@@ -37,6 +38,11 @@ use Illuminate\Support\Facades\URL;
  * and only with a usable email (SecondStep::emailAddress(); for the owner
  * the summary address as a fallback) and app update emails on
  * (users.app_update_emails_off_at null; Account, or the email's link).
+ *
+ * The owner gets every note, a reader all but the owner-only ones ("Owner:
+ * …", App\Support\AndroidChangelog::isOwnerOnly()). When every note is
+ * owner-only the readers are skipped; the build still counts as announced.
+ * A version published without any notes goes to everyone.
  *
  * The build sent is kept in the setting android_announced_build: a build at
  * or below it is not sent again (--force sends anyway). Sends one by one
@@ -81,10 +87,20 @@ class AnnounceAndroidRelease extends Command
         }
 
         $notes = AndroidApp::notes();
+        $readerNotes = AndroidChangelog::forReaders($notes);
         $recipients = static::recipients();
+        $skipped = 0;
+        if ($notes !== [] && $readerNotes === []) {
+            // Every note is the owner's: nothing to tell the readers.
+            [$recipients, $readers] = $recipients->partition(fn(array $r) => $r['owner']);
+            $skipped = $readers->count();
+        }
         $dry = (bool) $this->option('dry-run');
 
         $this->info(($dry ? 'Dry run: would announce' : 'Announcing') . " Novarr {$version} (build {$build}) to {$recipients->count()} " . ($recipients->count() === 1 ? 'person' : 'people') . ($notes === [] ? ' (no release notes).' : '.'));
+        if ($skipped > 0) {
+            $this->line("  {$skipped} " . ($skipped === 1 ? 'reader' : 'readers') . ' skipped: this version has nothing for them (every release note is for the owner).');
+        }
         if ($dry) {
             foreach ($recipients as $r) {
                 $this->line("  {$r['user']->username} <{$r['email']}>" . ($r['owner'] ? ' (owner)' : ''));
@@ -105,7 +121,7 @@ class AnnounceAndroidRelease extends Command
             try {
                 Mail::to($r['email'])->send(new AndroidReleaseMail(
                     $version,
-                    $notes,
+                    $r['owner'] ? $notes : $readerNotes,
                     $downloadUrl,
                     (string) $user->name,
                     static::unsubscribeUrl($user),

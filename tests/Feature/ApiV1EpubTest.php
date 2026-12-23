@@ -307,6 +307,28 @@ class ApiV1EpubTest extends TestCase
         Queue::assertPushed(RunNovelCommand::class, 1);
     }
 
+    public function test_a_book_keeps_its_uploaded_file_whatever_is_posted(): void
+    {
+        // A book's ePub is the file that was uploaded (GenerateePub::epubPath()):
+        // a build must never write over it, forced or not, on the sync queue.
+        config(['queue.default' => 'sync']);
+        $book = app(\App\Books\BookLibrary::class)->import(\Tests\Support\EpubBuilder::epub3(), 'a.epub')['novel'];
+        $path = \App\Books\BookLibrary::path($book);
+        $this->written[] = $path;
+        $before = hash_file('sha256', $path);
+
+        $state = $this->getJson("/api/v1/novels/{$book->id}/epub")->assertOk()->json('epub');
+        $this->assertSame('ready', $state['status']);
+        $this->assertNotNull($state['download_url']);
+
+        $this->postJson("/api/v1/novels/{$book->id}/epub")->assertSuccessful();
+        $this->postJson("/api/v1/novels/{$book->id}/epub", ['force' => true])->assertSuccessful();
+
+        clearstatcache();
+        $this->assertSame($before, hash_file('sha256', $path));
+        $this->assertSame('ready', $this->getJson("/api/v1/novels/{$book->id}/epub")->json('epub.status'));
+    }
+
     public function test_an_expired_build_record_no_longer_reports_building(): void
     {
         Queue::fake();

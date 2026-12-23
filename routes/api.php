@@ -65,6 +65,8 @@ Route::prefix('v1')
         Route::get('/home', [ApiV1\LibraryController::class, 'home'])->name('home');
         // The reader's own stats across reading and listening (App\Services\ReaderStats).
         Route::get('/stats', [ApiV1\StatsController::class, 'index'])->name('stats');
+        // Full-text search in downloaded chapters (App\Services\ChapterSearch, as the web's /search).
+        Route::get('/search', [ApiV1\SearchController::class, 'index'])->middleware('throttle:novarr-search')->name('search');
         Route::get('/novels/{id}', [ApiV1\LibraryController::class, 'show'])->whereNumber('id')->name('novels.show');
         Route::get('/novels/{id}/chapters', [ApiV1\LibraryController::class, 'chapters'])->whereNumber('id')->middleware($conditionalGet)->name('novels.chapters');
         Route::get('/novels/{id}/epub', [ApiV1\EpubController::class, 'show'])->whereNumber('id')->name('novels.epub');
