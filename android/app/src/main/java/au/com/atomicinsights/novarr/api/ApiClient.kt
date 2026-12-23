@@ -174,6 +174,23 @@ class ApiClient(
         }
     }
 
+    // Search inside chapters (meta `search`)
+
+    /**
+     * Chapters whose title or text has [query] (2 to 200 characters), 40 a
+     * page, in the whole library or in one series. The server allows 30 a
+     * minute per reader, so it is only asked when the reader submits a
+     * search or scrolls to the next page. Long timeout: a big series is read through.
+     */
+    suspend fun searchChapters(query: String, novelId: Int? = null, page: Int = 1): ChapterHitsPage {
+        val parameters = buildMap {
+            put("q", query.trim())
+            if (novelId != null) put("novel_id", novelId.toString())
+            put("page", page.toString())
+        }
+        return get("search", ChapterHitsPage.serializer(), query = parameters, timeout = 60, fresh = true)
+    }
+
     // Reader requests (search every source, request, the owner decides).
     // Writes here are never queued: they need an answer now, so offline they
     // simply fail and the screen says so.

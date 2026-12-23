@@ -91,12 +91,35 @@ object Highlights {
             val needle = normalize(excerpt)
             if (needle.isEmpty()) return null
             val at = text.indexOf(needle)
-            if (at < 0) return null
+            return if (at < 0) null else spans(at until at + needle.length)
+        }
+
+        /**
+         * Where a search result's [passage] is (it starts at the match, see
+         * ChapterSearch.passage). The server cuts it from the chapter's HTML
+         * without a space between two paragraphs, so when it isn't there as
+         * it stands, whitespace is ignored altogether. Failing that, the
+         * first place that has the matched words ([match]).
+         */
+        fun locatePassage(passage: String, match: String): List<Span>? =
+            locate(passage) ?: locateIgnoringSpaces(passage) ?: locate(match)
+
+        private fun locateIgnoringSpaces(excerpt: String): List<Span>? {
+            val needle = excerpt.filterNot { it.isWhitespace() }
+            if (needle.isEmpty()) return null
+            // Only spaces are left out, and [text] has no other whitespace.
+            val kept = text.indices.filter { text[it] != ' ' }
+            val at = String(CharArray(kept.size) { text[kept[it]] }).indexOf(needle)
+            return if (at < 0) null else spans(kept[at]..kept[at + needle.length - 1])
+        }
+
+        /** The characters [range] of the normalised text, as one span per paragraph. */
+        private fun spans(range: IntRange): List<Span>? {
             val spans = ArrayList<Span>(2)
             var current = -1
             var start = 0
             var end = 0
-            for (k in at until at + needle.length) {
+            for (k in range) {
                 val p = paragraphOf[k]
                 if (p < 0) continue
                 if (p != current) {
