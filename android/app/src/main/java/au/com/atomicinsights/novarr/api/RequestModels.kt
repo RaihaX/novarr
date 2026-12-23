@@ -326,6 +326,23 @@ data class SendState(
 @Serializable
 data class SendEnvelope(@Serializable(with = SendStateOrNull::class) val send: SendState? = null)
 
+/**
+ * A series' ePub (GET / POST /novels/{id}/epub): status missing | building |
+ * ready | failed; [stale] when chapters arrived since it was built.
+ * [downloadUrl] is null while there is no file.
+ */
+@Serializable
+data class EpubState(
+    @Serializable(with = LooseString::class) val status: String? = null,
+    @Serializable(with = LooseFlag::class) val stale: Boolean = false,
+    @Serializable(with = LooseString::class) val filename: String? = null,
+    @SerialName("download_url") @Serializable(with = LooseString::class) val downloadUrl: String? = null,
+    @Serializable(with = LooseString::class) val message: String? = null,
+)
+
+@Serializable
+data class EpubEnvelope(val epub: EpubState)
+
 object SendStateOrNull : OrNullSerializer<SendState>(SendState.serializer())
 object BrowseListList : LossyListSerializer<BrowseList>(BrowseList.serializer())
 object BrowseGenreList : LossyListSerializer<BrowseGenre>(BrowseGenre.serializer())
