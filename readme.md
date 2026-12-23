@@ -907,7 +907,13 @@ A new personal developer account also has to run a closed test with at least 12 
 
 - **Its `.env`**: `NOVARR_AUTH=on`; `NOVARR_PUBLIC_HOSTS` empty, since a public host always asks for [the second step](#the-second-step-public-address), which a reviewer cannot pass; `MAIL_MAILER=log` and `QUEUE_CONNECTION=sync`; and `NOVARR_BOOKS_LOOKUP=false`, `NOVARR_BOOK_SOURCES=`, `NOVARR_AUDIOBOOK_SOURCES=`, `NOVARR_REQUESTS=false`, `NOVARR_REQUESTS_BROWSE=false`, `NOVARR_AUDIOBOOK_UPLOADS=false`, so that nothing is looked up, requested or uploaded. No scheduler and no queue worker.
 - **Its web server**: an empty `NOVARR_PUBLIC_HOSTS` also turns off the protections of a public address, so refuse requests that arrive from the internet (through the tunnel) outside `/api/`, `/storage/`, `/build/` and `/privacy`. The apps use nothing else, and the web sign-in and settings pages then answer on the home network only.
-- **Keep it running and up to date**: Google signs in again at later reviews, and the app expects a server about as new as itself. Update it by hand (`git pull`, `composer install`, the built assets, `migrate --force`); `deploy.sh` is written for the main installation's path.
+- **Keep it running and up to date**: Google signs in again at later reviews, and the app expects a server about as new as itself. After a deploy of the main install, run the copy's own `scripts/update-review-copy.sh` on the server:
+
+  ```bash
+  /path/to/the/copy/scripts/update-review-copy.sh --assets-from /path/to/the/main/install
+  ```
+
+  It moves the copy to the commit the main install has checked out (fast-forward only), takes the built assets from there, then runs `composer install`, the migrations and the cache rebuild. It refuses, changing nothing, when the copy has uncommitted changes or cannot be fast-forwarded. `deploy.sh` is not for the copy: it deploys the main install.
 - The app still shows its request and upload buttons there; the server refuses them. The screen recordings for the foreground-service declaration can be served from the same instance (`storage/app/public`).
 
 ### KOReader plugin (`koreader/`)
@@ -1327,7 +1333,8 @@ tests/
 android/                   # Android app (Kotlin, Jetpack Compose; Gradle wrapper; CHANGELOG.md = release notes;
                            # play/listing = the Google Play store listing)
 cloudflare/books-inbox/    # Email Worker for books by email (worker.js, deploy.sh)
-scripts/                   # android-release-json.php, play-publish.py (Google Play), offsite-backup.sh + systemd/ units
+scripts/                   # android-release-json.php, play-publish.py (Google Play), offsite-backup.sh + systemd/ units,
+                           # update-review-copy.sh (the Google reviewers' copy)
 ios/                       # iPhone/iPad app (SwiftUI; project.yml → Novarr.xcodeproj)
 koreader/                  # KOReader plugin: novarr.koplugin/ (served for Wi-Fi updates),
                            #   spec/ (unit tests), Makefile, README
