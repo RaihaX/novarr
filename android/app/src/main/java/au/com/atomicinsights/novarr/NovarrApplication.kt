@@ -29,6 +29,8 @@ class NovarrApplication : Application(), SingletonImageLoader.Factory {
                 model.scope.launch { model.listening.flush() }
                 // A newer APK on the server is noticed without waiting for a relaunch.
                 model.refreshMetaIfDue()
+                // Marked unreachable: asked again at once (a request just started above will do).
+                model.serverProbe.now()
                 // Request news since last time: the dot on Requests (no notification while on screen).
                 model.pollRequestFeed()
                 // In the app: the new-chapters notification and what it listed are seen.
@@ -39,6 +41,7 @@ class NovarrApplication : Application(), SingletonImageLoader.Factory {
 
             override fun onStop(owner: LifecycleOwner) {
                 model.checks.setForeground(false)
+                model.serverProbe.stop()
                 // Leaving the app: where the audiobook is goes to the server now (playback may carry on).
                 model.listening.saveNow()
                 // The home screen is next: the widget and shortcuts say where the reader is now.

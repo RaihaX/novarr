@@ -33,6 +33,7 @@ import au.com.atomicinsights.novarr.api.Highlight
 import au.com.atomicinsights.novarr.api.NovelDetail
 import au.com.atomicinsights.novarr.api.NovelSummary
 import au.com.atomicinsights.novarr.app.AppModel
+import au.com.atomicinsights.novarr.app.SavedCopyRetry
 import au.com.atomicinsights.novarr.domain.ChapterList
 import au.com.atomicinsights.novarr.domain.EpubDownload
 import au.com.atomicinsights.novarr.domain.ResumeRule
@@ -55,6 +56,10 @@ class NovelViewModel(private val app: AppModel, val novelId: Int) : ViewModel() 
         private set
     var fromCache by mutableStateOf(false)
         private set
+
+    /** Loads again when the server answers after a failed fetch. */
+    val retry = SavedCopyRetry(app.serverAnswered)
+
     var refreshing by mutableStateOf(false)
         private set
 
@@ -124,7 +129,7 @@ class NovelViewModel(private val app: AppModel, val novelId: Int) : ViewModel() 
 
     val readCount: Int get() = if (chapters.isEmpty()) summary?.chaptersRead ?: 0 else chapters.count { it.read }
 
-    fun load(pull: Boolean = false) = viewModelScope.launch {
+    fun load(pull: Boolean = false) = retry.launch(viewModelScope) {
         if (pull) refreshing = true
         if (!loaded) {
             app.cached(OfflineStore.Key.novel(novelId))?.let { detail = it }
@@ -138,6 +143,7 @@ class NovelViewModel(private val app: AppModel, val novelId: Int) : ViewModel() 
         dr.value?.let { detail = it }
         cr.value?.let { chapters = it }
         fromCache = dr.error != null || cr.error != null
+        retry.fetchFailed = fromCache
         failure = if (detail == null && chapters.isEmpty()) (dr.error ?: cr.error)?.userMessage ?: "Couldn't load this series." else null
         refreshUnsentWrites()
         loaded = true

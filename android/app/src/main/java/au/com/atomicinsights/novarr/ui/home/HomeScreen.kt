@@ -113,9 +113,11 @@ import au.com.atomicinsights.novarr.api.HomeFeed
 import au.com.atomicinsights.novarr.api.NewChaptersItem
 import au.com.atomicinsights.novarr.api.WantToReadItem
 import au.com.atomicinsights.novarr.app.AppModel
+import au.com.atomicinsights.novarr.app.SavedCopyRetry
 import au.com.atomicinsights.novarr.domain.NewChapters
 import au.com.atomicinsights.novarr.domain.ReadingLists
 import au.com.atomicinsights.novarr.domain.ResumeRule
+import au.com.atomicinsights.novarr.domain.SavedCopy
 import au.com.atomicinsights.novarr.store.OfflineStore
 import au.com.atomicinsights.novarr.ui.AudiobooksRoute
 import au.com.atomicinsights.novarr.ui.NovelRoute
@@ -133,6 +135,7 @@ import au.com.atomicinsights.novarr.ui.components.LocalApp
 import au.com.atomicinsights.novarr.ui.components.OfflinePill
 import au.com.atomicinsights.novarr.ui.components.OriginBadge
 import au.com.atomicinsights.novarr.ui.components.ProgressLine
+import au.com.atomicinsights.novarr.ui.components.ReloadWhenServerAnswers
 import au.com.atomicinsights.novarr.ui.components.readableWidth
 import au.com.atomicinsights.novarr.ui.components.UpdateBanner
 import au.com.atomicinsights.novarr.ui.components.rememberNotificationPermissionRequest
@@ -144,6 +147,10 @@ class HomeViewModel(private val app: AppModel) : ViewModel() {
         private set
     var fromCache by mutableStateOf(false)
         private set
+
+    /** Loads again when the server answers after a failed fetch. */
+    val retry = SavedCopyRetry(app.serverAnswered)
+
     var refreshing by mutableStateOf(false)
         private set
 
@@ -223,7 +230,7 @@ class HomeViewModel(private val app: AppModel) : ViewModel() {
         if (stale || loadedRevision != app.readStateRevision.value) load()
     }
 
-    fun load(pull: Boolean = false) = viewModelScope.launch {
+    fun load(pull: Boolean = false) = retry.launch(viewModelScope) {
         if (pull) refreshing = true
         if (feed == null) {
             app.cached(OfflineStore.Key.home)?.let { feed = it; continueItems = it.continueReading; fromCache = true }
@@ -235,6 +242,7 @@ class HomeViewModel(private val app: AppModel) : ViewModel() {
         if (!result.fromCache && result.value != null) loadedAt = System.currentTimeMillis()
         failure = if (feed == null) result.error?.userMessage ?: "Couldn't load Home." else null
         fromCache = result.fromCache || (result.error != null && feed != null)
+        retry.fetchFailed = result.error != null
         applyUnsentReading()
         refreshing = false
         loadListening()
@@ -345,6 +353,7 @@ fun HomeScreen(nav: NavController, statsCard: (@Composable () -> Unit)? = null) 
     LaunchedEffect(allListIds, model.library.loaded) {
         if (listsOffered && model.library.loaded && allListIds.any { it !in model.library.novels }) model.refreshLibrary()
     }
+    ReloadWhenServerAnswers(model.retry, model.fromCache) { model.load() }
     var newFolder by remember { mutableStateOf(false) }
     // The search's second scope, only on servers that search inside chapters (meta `search`).
     val chapterSearchOffered by app.chapterSearchOffered.collectAsStateWithLifecycle()
@@ -385,7 +394,7 @@ fun HomeScreen(nav: NavController, statsCard: (@Composable () -> Unit)? = null) 
                         UpdateBanner(release, onDismiss = { app.dismissUpdate(release) }, modifier = Modifier.readableWidth(1000.dp).padding(bottom = 12.dp))
                     }
                 }
-                if (model.fromCache) item { OfflinePill(modifier = Modifier.padding(bottom = 12.dp)) }
+                if (SavedCopy.showsOfflinePill(model.fromCache, model.retry.fetchFailed, reachable)) item { OfflinePill(modifier = Modifier.padding(bottom = 12.dp)) }
                 // Search everything: the library (this device's copy) and, online, the server's audiobooks.
                 item(key = "search") {
                     Column(Modifier.readableWidth(1000.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

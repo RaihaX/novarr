@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -66,6 +67,7 @@ import au.com.atomicinsights.novarr.ui.lists.FolderScreen
 import au.com.atomicinsights.novarr.ui.lists.ManageCategoriesScreen
 import au.com.atomicinsights.novarr.ui.lists.WantToReadScreen
 import au.com.atomicinsights.novarr.store.StartOn
+import au.com.atomicinsights.novarr.ui.components.ReloadWhenServerAnswers
 import au.com.atomicinsights.novarr.ui.novel.NovelScreen
 import au.com.atomicinsights.novarr.ui.reader.MangaReaderScreen
 import au.com.atomicinsights.novarr.ui.reader.ReaderSettingsScreen
@@ -222,6 +224,7 @@ fun MainNavigation() {
     val listsOffered by app.listsOffered.collectAsStateWithLifecycle()
     val reachable by app.isReachable.collectAsStateWithLifecycle()
     LaunchedEffect(listsLoaded, listsFromCache, listsOffered, reachable) { app.lists.carryOverHomeRows() }
+    ReloadWhenServerAnswers(app.lists.retry, listsFromCache) { app.scope.launch { app.lists.refresh() } }
 
     // The playback notification: the full-screen player, over whatever was on screen.
     val openPlayer by app.openPlayerRequest.collectAsStateWithLifecycle()

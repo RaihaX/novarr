@@ -10,6 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import au.com.atomicinsights.novarr.api.ReadingStats
 import au.com.atomicinsights.novarr.app.AppModel
+import au.com.atomicinsights.novarr.app.SavedCopyRetry
 import au.com.atomicinsights.novarr.domain.StatsFormat
 import au.com.atomicinsights.novarr.store.OfflineStore
 
@@ -24,6 +25,10 @@ class StatsViewModel(private val app: AppModel) : ViewModel() {
         private set
     var fromCache by mutableStateOf(false)
         private set
+
+    /** Loads again when the server answers after a failed fetch. */
+    val retry = SavedCopyRetry(app.serverAnswered)
+
     var failure by mutableStateOf<String?>(null)
         private set
     var refreshing by mutableStateOf(false)
@@ -39,7 +44,7 @@ class StatsViewModel(private val app: AppModel) : ViewModel() {
     fun load(pull: Boolean = false) {
         job?.cancel()
         val wanted = range
-        job = viewModelScope.launch {
+        job = retry.launch(viewModelScope) {
             if (pull) refreshing = true
             val cached = app.cached(OfflineStore.Key.stats(wanted))
             // Another range's figures are not this one's: the saved copy, or a spinner.
@@ -50,6 +55,7 @@ class StatsViewModel(private val app: AppModel) : ViewModel() {
             val result = app.load(OfflineStore.Key.stats(wanted)) { it.stats(wanted) }
             result.value?.let { stats = it }
             fromCache = result.fromCache
+            retry.fetchFailed = result.error != null
             failure = if (result.value != null) null else StatsFormat.failureMessage(result.error)
             refreshing = false
         }

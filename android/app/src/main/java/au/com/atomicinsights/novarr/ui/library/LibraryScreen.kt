@@ -102,6 +102,7 @@ import au.com.atomicinsights.novarr.api.ReadingList
 import au.com.atomicinsights.novarr.domain.ReadingLists
 import au.com.atomicinsights.novarr.ui.lists.seriesCount
 import au.com.atomicinsights.novarr.app.AppModel
+import au.com.atomicinsights.novarr.app.SavedCopyRetry
 import au.com.atomicinsights.novarr.domain.BookSeries
 import au.com.atomicinsights.novarr.domain.LibraryFilter
 import au.com.atomicinsights.novarr.domain.LibraryFilter.Filter
@@ -121,7 +122,9 @@ import au.com.atomicinsights.novarr.ui.components.OfflinePill
 import au.com.atomicinsights.novarr.ui.components.OriginBadge
 import au.com.atomicinsights.novarr.ui.components.readableWidth
 import au.com.atomicinsights.novarr.domain.Origin
+import au.com.atomicinsights.novarr.domain.SavedCopy
 import au.com.atomicinsights.novarr.ui.components.ProgressLine
+import au.com.atomicinsights.novarr.ui.components.ReloadWhenServerAnswers
 import au.com.atomicinsights.novarr.ui.series.BookSeriesTile
 
 class LibraryViewModel(private val app: AppModel) : ViewModel() {
@@ -133,6 +136,10 @@ class LibraryViewModel(private val app: AppModel) : ViewModel() {
         private set
     var fromCache by mutableStateOf(false)
         private set
+
+    /** Loads again when the server answers after a failed fetch. */
+    val retry = SavedCopyRetry(app.serverAnswered)
+
     var refreshing by mutableStateOf(false)
         private set
     var search by mutableStateOf("")
@@ -242,7 +249,7 @@ class LibraryViewModel(private val app: AppModel) : ViewModel() {
         if (stale || loadedRevision != app.readStateRevision.value) load()
     }
 
-    fun load(pull: Boolean = false) = viewModelScope.launch {
+    fun load(pull: Boolean = false) = retry.launch(viewModelScope) {
         if (pull) refreshing = true
         if (novels.isEmpty()) {
             // Show the saved copy straight away while the network request runs.
@@ -259,6 +266,7 @@ class LibraryViewModel(private val app: AppModel) : ViewModel() {
         failure = if (novels.isEmpty() && result.value == null) result.error?.userMessage ?: "Couldn't load the library." else null
         if (failure == null) loaded = true
         fromCache = result.fromCache || (result.error != null && novels.isNotEmpty())
+        retry.fetchFailed = result.error != null
         lists.join()
         refreshing = false
     }
@@ -271,6 +279,8 @@ fun LibraryScreen(nav: NavController) {
     val model = viewModel { LibraryViewModel(app) }
     val revision by app.readStateRevision.collectAsStateWithLifecycle()
     LaunchedEffect(revision) { model.refreshIfStale() }
+    ReloadWhenServerAnswers(model.retry, model.fromCache) { model.load() }
+    val reachable by app.isReachable.collectAsStateWithLifecycle()
     val wide = isWide()
     var overflow by remember { mutableStateOf(false) }
     var filtersSheet by remember { mutableStateOf(false) }
@@ -432,7 +442,7 @@ fun LibraryScreen(nav: NavController) {
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     val full: (androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope.() -> GridItemSpan) = { GridItemSpan(maxLineSpan) }
-                    if (model.fromCache) {
+                    if (SavedCopy.showsOfflinePill(model.fromCache, model.retry.fetchFailed, reachable)) {
                         item(span = full) { Box(contentAlignment = Alignment.Center) { OfflinePill() } }
                     }
                     when {

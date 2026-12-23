@@ -47,6 +47,7 @@ import au.com.atomicinsights.novarr.playback.ReadAloudModel
 import au.com.atomicinsights.novarr.playback.ReadAloudService
 import au.com.atomicinsights.novarr.domain.RequestFeed
 import au.com.atomicinsights.novarr.domain.Requests
+import au.com.atomicinsights.novarr.domain.ServerProbe
 import au.com.atomicinsights.novarr.domain.StalledQueues
 import au.com.atomicinsights.novarr.store.AppPrefs
 import au.com.atomicinsights.novarr.store.Credential
@@ -143,7 +144,7 @@ class AppModel(private val context: Context) {
 
     /**
      * Bumped each time a request is known to have reached the server
-     * ([noteSuccess], writes sent), so a screen whose own request failed
+     * ([noteSuccess], meta, writes sent), so a screen whose own request failed
      * can try once more when the server answers again, even when
      * [isReachable] never went false.
      */
@@ -155,6 +156,15 @@ class AppModel(private val context: Context) {
 
     /** What a flush left behind, reading and listening, tried again while the app is in the foreground. */
     val stalledQueues = StalledQueues(scope) { inForeground() }
+
+    /** Asks for meta while the server is marked unreachable, so the app finds out by itself that it is back. */
+    val serverProbe = ServerProbe(
+        scope,
+        needed = { !_reachable.value && currentServer != null },
+        inForeground = { inForeground() },
+        // One already running (Settings, a chapter search) answers just as well.
+        ask = { if (!metaRefreshing) refreshMeta() },
+    )
 
     /** Bumped after read-state or library changes so list screens know to reload. */
     private val _revision = MutableStateFlow(0)
@@ -333,6 +343,7 @@ class AppModel(private val context: Context) {
                 refreshMeta()
             }
         }
+        scope.launch { _reachable.collect { if (it) serverProbe.stop() else serverProbe.lost() } }
         watchConnectivity()
     }
 
@@ -344,7 +355,7 @@ class AppModel(private val context: Context) {
         prefs.setAuthRequired(server, meta.requiresSignIn)
         _meta.value = meta
         metaFetchedAt = System.currentTimeMillis()
-        _reachable.value = true
+        noteAnswered()
         _requestsOffered.value = meta.requests
         _updatesOffered.value = meta.updates
         _listsOffered.value = meta.lists
@@ -459,7 +470,7 @@ class AppModel(private val context: Context) {
             if (currentServer != server) return
             metaFetchedAt = System.currentTimeMillis()
             apply(meta, server)
-            _reachable.value = true
+            noteSuccess()
         } catch (e: Exception) {
             e.rethrowIfCancellation()
             noteFailure(ApiError.from(e))
@@ -717,7 +728,7 @@ class AppModel(private val context: Context) {
         prefs.setAuthRequired(server, true)
         if (username.isNotBlank()) prefs.setLastUsername(server, username)
         clearHttpCache()
-        _reachable.value = true
+        noteAnswered()
         activate(server, credential)
     }
 
@@ -770,6 +781,7 @@ class AppModel(private val context: Context) {
         val session = active ?: return Loaded(null, false, ApiError.InvalidServerUrl)
         return try {
             val value = fetch(session.client)
+            SavedCopyRetry.noteAnswer()
             noteSuccess()
             session.store.save(value, key)
             continueSurfaces.noteSaved(key)
@@ -859,8 +871,7 @@ class AppModel(private val context: Context) {
             is WriteQueue.FlushOutcome.Drained -> {
                 stalledQueues.settled(StalledQueues.Queue.READING)
                 if (outcome.sent > 0) {
-                    _reachable.value = true
-                    _serverAnswered.update { it + 1 }
+                    noteAnswered()
                     _revision.update { it + 1 }
                 }
             }
@@ -868,8 +879,7 @@ class AppModel(private val context: Context) {
             // They are still tried again meanwhile, like a stalled queue.
             is WriteQueue.FlushOutcome.Held -> {
                 if (outcome.sent > 0) {
-                    _reachable.value = true
-                    _serverAnswered.update { it + 1 }
+                    noteAnswered()
                     _revision.update { it + 1 }
                 }
                 stalledQueues.stalled(StalledQueues.Queue.READING, ::flushWrites)
@@ -944,9 +954,14 @@ class AppModel(private val context: Context) {
 
     fun noteSuccess() {
         val wasUnreachable = !_reachable.value
+        noteAnswered()
+        if (wasUnreachable && _pending.value > 0) scope.launch { flushWrites() }
+    }
+
+    /** The bookkeeping alone, where the queued writes are being sent already or a new session is about to send them. */
+    private fun noteAnswered() {
         _reachable.value = true
         _serverAnswered.update { it + 1 }
-        if (wasUnreachable && _pending.value > 0) scope.launch { flushWrites() }
     }
 
     fun noteFailure(error: ApiError) {
@@ -960,6 +975,7 @@ class AppModel(private val context: Context) {
                 override fun onAvailable(network: Network) {
                     scope.launch { flushWrites() }
                     scope.launch { listening.flush() }
+                    scope.launch { serverProbe.now() }
                 }
 
                 // Always follows onAvailable, and comes again when the network changes.

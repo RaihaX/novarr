@@ -143,6 +143,7 @@ import au.com.atomicinsights.novarr.ui.components.OfflinePill
 import au.com.atomicinsights.novarr.ui.components.ProgressLine
 import au.com.atomicinsights.novarr.ui.components.StateBadge
 import au.com.atomicinsights.novarr.ui.components.OriginBadge
+import au.com.atomicinsights.novarr.ui.components.ReloadWhenServerAnswers
 import au.com.atomicinsights.novarr.ui.components.openInBrowser
 import au.com.atomicinsights.novarr.ui.components.readableWidth
 import au.com.atomicinsights.novarr.ui.highlights.HighlightRow
@@ -187,6 +188,7 @@ fun NovelScreen(nav: NavController, novelId: Int) {
 
     // Load on open, after a check changed the chapters, and when coming back from the reader.
     LaunchedEffect(checkRevisions[novelId], readRevision) { model.load() }
+    ReloadWhenServerAnswers(model.retry, model.fromCache && model.failure == null) { model.load() }
     LaunchedEffect(downloadRevision) { model.refreshCachedIds() }
     // Reading queued here (sent or not yet) moves Continue at once, offline too.
     val queueRevision by app.queueRevision.collectAsStateWithLifecycle()
