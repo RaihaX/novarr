@@ -75,6 +75,8 @@ struct ScrollKeys: UIViewRepresentable {
     let overlap: CGFloat
     /// Changes when the reader is tapped: text that was selected had the keys until then.
     var taps = 0
+    /// Any of the keys was pressed.
+    var onPress: () -> Void = {}
     /// A key pressed with nothing further to scroll to that way.
     let onEnd: (_ forward: Bool) -> Void
 
@@ -84,7 +86,8 @@ struct ScrollKeys: UIViewRepresentable {
 
     func updateUIView(_ view: HardwareKeysView, context: Context) {
         let scroller = context.coordinator
-        view.onKey = { [weak view, overlap, onEnd] key in
+        view.onKey = { [weak view, overlap, onPress, onEnd] key in
+            onPress()
             guard let scrollView = view.flatMap(KeyScroller.scrollView(near:)) else { return }
             let forward = key.pageAction() == .next
             if !scroller.scroll(scrollView, forward: forward, overlap: overlap) { onEnd(forward) }
@@ -140,6 +143,70 @@ final class KeyScroller {
             above = container.superview
         }
         return nil
+    }
+}
+
+/// Tells when a scroll view is scrolled by hand (a finger or a trackpad),
+/// never when the app scrolls it. Put behind the scroll view's content.
+struct HandScrolling: UIViewRepresentable {
+    /// The scrolling started.
+    let onBegin: () -> Void
+    /// It has come to rest.
+    let onRest: () -> Void
+
+    func makeUIView(context: Context) -> HandScrollingView { HandScrollingView() }
+
+    func updateUIView(_ view: HandScrollingView, context: Context) {
+        view.onBegin = onBegin
+        view.onRest = onRest
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: HandScrollingView, context: Context) -> CGSize? { .zero }
+}
+
+final class HandScrollingView: UIView {
+    var onBegin: (() -> Void)?
+    var onRest: (() -> Void)?
+    private weak var scrollView: UIScrollView?
+    private var resting: Task<Void, Never>?
+
+    init() {
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        isAccessibilityElement = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        var above = window == nil ? nil : superview
+        while let view = above, !(view is UIScrollView) { above = view.superview }
+        let found = above as? UIScrollView
+        guard found !== scrollView else { return }
+        scrollView?.panGestureRecognizer.removeTarget(self, action: #selector(panned(_:)))
+        scrollView = found
+        found?.panGestureRecognizer.addTarget(self, action: #selector(panned(_:)))
+    }
+
+    @objc func panned(_ pan: UIPanGestureRecognizer) {
+        switch pan.state {
+        case .began:
+            resting?.cancel()
+            onBegin?()
+        case .ended, .cancelled:
+            resting?.cancel()
+            resting = Task { [weak self] in
+                repeat {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    guard !Task.isCancelled else { return }
+                } while self?.scrollView?.isDecelerating == true
+                self?.onRest?()
+            }
+        default:
+            break
+        }
     }
 }
 

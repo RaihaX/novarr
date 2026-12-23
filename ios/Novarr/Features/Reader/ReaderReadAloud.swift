@@ -41,7 +41,7 @@ extension ReaderModel: ReadAloudReader {
 
     func readToEnd() {
         // As when the end comes on screen: no lower position follows the read mark.
-        if let app = aloud.app { endVisible(true, app: app) }
+        if let app = aloud.app { endVisible(true, finished: true, app: app) }
     }
 
     func fellSilent() {

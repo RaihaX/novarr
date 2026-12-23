@@ -95,6 +95,9 @@ struct ReaderRoute: Hashable {
     /// Opened from a search inside chapters: at the matched text, as a
     /// look-up like a highlight's.
     var passage: ChapterSearch.Passage? = nil
+    /// The reader had scrolled or turned a page in that look-up. Only for a
+    /// reader that takes the place of one already open (`ScreenStack`).
+    var lookupMoved = false
     /// A manga chapter: opens the manga reader (pages) instead of the text one.
     var manga = false
     /// Where in the chapter to open instead of the saved progress: the text

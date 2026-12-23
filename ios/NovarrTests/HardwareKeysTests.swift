@@ -47,6 +47,42 @@ struct HardwareKeysTests {
         Issue.record("Timed out waiting for \(what)")
     }
 
+    private final class Pan: UIPanGestureRecognizer {
+        var now = UIGestureRecognizer.State.possible
+        override var state: UIGestureRecognizer.State {
+            get { now }
+            set { now = newValue }
+        }
+    }
+
+    @Test func onlyScrollingByHandIsTold() async throws {
+        let window = UIWindow(windowScene: try await windowScene())
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        let scroll = UIScrollView(frame: window.bounds)
+        scroll.contentSize = CGSize(width: 390, height: 5_000)
+        let content = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 5_000))
+        let hand = HandScrollingView()
+        var told: [String] = []
+        hand.onBegin = { told.append("begin") }
+        hand.onRest = { told.append("rest") }
+        content.addSubview(hand)
+        scroll.addSubview(content)
+        window.addSubview(scroll)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        // The app's own scroll.
+        scroll.setContentOffset(CGPoint(x: 0, y: 900), animated: false)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(told.isEmpty)
+        let pan = Pan()
+        pan.now = .began
+        hand.panned(pan)
+        #expect(told == ["begin"])
+        pan.now = .ended
+        hand.panned(pan)
+        try await eventually("the scroll at rest") { told == ["begin", "rest"] }
+    }
+
     @Test func aTextFieldKeepsItsKeysAndGivesThemBack() async throws {
         let window = UIWindow(windowScene: try await windowScene())
         window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)

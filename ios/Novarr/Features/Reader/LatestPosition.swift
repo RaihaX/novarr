@@ -230,9 +230,11 @@ extension LatestPosition {
 ///
 /// It also holds for a look-up: a chapter opened at a highlight is checked,
 /// not read, so nothing about the position there goes out (no position, no
-/// check) until the reader moves to another chapter. Reaching its end still
-/// marks it read, flagged `lookup` so the server leaves the series' latest
-/// position alone. The web (`?lookup=1`) and Android do the same.
+/// check) until the reader moves to another chapter. Its end being on screen
+/// marks nothing until the reader has scrolled or turned a page themselves
+/// (`endWaitsForMove`); from then on reaching the end marks it read, flagged
+/// `lookup` so the server leaves the series' latest position alone. The web
+/// (`?lookup=1`) and Android do the same.
 struct PositionHold: Equatable {
     enum Release: Equatable {
         /// Still holding: leave the position unsent.
@@ -258,6 +260,9 @@ struct PositionHold: Equatable {
     private(set) var offerShown = false
     /// The chapter on screen was opened as a look-up.
     private(set) var lookup = false
+    /// The look-up's end doesn't count yet: a short chapter, or a passage near
+    /// the end, shows it without anything having been read.
+    private(set) var endWaitsForMove = false
     /// Where the reader was (0–100) when the prompt appeared; nil until known
     /// (then the first position tracked after it sets it).
     private(set) var offerBaseline: Int?
@@ -270,10 +275,22 @@ struct PositionHold: Equatable {
 
     var isHolding: Bool { lookup || check != nil || offerShown }
 
-    /// The reader opens a chapter as a look-up (at a highlight).
-    mutating func startLookup() {
+    /// The reader opens a chapter as a look-up (at a highlight). `moved`: it
+    /// takes the place of one whose reader had moved already.
+    mutating func startLookup(moved: Bool = false) {
         lookup = true
+        endWaitsForMove = !moved
     }
+
+    /// The reader scrolled or turned a page themselves (not the app going to
+    /// the passage, a restored position or a new layout).
+    mutating func movedByHand() {
+        endWaitsForMove = false
+    }
+
+    /// Whether the end of the chapter marks it read. `finished`: it was read
+    /// to its end whatever was scrolled (read aloud), which waits for no move.
+    func endCounts(finished: Bool = false) -> Bool { finished || !endWaitsForMove }
 
     /// A check starts (replacing any older one still waiting).
     mutating func startCheck(chapterId: Int, manual: Bool = false) -> Int {
@@ -357,7 +374,10 @@ struct PositionHold: Equatable {
     mutating func moveOn() -> Release {
         closeOffer()
         check = nil
-        defer { lookup = false }
+        defer {
+            lookup = false
+            endWaitsForMove = false
+        }
         return lookup ? .discard : .send
     }
 

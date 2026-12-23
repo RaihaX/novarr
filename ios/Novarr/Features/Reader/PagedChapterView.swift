@@ -323,6 +323,8 @@ struct PagedChapterView<Header: View, Footer: View>: View {
 
     private func turn(forward: Bool) {
         guard let measured else { return }
+        // By hand, however it was asked for (read-aloud turns with `show`).
+        model.movedByHand()
         if forward {
             if page < totalPages(measured) - 1 {
                 show(page + 1, in: measured, report: true)
