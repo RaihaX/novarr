@@ -188,7 +188,7 @@ fun NovelScreen(nav: NavController, novelId: Int) {
 
     // Load on open, after a check changed the chapters, and when coming back from the reader.
     LaunchedEffect(checkRevisions[novelId], readRevision) { model.load() }
-    ReloadWhenServerAnswers(model.retry, model.fromCache && model.failure == null) { model.load() }
+    ReloadWhenServerAnswers(model.retry, model.fromCache && model.failure == null, showingError = model.failure != null) { model.load() }
     LaunchedEffect(downloadRevision) { model.refreshCachedIds() }
     // Reading queued here (sent or not yet) moves Continue at once, offline too.
     val queueRevision by app.queueRevision.collectAsStateWithLifecycle()
@@ -228,6 +228,12 @@ fun NovelScreen(nav: NavController, novelId: Int) {
     val chapterSearchOffered by app.chapterSearchOffered.collectAsStateWithLifecycle()
     val offersText = searching && chapterSearchOffered && model.summary != null && !model.isPaged
     val inText = offersText && model.searchesText
+    ReloadWhenServerAnswers(
+        model.textSearch.retry,
+        showingSaved = false,
+        showingError = inText && model.textSearch.showsErrorFor(model.chapterSearch),
+        reload = model.textSearch::retry,
+    )
     // The list's rows: the chapters (or what the search finds), with a comic's missing issues in their places.
     val rows = remember(model.visibleChapters, model.detail?.extras?.missingIssues, model.chapterSearch, inText) {
         if (inText) return@remember emptyList()

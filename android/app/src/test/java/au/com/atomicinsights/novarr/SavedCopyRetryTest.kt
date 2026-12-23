@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import au.com.atomicinsights.novarr.api.ApiError
 import au.com.atomicinsights.novarr.app.SavedCopyRetry
 
 /** A screen left with its saved copy loads again once per answer from the server, never because of its own. */
@@ -87,5 +88,43 @@ class SavedCopyRetryTest {
         job.cancel()
         advanceUntilIdle()
         assertTrue(retry.isDue(true))
+    }
+
+    @Test
+    fun anErrorPageLoadsAgainOnlyWhenTheServerCouldNotBeReached() = runTest {
+        retry.run { retry.ended(ApiError.Unreachable("refused")) }
+        assertFalse(retry.isDue(showingSaved = false, showingError = true))
+        answered.value++
+        assertTrue(retry.isDue(showingSaved = false, showingError = true))
+        // Not on screen any more: nothing to load again.
+        assertFalse(retry.isDue(showingSaved = false, showingError = false))
+        // One try per answer.
+        retry.run { retry.ended(ApiError.TimedOut) }
+        assertFalse(retry.isDue(showingSaved = false, showingError = true))
+        answered.value++
+        assertTrue(retry.isDue(showingSaved = false, showingError = true))
+        // The server answered this time, with a refusal: that stands.
+        for (status in listOf(403, 404, 422, 500)) {
+            retry.run { answer(); retry.ended(ApiError.Http(status, null)) }
+            answered.value++
+            assertFalse(retry.isDue(showingSaved = false, showingError = true))
+        }
+    }
+
+    @Test
+    fun anErrorPagesOwnAnswersNeverSetItOff() = runTest {
+        // The series answers, its chapters don't: no loop.
+        retry.run { answer(); retry.ended(ApiError.Unreachable("reset")) }
+        assertFalse(retry.isDue(showingSaved = false, showingError = true))
+    }
+
+    @Test
+    fun aSavedCopyLoadsAgainAfterAnyFailureAsBefore() = runTest {
+        retry.run { retry.ended(ApiError.Http(502, null)) }
+        answered.value++
+        assertTrue(retry.isDue(showingSaved = true))
+        retry.run { retry.ended(null) }
+        answered.value++
+        assertFalse(retry.isDue(showingSaved = true))
     }
 }

@@ -77,7 +77,7 @@ class WantToReadViewModel(private val app: AppModel) : ViewModel() {
         result.value?.let { items = it.items; loaded = true }
         failure = if (!loaded) result.error?.userMessage ?: "Couldn't load Want to read." else null
         fromCache = result.fromCache || (result.error != null && loaded)
-        retry.fetchFailed = result.error != null
+        retry.ended(result.error)
         refreshing = false
     }
 }
@@ -98,7 +98,7 @@ fun WantToReadScreen(nav: NavController) {
     LaunchedEffect(list?.novelIds) {
         if (model.loaded && ReadingLists.needsRefetch(model.items, list)) model.load()
     }
-    ReloadWhenServerAnswers(model.retry, model.fromCache) { model.load() }
+    ReloadWhenServerAnswers(model.retry, model.fromCache, showingError = model.failure != null) { model.load() }
     val reachable by app.isReachable.collectAsStateWithLifecycle()
 
     Scaffold(

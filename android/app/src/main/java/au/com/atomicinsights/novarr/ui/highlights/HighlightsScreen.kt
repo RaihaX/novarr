@@ -59,12 +59,14 @@ import au.com.atomicinsights.novarr.api.ApiError
 import au.com.atomicinsights.novarr.api.Highlight
 import au.com.atomicinsights.novarr.api.rethrowIfCancellation
 import au.com.atomicinsights.novarr.app.AppModel
+import au.com.atomicinsights.novarr.app.SavedCopyRetry
 import au.com.atomicinsights.novarr.ui.HighlightsRoute
 import au.com.atomicinsights.novarr.ui.ReaderRoute
 import au.com.atomicinsights.novarr.ui.components.CenteredProgress
 import au.com.atomicinsights.novarr.ui.components.EmptyState
 import au.com.atomicinsights.novarr.ui.components.LoadFailed
 import au.com.atomicinsights.novarr.ui.components.LocalApp
+import au.com.atomicinsights.novarr.ui.components.ReloadWhenServerAnswers
 import au.com.atomicinsights.novarr.ui.components.readableWidth
 
 class HighlightsViewModel(private val app: AppModel, private val novelId: Int?) : ViewModel() {
@@ -84,16 +86,21 @@ class HighlightsViewModel(private val app: AppModel, private val novelId: Int?) 
     private var page = 1
     private var generation = 0
 
+    /** Loads again when the server answers after a failed fetch. */
+    val retry = SavedCopyRetry(app.serverAnswered)
+
     init { load() }
 
-    fun load(pull: Boolean = false) = viewModelScope.launch {
+    fun load(pull: Boolean = false) = retry.launch(viewModelScope) {
         val client = app.active?.client ?: return@launch
         val current = ++generation
         if (pull) refreshing = true
         try {
             val answer = client.highlights(novelId, 1, PER_PAGE)
             if (current != generation) return@launch
+            SavedCopyRetry.noteAnswer()
             app.noteSuccess()
+            retry.ended(null)
             highlights = answer.highlights
             hasMore = answer.hasMore
             page = 1
@@ -103,7 +110,9 @@ class HighlightsViewModel(private val app: AppModel, private val novelId: Int?) 
             if (current != generation) return@launch
             val error = ApiError.from(e)
             app.noteFailure(error)
-            if (loaded) actionError = message(error) else failure = message(error)
+            retry.ended(error)
+            // The error page says it itself, also when a further try fails.
+            if (loaded && failure == null) actionError = message(error) else failure = message(error)
         } finally {
             loaded = true
             refreshing = false
@@ -169,6 +178,7 @@ fun HighlightsScreen(nav: NavController, route: HighlightsRoute) {
     val app = LocalApp.current
     val novelId = route.novelId.takeIf { it > 0 }
     val model = viewModel { HighlightsViewModel(app, novelId) }
+    ReloadWhenServerAnswers(model.retry, showingSaved = false, showingError = model.failure != null) { model.load() }
 
     Scaffold(
         topBar = {

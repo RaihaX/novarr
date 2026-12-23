@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="window_background">#FFF7F8FA</color>
+    <color name="window_light">#FFF7F8FA</color>
+    <color name="window_dark">#FF0F1216</color>
+    <color name="window_background">@color/window_light</color>
     <!-- The widget before its first drawing: ui/theme/Theme.kt's colours. -->
     <color name="widget_ground">#FFFFFFFF</color>
     <color name="widget_placeholder">#FFEEF0F5</color>

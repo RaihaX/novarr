@@ -95,7 +95,7 @@ fun StatsScreen(nav: NavController) {
     val app = LocalApp.current
     val model = viewModel { StatsViewModel(app) }
     LaunchedEffect(Unit) { model.load() }
-    ReloadWhenServerAnswers(model.retry, model.fromCache) { model.load() }
+    ReloadWhenServerAnswers(model.retry, model.fromCache, showingError = model.stats == null && model.failure != null) { model.load() }
     val reachable by app.isReachable.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     // Marked unread or finished on this device: out of Listening now at once (Undo brings it back).

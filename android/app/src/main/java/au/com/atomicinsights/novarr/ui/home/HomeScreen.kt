@@ -244,7 +244,7 @@ class HomeViewModel(private val app: AppModel) : ViewModel() {
         if (!result.fromCache && result.value != null) loadedAt = System.currentTimeMillis()
         failure = if (feed == null) result.error?.userMessage ?: "Couldn't load Home." else null
         fromCache = result.fromCache || (result.error != null && feed != null)
-        retry.fetchFailed = result.error != null
+        retry.ended(result.error)
         applyUnsentReading()
         refreshing = false
         loadListening()
@@ -355,11 +355,17 @@ fun HomeScreen(nav: NavController, statsCard: (@Composable () -> Unit)? = null) 
     LaunchedEffect(allListIds, model.library.loaded) {
         if (listsOffered && model.library.loaded && allListIds.any { it !in model.library.novels }) model.refreshLibrary()
     }
-    ReloadWhenServerAnswers(model.retry, model.fromCache) { model.load() }
+    ReloadWhenServerAnswers(model.retry, model.fromCache, showingError = model.failure != null) { model.load() }
     var newFolder by remember { mutableStateOf(false) }
     // The search's second scope, only on servers that search inside chapters (meta `search`).
     val chapterSearchOffered by app.chapterSearchOffered.collectAsStateWithLifecycle()
     val inChapters = chapterSearchOffered && model.inChapters
+    ReloadWhenServerAnswers(
+        model.chapterSearch.retry,
+        showingSaved = false,
+        showingError = inChapters && model.chapterSearch.showsErrorFor(model.query),
+        reload = model.chapterSearch::retry,
+    )
     val reachable by app.isReachable.collectAsStateWithLifecycle()
     var searchFocused by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current

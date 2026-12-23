@@ -14,9 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import au.com.atomicinsights.novarr.app.Notifications
-import au.com.atomicinsights.novarr.domain.AppAppearance
 import au.com.atomicinsights.novarr.domain.Eink
-import au.com.atomicinsights.novarr.domain.EinkMode
 import au.com.atomicinsights.novarr.domain.RequestFeed
 import au.com.atomicinsights.novarr.domain.Requests
 import au.com.atomicinsights.novarr.ui.Root
@@ -25,24 +23,28 @@ import au.com.atomicinsights.novarr.ui.reader.PageKeys
 import au.com.atomicinsights.novarr.ui.components.LocalApp
 import au.com.atomicinsights.novarr.ui.theme.LocalEink
 import au.com.atomicinsights.novarr.ui.theme.NovarrTheme
+import au.com.atomicinsights.novarr.ui.theme.StartLook
 
 /** The single activity: everything else is Compose navigation. */
 class RootActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        val app = (application as NovarrApplication).model
+        // Before anything creates the window: its background is the first thing seen.
+        val look = app.prefs.lookNow()
+        setTheme(StartLook.theme(look.appearance, Eink.resolve(look.einkMode, Build.MANUFACTURER, Build.BRAND)))
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        val app = (application as NovarrApplication).model
         // Not after a configuration change: the same intent would open Home again.
         if (savedInstanceState == null) handle(intent)
         // Page keys are taken in PageKeyFrame, around the Compose content.
         val content = ComposeView(this)
         setContentView(PageKeyFrame(this).apply { addView(content) })
         content.setContent {
-            // Null until DataStore answers, so a stored choice isn't applied as Auto first.
-            val einkMode by app.prefs.einkMode.collectAsStateWithLifecycle(null)
-            val eink = Eink.resolve(einkMode ?: EinkMode.AUTO, Build.MANUFACTURER, Build.BRAND)
-            LaunchedEffect(einkMode, eink) { if (einkMode != null && eink) app.prefs.applyEinkDefaultsOnce() }
-            val appearance by app.prefs.appearance.collectAsStateWithLifecycle(AppAppearance.SYSTEM)
+            val einkMode by app.prefs.einkMode.collectAsStateWithLifecycle(look.einkMode)
+            val eink = Eink.resolve(einkMode, Build.MANUFACTURER, Build.BRAND)
+            LaunchedEffect(eink) { if (eink) app.prefs.applyEinkDefaultsOnce() }
+            val appearance by app.prefs.appearance.collectAsStateWithLifecycle(look.appearance)
+            LaunchedEffect(appearance, eink) { StartLook.keepForSplash(this@RootActivity, appearance, eink) }
             CompositionLocalProvider(LocalEink provides eink) {
                 NovarrTheme(dark = appearance.isDark(isSystemInDarkTheme()), eink = eink) {
                     CompositionLocalProvider(LocalApp provides app) { Root() }

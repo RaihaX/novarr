@@ -142,7 +142,7 @@ class AudiobooksViewModel(private val app: AppModel) : ViewModel() {
             val result = app.load(OfflineStore.Key.audiobooks) { it.audiobooks(page = 1) }
             result.value?.let(::show)
             fromCache = result.fromCache || (result.error != null && loaded)
-            retry.fetchFailed = result.error != null
+            retry.ended(result.error)
             failure = if (!loaded) result.error?.userMessage ?: "Couldn't load audiobooks." else null
             app.load(OfflineStore.Key.continueListening) { it.continueListening() }.value?.let { continueItems = it }
         } else {
@@ -151,10 +151,12 @@ class AudiobooksViewModel(private val app: AppModel) : ViewModel() {
                 session?.client?.audiobooks(page = 1, search = query)?.let(::show)
                 failure = null
                 fromCache = false
-                retry.fetchFailed = false
+                retry.ended(null)
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
-                failure = au.com.atomicinsights.novarr.api.ApiError.from(e).userMessage
+                val error = au.com.atomicinsights.novarr.api.ApiError.from(e)
+                failure = error.userMessage
+                retry.ended(error)
             }
         }
         refreshing = false
@@ -203,7 +205,7 @@ fun AudiobooksScreen(nav: NavController) {
     val model = viewModel { AudiobooksViewModel(app) }
     val wide = isWide()
     LaunchedEffect(Unit) { model.load() }
-    ReloadWhenServerAnswers(model.retry, model.fromCache) { model.load() }
+    ReloadWhenServerAnswers(model.retry, model.fromCache, showingError = !model.loaded && model.failure != null) { model.load() }
     val reachable by app.isReachable.collectAsStateWithLifecycle()
     val listsOffered by app.listsOffered.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }

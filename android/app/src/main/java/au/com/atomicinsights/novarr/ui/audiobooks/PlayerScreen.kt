@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -98,20 +98,26 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Constraints
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import au.com.atomicinsights.novarr.app.Notifications
 import au.com.atomicinsights.novarr.domain.AudiobookMarks
 import au.com.atomicinsights.novarr.domain.BigButton
+import au.com.atomicinsights.novarr.domain.PlayerFit
 import au.com.atomicinsights.novarr.domain.PlayerSliders
 import au.com.atomicinsights.novarr.domain.TitleClamp
 import au.com.atomicinsights.novarr.ui.components.CatalogueLinksLine
@@ -130,6 +136,7 @@ import au.com.atomicinsights.novarr.ui.components.LanguageBadge
 import au.com.atomicinsights.novarr.ui.components.LoadFailed
 import au.com.atomicinsights.novarr.ui.components.LocalApp
 import au.com.atomicinsights.novarr.ui.components.NovarrBottomSheet
+import au.com.atomicinsights.novarr.ui.components.ReloadWhenServerAnswers
 import au.com.atomicinsights.novarr.ui.components.formatBytes
 import au.com.atomicinsights.novarr.ui.components.readableWidth
 import au.com.atomicinsights.novarr.ui.components.rememberNotificationPermissionRequest
@@ -172,6 +179,9 @@ fun PlayerScreen(nav: NavController, audiobookId: Int) {
         matchNotice = null
     }
     val now = nowPlaying?.takeIf { it.id == audiobookId }
+    ReloadWhenServerAnswers(listening.openRetry, showingSaved = false, showingError = now == null && openError != null) {
+        listening.open(audiobookId, play = false)
+    }
     val download by remember(audiobookId) { app.audiobookDownloads.state(audiobookId) }.collectAsStateWithLifecycle(AudiobookDownloadState.None)
     // Big button mode: the whole screen plays / pauses and nothing on it seeks (a reader who cannot look at the phone).
     val bigButton = prefs.bigButton && now != null
@@ -364,13 +374,7 @@ private fun PlayerBody(
     val position = dragging?.let { (book, value) -> if (book) value.toLong() else (timeline.chapterAt(now.positionMs)?.startMs ?: 0) + value.toLong() } ?: now.positionMs
     val (chapterElapsed, chapterLength) = timeline.chapterProgress(position)
 
-    Column(
-        modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Cover(summary.coverUrl, summary.title, Modifier.widthIn(max = 280.dp).fillMaxWidth(0.72f), corner = 12.dp)
-        Spacer(Modifier.height(4.dp))
+    PlayerColumn(modifier, cover = { Cover(summary.coverUrl, summary.title, corner = 12.dp) }) {
         // Two lines with an ellipsis; a tap shows the whole title.
         ClampedTitle(summary.title, lines = TitleClamp.PLAYER_LINES, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         LanguageBadge(summary.foreignLanguage)
@@ -457,7 +461,9 @@ private fun PlayerBody(
             }
         }
 
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally), modifier = Modifier.fillMaxWidth()) {
+        // On the narrowest phones the four fit on one line only without the space between them.
+        val narrow = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } < 340.dp
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(if (narrow) 0.dp else 4.dp, Alignment.CenterHorizontally), modifier = Modifier.fillMaxWidth()) {
             ToolButton(Icons.Outlined.Speed, speedLabel(now.speed), "Playback speed ${speedLabel(now.speed)}") { onSheet(PlayerSheet.SPEED) }
             SleepToolButton(now) { onSheet(PlayerSheet.SLEEP) }
             ToolButton(Icons.AutoMirrored.Outlined.List, "Chapters", "Chapters") { onSheet(PlayerSheet.CHAPTERS) }
@@ -475,6 +481,50 @@ private fun PlayerBody(
         Spacer(Modifier.height(16.dp))
     }
 }
+
+/**
+ * The player's rows, centred under the [cover], scrolling when they are
+ * taller than the screen. In portrait the cover makes room for the controls
+ * first ([PlayerFit]); in landscape it keeps its size.
+ */
+@Composable
+private fun PlayerColumn(modifier: Modifier, cover: @Composable () -> Unit, rows: @Composable () -> Unit) {
+    BoxWithConstraints(modifier) {
+        val portrait = maxHeight > maxWidth
+        val room = maxHeight - PLAYER_EDGE * 2
+        Layout(
+            contents = listOf(cover, { Spacer(Modifier.height(4.dp)) }, rows),
+            modifier = Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = PLAYER_EDGE),
+        ) { (covers, spacers, others), constraints ->
+            val width = constraints.maxWidth
+            val placed = others.map { it.measure(Constraints(maxWidth = width)) }
+            val under = spacers.map { it.measure(Constraints()) }
+            val gap = 10.dp.roundToPx()
+            // As before the fit: 72% of the width, 280 dp at most.
+            val full = minOf((width * 0.72f).roundToInt(), 280.dp.roundToPx())
+            val fit = if (portrait) {
+                PlayerFit.fit(
+                    room.roundToPx(), placed.sumOf { it.height }, placed.size, full,
+                    minCover = 64.dp.roundToPx(), underCover = under.sumOf { it.height }, gap, tightGap = 4.dp.roundToPx(),
+                )
+            } else {
+                PlayerFit.Fit(full, gap)
+            }
+            val picture = if (fit.coverWidth > 0) covers.map { it.measure(Constraints.fixedWidth(fit.coverWidth)) } + under else emptyList()
+            val all = picture + placed
+            layout(width, all.sumOf { it.height } + (all.size - 1).coerceAtLeast(0) * fit.gap) {
+                var y = 0
+                all.forEach {
+                    it.placeRelative((width - it.width) / 2, y)
+                    y += it.height + fit.gap
+                }
+            }
+        }
+    }
+}
+
+/** Above and below the player's rows. */
+private val PLAYER_EDGE = 8.dp
 
 /** A slider's caption above it: what it moves through. TalkBack hears the slider's own name instead. */
 /**

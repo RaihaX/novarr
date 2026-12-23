@@ -19,6 +19,7 @@ import au.com.atomicinsights.novarr.api.ChapterListItem
 import au.com.atomicinsights.novarr.api.PositionEnvelope
 import au.com.atomicinsights.novarr.api.ReadingPosition
 import au.com.atomicinsights.novarr.app.AppModel
+import au.com.atomicinsights.novarr.app.SavedCopyRetry
 import au.com.atomicinsights.novarr.domain.ChapterList
 import au.com.atomicinsights.novarr.domain.LatestPosition
 import au.com.atomicinsights.novarr.domain.ProgressTracker
@@ -206,7 +207,10 @@ abstract class BaseReaderViewModel(
     /** Lets the screen's content reflect a read mark made here. */
     protected open fun onMarkedRead() {}
 
-    fun load() = viewModelScope.launch {
+    /** Opens the chapter again when the server answers after it couldn't be reached. */
+    val retry = SavedCopyRetry(app.serverAnswered)
+
+    fun load() = retry.launch(viewModelScope) {
         phase = ReaderPhase.Loading
         tracking = false
         atEnd = false
@@ -456,6 +460,9 @@ abstract class BaseReaderViewModel(
     /** Chapters finished in this reader: shown read even if the server's list is older than the queued mark. */
     private val readHere = mutableSetOf<Int>()
 
+    /** The same for the Chapters sheet's list. */
+    val chapterListRetry = SavedCopyRetry(app.serverAnswered)
+
     /** The server's list has been fetched in this reader (a failed fetch is tried again on the next opening). */
     private var chapterListFetched = false
     private var chapterListJob: Job? = null
@@ -468,7 +475,7 @@ abstract class BaseReaderViewModel(
      */
     fun loadChapterList() {
         if (chapterListJob?.isActive == true) return
-        chapterListJob = viewModelScope.launch {
+        chapterListJob = chapterListRetry.launch(viewModelScope) {
             offlineChapterIds = app.active?.store?.cachedChapterIds(novelId).orEmpty()
             if (chapterListFetched) return@launch
             chapterListError = null
@@ -477,6 +484,7 @@ abstract class BaseReaderViewModel(
             val result = app.load(key) { it.chapters(novelId) }
             result.value?.let { chapterList = ChapterList.withReadHere(it, readHere) }
             chapterListFetched = result.error == null
+            chapterListRetry.ended(result.error)
             if (chapterList == null) chapterListError = result.error?.userMessage ?: "Couldn't load the chapters."
         }
     }

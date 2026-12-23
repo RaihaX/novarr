@@ -14,6 +14,7 @@ import au.com.atomicinsights.novarr.api.BookMatch
 import au.com.atomicinsights.novarr.api.BookMatches
 import au.com.atomicinsights.novarr.api.rethrowIfCancellation
 import au.com.atomicinsights.novarr.app.AppModel
+import au.com.atomicinsights.novarr.app.SavedCopyRetry
 import au.com.atomicinsights.novarr.domain.AudiobookMatch
 
 /**
@@ -44,6 +45,10 @@ class AudiobookMatchModel(
 
     /** The last search failed: shown in place of the results, with Try again. */
     var failure by mutableStateOf<String?>(null)
+        private set
+
+    /** What the server (or the lack of one) said to that search; null while there is no [failure]. */
+    var error: ApiError? = null
         private set
 
     /** An action is running (its button shows progress, the others wait). */
@@ -85,6 +90,7 @@ class AudiobookMatchModel(
         val api = client() ?: return fail(ApiError.Unreachable("signed out"))
         loading = true
         failure = null
+        error = null
         try {
             val answer = if (filled) api.bookMatches(audiobookId, title, author) else api.bookMatches(audiobookId)
             if (!filled) {
@@ -96,7 +102,7 @@ class AudiobookMatchModel(
             results = answer
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            fail(ApiError.from(e))
+            error = ApiError.from(e).also(::fail)
         } finally {
             loading = false
         }
@@ -161,10 +167,13 @@ class AudiobookMatchModel(
 }
 
 /** The screen's ViewModel: [AudiobookMatchModel] on its scope, for the session it was opened in. */
-class AudiobookMatchViewModel(app: AppModel, audiobookId: Int) : ViewModel() {
+class AudiobookMatchViewModel(private val app: AppModel, audiobookId: Int) : ViewModel() {
     private val sessionId = app.active?.id
     val match = AudiobookMatchModel(audiobookId) { app.active?.takeIf { it.id == sessionId }?.client }
     private var searchJob: Job? = null
+
+    /** Searches again when the server answers after a search that couldn't reach it. */
+    val retry = SavedCopyRetry(app.serverAnswered)
 
     init {
         search()
@@ -172,10 +181,25 @@ class AudiobookMatchViewModel(app: AppModel, audiobookId: Int) : ViewModel() {
 
     fun search() {
         searchJob?.cancel()
-        searchJob = viewModelScope.launch { match.search() }
+        searchJob = retry.launch(viewModelScope) {
+            match.search()
+            noteSearch()
+        }
     }
 
-    fun askEbook() = viewModelScope.launch { match.askEbook() }
+    /** Asking can search again too. */
+    fun askEbook() = retry.launch(viewModelScope) {
+        match.askEbook()
+        noteSearch()
+    }
+
+    private fun noteSearch() {
+        val error = match.error
+        retry.ended(error)
+        // A search that takes too long says nothing about the server being away.
+        if (error is ApiError.Unreachable) app.noteFailure(error)
+    }
+
     fun pick(book: BookMatch) = viewModelScope.launch { match.pick(book) }
     fun keepOnItsOwn() = viewModelScope.launch { match.keepOnItsOwn() }
 }

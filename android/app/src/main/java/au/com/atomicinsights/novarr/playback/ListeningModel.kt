@@ -43,6 +43,7 @@ import au.com.atomicinsights.novarr.api.AudiobookBookmark
 import au.com.atomicinsights.novarr.api.AudiobookDetail
 import au.com.atomicinsights.novarr.api.rethrowIfCancellation
 import au.com.atomicinsights.novarr.app.AppModel
+import au.com.atomicinsights.novarr.app.SavedCopyRetry
 import au.com.atomicinsights.novarr.app.Session
 import au.com.atomicinsights.novarr.api.AudiobookProgress
 import au.com.atomicinsights.novarr.domain.AudiobookBookmarks
@@ -249,7 +250,7 @@ class ListeningModel(private val context: Context, private val app: AppModel) : 
             if (!underway(current)) checkPlace(audiobookId)
             return
         }
-        scope.launch {
+        openRetry.launch(scope) {
             val session = app.active ?: return@launch
             // Leaving another book: its position is saved first.
             if (current != null) saveNow()
@@ -258,8 +259,11 @@ class ListeningModel(private val context: Context, private val app: AppModel) : 
             if (!loaded) {
                 _nowPlaying.value = null
                 lastError.value = "Couldn't load this audiobook. Check your connection and try again."
+                openRetry.ended(detailError)
+                detailError?.let(app::noteFailure)
                 return@launch
             }
+            openRetry.ended(null)
             // The server was just asked: no second wait.
             if (play) start(audiobookId)
         }
@@ -310,6 +314,12 @@ class ListeningModel(private val context: Context, private val app: AppModel) : 
 
     /** A failure to open an audiobook, for the screen that asked (cleared by the next open). */
     val lastError = MutableStateFlow<String?>(null)
+
+    /** [open]s, so the player opens the audiobook again when the server answers. */
+    val openRetry = SavedCopyRetry(app.serverAnswered)
+
+    /** Why the last [refreshDetail] got no answer (null: it did). */
+    private var detailError: ApiError? = null
 
     /** Puts [detail]'s audiobook in the player's place, paused at its resume position. */
     private suspend fun load(session: Session.Active, detail: AudiobookDetail) {
@@ -968,7 +978,10 @@ class ListeningModel(private val context: Context, private val app: AppModel) : 
     private suspend fun refreshDetail(id: Int, moveToServer: Boolean): PlaceChecks.Answer<AudiobookDetail>? {
         val session = app.active ?: return null
         val sentBefore = sentBookmarks.size
-        val answer = runCatching { session.client.audiobook(id) }.onFailure { it.rethrowIfCancellation() }.getOrNull() ?: return null
+        val answer = runCatching { session.client.audiobook(id) }
+            .onFailure { it.rethrowIfCancellation() }
+            .also { result -> detailError = result.exceptionOrNull()?.let(ApiError::from) }
+            .getOrNull() ?: return null
         val fresh = savedDetail.withLock {
             // Bookmarks sent or deleted while it was on its way.
             val sentSince = sentBookmarks.drop(sentBefore).filter { it.audiobookId == id }.map { it.bookmark }
