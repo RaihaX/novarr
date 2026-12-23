@@ -21,6 +21,8 @@ struct MangaReaderView: View {
     @State private var readerWidth: CGFloat = 0
     /// What an iPad's sidebar covers of the reader: pages stay beside it.
     @State private var sidebar = EdgeInsets()
+    /// What the bars and the sidebar take at the sides. Pages go under the bars; the end page's buttons don't.
+    @State private var sides = EdgeInsets()
     @AppStorage(ReaderKeys.keepScreenOn) private var keepScreenOn = true
     @AppStorage(ReaderKeys.twoPages) private var twoPages = true
 
@@ -44,6 +46,9 @@ struct MangaReaderView: View {
         .onGeometryChange(for: EdgeInsets.self) { [sidebarShown] in
             ComicSpreads.sidebar($0.safeAreaInsets, showing: sidebarShown)
         } action: { sidebar = $0 }
+        .onGeometryChange(for: EdgeInsets.self) {
+            EdgeInsets(top: 0, leading: $0.safeAreaInsets.leading, bottom: 0, trailing: $0.safeAreaInsets.trailing)
+        } action: { sides = $0 }
         .environment(\.colorScheme, .dark)
         .hidesMiniPlayer()
         // Pages read on black: the window (bars, status bar) goes dark with them.
@@ -145,7 +150,11 @@ struct MangaReaderView: View {
                     let sideBySide = ComicSpreads.sideBySide(on: twoPages, size: geo.size)
                     PagedManga(pages: pages, model: model, sideBySide: sideBySide, size: geo.size,
                                keysActive: !showChapters, onToggleChrome: { chromeHidden.toggle() },
-                               onTurn: { chromeHidden = true }, endPage: { endOfChapter(pages) })
+                               onTurn: { chromeHidden = true }) {
+                        endOfChapter(pages)
+                            .padding(.leading, max(sides.leading - sidebar.leading, 0))
+                            .padding(.trailing, max(sides.trailing - sidebar.trailing, 0))
+                    }
                         // Laid out anew, at the same page, when it starts or stops showing two.
                         .id(sideBySide)
                 }
