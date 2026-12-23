@@ -143,6 +143,8 @@ class ApiClient(
             is WriteKind.BulkRead -> post("chapters/bulk-read", bulkBody(kind.request, age), headers)
             // 201 new, 200 when the chapter already had this excerpt (its note is replaced).
             is WriteKind.CreateHighlight -> post("highlights", highlightBody(kind), headers)
+            // The app sends these through ListeningModel.sendBookmark, which needs the answer.
+            is WriteKind.CreateBookmark -> createAudiobookBookmark(kind.audiobookId, kind.positionMs, kind.note)
         }
     }
 
@@ -449,13 +451,28 @@ class ApiClient(
         return runCatching { decode(AudiobookProgressResult.serializer(), answer) }.getOrDefault(AudiobookProgressResult())
     }
 
-    /** 201 {bookmark}. */
-    suspend fun createAudiobookBookmark(id: Int, positionMs: Long, note: String?): AudiobookBookmark {
+    /**
+     * 201 {bookmark}. Sent from the write queue, so it returns once Novarr
+     * accepted it; null when its answer can't be read. The server makes
+     * another one each time (it does not recognise a repeat).
+     */
+    suspend fun createAudiobookBookmark(id: Int, positionMs: Long, note: String?): AudiobookBookmark? {
         val body = buildJsonObject {
             put("position_ms", positionMs.coerceAtLeast(0))
             note?.trim()?.takeIf { it.isNotEmpty() }?.let { put("note", it.take(500)) }
         }
-        return decode(AudiobookBookmarkEnvelope.serializer(), execute(prepare("POST", "audiobooks/$id/bookmarks", body = body))).bookmark
+        val answer = deliver(prepare("POST", "audiobooks/$id/bookmarks", body = body))
+        return runCatching { decode(AudiobookBookmarkEnvelope.serializer(), answer) }.getOrNull()?.bookmark
+    }
+
+    /**
+     * The reader's bookmarks in an audiobook, asked for by the write queue:
+     * only Novarr's own answer counts (anything else throws as unreachable,
+     * so the queue keeps the write). Empty when that answer can't be read.
+     */
+    suspend fun audiobookBookmarks(id: Int): List<AudiobookBookmark> {
+        val answer = deliver(prepare("GET", "audiobooks/$id", fresh = true))
+        return runCatching { decode(AudiobookEnvelope.serializer(), answer) }.getOrNull()?.audiobook?.bookmarks.orEmpty()
     }
 
     /** 204; already gone (404) counts as deleted. */

@@ -149,7 +149,7 @@ class AudiobookApiTest {
         }
         val client = ApiClient("http://host", server.client, device, token = "tok")
         val bookmark = client.createAudiobookBookmark(12, 5_000, "  here  ")
-        assertEquals(9, bookmark.id)
+        assertEquals(9, bookmark?.id)
         assertEquals("/api/v1/audiobooks/12/bookmarks", server.requests[0].url.encodedPath)
         val body = NovarrJson.parseToJsonElement(server.bodies[0]).jsonObject
         assertEquals("here", body["note"]!!.jsonPrimitive.content)

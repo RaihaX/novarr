@@ -810,7 +810,9 @@ class AppModel(private val context: Context) {
             stalledQueues.settled(StalledQueues.Queue.READING)
             return
         }
-        val outcome = session.queue.flush { kind, age -> session.client.send(kind, age) }
+        val outcome = session.queue.flush { kind, age ->
+            if (kind is WriteKind.CreateBookmark) listening.sendBookmark(session, kind) else session.client.send(kind, age)
+        }
         // The session may have ended (401) while this flush ran.
         if (active?.queue !== session.queue) return
         _pending.value = session.queue.count()
@@ -850,6 +852,17 @@ class AppModel(private val context: Context) {
             // Another flush is running: its outcome decides.
             WriteQueue.FlushOutcome.Busy -> Unit
         }
+        // Without the bookmarks the server refused for good.
+        listening.showBookmarks()
+    }
+
+    /** Forgets a bookmark deleted before it was sent; false when it isn't waiting. */
+    suspend fun discardBookmark(localId: Int): Boolean {
+        val session = active ?: return false
+        if (!session.queue.discardBookmark(localId)) return false
+        _pending.value = session.queue.count()
+        _queueRevision.update { it + 1 }
+        return true
     }
 
     /** Position-moving writes for a series still waiting to be sent, by when they were recorded. */
