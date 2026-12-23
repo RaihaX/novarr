@@ -316,6 +316,17 @@ abstract class BaseReaderViewModel(
     /** [shownProgress] when the prompt appeared: how far the reader has read on behind it. */
     private var offerShownAt: Int? = null
 
+    /**
+     * The same place is now counted as [index], without the reader having
+     * moved (two comic pages side by side count as the second one). Called
+     * before [moved], so an open prompt doesn't take it for reading on.
+     */
+    protected fun stillAt(index: Int) {
+        val progress = ProgressTracker.progressFor(index, itemCount)
+        if (offerShownAt == shownProgress) offerShownAt = progress
+        shownProgress = progress
+    }
+
     /** The end of the chapter came into view or left it. */
     fun endVisible(visible: Boolean) {
         atEnd = visible && tracking && hasContent

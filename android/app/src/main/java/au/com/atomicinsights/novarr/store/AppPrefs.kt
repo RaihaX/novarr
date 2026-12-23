@@ -264,6 +264,10 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
     val volumeKeys: Flow<Boolean?> = store.data.map { it[VOLUME_KEYS] }
     suspend fun setVolumeKeys(on: Boolean) = store.edit { it[VOLUME_KEYS] = on }
 
+    /** The manga and comic reader's "Two pages side by side in landscape" (domain.ComicSpreads); on until switched off. */
+    val comicSpreads: Flow<Boolean> = store.data.map { it[COMIC_SPREADS] ?: true }
+    suspend fun setComicSpreads(on: Boolean) = store.edit { it[COMIC_SPREADS] = on }
+
     /**
      * The first time e-ink mode is on: Pages and screen-off reading, once. The
      * reading mode is stored by every reader edit, so a choice can't be told
@@ -444,6 +448,7 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
         val SLEEP_COVER_PRINT = stringPreferencesKey("eink.sleepCover.fingerprint")
         val SLEEP_COVER_FILE = stringPreferencesKey("eink.sleepCover.file")
         val VOLUME_KEYS = booleanPreferencesKey("reader.volumeKeys")
+        val COMIC_SPREADS = booleanPreferencesKey("reader.comicSpreads")
         val UPDATE_DISMISSED = intPreferencesKey("update.dismissedBuild")
         val UPDATE_NOTIFY = booleanPreferencesKey("update.notify")
         val UPDATE_NOTIFIED = intPreferencesKey("update.notifiedBuild")
