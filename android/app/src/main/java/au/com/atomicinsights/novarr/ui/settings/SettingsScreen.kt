@@ -230,6 +230,7 @@ fun SettingsSectionScreen(nav: NavController, section: SettingsSections.Section)
     val sleepCover by app.prefs.sleepCover.collectAsStateWithLifecycle(false)
     val audiobooksOffered by app.audiobooksOffered.collectAsStateWithLifecycle()
     val listeningPrefs by app.prefs.listening.collectAsStateWithLifecycle(ListeningPrefs())
+    val wifiOnlyChapters by app.prefs.wifiOnlyChapters.collectAsStateWithLifecycle(false)
     val audiobookRevision by app.listening.downloadsRevision.collectAsStateWithLifecycle()
     // Re-read on every return: the user may have changed them in Android's settings (each channel can be muted).
     var notificationsAllowed by remember { mutableStateOf(Notifications.canPost(context, Notifications.NotifyChannel.APP_UPDATES)) }
@@ -430,6 +431,8 @@ fun SettingsSectionScreen(nav: NavController, section: SettingsSections.Section)
                         }
                     }
                 }
+                SwitchRow("Download chapters on Wi-Fi only", wifiOnlyChapters) { on -> scope.launch { app.prefs.setWifiOnlyChapters(on) } }
+                Note("Chapters, manga and comics you download wait for Wi-Fi, and carry on when it is back while Novarr is open.")
                 Link("Clear cache…", color = MaterialTheme.colorScheme.error) { confirmClear = true }
                 Note(ClearCacheWording.note(audiobookCount, formatBytes(audiobookBytes)))
                 }

@@ -3,6 +3,7 @@ package au.com.atomicinsights.novarr.app
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.provider.Settings
 import java.io.File
@@ -130,6 +131,10 @@ class AppModel(private val context: Context) {
     /** Whether the last request reached the server. */
     private val _reachable = MutableStateFlow(true)
     val isReachable: StateFlow<Boolean> = _reachable.asStateFlow()
+
+    /** The network in use is Wi-Fi, or another unmetered one (what WorkManager calls UNMETERED for the audiobook downloads). */
+    private val _onWifi = MutableStateFlow(false)
+    val onWifi: StateFlow<Boolean> = _onWifi.asStateFlow()
 
     /**
      * Bumped each time a request is known to have reached the server
@@ -911,6 +916,15 @@ class AppModel(private val context: Context) {
                 override fun onAvailable(network: Network) {
                     scope.launch { flushWrites() }
                     scope.launch { listening.flush() }
+                }
+
+                // Always follows onAvailable, and comes again when the network changes.
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                    _onWifi.value = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                }
+
+                override fun onLost(network: Network) {
+                    _onWifi.value = false
                 }
             })
         }
