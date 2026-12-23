@@ -202,6 +202,36 @@ class CatalogueLinksTest extends TestCase
         $this->assertExact($expected, CatalogueLinks::forRequests([$request], false)[$request->id]);
     }
 
+    public function test_an_isbn_open_library_does_not_have_gets_the_search(): void
+    {
+        $page = 'https://openlibrary.org/isbn/' . self::ISBN;
+        foreach ([null, true] as $known) {
+            $this->assertExact(['Open Library' => $page], CatalogueLinks::forNovel($this->book(['isbn' => self::ISBN, 'isbn_known' => $known]), false));
+        }
+
+        // The request that added it names the same ISBN: no way back to the missing page.
+        $book = $this->book(['isbn' => self::ISBN, 'isbn_known' => false]);
+        $upload = $this->request('book', [
+            'novel_id' => $book->id, 'status' => NovelRequest::STATUS_APPROVED, 'upload_meta' => ['sha1' => 'a', 'isbn' => self::ISBN],
+        ]);
+        $picked = $this->request('book', [
+            'novel_id' => $book->id, 'status' => NovelRequest::STATUS_APPROVED, 'candidates' => self::candidates([$page, 'https://hardcover.app/books/a-title']),
+        ]);
+        foreach ([true, false] as $owner) {
+            $this->assertSearch('Search Open Library', 'A Title Ada Wren', CatalogueLinks::forNovel($book, $owner));
+            $this->assertSearch('Search Open Library', 'A Title Ada Wren', CatalogueLinks::forRequest($upload, $owner));
+            $links = CatalogueLinks::forRequests([$upload, $picked], $owner);
+            $this->assertSearch('Search Open Library', 'A Title Ada Wren', $links[$upload->id]);
+            $this->assertExact(['Hardcover' => 'https://hardcover.app/books/a-title'], $links[$picked->id]);
+        }
+
+        // Only that page is left out: another edition the request names stays.
+        $other = $this->request('book', [
+            'novel_id' => $book->id, 'status' => NovelRequest::STATUS_APPROVED, 'upload_meta' => ['sha1' => 'b', 'isbn' => self::OTHER_ISBN],
+        ]);
+        $this->assertExact(['Open Library' => 'https://openlibrary.org/isbn/' . self::OTHER_ISBN], CatalogueLinks::forRequest($other, false));
+    }
+
     public function test_a_book_moved_to_novels_links_where_it_was_published(): void
     {
         $moved = $this->novel(Novel::MEDIUM_NOVEL, ['translator_url' => 'book://library/' . sha1('m'), 'web_source_url' => 'https://www.royalroad.com/fiction/1']);

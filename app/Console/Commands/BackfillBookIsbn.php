@@ -62,7 +62,8 @@ class BackfillBookIsbn extends Command
             $counts[$found]++;
             if ($isbn !== null && !$dryRun) {
                 // Still none (an ISBN stored meanwhile stays), and not an edit of the book: updated_at stays.
-                Novel::whereKey($book->id)->whereNull('isbn')->toBase()->update(['isbn' => $isbn]);
+                // Not checked against Open Library yet (books:check-isbn).
+                Novel::whereKey($book->id)->whereNull('isbn')->toBase()->update(['isbn' => $isbn, 'isbn_known' => null, 'isbn_checked_at' => null]);
             }
             $this->line("{$prefix}#{$book->id} {$book->name}: " . ($isbn !== null ? "{$isbn} ({$why})" : $why), null, 'v');
         }
