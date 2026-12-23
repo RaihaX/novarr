@@ -155,6 +155,10 @@ struct NovelSummary: Codable, Hashable, Sendable, Identifiable {
     /// one, for other media, or from an older server. `BookSeriesGrouping`.
     var series: String? = nil
     var seriesIndex: Double? = nil
+    /// When the reader's place in it last moved, on any device (`lastReadAt`
+    /// counts finished chapters only); nil without a place, or from an older
+    /// server. For what to continue (`ContinueRule`) and nothing else.
+    var positionAt: Date? = nil
 }
 
 /// What a series is made of: text chapters (web novels, books) or page
@@ -189,7 +193,7 @@ extension NovelSummary {
         case id, name, author, coverUrl, coverLargeUrl, state, completed, paused, origin, tags
         case chaptersTotal, chaptersDownloaded, chaptersRead, chaptersNew
         case readPercent, downloadPercent, finished, lastReadAt, updatedAt, resumeChapterId, medium
-        case originCountry, wantToRead, audiobook, favourite, audiobooks, series, seriesIndex
+        case originCountry, wantToRead, audiobook, favourite, audiobooks, series, seriesIndex, positionAt
     }
 
     var isManga: Bool { medium.lowercased() == Medium.manga }
@@ -224,6 +228,7 @@ extension NovelSummary {
         downloadPercent = c.lenientInt(.downloadPercent) ?? 0
         finished = c.lenientBool(.finished) ?? false
         lastReadAt = c.lenientDate(.lastReadAt)
+        positionAt = c.lenientDate(.positionAt)
         updatedAt = c.lenientDate(.updatedAt)
         resumeChapterId = c.lenientInt(.resumeChapterId)
         medium = c.lenientString(.medium).flatMap { $0.isEmpty ? nil : $0 } ?? Medium.novel

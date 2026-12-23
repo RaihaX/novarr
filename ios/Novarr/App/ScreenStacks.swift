@@ -102,6 +102,17 @@ struct SidebarColumns: Equatable {
 final class ScreenStacks {
     private var stacks: [RootView.Tab: ScreenStack] = [:]
     private var session: String?
+    /// The section chosen in the sidebar, at once as it is chosen.
+    var chosen: RootView.Tab?
+
+    /// Whether what SwiftUI makes of a section's stack is taken. When another
+    /// section is chosen in the sidebar it empties the stack of the one being
+    /// left, an open reader with it. That isn't the reader's doing (only the
+    /// section on screen can go back or open anything), so it stays as it was
+    /// left. `shown`: the section on screen, which may not know of the choice yet.
+    func takesChange(to tab: RootView.Tab, shown: RootView.Tab, sidebar: Bool) -> Bool {
+        !sidebar || (shown == tab && (chosen ?? shown) == tab)
+    }
 
     func stack(_ tab: RootView.Tab, session: String) -> ScreenStack {
         if self.session != session {

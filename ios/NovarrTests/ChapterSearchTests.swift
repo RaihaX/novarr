@@ -388,4 +388,51 @@ struct ChapterSearchModelTests {
         #expect(!model.isLookup)
         #expect(model.place.passage == nil)
     }
+
+    @Test func aResultsChapterIsReadOnlyOnceTheReaderHasMoved() async throws {
+        let marked = Locked<[String]>([])
+        let app = makeApp { request, body in
+            let path = request.url?.path ?? ""
+            if request.httpMethod == "POST", let body { marked.mutate { $0.append(String(decoding: body, as: UTF8.self)) } }
+            guard path.hasSuffix("/chapters/5") else { return (404, Data("{}".utf8)) }
+            return (200, Data(#"{"chapter": {"id": 5, "novel_id": 7, "label": "c", "paragraphs": ["A dragon slept.", "It woke."]}}"#.utf8))
+        }
+        var found = try hit(5, "A dragon slept.", [(2, 6)])
+        found.chapter.id = 5
+        let route = ChapterSearch.readerRoute(found)
+        let model = ReaderModel(route: route)
+        await model.load(app: app)
+        // All of it is on screen from the start, and again after a rotation.
+        model.isTracking = true
+        model.endVisible(true, app: app)
+        model.endVisible(true, app: app)
+        #expect(model.content?.read == false)
+        #expect(!model.place.lookupMoved)
+        #expect(await app.queue?.items.isEmpty == true)
+        #expect(marked.value.isEmpty)
+
+        // Scrolled away and back to the end.
+        model.movedByHand()
+        #expect(model.content?.read == false)
+        #expect(ReaderModel(route: model.place).place.lookupMoved)
+        model.endVisible(false, app: app)
+        model.endVisible(true, app: app)
+        #expect(model.content?.read == true)
+        #expect(model.isLookup)
+
+        // Read aloud to its end, untouched.
+        let heard = ReaderModel(route: route)
+        await heard.load(app: app)
+        heard.isTracking = true
+        heard.aloud.app = app
+        heard.readToEnd()
+        #expect(heard.content?.read == true)
+
+        // Opened the ordinary way: read as soon as its end is on screen.
+        let plain = ReaderModel(route: ReaderRoute(novelId: 7, chapterId: 5))
+        await plain.load(app: app)
+        plain.isTracking = true
+        plain.endVisible(true, app: app)
+        #expect(plain.content?.read == true)
+    }
 }

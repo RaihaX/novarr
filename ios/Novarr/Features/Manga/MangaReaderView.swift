@@ -421,7 +421,7 @@ struct MangaReaderView: View {
 /// Paged reading (ltr / rtl): one page per screen, or two side by side
 /// (`ComicSpreads`), then an end page with the chapter links. Right to left
 /// lays the pages out mirrored, so a swipe to the right and a tap on the
-/// left go forward.
+/// left go forward; the keyboard's right arrow is the next page either way.
 private struct PagedManga<End: View>: View {
     @Environment(AppModel.self) private var app
     let pages: MangaPages
@@ -519,7 +519,7 @@ private struct PagedManga<End: View>: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { area = $0 }
         .background(ScrollViewFinder(found: strip))
         .onChange(of: size) { realign() }
-        .background(HardwareKeys(active: keysActive) { perform($0.pageAction(rightToLeft: rightToLeft)) })
+        .background(HardwareKeys(active: keysActive) { perform($0.pageAction) })
         .accessibilityAction(named: "Next page") { turn(forward: true) }
         .accessibilityAction(named: "Previous page") { turn(forward: false) }
         .onAppear(perform: start)

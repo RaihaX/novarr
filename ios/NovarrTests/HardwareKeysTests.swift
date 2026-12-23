@@ -5,19 +5,14 @@ import UIKit
 
 @Suite("Keys of a hardware keyboard, and taps in a smaller window") @MainActor
 struct HardwareKeysTests {
-    @Test func arrowsFollowTheTapZonesAndTheRestTheReadingOrder() {
-        #expect(HardwareKey.right.pageAction() == .next)
-        #expect(HardwareKey.left.pageAction() == .previous)
-        #expect(HardwareKey.left.pageAction(rightToLeft: true) == .next)
-        #expect(HardwareKey.right.pageAction(rightToLeft: true) == .previous)
-        for rightToLeft in [false, true] {
-            #expect(HardwareKey.left.pageAction(rightToLeft: rightToLeft)
-                == TapZones.action(x: 5, width: 300, rightToLeft: rightToLeft))
-            #expect(HardwareKey.space.pageAction(rightToLeft: rightToLeft) == .next)
-            #expect(HardwareKey.pageDown.pageAction(rightToLeft: rightToLeft) == .next)
-            #expect(HardwareKey.shiftSpace.pageAction(rightToLeft: rightToLeft) == .previous)
-            #expect(HardwareKey.pageUp.pageAction(rightToLeft: rightToLeft) == .previous)
-        }
+    /// As Android: a key means the same whichever way the pages run; taps, swipes and the chapter buttons follow the pages.
+    @Test func theSameKeyIsAlwaysTheNextPage() {
+        for key in [HardwareKey.right, .down, .space, .pageDown] { #expect(key.pageAction == .next) }
+        for key in [HardwareKey.left, .up, .shiftSpace, .pageUp] { #expect(key.pageAction == .previous) }
+        #expect(TapZones.action(x: 5, width: 300, rightToLeft: true) == .next)
+        #expect(TapZones.action(x: 295, width: 300, rightToLeft: true) == .previous)
+        #expect(TapZones.swipe(dx: 60, threshold: 48, rightToLeft: true) == .next)
+        #expect(MangaReadingMode.rightToLeft.chapterSteps.left == .next)
     }
 
     @Test func thePlayersKeys() {
@@ -45,6 +40,42 @@ struct HardwareKeysTests {
             try await Task.sleep(for: .milliseconds(10))
         }
         Issue.record("Timed out waiting for \(what)")
+    }
+
+    private final class Pan: UIPanGestureRecognizer {
+        var now = UIGestureRecognizer.State.possible
+        override var state: UIGestureRecognizer.State {
+            get { now }
+            set { now = newValue }
+        }
+    }
+
+    @Test func onlyScrollingByHandIsTold() async throws {
+        let window = UIWindow(windowScene: try await windowScene())
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        let scroll = UIScrollView(frame: window.bounds)
+        scroll.contentSize = CGSize(width: 390, height: 5_000)
+        let content = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 5_000))
+        let hand = HandScrollingView()
+        var told: [String] = []
+        hand.onBegin = { told.append("begin") }
+        hand.onRest = { told.append("rest") }
+        content.addSubview(hand)
+        scroll.addSubview(content)
+        window.addSubview(scroll)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        // The app's own scroll.
+        scroll.setContentOffset(CGPoint(x: 0, y: 900), animated: false)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(told.isEmpty)
+        let pan = Pan()
+        pan.now = .began
+        hand.panned(pan)
+        #expect(told == ["begin"])
+        pan.now = .ended
+        hand.panned(pan)
+        try await eventually("the scroll at rest") { told == ["begin", "rest"] }
     }
 
     @Test func aTextFieldKeepsItsKeysAndGivesThemBack() async throws {

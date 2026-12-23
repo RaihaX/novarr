@@ -17,11 +17,14 @@ enum ContinueRule {
     }
 
     /// Home's Continue for reading. `items`: Home's, with this device's unsent
-    /// reading applied; `unsent`: when that was, for a series.
+    /// reading applied; `unsent`: when that was, for a series. A chapter half
+    /// read on another device moved the place there and finished nothing, so
+    /// both of the server's times count.
     static func reading(_ items: [ContinueItem], unsent: [Int: Date] = [:]) -> Reading? {
         guard case .reading(let item) = HomeShelves.quickResume(reading: items, listening: [],
                                                                 showReading: true, showListening: true).first else { return nil }
-        return Reading(item: item, at: [item.novel.lastReadAt, unsent[item.novel.id]].compactMap { $0 }.max())
+        let times: [Date?] = [item.novel.lastReadAt, item.novel.positionAt, unsent[item.novel.id]]
+        return Reading(item: item, at: times.compactMap { $0 }.max())
     }
 
     /// The audiobook last listened to: the server's Continue listening with

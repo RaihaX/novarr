@@ -637,6 +637,34 @@ struct PositionHoldTests {
         #expect(hold.takeCutShort() == false)
     }
 
+    @Test func aLookUpsEndCountsOnlyOnceTheReaderHasMoved() {
+        var hold = PositionHold()
+        // Ordinary reading waits for nothing.
+        #expect(hold.endCounts())
+        hold.startLookup()
+        // On screen as it opens, or after the app went to the passage.
+        #expect(!hold.endCounts())
+        // Leaving and coming back, or a position the app's own scroll reports, is no move.
+        _ = hold.leaving()
+        _ = hold.readerMoved(to: 90)
+        #expect(!hold.endCounts())
+        // Read aloud to its end.
+        #expect(hold.endCounts(finished: true))
+        hold.movedByHand()
+        #expect(hold.endCounts())
+        #expect(hold.lookup && hold.isHolding)
+
+        // Taking the place of a reader that had moved (the layout was swapped).
+        var replaced = PositionHold()
+        replaced.startLookup(moved: true)
+        #expect(replaced.lookup && replaced.endCounts())
+        // The next chapter is read as usual.
+        var next = PositionHold()
+        next.startLookup()
+        _ = next.moveOn()
+        #expect(next.endCounts())
+    }
+
     @Test func leavingALookUpDiscards() {
         var hold = PositionHold()
         hold.startLookup()

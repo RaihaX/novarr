@@ -31,6 +31,21 @@ struct SidebarColumnsTests {
         #expect(columns.shown(reading: true) == .detailOnly)
     }
 
+    @Test func aSectionThatIsLeftKeepsItsScreens() {
+        let stacks = ScreenStacks()
+        // Nothing chosen yet: what is shown can be gone back in.
+        #expect(stacks.takesChange(to: .library, shown: .library, sidebar: true))
+        stacks.chosen = .library
+        #expect(stacks.takesChange(to: .library, shown: .library, sidebar: true))
+        // Another one is chosen: the one being left isn't emptied, before the screen has changed or after.
+        stacks.chosen = .home
+        #expect(!stacks.takesChange(to: .library, shown: .library, sidebar: true))
+        #expect(!stacks.takesChange(to: .library, shown: .home, sidebar: true))
+        #expect(stacks.takesChange(to: .home, shown: .home, sidebar: true))
+        // Tabs: the Library is also what shows for Highlights there.
+        #expect(stacks.takesChange(to: .library, shown: .highlights, sidebar: false))
+    }
+
     @Test func aStackIsReadingFromTheReaderComingUpUntilItIsLeft() {
         let stack = ScreenStack()
         stack.path.append(ReaderRoute(novelId: 2, chapterId: 5))

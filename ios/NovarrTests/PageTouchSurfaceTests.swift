@@ -25,6 +25,51 @@ struct PageTouchSurfaceTests {
         return nil
     }
 
+    /// A sidebar brought out over a large phone's reader: the page is laid out beside it.
+    @Test func aSidebarCoversNoText() async throws {
+        let window = UIWindow(windowScene: try await windowScene())
+        window.frame = CGRect(x: 0, y: 0, width: 956, height: 440)
+        let defaults = try #require(UserDefaults(suiteName: "novarr-tests-\(UUID().uuidString)"))
+        let model = ReaderModel(route: ReaderRoute(novelId: 1, chapterId: 1))
+        func view(_ sidebar: EdgeInsets) -> some View {
+            PagedChapterView(
+                content: Self.content(), model: model,
+                typography: ReaderTypography(font: .georgia, size: 18, spacing: .normal, justify: false),
+                theme: .light, columnWidth: 700, margin: ReaderMargins.medium.padding, statusLine: true, sidebar: sidebar,
+                onToggleChrome: {}, onTurn: {}, onLongPress: { _ in },
+                header: { Text("Chapter 1") }, footer: { Text("The end") })
+                .environment(AppModel(defaults: defaults, refreshMetaOnLaunch: false))
+        }
+        let host = UIHostingController(rootView: view(EdgeInsets()))
+        window.rootViewController = host
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        func page(_ what: Comment, _ ready: (CGRect) -> Bool) async throws -> PageCanvasView {
+            for _ in 0..<600 {
+                window.layoutIfNeeded()
+                if let page = Self.find(PageCanvasView.self, in: window), let measured = page.measured,
+                   measured.spec.textWidth == page.bounds.width, ready(page.convert(page.bounds, to: nil)) { return page }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            return try #require(nil as PageCanvasView?, what)
+        }
+        _ = try await page("the whole width") { $0.minX < 320 }
+        // Somewhere in the chapter, as if turned to.
+        model.anchorOffset = 4_000
+        host.rootView = view(EdgeInsets(top: 0, leading: 320, bottom: 0, trailing: 0))
+        let beside = try await page("beside the sidebar") { $0.minX >= 320 && $0.maxX <= 956 }
+        // The same text, and taps count from the sidebar's edge.
+        #expect(model.anchorOffset == 4_000)
+        let pages = try #require(beside.measured?.pages)
+        #expect(beside.page == pages[Pagination.page(for: 4_000, in: pages)])
+        #expect(beside.area == CGRect(x: 320, y: 0, width: 636, height: 440))
+        #expect(beside.zoneAction(at: beside.convert(CGPoint(x: 400, y: 300), from: nil), in: beside.area) == .previous)
+        #expect(beside.zoneAction(at: beside.convert(CGPoint(x: 638, y: 300), from: nil), in: beside.area) == .toggleChrome)
+    }
+
     @Test func theMarginsAndTheStripsAroundTheTextTakeTouches() async throws {
         let scene = try await windowScene()
         let window = UIWindow(windowScene: scene)
@@ -78,12 +123,12 @@ struct PageTouchSurfaceTests {
 
         // What a tap there does: the same thirds of the screen as on the text.
         let surface = try #require(Self.find(PageTouchSurfaceView.self, in: window))
-        let at = { (x: CGFloat, y: CGFloat) in surface.zoneAction(at: surface.convert(CGPoint(x: x, y: y), from: window)) }
+        let at = { (x: CGFloat, y: CGFloat) in surface.zoneAction(at: surface.convert(CGPoint(x: x, y: y), from: window), in: surface.area) }
         #expect(at(6, 500) == .previous)
         #expect(at(384, 500) == .next)
         #expect(at(384, 820) == .next)
         #expect(at(195, 500) == .toggleChrome)
         #expect(at(384, 60) == .toggleChrome)   // the top band shows the controls, edge to edge
-        #expect(page.zoneAction(at: page.convert(CGPoint(x: frame.minX + 4, y: 500), from: window)) == .previous)
+        #expect(page.zoneAction(at: page.convert(CGPoint(x: frame.minX + 4, y: 500), from: window), in: page.area) == .previous)
     }
 }

@@ -135,10 +135,10 @@ final class ReaderModel: OpenReader {
         resumeAt = route.resumeAt.map { (route.chapterId, $0) }
         if let highlight = route.highlight, highlight.chapterId == route.chapterId {
             lookupHighlight = highlight
-            hold.startLookup()
+            hold.startLookup(moved: route.lookupMoved)
         } else if let passage = route.passage {
             lookupPassage = passage
-            hold.startLookup()
+            hold.startLookup(moved: route.lookupMoved)
         }
     }
 
@@ -148,7 +148,8 @@ final class ReaderModel: OpenReader {
         ReaderRoute(novelId: novelId, chapterId: chapterId,
                     offerLatest: offersLatest && (!positionFetched || latestOffer != nil),
                     highlight: hold.lookup ? lookupHighlight : nil,
-                    passage: hold.lookup ? lookupPassage : nil, manga: isMangaChapter,
+                    passage: hold.lookup ? lookupPassage : nil,
+                    lookupMoved: hold.lookup && !hold.endWaitsForMove, manga: isMangaChapter,
                     resumeAt: phase == .loaded && content?.id == chapterId ? anchorOffset
                         : resumeAt?.chapterId == chapterId ? resumeAt?.offset : nil)
     }
@@ -758,16 +759,26 @@ final class ReaderModel: OpenReader {
 
     /// The end of the chapter came into view (its footer or last page, or
     /// the bottom of 95% of a scrolled chapter's paragraphs) or left it.
-    func endVisible(_ visible: Bool, app: AppModel) {
+    /// `finished`: read aloud to its end.
+    func endVisible(_ visible: Bool, finished: Bool = false, app: AppModel) {
         atEnd = visible && isTracking && content?.downloaded == true
-        if visible { reachedEnd(app: app) }
+        if visible { reachedEnd(finished: finished, app: app) }
     }
 
-    /// The end of the chapter is on screen: mark it read, once.
-    func reachedEnd(app: AppModel) {
+    /// The end of the chapter is on screen: mark it read, once (a look-up's
+    /// chapter only after `movedByHand`).
+    func reachedEnd(finished: Bool = false, app: AppModel) {
         guard isTracking, let content, content.downloaded else { return }
         shownProgress = 100
+        guard hold.endCounts(finished: finished) else { return }
         markFinished(app: app)
+    }
+
+    /// The reader scrolled or turned a page themselves: from here on the end
+    /// of a look-up's chapter counts. Called for gestures, taps and keys only,
+    /// never for a scroll of the app's own.
+    func movedByHand() {
+        if hold.endWaitsForMove { hold.movedByHand() }
     }
 
     /// Marks the open chapter read (once): position 100 with the read flag,

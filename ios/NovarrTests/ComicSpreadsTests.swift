@@ -322,7 +322,8 @@ struct ComicReaderScreenTests {
         try await Task.sleep(for: .milliseconds(900))
         #expect(screen.posts.value.isEmpty)
 
-        screen.press(rightToLeft ? UIKeyCommand.inputLeftArrow : UIKeyCommand.inputRightArrow)
+        // The right arrow is the next page in either direction, as on Android.
+        screen.press(UIKeyCommand.inputRightArrow)
         try await eventually("pages 2-3") { screen.index(rightToLeft: rightToLeft) == 1 }
         // Page 3 of 12 is the position.
         try await eventually("the position") { screen.posts.value.contains { $0.contains(#""progress":18"#) } }
@@ -372,7 +373,7 @@ struct ComicReaderScreenTests {
 
         let strip = try #require(screen.strip)
         let start = strip.contentOffset.x
-        screen.press(UIKeyCommand.inputLeftArrow)
+        screen.press(UIKeyCommand.inputRightArrow)
         try await eventually("the next pages") { abs(strip.contentOffset.x - start + 1_180 - sidebar) < 1 && besideTheSidebar() }
     }
 

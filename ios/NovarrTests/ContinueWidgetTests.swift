@@ -81,6 +81,38 @@ struct ContinueRuleTests {
         #expect(ContinueRule.reading(items, unsent: [1: Make.date(evening)])?.at == Make.date(evening))
     }
 
+    /// A series as the server sends it.
+    private func sent(lastRead: String, place: String?) throws -> ContinueItem {
+        let position = place.map { #", "position_at": \#($0)"# } ?? ""
+        let novel = try Fixture.decode(NovelSummary.self, json: #"{"id": 1, "name": "Series 1", "last_read_at": "\#(lastRead)"\#(position)}"#)
+        return ContinueItem(novel: novel, chapter: ChapterRef(id: 5, label: "Chapter 5"))
+    }
+
+    @Test func aChapterHalfReadOnAnotherDeviceCounts() throws {
+        // Its last finished chapter is older than the audiobook, the place in the next one newer.
+        let reading = ContinueRule.reading([try sent(lastRead: morning, place: "\"\(evening)\"")])
+        #expect(reading?.at == Make.date(evening))
+        let audiobook = ContinueRule.listening([Make.book(2, updated: noon)])
+        #expect(ContinueRule.latest(reading, audiobook)?.key == "r-1")
+        // The audiobook was listened to after that.
+        let earlier = ContinueRule.reading([try sent(lastRead: "2026-12-09T09:00:00Z", place: "\"\(morning)\"")])
+        #expect(earlier?.at == Make.date(morning))
+        #expect(ContinueRule.latest(earlier, audiobook)?.key == "l-2")
+        // A chapter marked read later than the place moved, and reading not sent yet.
+        let marked = try sent(lastRead: evening, place: "\"\(morning)\"")
+        #expect(ContinueRule.reading([marked])?.at == Make.date(evening))
+        #expect(ContinueRule.reading([try sent(lastRead: morning, place: "\"\(noon)\"")], unsent: [1: Make.date(evening)])?.at == Make.date(evening))
+    }
+
+    @Test(arguments: [nil, "null"])
+    func withoutAPlaceTheLastChapterReadTells(_ place: String?) throws {
+        let item = try sent(lastRead: morning, place: place)
+        #expect(item.novel.positionAt == nil)
+        let reading = ContinueRule.reading([item])
+        #expect(reading?.at == Make.date(morning))
+        #expect(ContinueRule.latest(reading, ContinueRule.listening([Make.book(2, updated: noon)]))?.key == "l-2")
+    }
+
     @Test func listeningIsTheLatestInProgress() {
         let items = [Make.book(1, updated: morning), Make.book(2, updated: noon), Make.book(3, finished: true, updated: evening),
                      Make.book(4, at: 0, updated: evening)]

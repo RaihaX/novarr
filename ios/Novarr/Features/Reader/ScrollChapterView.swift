@@ -48,7 +48,8 @@ struct ScrollChapterView<Header: View, Footer: View, Missing: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             scroller
-                .background(ScrollKeys(active: keysActive, overlap: keyOverlap, taps: taps, onEnd: keyPastEnd))
+                .background(ScrollKeys(active: keysActive, overlap: keyOverlap, taps: taps, onPress: keyPressed,
+                                       onEnd: keyPastEnd))
             if statusLine { statusStrip }
         }
     }
@@ -56,6 +57,23 @@ struct ScrollChapterView<Header: View, Footer: View, Missing: View>: View {
     /// A line and a half stays on screen when a key scrolls (as on Android).
     private var keyOverlap: CGFloat {
         max(48, (typography.bodyFont.lineHeight + typography.lineSpacing) * 1.5)
+    }
+
+    /// Scrolled with the keyboard: by hand, too.
+    private func keyPressed() {
+        model.movedByHand()
+        Task {
+            // Once the screenful has gone by.
+            try? await Task.sleep(for: .milliseconds(500))
+            cameToRest()
+        }
+    }
+
+    /// The end may have been on screen since a look-up opened: it counts if it
+    /// still is where the reader's own scrolling stopped.
+    private func cameToRest() {
+        guard model.chapterId == content.id, endInView else { return }
+        model.endVisible(true, app: app)
     }
 
     /// A key pressed at the end (or start) of the chapter: the next (previous) one, as in Pages.
@@ -115,6 +133,7 @@ struct ScrollChapterView<Header: View, Footer: View, Missing: View>: View {
                         .onDisappear { footerVisible = false }
                 }
                 .scrollTargetLayout()
+                .background(HandScrolling(onBegin: { model.movedByHand() }, onRest: cameToRest))
                 .frame(maxWidth: columnWidth, alignment: .leading)
                 .padding(.horizontal, margin)
                 .padding(.top, 12)
@@ -125,6 +144,8 @@ struct ScrollChapterView<Header: View, Footer: View, Missing: View>: View {
             .coordinateSpace(.named(Self.space))
             .onChange(of: endInView) { _, visible in model.endVisible(visible, app: app) }
             .onChange(of: topParagraph) { _, index in
+                // VoiceOver scrolls without a gesture the scroll view knows of.
+                if model.isTracking, UIAccessibility.isVoiceOverRunning, !app.readAloud.isReading(model) { model.movedByHand() }
                 if let index, index >= 0 { model.scrolled(toParagraph: index, app: app) }
             }
             .onChange(of: model.scrollRequest) { _, request in
