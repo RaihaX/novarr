@@ -3,6 +3,14 @@
 Newest first. Each section is `## <MARKETING_VERSION> (<CURRENT_PROJECT_VERSION>)`
 from `project.yml`, then a short list in plain English for readers.
 
+## 2.20 (22)
+
+- Ready for the foldable iPhone Duo. Comics fill the whole screen beside the Duo's side bar, and the next page no longer peeks in at the edge.
+- Open the Duo to read comics two pages at a time, with the fold between them. Folding and unfolding keeps your place in a chapter, a comic or an audiobook.
+- The comic page slider, the buttons at the end of an issue and the Library's tabs now fit beside the Duo's side bar, and the page number stays readable over a light page.
+- In Pages mode the first line of a page now starts below the title bar on every iPhone and iPad, so the controls no longer cover it. Page breaks may fall slightly differently than before.
+- When you connect to a server on a small screen, the address you type stays in view above the keyboard.
+
 ## 2.19 (21)
 
 - Opening a search result or a highlight no longer marks the chapter as read. It counts once you scroll or turn a page yourself and reach the end.
