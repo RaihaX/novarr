@@ -90,6 +90,7 @@ import au.com.atomicinsights.novarr.domain.AudiobookParts
 import au.com.atomicinsights.novarr.domain.ChapterDownloads
 import au.com.atomicinsights.novarr.domain.ContinueButton
 import au.com.atomicinsights.novarr.domain.ChapterScroll
+import au.com.atomicinsights.novarr.domain.ChapterSearch
 import au.com.atomicinsights.novarr.domain.EpubDownload
 import au.com.atomicinsights.novarr.domain.MediumUnit
 import au.com.atomicinsights.novarr.domain.MissingIssues
@@ -101,6 +102,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.derivedStateOf
@@ -145,6 +147,8 @@ import au.com.atomicinsights.novarr.ui.components.openInBrowser
 import au.com.atomicinsights.novarr.ui.components.readableWidth
 import au.com.atomicinsights.novarr.ui.highlights.HighlightRow
 import au.com.atomicinsights.novarr.ui.lists.SeriesListsSheet
+import au.com.atomicinsights.novarr.ui.search.chapterSearchResults
+import au.com.atomicinsights.novarr.ui.search.readerRoute
 import au.com.atomicinsights.novarr.ui.theme.warning
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -218,8 +222,13 @@ fun NovelScreen(nav: NavController, novelId: Int) {
 
     // A comic's parts are issues: the list, its search and the menus say so.
     val unit = MediumUnit.of(model.summary?.medium)
+    // The chapter search's other scope, the series' text: on servers that offer it (meta `search`), for series that have text.
+    val chapterSearchOffered by app.chapterSearchOffered.collectAsStateWithLifecycle()
+    val offersText = searching && chapterSearchOffered && model.summary != null && !model.isPaged
+    val inText = offersText && model.searchesText
     // The list's rows: the chapters (or what the search finds), with a comic's missing issues in their places.
-    val rows = remember(model.visibleChapters, model.detail?.extras?.missingIssues, model.chapterSearch) {
+    val rows = remember(model.visibleChapters, model.detail?.extras?.missingIssues, model.chapterSearch, inText) {
+        if (inText) return@remember emptyList()
         val missing = model.detail?.extras?.missingIssues.orEmpty().takeIf { model.chapterSearch.isBlank() && unit == MediumUnit.ISSUE }.orEmpty()
         MissingIssues.place(model.visibleChapters, missing)
     }
@@ -233,11 +242,13 @@ fun NovelScreen(nav: NavController, novelId: Int) {
     val keyboard = LocalSoftwareKeyboardController.current
     // Search opens with the keyboard, and the list moves to the results (the chapters heading under the bar).
     LaunchedEffect(searching) {
-        if (!searching) return@LaunchedEffect
+        // Back from a chapter found in the text: the results as they were left, without the keyboard over them.
+        if (!searching || (inText && model.textSearch.state.isFor(model.chapterSearch))) return@LaunchedEffect
         searchFocus.requestFocus()
         keyboard?.show()
     }
     LaunchedEffect(searching, model.chapterSearch) {
+        if (inText && model.textSearch.state.isFor(model.chapterSearch)) return@LaunchedEffect
         if (searching && model.summary != null) list.scrollToItem(span.firstItem - 1)
     }
 
@@ -253,7 +264,7 @@ fun NovelScreen(nav: NavController, novelId: Int) {
                         TextField(
                             value = model.chapterSearch,
                             onValueChange = { model.chapterSearch = it },
-                            placeholder = { Text("Search ${unit.plural}") },
+                            placeholder = { Text(if (inText) ChapterSearch.IN_THE_TEXT else "Search ${unit.plural}") },
                             trailingIcon = {
                                 if (model.chapterSearch.isNotEmpty()) {
                                     IconButton(onClick = { model.chapterSearch = "" }) { Icon(Icons.Outlined.Clear, contentDescription = "Clear search") }
@@ -261,7 +272,7 @@ fun NovelScreen(nav: NavController, novelId: Int) {
                             },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                            keyboardActions = KeyboardActions(onSearch = { if (!inText || model.textSearch.submit(model.chapterSearch)) keyboard?.hide() }),
                             colors = TextFieldDefaults.colors(
                                 focusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
                                 unfocusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
@@ -518,7 +529,25 @@ fun NovelScreen(nav: NavController, novelId: Int) {
                             unit.capitalisedPlural,
                             trailing = if (model.chapters.isNotEmpty()) "${model.readCount} of ${model.chapters.size} read" else null,
                         )
+                        if (offersText) {
+                            FilterChip(
+                                selected = inText,
+                                onClick = { model.searchesText = !model.searchesText },
+                                label = { Text(ChapterSearch.IN_THE_TEXT) },
+                                modifier = Modifier.padding(horizontal = 16.dp).heightIn(min = 48.dp),
+                            )
+                        }
                     }
+                }
+                if (inText) {
+                    chapterSearchResults(
+                        model.textSearch,
+                        typed = model.chapterSearch,
+                        offline = !reachable,
+                        showsSeries = false,
+                        rowModifier = Modifier.readableWidth().padding(horizontal = 16.dp),
+                    ) { nav.navigate(readerRoute(it)) }
+                    return@LazyColumn
                 }
                 val visible = model.visibleChapters
                 if (model.loaded && model.chapters.isEmpty()) {

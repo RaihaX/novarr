@@ -160,8 +160,11 @@ class TextReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateHa
     var pagedChapterId by mutableStateOf<Int?>(null)
         private set
 
-    /** The highlight a look-up opened at: the reader starts at this passage. */
+    /** The highlight or search result a look-up opened at: the reader starts at this passage. */
     private val lookupExcerpt = route.lookupExcerpt
+
+    /** A search result's matched words; empty for a highlight. */
+    private val lookupMatch = route.lookupMatch
 
     /** The series' highlights: the server's list, else its offline copy. */
     private var seriesHighlights: List<Highlight> = emptyList()
@@ -262,7 +265,11 @@ class TextReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateHa
         val toEnd = forced == null && openAtEndId == id && chapter.paragraphs.isNotEmpty()
         openAtEndId = null
         // A look-up starts at its passage (when it can be found) instead of the saved position.
-        val passage = if (lookingUp && forced == null) matcher(chapter).locate(lookupExcerpt)?.first() else null
+        val passage = when {
+            !lookingUp || forced != null -> null
+            lookupMatch.isEmpty() -> matcher(chapter).locate(lookupExcerpt)
+            else -> matcher(chapter).locatePassage(lookupExcerpt, lookupMatch)
+        }?.first()
         val passageOffset = passage?.let { offsets.paragraphStart(it.paragraph) + it.start }
         val restore = when {
             passage != null -> passage.paragraph
