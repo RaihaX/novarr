@@ -22,6 +22,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import au.com.atomicinsights.novarr.NovarrApplication
+import au.com.atomicinsights.novarr.R
 import au.com.atomicinsights.novarr.RootActivity
 
 /**
@@ -44,7 +45,10 @@ class ReadAloudService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         // Its own id: the audiobook player's notification has Media3's default one.
-        setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).setNotificationId(NOTIFICATION_ID).build())
+        setMediaNotificationProvider(
+            DefaultMediaNotificationProvider.Builder(this).setNotificationId(NOTIFICATION_ID).build()
+                .apply { setSmallIcon(R.drawable.ic_notification) },
+        )
         val readAloud = model.readAloud
         val player = SpeechPlayer(readAloud)
         // Back to the app as it was left, which is in the reader.
