@@ -154,3 +154,24 @@ struct BookProgressTests {
                 == ReaderStatusText(middle: nil, book: "25%"))
     }
 }
+
+/// The place between the bottom bar's buttons: whole, and never at the cost of a button.
+@Suite("Reader bottom bar: the position")
+struct ReaderPositionTextTests {
+    @Test func oneLineOrTwo() {
+        #expect(ReaderPositionText.lines(number: 12, count: 323, percent: 45, stacked: false) == ["Chapter 12 of 323 · 45%"])
+        #expect(ReaderPositionText.lines(number: 12, count: 323, percent: 45, stacked: true) == ["Chapter 12", "of 323 · 45%"])
+        // The chapter count isn't known (yet).
+        #expect(ReaderPositionText.lines(number: nil, count: nil, percent: 45, stacked: true) == ["45%"])
+    }
+
+    @Test func itFitsBesideTheButtons() {
+        // A phone upright, then on its side.
+        #expect(ReaderPositionText.fit(readerWidth: 440, scale: 1) == .init(stacked: true, width: 90))
+        #expect(ReaderPositionText.fit(readerWidth: 390, scale: 1.3) == .init(stacked: true, width: 88))
+        #expect(ReaderPositionText.fit(readerWidth: 844, scale: 1) == .init(stacked: false, width: 168))
+        // No room: the buttons stay.
+        #expect(ReaderPositionText.fit(readerWidth: 320, scale: 1) == nil)
+        #expect(ReaderPositionText.fit(readerWidth: 0, scale: 1) == nil)
+    }
+}

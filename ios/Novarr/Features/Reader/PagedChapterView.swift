@@ -136,6 +136,8 @@ struct PagedChapterView<Header: View, Footer: View>: View {
     var keysActive = true
     /// Taken at the foot by the read-aloud bar: the text ends above it.
     var bottomRoom: CGFloat = 0
+    /// The bars are up: the bottom one's buttons lie where the line at the foot is.
+    var controlsShown = false
     var onToggleChrome: () -> Void
     /// A page was turned: the chrome hides so it doesn't cover the text.
     var onTurn: () -> Void
@@ -174,25 +176,31 @@ struct PagedChapterView<Header: View, Footer: View>: View {
                         .transition(.asymmetric(
                             insertion: .opacity.combined(with: .offset(x: forward ? 40 : -40)),
                             removal: .opacity))
-                    if statusLine {
-                        // As wide as the text column, so the clock and the book's
-                        // percentage line up with the text's edges.
-                        ReaderStatusRow(
-                            text: .paged(page: page, pageCount: textPages(measured),
-                                         span: model.bookSpan(for: content.id)),
-                            theme: theme)
-                        .frame(width: spec.textWidth)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                        .padding(.bottom, insets.bottom + 14 + bottomRoom)
-                    } else {
-                        Text("\(min(page, measured.pages.count - 1) + 1) / \(measured.pages.count)")
-                            .font(.ui(.caption2).monospacedDigit())
-                            .foregroundStyle(theme.secondaryText.opacity(0.8))
-                            .frame(maxHeight: .infinity, alignment: .bottom)
+                    Group {
+                        if statusLine {
+                            // As wide as the text column, so the clock and the book's
+                            // percentage line up with the text's edges.
+                            ReaderStatusRow(
+                                text: .paged(page: page, pageCount: textPages(measured),
+                                             span: model.bookSpan(for: content.id)),
+                                theme: theme)
+                            .frame(width: spec.textWidth)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                             .padding(.bottom, insets.bottom + 14 + bottomRoom)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
+                        } else {
+                            Text("\(min(page, measured.pages.count - 1) + 1) / \(measured.pages.count)")
+                                .font(.ui(.caption2).monospacedDigit())
+                                .foregroundStyle(theme.secondaryText.opacity(0.8))
+                                .frame(maxHeight: .infinity, alignment: .bottom)
+                                .padding(.bottom, insets.bottom + 14 + bottomRoom)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
                     }
+                    // Whole or not at all: the buttons covered parts of it.
+                    .opacity(controlsShown ? 0 : 1)
+                    // Larger than this it would reach up into the page's last line.
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility3)
                 } else {
                     ProgressView().tint(theme.secondaryText)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
