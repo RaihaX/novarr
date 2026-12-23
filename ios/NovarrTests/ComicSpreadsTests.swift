@@ -234,7 +234,8 @@ struct ComicReaderScreenTests {
         @MainActor var drawn: [CGRect] {
             func find(_ layer: CALayer) -> [CGRect] {
                 let frame = layer.convert(layer.bounds, to: window.layer)
-                let own = layer.contents != nil && frame.height > 200 && frame.intersects(window.bounds.insetBy(dx: 1, dy: 1)) ? [frame] : []
+                // Not the bars' blurred backgrounds (iOS 26.0), wider than the window.
+                let own = layer.contents != nil && frame.height > 200 && frame.width <= window.bounds.width && frame.intersects(window.bounds.insetBy(dx: 1, dy: 1)) ? [frame] : []
                 return own + (layer.sublayers ?? []).flatMap(find)
             }
             return find(window.layer).sorted { $0.minX < $1.minX }
@@ -356,20 +357,23 @@ struct ComicReaderScreenTests {
     @Test func pagesStayBesideTheSidebar() async throws {
         let screen = try await open(mode: "rtl", progress: 45, size: Self.landscape, sidebar: true)
         defer { screen.close() }
+        // As wide as the system makes it: 320 points on iOS 27, 330 on 26.
+        var sidebar: CGFloat { screen.strip?.safeAreaInsets.left ?? 0 }
         // Less the page before, which the strip cuts off at the sidebar.
         func besideTheSidebar() -> Bool {
-            let drawn = screen.drawn.filter { $0.maxX > 321 }
-            return drawn.count == 2 && abs(drawn[0].minX - 320) < 1 && abs(drawn[0].maxX - 750) < 1
-                && abs(drawn[1].minX - 750) < 1 && abs(drawn[1].maxX - 1_180) < 1
+            let edge = sidebar, middle = (edge + 1_180) / 2
+            let drawn = screen.drawn.filter { $0.maxX > edge + 1 }
+            return edge > 250 && drawn.count == 2 && abs(drawn[0].minX - edge) < 1 && abs(drawn[0].maxX - middle) < 1
+                && abs(drawn[1].minX - middle) < 1 && abs(drawn[1].maxX - 1_180) < 1
         }
         try await eventually("both pages") { besideTheSidebar() }
         let slider = try #require(screen.all(UISlider.self).first)
-        #expect(slider.convert(slider.bounds, to: screen.window).minX > 320)
+        #expect(slider.convert(slider.bounds, to: screen.window).minX > sidebar)
 
         let strip = try #require(screen.strip)
         let start = strip.contentOffset.x
         screen.press(UIKeyCommand.inputLeftArrow)
-        try await eventually("the next pages") { abs(strip.contentOffset.x - start + 860) < 1 && besideTheSidebar() }
+        try await eventually("the next pages") { abs(strip.contentOffset.x - start + 1_180 - sidebar) < 1 && besideTheSidebar() }
     }
 
     @Test func aSavedPlaceOpensThePairWithItWithoutMovingIt() async throws {

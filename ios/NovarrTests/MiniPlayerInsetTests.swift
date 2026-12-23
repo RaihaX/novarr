@@ -51,7 +51,8 @@ struct MiniPlayerInsetTests {
         try await Task.sleep(for: .milliseconds(500))
         if let tab {
             let tabs = try #require(Self.tabs(host))
-            if #available(iOS 18, *) { tabs.selectedTab = tabs.tabs[tab] } else { tabs.selectedIndex = tab }
+            // SwiftUI's tabs are not in `tabs` on every version (iOS 26.0 leaves it empty).
+            if #available(iOS 18, *), tabs.tabs.indices.contains(tab) { tabs.selectedTab = tabs.tabs[tab] } else { tabs.selectedIndex = tab }
         }
         let title = pushed ? "Requests" : ["Home", "Library", "Listen", "Settings"][tab ?? 0]
         try await eventually("the screen") { Self.titles(host).contains(title) }
