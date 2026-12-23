@@ -378,6 +378,7 @@ class RequestsViewModel(private val app: AppModel, initial: Section, initialQuer
                     if (wanted == null && !loaded.fromCache) page.list?.let { id -> app.active?.store?.save(page, OfflineStore.Key.requestBrowse(target.wire, id, genre)) }
                     showBrowse(page, append = false)
                     browseFromCache = loaded.fromCache
+                    if (!loaded.fromCache) browseRetried = false
                     browseError = if (loaded.fromCache) loaded.error?.let(Requests::message) else null
                 } else if ((loaded.error as? ApiError.Http)?.status == 404) {
                     // A server from before the shelf (or with it switched off): no shelf, no error.
@@ -393,6 +394,23 @@ class RequestsViewModel(private val app: AppModel, initial: Section, initialQuer
                     browseLoaded = true
                 }
             }
+        }
+    }
+
+    /** Discover was asked for again by itself since it last loaded ([serverIsBack]). */
+    private var browseRetried = false
+
+    /**
+     * The server can be reached again: what failed meanwhile is asked for
+     * once more. Discover only once until it loads: it waits on an outside
+     * source, and one that keeps timing out must not be asked for ever.
+     */
+    fun serverIsBack() {
+        if (listsFailure != null) loadLists()
+        if (decidedFailure != null) loadDecided()
+        if (browseError != null && !browseRetried) {
+            browseRetried = true
+            loadBrowse(browseList)
         }
     }
 

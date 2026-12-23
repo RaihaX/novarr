@@ -172,6 +172,7 @@ fun RequestsScreen(nav: NavController, route: RequestsRoute) {
     }
     // First load, and again whenever the feed brought news (a decision, a new request).
     LaunchedEffect(feedRevision) { model.loadLists() }
+    LaunchedEffect(reachable) { if (reachable) model.serverIsBack() }
     LaunchedEffect(model.notice) {
         model.notice?.let { snackbar.showSnackbar(it) }
         model.notice = null
