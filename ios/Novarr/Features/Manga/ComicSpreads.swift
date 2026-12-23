@@ -1,4 +1,4 @@
-import CoreGraphics
+import SwiftUI
 
 /// Which pages of a manga or comic chapter are shown together, pure (the
 /// same rule as Android's `ComicSpreads`). Pages are numbered from 0 here.
@@ -87,6 +87,14 @@ struct ComicSpreads: Equatable {
     /// Whether a reader this size shows two pages: switched on, landscape, and at least `minimumWidth` wide.
     static func sideBySide(on: Bool, size: CGSize) -> Bool {
         on && size.width > size.height && size.width >= minimumWidth
+    }
+
+    /// What a sidebar covers of the reader, from its safe area. A sidebar lies
+    /// over it on one side; a phone on its side is inset the same on both,
+    /// and pages go all the way there.
+    static func sidebar(_ insets: EdgeInsets) -> EdgeInsets {
+        EdgeInsets(top: 0, leading: insets.leading > insets.trailing ? insets.leading : 0,
+                   bottom: 0, trailing: insets.trailing > insets.leading ? insets.trailing : 0)
     }
 
     /// A double-page scan; false while the size isn't known.

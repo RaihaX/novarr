@@ -40,7 +40,7 @@ struct MangaReaderView: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { readerWidth = $0 }
-        .onGeometryChange(for: EdgeInsets.self) { Self.sidebar($0.safeAreaInsets) } action: { sidebar = $0 }
+        .onGeometryChange(for: EdgeInsets.self) { ComicSpreads.sidebar($0.safeAreaInsets) } action: { sidebar = $0 }
         .environment(\.colorScheme, .dark)
         .hidesMiniPlayer()
         // Pages read on black: the window (bars, status bar) goes dark with them.
@@ -160,13 +160,6 @@ struct MangaReaderView: View {
                 OfflinePill(text: "Offline · saved copy").padding(.top, 6)
             }
         }
-    }
-
-    /// A sidebar lies over the reader on one side; a phone on its side is
-    /// inset on both, and pages go all the way there.
-    private static func sidebar(_ insets: EdgeInsets) -> EdgeInsets {
-        let both = min(insets.leading, insets.trailing)
-        return EdgeInsets(top: 0, leading: insets.leading - both, bottom: 0, trailing: insets.trailing - both)
     }
 
     private struct Surface: Hashable {

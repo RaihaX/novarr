@@ -143,6 +143,14 @@ struct ComicSpreadsTests {
         #expect(PageSlider.label(79, count: 212) == "Page 80 of 212")
     }
 
+    @Test func pagesStayBesideASidebarButGoUnderTheNotch() {
+        // A Max iPhone on its side, with and without the sidebar over it.
+        let beside = ComicSpreads.sidebar(EdgeInsets(top: 0, leading: 382, bottom: 21, trailing: 62))
+        #expect(beside == EdgeInsets(top: 0, leading: 382, bottom: 0, trailing: 0))
+        #expect(ComicSpreads.sidebar(EdgeInsets(top: 0, leading: 62, bottom: 21, trailing: 62)) == EdgeInsets())
+        #expect(ComicSpreads.sidebar(EdgeInsets()) == EdgeInsets())
+    }
+
     /// A step back from a pair leaves it (one page back would be the same pair again).
     @Test func voiceOverStepsPastTheWholePair() {
         #expect(PageSlider.step(forward: true, from: .init(3, 4), count: 8) == 5)
