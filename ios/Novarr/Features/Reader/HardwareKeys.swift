@@ -10,15 +10,13 @@ enum HardwareKey: CaseIterable {
     /// The ones that scroll a reader that isn't paged.
     static let scrolling: [HardwareKey] = [.up, .down, .space, .shiftSpace, .pageUp, .pageDown]
 
-    /// What it does in a paged reader. The arrows follow the tap zones: right
-    /// to left (manga), the left one goes forward. Space and the page keys go
-    /// by reading order whichever way the pages run.
-    func pageAction(rightToLeft: Bool = false) -> TapZones.Action {
+    /// What it does in a paged reader: the same key always goes forward,
+    /// whichever way the pages run (right to left the right arrow is still the
+    /// next page, unlike a tap or a swipe). As Android's `PageKeyMap.direction`.
+    var pageAction: TapZones.Action {
         switch self {
-        case .left: rightToLeft ? .next : .previous
-        case .right: rightToLeft ? .previous : .next
-        case .down, .space, .pageDown: .next
-        case .up, .shiftSpace, .pageUp: .previous
+        case .right, .down, .space, .pageDown: .next
+        case .left, .up, .shiftSpace, .pageUp: .previous
         }
     }
 
@@ -89,7 +87,7 @@ struct ScrollKeys: UIViewRepresentable {
         view.onKey = { [weak view, overlap, onPress, onEnd] key in
             onPress()
             guard let scrollView = view.flatMap(KeyScroller.scrollView(near:)) else { return }
-            let forward = key.pageAction() == .next
+            let forward = key.pageAction == .next
             if !scroller.scroll(scrollView, forward: forward, overlap: overlap) { onEnd(forward) }
         }
         view.active = active

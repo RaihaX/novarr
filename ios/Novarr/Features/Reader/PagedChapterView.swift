@@ -209,7 +209,7 @@ struct PagedChapterView<Header: View, Footer: View>: View {
             .task(id: spec) { await paginate(spec) }
         }
         .ignoresSafeArea()
-        .background(HardwareKeys(active: keysActive) { perform($0.pageAction()) })
+        .background(HardwareKeys(active: keysActive) { perform($0.pageAction) })
         .background(ReadAloudFollower(model: app.readAloud, chapterId: content.id, key: spokenPage) { spot in
             guard let measured, measured.spec == spot.spec else { return }
             show(spot.page, in: measured, report: true, following: true)

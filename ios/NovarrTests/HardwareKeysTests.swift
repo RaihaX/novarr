@@ -5,19 +5,14 @@ import UIKit
 
 @Suite("Keys of a hardware keyboard, and taps in a smaller window") @MainActor
 struct HardwareKeysTests {
-    @Test func arrowsFollowTheTapZonesAndTheRestTheReadingOrder() {
-        #expect(HardwareKey.right.pageAction() == .next)
-        #expect(HardwareKey.left.pageAction() == .previous)
-        #expect(HardwareKey.left.pageAction(rightToLeft: true) == .next)
-        #expect(HardwareKey.right.pageAction(rightToLeft: true) == .previous)
-        for rightToLeft in [false, true] {
-            #expect(HardwareKey.left.pageAction(rightToLeft: rightToLeft)
-                == TapZones.action(x: 5, width: 300, rightToLeft: rightToLeft))
-            #expect(HardwareKey.space.pageAction(rightToLeft: rightToLeft) == .next)
-            #expect(HardwareKey.pageDown.pageAction(rightToLeft: rightToLeft) == .next)
-            #expect(HardwareKey.shiftSpace.pageAction(rightToLeft: rightToLeft) == .previous)
-            #expect(HardwareKey.pageUp.pageAction(rightToLeft: rightToLeft) == .previous)
-        }
+    /// As Android: a key means the same whichever way the pages run; taps, swipes and the chapter buttons follow the pages.
+    @Test func theSameKeyIsAlwaysTheNextPage() {
+        for key in [HardwareKey.right, .down, .space, .pageDown] { #expect(key.pageAction == .next) }
+        for key in [HardwareKey.left, .up, .shiftSpace, .pageUp] { #expect(key.pageAction == .previous) }
+        #expect(TapZones.action(x: 5, width: 300, rightToLeft: true) == .next)
+        #expect(TapZones.action(x: 295, width: 300, rightToLeft: true) == .previous)
+        #expect(TapZones.swipe(dx: 60, threshold: 48, rightToLeft: true) == .next)
+        #expect(MangaReadingMode.rightToLeft.chapterSteps.left == .next)
     }
 
     @Test func thePlayersKeys() {
