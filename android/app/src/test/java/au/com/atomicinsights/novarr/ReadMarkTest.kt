@@ -87,6 +87,56 @@ class ReadMarkTest {
         assertFalse(tracker.reachedEnd())
     }
 
+    /** A look-up's chapter (opened at a search result or a highlight), its position held as the reader does. */
+    private fun lookUp() = ProgressTracker(4_000) { now }.apply {
+        hold()
+        waitForMove()
+        reset(read = false, progress = null)
+    }
+
+    @Test
+    fun aLookUpsEndOnScreenMarksNothingUntilTheReaderMoves() {
+        val tracker = lookUp()
+        // On screen when it opens, after the app went to the passage, and again after a rotation.
+        repeat(3) { assertFalse(tracker.reachedEnd()) }
+        assertFalse(tracker.markedRead)
+        // Loading the chapter again is not a move.
+        tracker.reset(read = false, progress = null)
+        assertFalse(tracker.reachedEnd())
+        // The first move is the one to remember.
+        assertTrue(tracker.movedByHand())
+        assertFalse(tracker.movedByHand())
+        assertTrue(tracker.reachedEnd())
+        assertFalse(tracker.reachedEnd())
+        assertTrue(tracker.markedRead)
+    }
+
+    @Test
+    fun aPositionReportedByTheAppsOwnScrollIsNotAMove() {
+        val tracker = lookUp()
+        assertEquals(Decision.Held, tracker.moved(80))
+        assertFalse(tracker.reachedEnd())
+        assertTrue(tracker.endWaitsForMove)
+        // Turned down, it leaves the tracking as it was.
+        assertEquals(80, tracker.current)
+    }
+
+    @Test
+    fun aLookUpMovedOnFromOrHeardToItsEndIsFinishedWithoutAMove() {
+        assertTrue(lookUp().reachedEnd(finished = true))
+        // Once only, as ever.
+        val read = lookUp().apply { reset(read = true, progress = 100) }
+        assertFalse(read.reachedEnd(finished = true))
+    }
+
+    @Test
+    fun ordinaryReadingWaitsForNoMove() {
+        val tracker = ProgressTracker(4_000) { now }
+        tracker.reset(read = false, progress = null)
+        assertFalse(tracker.movedByHand())
+        assertTrue(tracker.reachedEnd())
+    }
+
     @Test
     fun theReadMarkIsSentAsProgressHundredWithTheReadFlag() {
         val body = ApiClient.progressBody(WriteKind.Progress(7, 100, true), age = 1_200)

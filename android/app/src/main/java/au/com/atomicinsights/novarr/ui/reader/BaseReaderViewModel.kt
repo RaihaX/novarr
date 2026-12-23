@@ -82,9 +82,11 @@ sealed interface ReaderPhase {
  *
  * A look-up ([lookup]: opened at a highlight) is not reading there: the
  * chapter it opened on uses the same hold for as long as it is shown, so no
- * position is sent for it (and no latest-position check runs); reaching its
- * end still marks it read, flagged `lookup` so the server leaves the
- * series' latest position alone (as the website does). Moving to another
+ * position is sent for it (and no latest-position check runs). Its end being
+ * on screen marks nothing until the reader has scrolled or turned a page
+ * themselves ([movedByHand], [ProgressTracker.endWaitsForMove]); from then
+ * on reaching the end marks it read, flagged `lookup` so the server leaves
+ * the series' latest position alone (as the website does). Moving to another
  * chapter ends the look-up, and from there the reader tracks as usual.
  *
  * The chapter being read is kept in [saved] (the navigation entry's saved
@@ -160,7 +162,10 @@ abstract class BaseReaderViewModel(
 
     init {
         // A look-up holds positions from the start; only [endLookup] lets go.
-        if (lookingUp) tracker.hold()
+        if (lookingUp) {
+            tracker.hold()
+            if (saved.get<Boolean>(KEY_LOOKUP_MOVED) != true) tracker.waitForMove()
+        }
         viewModelScope.launch {
             val summary = app.cached(OfflineStore.Key.novels)?.firstOrNull { it.id == novelId }
             isBook = summary?.isBook == true
@@ -254,7 +259,7 @@ abstract class BaseReaderViewModel(
      */
     fun open(id: Int, finishing: Boolean = true) {
         val loaded = phase == ReaderPhase.Loaded && hasContent && shownChapterId == chapterId
-        if (finishing && ReadMark.finishesOnOpen(id, nextChapterId, loaded)) markFinished()
+        if (finishing && ReadMark.finishesOnOpen(id, nextChapterId, loaded)) markFinished(finished = true)
         // Moving on answers the prompt as far as this reader is concerned
         // ("Stay here", implicitly), and a running check is for a chapter no
         // longer shown: the held position goes out as normal.
@@ -272,6 +277,7 @@ abstract class BaseReaderViewModel(
         if (!lookingUp) return
         lookingUp = false
         saved[KEY_LOOKUP_ENDED] = true
+        tracker.movedByHand()
         tracker.discardPending()
         releaseHoldIfIdle()
     }
@@ -285,7 +291,7 @@ abstract class BaseReaderViewModel(
     protected fun spokenTo(index: Int) = whileTracking { moved(index) }
 
     /** Read-aloud reached the end of the chapter. */
-    protected fun spokenToEnd() = whileTracking { reachedEnd() }
+    protected fun spokenToEnd() = whileTracking { if (hasContent) markFinished(finished = true) }
 
     private inline fun whileTracking(report: () -> Unit) {
         val before = tracking
@@ -354,19 +360,32 @@ abstract class BaseReaderViewModel(
     }
 
     /**
-     * The end of the chapter is on screen: mark it read, once. The read mark
-     * is written even while writes are held, and finishing the chapter
-     * answers an open prompt (it is dismissed, not declined).
+     * The reader scrolled or turned a page themselves: from here on the end
+     * of a look-up's chapter counts (see the class comment). The screens call
+     * this for gestures, taps and keys only, never for a scroll of the app's own.
+     */
+    fun movedByHand() {
+        if (tracker.movedByHand()) saved[KEY_LOOKUP_MOVED] = true
+    }
+
+    /**
+     * The end of the chapter is on screen: mark it read, once (in a look-up,
+     * only after [movedByHand]). The read mark is written even while writes
+     * are held, and finishing the chapter answers an open prompt (it is
+     * dismissed, not declined).
      */
     fun reachedEnd() {
         if (!tracking || !hasContent) return
         markFinished()
     }
 
-    /** Marks the open chapter read (once): position 100 with the read flag, queued like any write. */
-    private fun markFinished() {
+    /**
+     * Marks the open chapter read (once): position 100 with the read flag,
+     * queued like any write. [finished]: as [ProgressTracker.reachedEnd].
+     */
+    private fun markFinished(finished: Boolean = false) {
         sendJob?.cancel()
-        if (!tracker.reachedEnd()) return
+        if (!tracker.reachedEnd(finished)) return
         onMarkedRead()
         readHere += chapterId
         chapterList = chapterList?.let { ChapterList.withReadHere(it, setOf(chapterId)) }
@@ -548,6 +567,7 @@ abstract class BaseReaderViewModel(
          */
         const val KEY_CHAPTER = "reader.currentChapterId"
         const val KEY_LOOKUP_ENDED = "reader.lookupEnded"
+        const val KEY_LOOKUP_MOVED = "reader.lookupMoved"
 
         /**
          * How long a check waits for the server. Automatic: short, the reader
