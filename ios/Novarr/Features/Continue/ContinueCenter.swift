@@ -200,14 +200,15 @@ final class ContinueCenter {
         var found = ContinueRule.reading(items, unsent: unsent)
         let here = await recentReading(app)
         if feed?.fresh == true, app.pendingWrites == 0, here.writes.allSatisfy({ $0.recordedAt < asked }) {
-            // The server knows all of it: its answer stands from now on.
+            // The server knows all of it: its answer stands from now on, but for the time.
             if !here.writes.isEmpty, recent == here {
-                recent = RecentReading()
-                await app.store?.save(RecentReading(), as: RecentReading.key)
+                recent = here.settled
+                await app.store?.save(here.settled, as: RecentReading.key)
             }
         } else if let at = here.readAt, at > (found?.at ?? .distantPast), let item = await item(here, in: items, app) {
             found = ContinueRule.Reading(item: item, at: at)
         }
+        found = here.dated(found)
         return (feed != nil || found != nil, found)
     }
 

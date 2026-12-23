@@ -10,6 +10,10 @@ struct RecentReading: Codable, Equatable, Sendable {
     var novelId: Int?
     /// Oldest first.
     var writes: [PendingWrite] = []
+    /// When the series was read here, of writes the server has since answered
+    /// with: its own time for a series is that of the last chapter finished,
+    /// so a place inside a chapter would count as older than it is.
+    var settledAt: Date?
 
     static let key = OfflineStore.Key.custom("recent-reading.json")
     /// Enough to know what is read around the place; older ones have reached the server long since.
@@ -43,6 +47,19 @@ struct RecentReading: Codable, Equatable, Sendable {
             if case .progress(_, let progress, let read) = $0.kind { return read || (progress ?? 0) >= 1 }
             return false
         }?.recordedAt
+    }
+
+    /// What stays once the server knows all of it.
+    var settled: RecentReading {
+        RecentReading(novelId: novelId, settledAt: [settledAt, readAt].compactMap { $0 }.max())
+    }
+
+    /// When the reader last read `reading`'s series: here, if that was later
+    /// than the server's time for it.
+    func dated(_ reading: ContinueRule.Reading?) -> ContinueRule.Reading? {
+        guard var reading, reading.item.novel.id == novelId else { return reading }
+        reading.at = [reading.at, settledAt, readAt].compactMap { $0 }.max()
+        return reading
     }
 
     /// Where it continues. `item`: as the saved Home has it, when it does;

@@ -155,6 +155,23 @@ struct RecentReadingTests {
         #expect(recent.writes.count == 1)
         #expect(recent.readAt == start + 1)
     }
+
+    @Test func onceSentOnlyItsTimeStays() {
+        var recent = RecentReading()
+        recent.add(.progress(chapterId: 6, progress: 40, read: false), novelId: 40, at: start)
+        recent = recent.settled
+        #expect(recent.writes.isEmpty)
+        #expect(recent.readAt == nil)
+        #expect(recent.settled == recent)
+        func dated(_ id: Int, _ at: Date?) -> Date? { recent.dated(.init(item: Make.item(id, chapter: 6), at: at))?.at }
+        #expect(dated(40, start - 60) == start)
+        #expect(dated(40, nil) == start)
+        #expect(dated(40, start + 60) == start + 60) // read later on another device
+        #expect(dated(41, start - 60) == start - 60)
+        #expect(recent.dated(nil) == nil)
+        recent.add(.progress(chapterId: 1, progress: 5, read: false), novelId: 41, at: start + 90)
+        #expect(recent.settledAt == nil)
+    }
 }
 
 @Suite("The Continue widget's snapshot")
@@ -300,6 +317,18 @@ struct ContinueCenterTests {
         #expect(shown.kind == .listening)
         #expect(shown.subtitle == "10% · 9 min left")
         #expect(shown.link == .player(audiobookId: 12))
+    }
+
+    /// The server dates a series by the last chapter finished; a place inside one is later.
+    @Test func readingPartOfAChapterAfterListeningIsLater() async throws {
+        let setup = try await setup(home: { Self.home(chapter: 5, at: "2026-12-10T08:00:00Z") })
+        await setup.center.refresh(.fresh)
+        #expect(setup.store.read()?.kind == .listening)
+        await setup.center.recorded(.progress(chapterId: 5, progress: 30, read: false), novelId: 40, in: setup.app)
+        for freshness in [ContinueCenter.Freshness.fresh, .saved, .fresh] {
+            await setup.center.refresh(freshness)
+            #expect(setup.store.read()?.kind == .reading)
+        }
     }
 
     @Test func offlineTheSavedOneStays() async throws {
