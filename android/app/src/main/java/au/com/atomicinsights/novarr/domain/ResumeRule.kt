@@ -98,6 +98,12 @@ object ResumeRule {
         return chapters.any { state.isRead(it.id) || (state.progress(it.id) ?: 0) >= 1 }
     }
 
+    /** Whether [id] is read to its end with [pending] applied: [resolve] answers such a chapter only when the series is caught up on. */
+    fun isFinished(chapters: List<ChapterListItem>, id: Int, pending: List<PendingWrite>): Boolean {
+        val state = Replay(chapters, pending)
+        return state.isRead(id) && !isUnfinished(true, state.progress(id))
+    }
+
     /**
      * One Home Continue item with the chapter [resolve] picks from the cached
      * chapter list and this series' unsent writes; unchanged when nothing is

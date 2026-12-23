@@ -185,6 +185,9 @@ private val Eink = lightColorScheme(
     onErrorContainer = Color.Black,
 )
 
+/** The app's colours for what is drawn outside [NovarrTheme] (the home-screen widget). */
+internal fun brandScheme(dark: Boolean, eink: Boolean): ColorScheme = if (eink) Eink else if (dark) Dark else Light
+
 /** Whether e-ink mode is on (resolved from Settings and the device, provided at the root). */
 val LocalEink = staticCompositionLocalOf { false }
 
@@ -251,7 +254,7 @@ fun NovarrTheme(dark: Boolean = isSystemInDarkTheme(), eink: Boolean = false, co
     // One tree either way: switching modes in Settings must keep navigation and screen state.
     val ripple = LocalRippleConfiguration.current
     MaterialTheme(
-        colorScheme = if (eink) Eink else if (dark) Dark else Light,
+        colorScheme = brandScheme(dark, eink),
         typography = if (eink) EinkTypography else NovarrTypography,
     ) {
         CompositionLocalProvider(LocalRippleConfiguration provides if (eink) null else ripple, content = content)

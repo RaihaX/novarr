@@ -291,6 +291,9 @@ class AppModel(private val context: Context) {
     /** Everything recorded here and not sent yet: reading writes and listening positions (Settings). */
     val waitingToSync: Flow<Int> = combine(_pending, listening.unsent) { reading, listening -> reading + listening }
 
+    /** The "Continue" widget and the launcher shortcuts. */
+    val continueSurfaces = ContinueSurfaces(context, this)
+
     /** Audiobook downloads for offline listening (WorkManager). */
     val audiobookDownloads = AudiobookDownloads(context, this)
 
@@ -769,6 +772,7 @@ class AppModel(private val context: Context) {
             val value = fetch(session.client)
             noteSuccess()
             session.store.save(value, key)
+            continueSurfaces.noteSaved(key)
             Loaded(value, false, null)
         } catch (e: Exception) {
             e.rethrowIfCancellation()
@@ -806,6 +810,7 @@ class AppModel(private val context: Context) {
     suspend fun record(kind: WriteKind, novelId: Int?) {
         val session = active ?: return
         session.queue.enqueue(kind, novelId)
+        continueSurfaces.noteReading(session.store, kind, novelId)
         _pending.value = session.queue.count()
         _queueRevision.update { it + 1 }
         if (kind.changesReadState) _revision.update { it + 1 }

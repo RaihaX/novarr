@@ -139,6 +139,9 @@ class ListeningStore(private val file: File, private val now: () -> Long = Syste
         state.entries.firstOrNull { it.record.audiobookId == audiobookId }?.record
     }
 
+    /** Every audiobook's latest position on this device, and whether it is still to be sent. */
+    suspend fun entries(): List<Entry> = lock.withLock { state.entries }
+
     /** Positions still to be sent, oldest first. */
     suspend fun pending(): List<ListeningRecord> = lock.withLock {
         state.entries.filter { it.pending }.map { it.record }.sortedBy { it.recordedAt }

@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="window_background">#FF0F1216</color>
+    <!-- The widget before its first drawing: ui/theme/Theme.kt's colours. -->
+    <color name="widget_ground">#FF13171C</color>
+    <color name="widget_placeholder">#FF1C222A</color>
+    <color name="widget_accent">#FF8EA2FF</color>
+    <color name="widget_title">#FFE8EBF0</color>
+    <color name="widget_detail">#FF8B95A5</color>
 </resources>

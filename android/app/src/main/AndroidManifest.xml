@@ -144,6 +144,29 @@
             </intent-filter>
         </activity>
 
+        <!-- Where the launcher shortcuts and the "Continue" widget lead: takes ids, opens RootActivity, no UI.
+             Not exported (Android starts it on the app's own behalf), and in no task of the app's: the
+             app's own task then comes back as the launcher would bring it. -->
+        <activity
+            android:name=".ContinueActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+
+        <!-- The home-screen widget "Continue". -->
+        <receiver
+            android:name=".widget.ContinueWidgetReceiver"
+            android:exported="false"
+            android:label="@string/widget_continue_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/continue_widget_info" />
+        </receiver>
+
         <!-- Android Auto: Novarr is a media app (res/xml/automotive_app_desc.xml); the car browses PlaybackService. -->
         <meta-data
             android:name="com.google.android.gms.car.application"
