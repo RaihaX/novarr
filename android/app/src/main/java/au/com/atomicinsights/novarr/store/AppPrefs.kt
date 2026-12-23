@@ -18,6 +18,8 @@ import au.com.atomicinsights.novarr.domain.AppAppearance
 import au.com.atomicinsights.novarr.domain.AppMove
 import au.com.atomicinsights.novarr.domain.EinkMode
 import au.com.atomicinsights.novarr.domain.MangaModeOverride
+import au.com.atomicinsights.novarr.domain.ReadAloud
+import au.com.atomicinsights.novarr.domain.ReadAloudPrefs
 import au.com.atomicinsights.novarr.domain.TextReadingMode
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "novarr")
@@ -404,6 +406,13 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
         }
     }
 
+    /** Read-aloud's voice speed and voice. */
+    suspend fun readAloud(): ReadAloudPrefs = snapshot().let { ReadAloudPrefs(ReadAloud.validSpeed(it[R_ALOUD_SPEED]), it[R_ALOUD_VOICE]) }
+    suspend fun setReadAloud(prefs: ReadAloudPrefs) = store.edit {
+        it[R_ALOUD_SPEED] = ReadAloud.validSpeed(prefs.speed)
+        if (prefs.voice != null) it[R_ALOUD_VOICE] = prefs.voice else it.remove(R_ALOUD_VOICE)
+    }
+
     /** This device's reading-mode choice for a manga series on [server] (never sent to the server). */
     fun mangaMode(server: String, novelId: Int): Flow<MangaModeOverride> =
         store.data.map { MangaModeOverride.from(it[mangaModeKey(server, novelId)]) }
@@ -441,6 +450,8 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
         val R_STATUS_LINE = booleanPreferencesKey("reader.statusLine")
         val R_SHARPER = booleanPreferencesKey("reader.sharper")
         val R_REFRESH_EVERY = intPreferencesKey("reader.refreshEvery")
+        val R_ALOUD_SPEED = floatPreferencesKey("reader.readAloudSpeed")
+        val R_ALOUD_VOICE = stringPreferencesKey("reader.readAloudVoice")
         val APPEARANCE = stringPreferencesKey("app.appearance")
         val EINK_MODE = stringPreferencesKey("eink.mode")
         val EINK_APPLIED = booleanPreferencesKey("eink.defaultsApplied")

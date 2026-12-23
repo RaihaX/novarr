@@ -20,6 +20,10 @@
     <!-- The old app: visible on Android 11+ so the app can tell whether it is still installed. -->
     <queries>
         <package android:name="studio.visns.novarr" />
+        <!-- Read-aloud: the device's text-to-speech engine. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
 
     <!-- allowBackup off: the cache holds per-account data and the token's
@@ -157,6 +161,13 @@
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+
+        <!-- Read-aloud (text to speech) in the text reader. No intent filter on purpose: Media3's
+             MediaButtonReceiver below needs PlaybackService to be the only service that has one. -->
+        <service
+            android:name=".playback.ReadAloudService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <!-- Covers as content:// for the car, the lock screen and the notification (read-only; only covers the app registered). -->
         <provider
