@@ -45,9 +45,10 @@ struct PageTouchSurfaceTests {
             window.rootViewController = nil
         }
 
-        // The chapter is measured off the main thread: wait for its first page.
+        // The chapter is measured off the main thread: wait for its first page
+        // (it comes within a second on a Mac; a shared CI runner can take many).
         var canvas: PageCanvasView?
-        for _ in 0..<100 where canvas == nil {
+        for _ in 0..<600 where canvas == nil {
             try await Task.sleep(for: .milliseconds(50))
             window.layoutIfNeeded()
             canvas = Self.find(PageCanvasView.self, in: window)
