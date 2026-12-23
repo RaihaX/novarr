@@ -10,7 +10,7 @@ class AndroidChangelogOwnerNotesTest extends TestCase
 {
     public function test_a_note_starting_with_owner_colon_is_owner_only(): void
     {
-        foreach (['Owner: a list.', 'owner: a list.', 'OWNER:a list.', "  \tOwner: a list."] as $note) {
+        foreach (['Owner: a list.', 'owner: a list.', 'OWNER:a list.', "  \tOwner: a list.", 'For the owner: a list.', 'for the Owner: a list.'] as $note) {
             $this->assertTrue(AndroidChangelog::isOwnerOnly($note), $note);
         }
         foreach (['A Stats page.', 'Owners: a list.', 'Owner can do more.', 'The owner: a list.', 'New for the Owner: a list.', ''] as $note) {

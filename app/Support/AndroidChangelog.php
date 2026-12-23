@@ -113,12 +113,13 @@ final class AndroidChangelog
     }
 
     /**
-     * Whether a note is for the owner only: it starts with "Owner:" (any
-     * case). The new version email leaves these out for readers.
+     * Whether a note is for the owner only: it starts with "Owner:" or, as
+     * older sections wrote it, "For the owner:" (any case). The new version
+     * email leaves these out for readers.
      */
     public static function isOwnerOnly(string $note): bool
     {
-        return (bool) preg_match('/^\s*owner:/iu', $note);
+        return (bool) preg_match('/^\s*(?:for the )?owner:/iu', $note);
     }
 
     /**
