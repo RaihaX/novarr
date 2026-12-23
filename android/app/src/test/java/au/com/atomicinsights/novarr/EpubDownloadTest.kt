@@ -43,7 +43,7 @@ class EpubDownloadTest {
 
     @Test
     fun aBookIsNeverBuilt() {
-        // A build would write over the uploaded file, whatever the server says about it.
+        // A book is never built: its ePub is the uploaded file, whatever the server says about it.
         for (status in listOf("ready", "missing", "failed", "building", null)) for (stale in listOf(true, false)) for (asked in listOf(true, false)) {
             assertEquals(Step.Download, next(EpubState(status, stale, downloadUrl = url), isBook = true, asked = asked))
             assertEquals(Step.Fail(EpubDownload.BOOK_MISSING), next(EpubState(status, stale), isBook = true, asked = asked))
