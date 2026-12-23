@@ -63,6 +63,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ViewCarousel
 import androidx.compose.material3.Button
@@ -418,7 +419,9 @@ fun MangaReaderScreen(nav: NavController, route: ReaderRoute) {
                         Surface(color = colors.background, modifier = Modifier.fillMaxWidth()) {
                             Column {
                                 if (colors.eink) HorizontalDivider(thickness = 1.dp, color = colors.text)
-                                slider(Modifier.fillMaxWidth().padding(horizontal = 20.dp))
+                                // At the first and last page the handle stands where Android's Back swipe starts:
+                                // dragging it must not leave the reader.
+                                slider(Modifier.systemGestureExclusion().fillMaxWidth().padding(horizontal = 20.dp))
                             }
                         }
                     }
