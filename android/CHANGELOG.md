@@ -7,6 +7,10 @@ with the APK (the update prompt in the app, the download page and the
 "new version" email show it) and refuses to release while the section is
 missing or still says "Notes to come".
 
+## 1.42 (43)
+
+- Owner: Requests has a "Decided" list under To review, with everyone's requests you have approved or declined: who asked, what became of each and when, and a button to open what is in the library.
+
 ## 1.41 (42)
 
 - Requests, and the pages of series, books, comics and audiobooks, have a "Details" line with links to the title's page on its catalogue (Comic Vine, NovelUpdates, Audible, Open Library, Hardcover and others). They open in your browser. When Novarr doesn't know the exact page, the link searches the catalogue instead.

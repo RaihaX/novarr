@@ -28,6 +28,8 @@ import au.com.atomicinsights.novarr.app.AppModel
 import au.com.atomicinsights.novarr.domain.BookGenres
 import au.com.atomicinsights.novarr.domain.Categories
 import au.com.atomicinsights.novarr.domain.ComingSoon
+import au.com.atomicinsights.novarr.domain.DecidedRequests
+import au.com.atomicinsights.novarr.domain.DecidedRequests.ReviewList
 import au.com.atomicinsights.novarr.domain.RequestFormats
 import au.com.atomicinsights.novarr.domain.RequestFormats.Format
 import au.com.atomicinsights.novarr.domain.Requests
@@ -126,6 +128,24 @@ class RequestsViewModel(private val app: AppModel, initial: Section, initialQuer
     var refreshing by mutableStateOf(false)
         private set
     private var rankJob: Job? = null
+
+    /** The review part's list on screen; the switch is only there while [canDecide]. Set with [selectReviewList]. */
+    var reviewList by mutableStateOf(ReviewList.QUEUE)
+        private set
+
+    /** Everyone's decided requests, the pages loaded so far; null until the first answer. */
+    var decided by mutableStateOf<DecidedRequests.Loaded?>(null)
+        private set
+
+    /** The page of [decided] being fetched; null while none is. */
+    private var decidedFetching by mutableStateOf<Int?>(null)
+
+    /** The rows on screen are being replaced by a fresh first page. */
+    val decidedRefreshing: Boolean get() = decidedFetching == 1 && decided != null
+    val decidedLoadingMore: Boolean get() = decidedFetching?.let { it > 1 } == true
+    var decidedFailure by mutableStateOf<String?>(null)
+        private set
+    private var decidedJob: Job? = null
 
     /** Requests with an action running (their buttons show progress). */
     var busy by mutableStateOf(setOf<Int>())
@@ -954,6 +974,7 @@ class RequestsViewModel(private val app: AppModel, initial: Section, initialQuer
                 pendingLimit = first.pendingLimit
                 listsAudiobooks = first.audiobookRequests
                 canDecide = first.canDecide
+                if (!first.canDecide) clearDecided()
                 review = if (first.canDecide) loadReview(client) else emptyList()
                 listsFailure = null
                 app.noteSuccess()
@@ -979,6 +1000,62 @@ class RequestsViewModel(private val app: AppModel, initial: Section, initialQuer
             all += next.requests
         } while (next.hasMore && page < MAX_PAGES)
         return Requests.reviewQueue(all)
+    }
+
+    /** To review / Decided. Decided is loaded again each time it is chosen: a decision may just have been made. */
+    fun selectReviewList(next: ReviewList) {
+        if (next == reviewList) return
+        reviewList = next
+        if (next == ReviewList.DECIDED) loadDecided()
+    }
+
+    /** Pull to refresh on Decided: the queue too (its count, and whether this account still decides here). */
+    fun refreshDecided() {
+        loadLists(pull = true)
+        loadDecided()
+    }
+
+    /**
+     * Everyone's decided requests: [page] 1 starts the list again, a later
+     * one is added. Never asked for unless the server said this account
+     * decides here.
+     */
+    fun loadDecided(page: Int = 1) {
+        val client = client ?: return
+        if (!canDecide) return
+        decidedJob?.cancel()
+        decidedFetching = page
+        decidedFailure = null
+        decidedJob = viewModelScope.launch {
+            try {
+                val answer = client.requests("all", page = page)
+                app.noteSuccess()
+                decided = DecidedRequests.merge(decided, answer, page)
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                val error = ApiError.from(e)
+                app.noteFailure(error)
+                // Rows already on screen stay, with the reason in the snackbar.
+                if (decided == null) decidedFailure = Requests.message(error) else notice = Requests.message(error)
+            }
+            // Not in a finally: a cancelled load has been replaced by another, or cleared.
+            decidedFetching = null
+        }
+    }
+
+    /** "Show more": the next page. */
+    fun loadMoreDecided() {
+        val loaded = decided ?: return
+        if (decidedFetching == null && loaded.hasMore) loadDecided(loaded.page + 1)
+    }
+
+    /** This account doesn't decide here (any more): nothing of the list is kept. */
+    private fun clearDecided() {
+        decidedJob?.cancel()
+        reviewList = ReviewList.QUEUE
+        decided = null
+        decidedFetching = null
+        decidedFailure = null
     }
 
     /** While a manga shortlist is being ranked, look again every few seconds (screen visible only). */

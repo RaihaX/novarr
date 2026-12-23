@@ -109,6 +109,8 @@ import au.com.atomicinsights.novarr.api.SearchResult
 import au.com.atomicinsights.novarr.domain.BookGenres
 import au.com.atomicinsights.novarr.domain.Categories
 import au.com.atomicinsights.novarr.domain.ComingSoon
+import au.com.atomicinsights.novarr.domain.DecidedRequests
+import au.com.atomicinsights.novarr.domain.DecidedRequests.ReviewList
 import au.com.atomicinsights.novarr.domain.OwnerWording
 import au.com.atomicinsights.novarr.domain.Requests
 import au.com.atomicinsights.novarr.ui.lists.AddToCategorySheet
@@ -215,7 +217,7 @@ fun RequestsScreen(nav: NavController, route: RequestsRoute) {
             when (current) {
                 Section.SEARCH -> SearchPart(model, reachable, nav)
                 Section.MINE -> MinePart(model, reachable, nav)
-                Section.REVIEW -> ReviewPart(model, reachable, decidesElsewhere)
+                Section.REVIEW -> ReviewPart(model, reachable, decidesElsewhere, nav)
             }
         }
     }
@@ -834,17 +836,17 @@ private fun LazyListScope.mineRows(requests: List<ReaderRequest>, model: Request
             online = online,
             isOwner = model.isOwner,
             modifier = Modifier.readableWidth(),
-            onOpen = { target ->
-                when (target) {
-                    is RequestFormats.OpenTarget.Audiobook -> nav.navigate(PlayerRoute(target.id))
-                    is RequestFormats.OpenTarget.Novel -> nav.navigate(NovelRoute(target.id))
-                }
-            },
+            onOpen = { nav.open(it) },
             onCancel = { model.confirmCancel = request },
             onLeave = { model.confirmLeave = request },
         )
         HorizontalDivider(Modifier.readableWidth().padding(horizontal = 16.dp))
     }
+}
+
+private fun NavController.open(target: RequestFormats.OpenTarget) = when (target) {
+    is RequestFormats.OpenTarget.Audiobook -> navigate(PlayerRoute(target.id))
+    is RequestFormats.OpenTarget.Novel -> navigate(NovelRoute(target.id))
 }
 
 /** A group's header in a list ("Coming soon"). */
@@ -945,9 +947,125 @@ private fun StatusChip(status: Status) {
 
 // To review (the owner)
 
+/** The owner's two lists, To review and Decided, with the switch between them (as on the website). */
+@Composable
+private fun ReviewPart(model: RequestsViewModel, online: Boolean, decidesElsewhere: Boolean, nav: NavController) {
+    Column(Modifier.fillMaxSize()) {
+        if (model.canDecide) {
+            ReviewListSwitch(
+                model.reviewList,
+                Modifier.align(Alignment.CenterHorizontally).readableWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                model::selectReviewList,
+            )
+        }
+        if (model.canDecide && model.reviewList == ReviewList.DECIDED) DecidedList(model, online, nav)
+        else ReviewQueue(model, online, decidesElsewhere)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReviewPart(model: RequestsViewModel, online: Boolean, decidesElsewhere: Boolean) {
+private fun ReviewListSwitch(selected: ReviewList, modifier: Modifier, onSelect: (ReviewList) -> Unit) {
+    SingleChoiceSegmentedButtonRow(modifier) {
+        ReviewList.entries.forEachIndexed { index, list ->
+            SegmentedButton(
+                selected = selected == list,
+                onClick = { onSelect(list) },
+                shape = SegmentedButtonDefaults.itemShape(index, ReviewList.entries.size),
+            ) { Text(list.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+    }
+}
+
+/** Everyone's requests already decided, newest request first, a page at a time. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DecidedList(model: RequestsViewModel, online: Boolean, nav: NavController) {
+    PullToRefreshBox(model.refreshing || model.decidedRefreshing, onRefresh = model::refreshDecided, modifier = Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
+            val loaded = model.decided
+            val failure = model.decidedFailure
+            when {
+                loaded == null && failure != null -> item { LoadFailed("Can't reach your server", failure) { model.loadDecided() } }
+                loaded == null -> item { CenteredProgress() }
+                else -> {
+                    if (loaded.requests.isEmpty()) item(key = "decided-empty") { EmptyState(DecidedRequests.EMPTY, null, Icons.Outlined.TaskAlt) }
+                    items(loaded.requests, key = { "decided-${it.id}" }) { request ->
+                        DecidedRow(request, Modifier.readableWidth(), onOpen = { nav.open(it) })
+                        HorizontalDivider(Modifier.readableWidth().padding(horizontal = 16.dp))
+                    }
+                    if (loaded.hasMore) item(key = "decided-more") {
+                        Box(Modifier.readableWidth().padding(8.dp), contentAlignment = Alignment.Center) {
+                            if (model.decidedLoadingMore) CenteredProgress()
+                            else TextButton(onClick = model::loadMoreDecided, enabled = online && !model.decidedRefreshing) { Text("Show more") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A decided request: who asked, what became of it and when, and the series or audiobook it became. */
+@Composable
+private fun DecidedRow(request: ReaderRequest, modifier: Modifier, onOpen: (RequestFormats.OpenTarget) -> Unit) {
+    val status = Requests.status(request)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(modifier.padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Cover(request.coverUrl, request.title, Modifier.width(56.dp), corner = 4.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(Requests.askedLabel(request), style = MaterialTheme.typography.labelMedium, color = muted)
+                Text(request.title, style = titleStyle(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                StatusChip(status)
+                Text(DecidedRequests.caption(request), style = MaterialTheme.typography.bodySmall, color = muted)
+                Requests.alsoWantedCountLabel(request)?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+                if (status == Status.DECLINED) {
+                    request.declineReason?.takeIf { it.isNotBlank() }?.let {
+                        Text("Reason: $it", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                request.note?.takeIf { it.isNotBlank() }?.let {
+                    Text("Note: $it", style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic), color = muted)
+                }
+            }
+            RequestLink(request.link)
+            CatalogueLinksLine(request.catalogueLinks)
+            DecidedRequests.openTarget(request)?.let { target ->
+                val label = RequestFormats.openLabel(target)
+                Button(onClick = { onOpen(target) }, modifier = Modifier.semantics { contentDescription = "$label ${request.title}" }) { Text(label) }
+            }
+        }
+    }
+}
+
+/** The link the reader gave with a request, and "Open link"; nothing without one. */
+@Composable
+private fun RequestLink(link: String?) {
+    if (link.isNullOrBlank()) return
+    val context = LocalContext.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SelectionContainer(Modifier.weight(1f)) {
+            Text(link, style = MaterialTheme.typography.bodySmall.copy(fontFamily = BrandFonts.GeistMono), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        TextButton(onClick = {
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: ActivityNotFoundException) {
+                Toast.makeText(context, "No app can open this link.", Toast.LENGTH_SHORT).show()
+            }
+        }) {
+            Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+            Text(" Open link")
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReviewQueue(model: RequestsViewModel, online: Boolean, decidesElsewhere: Boolean) {
     PullToRefreshBox(model.refreshing, onRefresh = { model.loadLists(pull = true) }, modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -1009,9 +1127,8 @@ private fun ReviewCard(request: ReaderRequest, model: RequestsViewModel, online:
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Cover(request.coverUrl, request.title, Modifier.width(72.dp), corner = 6.dp)
                 Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    val who = request.requestedBy?.name?.takeIf { it.isNotBlank() } ?: "A reader"
                     Text(
-                        listOfNotNull("$who requested", Requests.date(request.createdAt)).joinToString(" · "),
+                        Requests.askedLabel(request),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1030,23 +1147,7 @@ private fun ReviewCard(request: ReaderRequest, model: RequestsViewModel, online:
             request.note?.takeIf { it.isNotBlank() }?.let {
                 Text("Note: $it", style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic))
             }
-            request.link?.takeIf { it.isNotBlank() }?.let { link ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    SelectionContainer(Modifier.weight(1f)) {
-                        Text(link, style = MaterialTheme.typography.bodySmall.copy(fontFamily = BrandFonts.GeistMono), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    TextButton(onClick = {
-                        try {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        } catch (_: ActivityNotFoundException) {
-                            Toast.makeText(context, "No app can open this link.", Toast.LENGTH_SHORT).show()
-                        }
-                    }) {
-                        Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text(" Open link")
-                    }
-                }
-            }
+            RequestLink(request.link)
 
             CatalogueLinksLine(request.catalogueLinks)
             Requests.reviewNote(request)?.let {
