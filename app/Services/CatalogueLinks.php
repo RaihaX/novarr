@@ -33,7 +33,7 @@ class CatalogueLinks
     /** The novels columns forNovel() reads: a caller that selects columns adds these. */
     public const NOVEL_COLUMNS = [
         'medium', 'name', 'author', 'translator_url', 'web_source_url', 'novelupdates_url', 'novelupdates_match_score',
-        'comicvine_id', 'comicvine_candidates', 'isbn',
+        'comicvine_id', 'comicvine_candidates', 'isbn', 'isbn_known',
     ];
 
     /** The audiobooks columns forRequests() reads. */
@@ -52,7 +52,8 @@ class CatalogueLinks
      *   - a library file's ISBN on Open Library: the one stored with the
      *     book (read from its ePub), else the one of the request that added
      *     it (one query, only for a file without a stored one; $withRequest
-     *     false: not read).
+     *     false: not read). None when Open Library has no page for the
+     *     stored one (isbn_known false, `books:check-isbn`): the search.
      *
      * @param  bool  $owner  the viewer may see links of kind source (the admin view)
      * @return list<Link>
@@ -71,7 +72,9 @@ class CatalogueLinks
         } else {
             // fromUrl() makes it kind source unless the site is a catalogue.
             $links[] = CatalogueLink::fromUrl($novel->web_source_url);
-            $links[] = static::isbn($novel->isbn) ?? ($withRequest ? static::isbn(static::isbnFromRequests($novel)) : null);
+            if ($novel->isbn_known !== false) {
+                $links[] = static::isbn($novel->isbn) ?? ($withRequest ? static::isbn(static::isbnFromRequests($novel)) : null);
+            }
         }
 
         return static::finish($links, $owner, (string) $novel->medium, (string) $novel->name, $novel->author);
@@ -94,8 +97,10 @@ class CatalogueLinks
      * A request's: the record it was made from (its candidates' pages; an
      * uploaded file's ISBN instead, whose candidates are only look-up
      * suggestions), the catalogue page given as its link, then the exact
-     * links of what it became. $novel / $audiobook: that library item when
-     * the caller has it (read here when not given; a deleted one is none).
+     * links of what it became. The page of an ISBN Open Library is known
+     * not to have (that of the book it became) is left out, wherever it came
+     * from. $novel / $audiobook: that library item when the caller has it
+     * (read here when not given; a deleted one is none).
      *
      * @param  bool  $owner  the viewer may see links of kind source (the admin view)
      * @return list<Link>
@@ -174,6 +179,10 @@ class CatalogueLinks
         }
         if ($novel !== null) {
             array_push($links, ...array_filter(static::forNovel($novel, $owner, false), fn(array $link) => $link['exact']));
+            $missing = $novel->isbn_known === false ? static::isbn($novel->isbn) : null;
+            if ($missing !== null) {
+                $links = array_filter($links, fn(?array $link) => $link === null || $link['url'] !== $missing['url']);
+            }
         }
 
         return static::finish($links, $owner, (string) $request->medium, (string) $request->title, $request->author);

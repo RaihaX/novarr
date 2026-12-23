@@ -208,6 +208,16 @@ class CatalogueLinkPagesTest extends TestCase
         }
     }
 
+    public function test_a_book_whose_isbn_open_library_does_not_have_links_a_search(): void
+    {
+        $book = $this->novel(Novel::MEDIUM_BOOK, ['translator_url' => 'book://library/' . sha1('salt'), 'isbn' => self::ISBN, 'isbn_known' => false]);
+        $catalogue = CatalogueLink::name(CatalogueLink::defaultCatalogue(Novel::MEDIUM_BOOK));
+        foreach ($this->pages(route('novels.show', $book->id)) as $html) {
+            $this->assertSearch($html, "Search {$catalogue}", 'Salt & Ash Ada Wren', 'nv-meta-link');
+            $this->assertStringNotContainsString('openlibrary.org/isbn/', $html);
+        }
+    }
+
     // --- Audiobooks -------------------------------------------------------------------
 
     public function test_an_audiobook_links_audible_or_a_search_there(): void
