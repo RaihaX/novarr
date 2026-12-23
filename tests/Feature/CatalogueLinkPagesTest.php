@@ -200,6 +200,14 @@ class CatalogueLinkPagesTest extends TestCase
         }
     }
 
+    public function test_a_book_links_its_stored_isbn(): void
+    {
+        $book = $this->novel(Novel::MEDIUM_BOOK, ['translator_url' => 'book://library/' . sha1('salt'), 'isbn' => self::ISBN]);
+        foreach ($this->pages(route('novels.show', $book->id)) as $html) {
+            $this->assertSame('https://openlibrary.org/isbn/' . self::ISBN, $this->assertLink($html, 'Open Library', 'nv-meta-link'));
+        }
+    }
+
     // --- Audiobooks -------------------------------------------------------------------
 
     public function test_an_audiobook_links_audible_or_a_search_there(): void

@@ -227,6 +227,17 @@ class BooksTest extends TestCase
         $this->assertInstanceOf(BookSource::class, SourceResolver::for($book));
     }
 
+    public function test_import_stores_the_isbn_of_the_file_when_it_has_a_valid_one(): void
+    {
+        $import = fn(string $file, string $title) => app(BookLibrary::class)
+            ->import($file, 'a.epub', lookup: false, details: ['title' => $title])['novel']->fresh()->isbn;
+
+        $this->assertSame('9780306406157', $import(EpubBuilder::epub3(), 'Thirteen Digits'));
+        $this->assertSame('0306406152', $import(EpubBuilder::epub2(), 'Ten Digits'));
+        $this->assertNull($import(EpubBuilder::epub3(['isbn' => '9780306406158']), 'A Wrong Check Digit'));
+        $this->assertNull($import(EpubBuilder::epub3(['isbn' => null]), 'None'));
+    }
+
     public function test_the_same_file_twice_is_the_same_book_and_a_same_title_is_a_duplicate(): void
     {
         $library = app(BookLibrary::class);

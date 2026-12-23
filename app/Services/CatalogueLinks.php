@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Audiobook;
+use App\Books\Epub;
 use App\BookSeriesInfo;
 use App\Comics\ComicIdentity;
 use App\Novel;
@@ -32,7 +33,7 @@ class CatalogueLinks
     /** The novels columns forNovel() reads: a caller that selects columns adds these. */
     public const NOVEL_COLUMNS = [
         'medium', 'name', 'author', 'translator_url', 'web_source_url', 'novelupdates_url', 'novelupdates_match_score',
-        'comicvine_id', 'comicvine_candidates',
+        'comicvine_id', 'comicvine_candidates', 'isbn',
     ];
 
     /** The audiobooks columns forRequests() reads. */
@@ -48,8 +49,10 @@ class CatalogueLinks
      *   - its source's page, or for a library file (a book, or one moved to
      *     Novels) where the story was published: the owner's, unless that
      *     is a catalogue;
-     *   - a library file's ISBN on Open Library, from the request that
-     *     added it (one query, only for these; $withRequest false: not read).
+     *   - a library file's ISBN on Open Library: the one stored with the
+     *     book (read from its ePub), else the one of the request that added
+     *     it (one query, only for a file without a stored one; $withRequest
+     *     false: not read).
      *
      * @param  bool  $owner  the viewer may see links of kind source (the admin view)
      * @return list<Link>
@@ -68,9 +71,7 @@ class CatalogueLinks
         } else {
             // fromUrl() makes it kind source unless the site is a catalogue.
             $links[] = CatalogueLink::fromUrl($novel->web_source_url);
-            if ($withRequest) {
-                $links[] = static::isbnOfFile($novel);
-            }
+            $links[] = static::isbn($novel->isbn) ?? ($withRequest ? static::isbn(static::isbnFromRequests($novel)) : null);
         }
 
         return static::finish($links, $owner, (string) $novel->medium, (string) $novel->name, $novel->author);
@@ -233,8 +234,12 @@ class CatalogueLinks
         return CatalogueLink::page(NovelRequest::MEDIUM_AUDIOBOOK, CatalogueLink::AUDIBLE, $audiobook->asin, ['region' => $audiobook->audible_region]);
     }
 
-    /** The ISBN of a library file: the newest book request of the item that has a valid one. */
-    private static function isbnOfFile(Novel $novel): ?array
+    /**
+     * The ISBN of a library file by its requests, digits only: that of the
+     * newest book request of the item that has a valid one, or null. For a
+     * book that has none stored (`books:backfill-isbn` stores it).
+     */
+    public static function isbnFromRequests(Novel $novel): ?string
     {
         $requests = NovelRequest::where('novel_id', $novel->id)
             ->where('medium', Novel::MEDIUM_BOOK)
@@ -243,8 +248,11 @@ class CatalogueLinks
             ->orderByDesc('id')
             ->get(['id', 'upload_meta']);
         foreach ($requests as $request) {
-            if (($link = static::isbn(((array) $request->upload_meta)['isbn'] ?? null)) !== null) {
-                return $link;
+            $isbn = ((array) $request->upload_meta)['isbn'] ?? null;
+            // Written as the link reads it (CatalogueLink): hyphens and spaces are allowed.
+            $isbn = is_string($isbn) || is_int($isbn) ? strtoupper((string) preg_replace('/[\s-]+/', '', (string) $isbn)) : '';
+            if (Epub::validIsbn($isbn)) {
+                return $isbn;
             }
         }
 

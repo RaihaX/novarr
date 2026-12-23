@@ -174,6 +174,34 @@ class CatalogueLinksTest extends TestCase
         DB::disableQueryLog();
     }
 
+    public function test_a_books_stored_isbn_comes_before_its_requests(): void
+    {
+        $exact = fn(string $isbn) => ['Open Library' => 'https://openlibrary.org/isbn/' . $isbn];
+        $book = $this->book(['isbn' => self::ISBN]);
+        $request = $this->request('book', ['novel_id' => $book->id, 'upload_meta' => ['sha1' => 'a', 'isbn' => self::OTHER_ISBN]]);
+
+        DB::enableQueryLog();
+        $this->assertExact($exact(self::ISBN), CatalogueLinks::forNovel($book, false));
+        $this->assertExact($exact(self::ISBN), CatalogueLinks::forNovel($book, false, false));
+        $this->assertCount(0, DB::getQueryLog(), 'the requests are not read');
+        DB::disableQueryLog();
+
+        // None stored: the request's, then a search.
+        $book->forceFill(['isbn' => null])->save();
+        $this->assertExact($exact(self::OTHER_ISBN), CatalogueLinks::forNovel($book, false));
+        $request->delete();
+        $this->assertSearch('Search Open Library', 'A Title Ada Wren', CatalogueLinks::forNovel($book, false));
+    }
+
+    public function test_a_request_links_the_stored_isbn_of_the_book_it_became(): void
+    {
+        $book = $this->book(['isbn' => self::ISBN]);
+        $request = $this->request('book', ['novel_id' => $book->id, 'status' => NovelRequest::STATUS_APPROVED]);
+        $expected = ['Open Library' => 'https://openlibrary.org/isbn/' . self::ISBN];
+        $this->assertExact($expected, CatalogueLinks::forRequest($request, false));
+        $this->assertExact($expected, CatalogueLinks::forRequests([$request], false)[$request->id]);
+    }
+
     public function test_a_book_moved_to_novels_links_where_it_was_published(): void
     {
         $moved = $this->novel(Novel::MEDIUM_NOVEL, ['translator_url' => 'book://library/' . sha1('m'), 'web_source_url' => 'https://www.royalroad.com/fiction/1']);
