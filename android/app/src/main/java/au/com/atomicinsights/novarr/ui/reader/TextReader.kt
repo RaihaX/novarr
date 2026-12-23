@@ -66,6 +66,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -82,6 +83,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -90,6 +93,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -117,7 +121,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import au.com.atomicinsights.novarr.api.ApiError
@@ -131,11 +137,14 @@ import au.com.atomicinsights.novarr.domain.Highlights
 import au.com.atomicinsights.novarr.domain.LatestPosition
 import au.com.atomicinsights.novarr.domain.PageReaderRedirect
 import au.com.atomicinsights.novarr.domain.Pagination
+import au.com.atomicinsights.novarr.domain.ReadAloud
 import au.com.atomicinsights.novarr.domain.ReadMark
 import au.com.atomicinsights.novarr.domain.ReadingStatus
 import au.com.atomicinsights.novarr.domain.SavedCopyGrace
 import au.com.atomicinsights.novarr.domain.TextOffsets
 import au.com.atomicinsights.novarr.domain.TextReadingMode
+import au.com.atomicinsights.novarr.playback.ReadAloudModel
+import au.com.atomicinsights.novarr.playback.ReadAloudReader
 import au.com.atomicinsights.novarr.store.OfflineStore
 import au.com.atomicinsights.novarr.store.ReaderSettings
 import au.com.atomicinsights.novarr.store.WriteKind
@@ -201,6 +210,58 @@ class TextReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateHa
     override val hasContent: Boolean get() = content?.hasText == true
     override val nextChapterId: Int? get() = content?.next?.id
 
+    // Read aloud (before init, whose load already asks about it)
+
+    /** The chapter read-aloud is going on into; any other one opened ends it. */
+    private var readingInto: Int? = null
+
+    /** Chapters read aloud in this go ("previous" on the lock screen goes back through them). */
+    private val readAloudHere = mutableSetOf<Int>()
+
+    private val aloud = object : ReadAloudReader {
+        override fun spoken(paragraph: Int) {
+            // The screen will come back to it; while it is showing, it follows by itself.
+            if (inBackground) anchorOffset = offsets.paragraphStart(paragraph)
+            spokenTo(paragraph)
+        }
+
+        override fun finished() = spokenToEnd()
+        override val nextReady: Boolean get() = content?.next?.let { it.downloaded != false } == true
+        override val previousRead: Boolean get() = content?.prev?.id in readAloudHere
+        override fun openNext() = readInto(content?.next)
+        override fun openPrevious() = readInto(content?.prev)
+    }
+
+    private fun readInto(chapter: ChapterRef?) {
+        if (chapter == null) return app.readAloud.leave(aloud)
+        content?.let { readAloudHere += it.id }
+        readingInto = chapter.id
+        open(chapter.id)
+    }
+
+    /** "Read aloud": from the first paragraph on screen. */
+    fun readAloud() {
+        val chapter = content?.takeIf { it.hasText } ?: return
+        readAloudHere.clear()
+        app.readAloud.start(aloud, chapter.forSpeech(), offsets.paragraphAt(anchorOffset))
+    }
+
+    private fun ChapterContent.forSpeech() = ReadAloudModel.Chapter(id, title, novelName, if (hasText) paragraphs else emptyList())
+
+    /** Paragraphs [first] to [last] are on screen: the position is the one being read aloud if it is among them, else the first. */
+    fun shown(first: Int, last: Int) {
+        val spoken = app.readAloud.place.value?.takeIf { it.chapterId == shownChapterId }?.paragraph
+        moved(ReadAloud.placeOnScreen(first, last, spoken))
+    }
+
+    override fun onGoTo() = app.readAloud.leave(aloud)
+
+    override fun onCleared() {
+        app.readAloud.leave(aloud)
+        app.readAloud.messageShown()
+        super.onCleared()
+    }
+
     init {
         load()
         checkLatestPosition()
@@ -208,6 +269,9 @@ class TextReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateHa
     }
 
     override suspend fun loadChapter(id: Int) {
+        val readOn = readingInto == id
+        readingInto = null
+        if (!readOn) app.readAloud.leave(aloud)
         content = null
         highlightRanges = emptyMap()
         val session = app.active
@@ -241,12 +305,14 @@ class TextReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateHa
         if (id != chapterId) return // the user moved on meanwhile
         if (loaded == null && PageReaderRedirect.applies(failure)) {
             pagedChapterId = id
+            app.readAloud.leave(aloud)
             return
         }
 
         showingCache = loaded == null && cached != null
         var chapter = loaded ?: cached ?: run {
             phase = ReaderPhase.Failed(failure?.userMessage ?: "This chapter isn't available.")
+            app.readAloud.leave(aloud)
             return
         }
         val forced = takeForcedProgress(id)
@@ -268,6 +334,8 @@ class TextReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateHa
             passage != null -> passage.paragraph
             forced != null -> LatestPosition.itemIndex(forced, chapter.paragraphs.size)
             toEnd -> chapter.paragraphs.size - 1
+            // Read-aloud goes on from the chapter's start.
+            readOn -> null
             chapter.readProgress != null && chapter.readProgress < 100 -> LatestPosition.itemIndex(chapter.readProgress, chapter.paragraphs.size)
             else -> null
         }
@@ -277,6 +345,7 @@ class TextReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateHa
         // The status line's whole-book percentage (no wait: it appears once the list is in).
         primeChapterList()
         loaded(chapter.read, chapter.readProgress, restore, toEnd, restoreOffset = passageOffset)
+        if (readOn && id == chapterId) app.readAloud.chapterReady(aloud, chapter.forSpeech())
     }
 
     // Highlights
@@ -375,7 +444,7 @@ class TextReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateHa
     fun pageShown(index: Int, pages: List<Pagination.Page>) {
         val last = index >= pages.size - 1
         endVisible(last)
-        if (!last) moved(offsets.paragraphAt(pages[index].startOffset))
+        if (!last) shown(offsets.paragraphAt(pages[index].startOffset), (pages[index].slices.lastOrNull()?.block ?: 0) - 1)
     }
 
     override fun onMarkedRead() {
@@ -425,7 +494,7 @@ private fun endInView(list: androidx.compose.foundation.lazy.LazyListState, foot
 private const val HIGHLIGHTS_PER_PAGE = 200
 private const val HIGHLIGHTS_MAX_PAGES = 10
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun TextReaderScreen(nav: NavController, route: ReaderRoute) {
     val app = LocalApp.current
@@ -454,6 +523,16 @@ fun TextReaderScreen(nav: NavController, route: ReaderRoute) {
             popUpTo<ReaderRoute> { inclusive = true }
         }
     }
+    val readAloud by app.readAloud.state.collectAsStateWithLifecycle()
+    var showReadAloud by remember { mutableStateOf(false) }
+    val readAloudMessage by app.readAloud.message.collectAsStateWithLifecycle()
+    LaunchedEffect(readAloudMessage) {
+        Toast.makeText(context, readAloudMessage ?: return@LaunchedEffect, Toast.LENGTH_LONG).show()
+        app.readAloud.messageShown()
+    }
+    // The controls' height without the system navigation: the text ends above them.
+    var readAloudBar by remember { mutableIntStateOf(0) }
+    val readAloudRoom = with(LocalDensity.current) { (if (readAloud != null) readAloudBar else 0).toDp() }
     ReaderSystemBars(hidden = chromeHidden, darkSurface = colors.isDark, keepScreenOn = settings.keepScreenOn)
 
     Box(Modifier.fillMaxSize().background(colors.background)) {
@@ -461,14 +540,20 @@ fun TextReaderScreen(nav: NavController, route: ReaderRoute) {
             ReaderPhase.Loading -> LoadingIndicator(Modifier.align(Alignment.Center), color = colors.secondary)
             is ReaderPhase.Failed -> Failure(phase.message, colors) { model.load() }
             ReaderPhase.Loaded -> model.content?.let { content ->
-                ChapterText(
-                    content, model, settings, colors,
-                    onTap = { chromeHidden = !chromeHidden },
-                    onBackToSeries = { nav.popBackStack() },
-                    // Only a write when the bars are showing: no extra redraw per turn.
-                    onTurn = { if (!chromeHidden) chromeHidden = true },
-                    onHighlight = { highlightDraft = it },
-                )
+                Box(Modifier.fillMaxSize().padding(bottom = readAloudRoom)) {
+                    // Keyed: read-aloud can change the chapter with the screen off, when Loading is never drawn in between.
+                    key(content.id) {
+                        ChapterText(
+                            content, model, settings, colors,
+                            spoken = readAloud?.takeIf { it.chapterId == content.id }?.paragraph,
+                            onTap = { chromeHidden = !chromeHidden },
+                            onBackToSeries = { nav.popBackStack() },
+                            // Only a write when the bars are showing: no extra redraw per turn.
+                            onTurn = { if (!chromeHidden) chromeHidden = true },
+                            onHighlight = { highlightDraft = it },
+                        )
+                    }
+                }
             }
         }
 
@@ -483,13 +568,25 @@ fun TextReaderScreen(nav: NavController, route: ReaderRoute) {
                 model.content?.novelName.orEmpty(),
                 colors,
                 showingCache = model.showingCache,
-                actions = { JumpToLatestButton(colors, model::jumpToLatest) },
+                actions = {
+                    if (readAloud == null && model.content?.hasText == true) {
+                        IconButton(onClick = model::readAloud) {
+                            Icon(Icons.Outlined.Headphones, contentDescription = "Read aloud", tint = colors.text)
+                        }
+                    }
+                    JumpToLatestButton(colors, model::jumpToLatest)
+                },
                 onChapters = openChapters,
             ) { nav.popBackStack() }
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             model.latestOffer?.let { offer ->
                 LatestPositionBanner(offer.message, colors, onGo = model::acceptLatest, onStay = model::declineLatest, modifier = Modifier.navigationBarsPadding())
+            }
+            readAloud?.let { state ->
+                // Clear of the system navigation when the bar below isn't there to be.
+                val clear = if (chromeHidden) Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility) else Modifier
+                ReadAloudBar(state, app.readAloud, colors, onSettings = { showReadAloud = true }, modifier = clear.onSizeChanged { readAloudBar = it.height })
             }
             AnimatedVisibility(
                 !chromeHidden,
@@ -533,6 +630,10 @@ fun TextReaderScreen(nav: NavController, route: ReaderRoute) {
         }
     }
 
+    readAloud?.takeIf { showReadAloud }?.let { state -> ReadAloudSheet(state, app.readAloud) { showReadAloud = false } }
+    // It ended with its sheet open: not to open by itself the next time.
+    LaunchedEffect(readAloud == null) { if (readAloud == null) showReadAloud = false }
+
     if (showChapters) {
         ChapterListSheet(model, model.content?.novelName?.ifBlank { null } ?: model.seriesName) { showChapters = false }
     }
@@ -553,6 +654,8 @@ private fun ChapterText(
     model: TextReaderViewModel,
     settings: ReaderSettings,
     colors: ReaderColors,
+    /** The paragraph being read aloud. */
+    spoken: Int?,
     onTap: () -> Unit,
     onBackToSeries: () -> Unit,
     onTurn: () -> Unit,
@@ -574,9 +677,9 @@ private fun ChapterText(
     )
     val title = body.copy(fontSize = size * 1.45f, lineHeight = 1.25.em, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Start)
     if (settings.mode == TextReadingMode.PAGES && content.hasText) {
-        PagedChapterText(content, model, settings, colors, body, title, statusLine, sharp, onTap, onBackToSeries, onTurn, onHighlight)
+        PagedChapterText(content, model, settings, colors, body, title, statusLine, sharp, spoken, onTap, onBackToSeries, onTurn, onHighlight)
     } else {
-        ScrollChapterText(content, model, settings, colors, body, title, statusLine, sharp, onTap, onBackToSeries, onHighlight)
+        ScrollChapterText(content, model, settings, colors, body, title, statusLine, sharp, spoken, onTap, onBackToSeries, onHighlight)
     }
 }
 
@@ -597,6 +700,7 @@ private fun ScrollChapterText(
     titleStyle: TextStyle,
     statusLine: Boolean,
     sharp: Boolean,
+    spoken: Int?,
     onTap: () -> Unit,
     onBackToSeries: () -> Unit,
     onHighlight: (String) -> Unit,
@@ -648,7 +752,28 @@ private fun ScrollChapterText(
     LaunchedEffect(content.id) {
         snapshotFlow { list.firstVisibleItemIndex }
             .distinctUntilChanged()
-            .collect { index -> model.moved((index - HEADER_ITEMS).coerceIn(0, (paragraphCount - 1).coerceAtLeast(0))) }
+            .collect { index ->
+                val lastParagraph = (paragraphCount - 1).coerceAtLeast(0)
+                val lastVisible = list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: index
+                model.shown((index - HEADER_ITEMS).coerceIn(0, lastParagraph), (lastVisible - HEADER_ITEMS).coerceIn(0, lastParagraph))
+            }
+    }
+    // Read-aloud: each paragraph is brought into view as it starts, and in one taller than the screen each line.
+    val readAloud = LocalApp.current.readAloud
+    val eink = LocalEink.current
+    LaunchedEffect(content.id, anchorLive) {
+        // Not over the restore above: a second scroll would cut it short.
+        if (!anchorLive) return@LaunchedEffect
+        val here = readAloud.place.map { place -> place?.takeIf { it.chapterId == content.id } }
+        launch {
+            here.map { it?.paragraph }.distinctUntilChanged().collectLatest { paragraph ->
+                if (paragraph != null) list.showSpoken(HEADER_ITEMS + paragraph, eink)
+            }
+        }
+        here.collectLatest { place ->
+            if (place == null || place.offset == 0) return@collectLatest
+            layouts[place.paragraph]?.let { list.showSpokenLine(HEADER_ITEMS + place.paragraph, it, place.offset, eink) }
+        }
     }
     LaunchedEffect(content.id) {
         snapshotFlow { if (anchorLive) list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset else null }
@@ -695,6 +820,7 @@ private fun ScrollChapterText(
     val bars = WindowInsets.systemBarsIgnoringVisibility.asPaddingValues()
     val highlightRanges = model.highlightRanges
     val tint = colors.highlight
+    val spokenMark = colors.spokenMark()
     // The selection's text is only handed out by the toolbar's own Copy (this
     // Compose version has no public selection state), so "Highlight" runs
     // that Copy against a clipboard that hands the text over instead of keeping it.
@@ -757,6 +883,7 @@ private fun ScrollChapterText(
                                     .fillMaxWidth()
                                     .padding(horizontal = margin)
                                     .padding(bottom = (settings.fontSize * 0.9f * fontScale).dp)
+                                    .then(if (index == spoken) Modifier.background(spokenMark, RoundedCornerShape(3.dp)) else Modifier)
                                     // Inside the padding: the layer holds just the paragraph's lines.
                                     .sharpText(sharp),
                             )

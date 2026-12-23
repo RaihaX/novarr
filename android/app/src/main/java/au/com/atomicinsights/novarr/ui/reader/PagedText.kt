@@ -45,7 +45,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
@@ -74,6 +76,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import au.com.atomicinsights.novarr.BuildConfig
 import au.com.atomicinsights.novarr.api.ChapterContent
@@ -84,6 +87,7 @@ import au.com.atomicinsights.novarr.domain.TapAction
 import au.com.atomicinsights.novarr.domain.TapZones
 import au.com.atomicinsights.novarr.store.ReaderSettings
 import au.com.atomicinsights.novarr.ui.components.LoadingIndicator
+import au.com.atomicinsights.novarr.ui.components.LocalApp
 import au.com.atomicinsights.novarr.ui.theme.LocalEink
 import kotlin.coroutines.coroutineContext
 
@@ -180,6 +184,8 @@ internal fun PagedChapterText(
     titleStyle: TextStyle,
     statusLine: Boolean,
     sharp: Boolean,
+    /** The paragraph being read aloud. */
+    spoken: Int?,
     onTap: () -> Unit,
     onBackToSeries: () -> Unit,
     onTurn: () -> Unit,
@@ -272,6 +278,22 @@ internal fun PagedChapterText(
             if (moved) turned()
         }
 
+        // Read-aloud: turns to the page with the words being spoken (the paragraph's first line, for an
+        // engine that doesn't say which). Only when those move on, so a page turned by hand stays until then.
+        val readAloud = LocalApp.current.readAloud
+        val turnTo by rememberUpdatedState { index: Int ->
+            if (index != page) {
+                show(index)
+                turned()
+            }
+        }
+        LaunchedEffect(layout) {
+            readAloud.place
+                .map { place -> place?.takeIf { it.chapterId == content.id }?.let { it.paragraph to Pagination.pageFor(layout.pages, model.offsets.paragraphStart(it.paragraph) + it.offset) } }
+                .distinctUntilChanged()
+                .collect { place -> if (place != null) turnTo(place.second) }
+        }
+
         // Long-press: the paragraph under the finger, whole (the sheet lets the reader narrow it).
         val topPadPx = with(density) { topPad.toPx() }
         val longPress by rememberUpdatedState { at: Offset ->
@@ -351,7 +373,7 @@ internal fun PagedChapterText(
                         Footer(content, model, colors, onBackToSeries, Modifier.width(column).padding(horizontal = margin))
                     }
                 } else {
-                    PageBody(content, shown.layout, shown.layout.pages[index], colors, titleStyle, model.highlightRanges, sharp, Modifier.align(Alignment.TopCenter).padding(top = topPad).width(column).height(pageArea).padding(horizontal = margin))
+                    PageBody(content, shown.layout, shown.layout.pages[index], colors, titleStyle, model.highlightRanges, spoken, sharp, Modifier.align(Alignment.TopCenter).padding(top = topPad).width(column).height(pageArea).padding(horizontal = margin))
                 }
             }
         }
@@ -419,6 +441,7 @@ private fun PageBody(
     colors: ReaderColors,
     titleStyle: TextStyle,
     highlights: Map<Int, List<IntRange>>,
+    spoken: Int?,
     sharp: Boolean,
     modifier: Modifier,
 ) {
@@ -432,6 +455,12 @@ private fun PageBody(
                 Modifier.fillMaxWidth().offset(y = with(density) { slice.y.toDp() }).height(with(density) { slice.height.toDp() }),
                 sharp = sharp,
             )
+        }
+        val mark = colors.spokenMark()
+        page.slices.firstOrNull { spoken != null && it.block == spoken + 1 }?.let { slice ->
+            Canvas(Modifier.fillMaxSize()) {
+                drawRoundRect(mark, topLeft = Offset(0f, slice.y), size = Size(size.width, slice.height), cornerRadius = CornerRadius(3.dp.toPx()))
+            }
         }
         // Only the paragraphs' lines (and their highlights) are in this layer: no background.
         Canvas(Modifier.fillMaxSize().sharpText(sharp).semantics { text = AnnotatedString(pageText) }) {

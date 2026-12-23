@@ -274,6 +274,22 @@ abstract class BaseReaderViewModel(
 
     // Progress
 
+    /** The app is in the background or the screen is off: nothing is laid out, and nothing on screen reports a place. */
+    protected val inBackground: Boolean get() = stoppedAt != null
+
+    /** Read-aloud is at item [index]. It knows its place without the screen, which may not have restored its own (or be off). */
+    protected fun spokenTo(index: Int) = whileTracking { moved(index) }
+
+    /** Read-aloud reached the end of the chapter. */
+    protected fun spokenToEnd() = whileTracking { reachedEnd() }
+
+    private inline fun whileTracking(report: () -> Unit) {
+        val before = tracking
+        tracking = true
+        report()
+        tracking = before
+    }
+
     /**
      * Whether the end of the chapter is on screen. While it is, positions are
      * not reported: a fling past the end keeps moving the top line, and those
@@ -773,6 +789,7 @@ abstract class BaseReaderViewModel(
      * there is reading there, so a look-up ends.
      */
     private fun goTo(target: ReadingPosition) {
+        onGoTo()
         latestOffer = null
         tracker.discardPending()
         endLookup()
@@ -785,6 +802,9 @@ abstract class BaseReaderViewModel(
             open(target.chapterId, finishing = false)
         }
     }
+
+    /** The reader is about to be moved to another device's place. */
+    protected open fun onGoTo() {}
 
     /** "Stay here": don't offer this position again; the held position is sent. */
     fun declineLatest() {

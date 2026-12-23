@@ -8,9 +8,11 @@ import android.widget.FrameLayout
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.map
 import au.com.atomicinsights.novarr.domain.PageKeyMap
 import au.com.atomicinsights.novarr.ui.components.LocalApp
 import au.com.atomicinsights.novarr.ui.theme.LocalEink
@@ -76,7 +78,9 @@ class PageKeyFrame(context: Context) : FrameLayout(context) {
 internal fun RegisterPageKeys(novelPaged: Boolean, turn: (forward: Boolean) -> Unit) {
     val app = LocalApp.current
     val stored by app.prefs.volumeKeys.collectAsStateWithLifecycle(null)
-    val volume by rememberUpdatedState(PageKeyMap.volumeKeys(stored, LocalEink.current, novelPaged))
+    // While a chapter is read aloud they set its volume.
+    val readingAloud by remember(app) { app.readAloud.state.map { it != null } }.collectAsStateWithLifecycle(false)
+    val volume by rememberUpdatedState(!readingAloud && PageKeyMap.volumeKeys(stored, LocalEink.current, novelPaged))
     val currentTurn by rememberUpdatedState(turn)
     val view = LocalView.current
     DisposableEffect(Unit) {

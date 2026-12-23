@@ -1,6 +1,7 @@
 package au.com.atomicinsights.novarr.app
 
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -39,7 +40,11 @@ import au.com.atomicinsights.novarr.api.rethrowIfCancellation
 import au.com.atomicinsights.novarr.domain.AppMove
 import au.com.atomicinsights.novarr.domain.AppUpdate
 import au.com.atomicinsights.novarr.playback.AudiobookDownloads
+import au.com.atomicinsights.novarr.playback.AndroidSpeechAudio
+import au.com.atomicinsights.novarr.playback.AndroidSpeechEngine
 import au.com.atomicinsights.novarr.playback.ListeningModel
+import au.com.atomicinsights.novarr.playback.ReadAloudModel
+import au.com.atomicinsights.novarr.playback.ReadAloudService
 import au.com.atomicinsights.novarr.domain.RequestFeed
 import au.com.atomicinsights.novarr.domain.Requests
 import au.com.atomicinsights.novarr.domain.StalledQueues
@@ -265,6 +270,19 @@ class AppModel(private val context: Context) {
 
     /** The audiobook player (its ExoPlayer lives in playback.PlaybackService). */
     val listening: ListeningModel = ListeningModel(context, this)
+
+    /** Read-aloud in the text reader (its notification is playback.ReadAloudService's). */
+    val readAloud = ReadAloudModel(
+        scope,
+        AndroidSpeechEngine(context),
+        AndroidSpeechAudio(context),
+        loadPrefs = prefs::readAloud,
+        savePrefs = { prefs.setReadAloud(it) },
+        audiobookPlaying = listening.nowPlaying.map { it?.playing == true },
+        pauseAudiobook = listening::pause,
+        // Started from the reader, so the app is in front. Without the service it still reads, with no notification.
+        onStarted = { runCatching { context.startService(Intent(context, ReadAloudService::class.java)) } },
+    )
 
     /** Everything recorded here and not sent yet: reading writes and listening positions (Settings). */
     val waitingToSync: Flow<Int> = combine(_pending, listening.unsent) { reading, listening -> reading + listening }
