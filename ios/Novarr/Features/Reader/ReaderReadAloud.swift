@@ -212,12 +212,14 @@ struct ReadAloudFollower<Key: Equatable & Sendable>: View {
     let follow: (Key) async -> Void
 
     var body: some View {
-        let key = scenePhase == .background ? nil : model.place.flatMap { $0.chapterId == chapterId ? key($0) : nil }
+        // Typed, and in two steps: older compilers could not infer it from one expression.
+        let place = scenePhase == .background ? nil : model.place
+        let current: Key? = place.flatMap { $0.chapterId == chapterId ? key($0) : nil }
         Color.clear
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-            .task(id: key) {
-                if let key { await follow(key) }
+            .task(id: current) {
+                if let current { await follow(current) }
             }
     }
 }
