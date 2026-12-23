@@ -766,11 +766,11 @@ private struct VerticalManga<End: View>: View {
             let width = min(geo.size.width, 900) * zoom
             ScrollView(zoom > 1.01 ? [.vertical, .horizontal] : .vertical) {
                 LazyVStack(spacing: 0) {
-                    ForEach(Array(pages.pages.enumerated()), id: \.element.page) { index, item in
+                    // By place, as `topPage` counts: by page number (from 1) going to a page went to the one before.
+                    ForEach(Array(pages.pages.enumerated()), id: \.offset) { index, item in
                         PageImage(url: model.source(for: item), index: index, count: count,
                                   fillWidth: true, aspect: item.aspect)
                             .frame(width: width)
-                            .id(index)
                             .modifier(LastPageBottom(active: index == count - 1, space: Self.space,
                                                      viewportHeight: geo.size.height) { lastBottomVisible = $0 })
                     }
