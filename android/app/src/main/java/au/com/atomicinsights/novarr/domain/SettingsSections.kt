@@ -70,17 +70,16 @@ object SettingsSections {
 
     /**
      * Offline: "Downloaded 120 MB · All saved data 180 MB" ([downloaded] and
-     * [total] null while measuring: "…"), or the reading updates waiting to
+     * [total] null while measuring: "…"), or the updates waiting to
      * sync first when there are any: they matter more than sizes.
      */
     fun offlineSummary(downloaded: String?, total: String?, pending: Int): String {
         val sizes = "Downloaded ${downloaded ?: "…"} · All saved data ${total ?: "…"}"
-        return when {
-            pending == 1 -> "1 reading update waiting to sync · $sizes"
-            pending > 1 -> "$pending reading updates waiting to sync · $sizes"
-            else -> sizes
-        }
+        return if (pending > 0) "${waitingToSync(pending)} · $sizes" else sizes
     }
+
+    /** "3 updates waiting to sync": reading and listening progress not sent yet. */
+    fun waitingToSync(pending: Int): String = if (pending == 1) "1 update waiting to sync" else "$pending updates waiting to sync"
 
     /** About: "Version 2.4.0" or "Version 2.4.0 · Update available". */
     fun aboutSummary(version: String, updateAvailable: Boolean): String =

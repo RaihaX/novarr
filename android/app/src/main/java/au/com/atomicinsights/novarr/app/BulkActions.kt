@@ -105,11 +105,12 @@ class BulkActions(private val app: AppModel) {
                 started++
             }
         }
+        val waiting = if (app.downloads.waitingForWifi.value) " Waiting for Wi-Fi." else ""
         return when {
             started == 0 && failed > 0 -> "Couldn't fetch the chapter lists. Try again when the server is reachable."
             started == 0 -> "Their unread chapters are already on this device."
-            failed > 0 -> "Downloading ${count(started)}; ${count(failed)} couldn't be checked."
-            else -> "Downloading the unread chapters of ${count(started)}."
+            failed > 0 -> "Downloading ${count(started)}; ${count(failed)} couldn't be checked.$waiting"
+            else -> "Downloading the unread chapters of ${count(started)}.$waiting"
         }
     }
 

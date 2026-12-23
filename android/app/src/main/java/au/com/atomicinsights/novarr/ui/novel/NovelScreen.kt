@@ -87,6 +87,7 @@ import au.com.atomicinsights.novarr.api.ChapterListItem
 import au.com.atomicinsights.novarr.api.NovelDetail
 import au.com.atomicinsights.novarr.api.NovelSummary
 import au.com.atomicinsights.novarr.domain.AudiobookParts
+import au.com.atomicinsights.novarr.domain.ChapterDownloads
 import au.com.atomicinsights.novarr.domain.ContinueButton
 import au.com.atomicinsights.novarr.domain.ChapterScroll
 import au.com.atomicinsights.novarr.domain.MediumUnit
@@ -748,12 +749,13 @@ private fun DownloadBlock(model: NovelViewModel, unit: MediumUnit, reachable: Bo
     val app = LocalApp.current
     val jobs by app.downloads.jobs.collectAsStateWithLifecycle()
     val messages by app.downloads.messages.collectAsStateWithLifecycle()
+    val waitingForWifi by app.downloads.waitingForWifi.collectAsStateWithLifecycle()
     val job = jobs[model.novelId]
     var menu by remember { mutableStateOf(false) }
     if (job != null) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Saving for offline… ${job.done + job.failed} of ${job.total}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                Text(ChapterDownloads.progressText(job.done + job.failed, job.total, waitingForWifi), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                 TextButton(onClick = { app.downloads.cancel(model.novelId) }) { Text("Cancel") }
             }
             LinearProgressIndicator(progress = { job.fraction }, modifier = Modifier.fillMaxWidth())

@@ -40,6 +40,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ViewCarousel
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -66,6 +67,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -521,18 +524,25 @@ private fun VerticalChapter(pages: MangaPages, model: MangaReaderViewModel, colo
 
 @Composable
 private fun PageImage(data: Any, index: Int, count: Int, scale: ContentScale, modifier: Modifier, colors: ReaderColors) {
-    SubcomposeAsyncImage(
-        model = data,
-        contentDescription = "Page ${index + 1} of $count",
-        contentScale = scale,
-        modifier = modifier,
-        loading = { Box(Modifier.fillMaxWidth().heightIn(min = 300.dp), contentAlignment = Alignment.Center) { LoadingIndicator(color = if (colors.eink) colors.secondary else Color.Unspecified) } },
-        error = {
-            Box(Modifier.fillMaxWidth().heightIn(min = 300.dp), contentAlignment = Alignment.Center) {
-                Text("Couldn't load page ${index + 1}", color = if (colors.eink) colors.text else Color(0xFFBDBDBD), textAlign = TextAlign.Center)
-            }
-        },
-    )
+    // "Try again" on a page that didn't load: a new request for this page only.
+    var attempt by remember(data) { mutableIntStateOf(0) }
+    key(attempt) {
+        SubcomposeAsyncImage(
+            model = data,
+            contentDescription = "Page ${index + 1} of $count",
+            contentScale = scale,
+            modifier = modifier,
+            loading = { Box(Modifier.fillMaxWidth().heightIn(min = 300.dp), contentAlignment = Alignment.Center) { LoadingIndicator(color = if (colors.eink) colors.secondary else Color.Unspecified) } },
+            error = {
+                Box(Modifier.fillMaxWidth().heightIn(min = 300.dp), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Couldn't load page ${index + 1}", color = if (colors.eink) colors.text else Color(0xFFBDBDBD), textAlign = TextAlign.Center)
+                        Button(onClick = { attempt++ }) { Text("Try again") }
+                    }
+                }
+            },
+        )
+    }
 }
 
 @Composable

@@ -152,6 +152,9 @@ class WriteQueue(private val file: File, private val now: () -> Long = System::c
 
     suspend fun count(): Int = lock.withLock { items.size }
 
+    /** Waits for a flush that is running, if any. */
+    suspend fun awaitIdle() = flushing.withLock { }
+
     suspend fun enqueue(kind: WriteKind, novelId: Int? = null) = lock.withLock {
         // A newer scroll position supersedes an older unsent one for the same
         // chapter; read flags and explicit read/unread writes are never merged,
@@ -304,7 +307,13 @@ internal fun <T : Any> readOrSetAside(file: File, now: Long = System.currentTime
 /** Write to a temp file then rename, so a crash never leaves half a file. */
 internal fun atomicWrite(target: File, bytes: ByteArray) {
     val tmp = File(target.parentFile, ".${target.name}.tmp")
-    tmp.writeBytes(bytes)
+    try {
+        tmp.writeBytes(bytes)
+    } catch (e: java.io.IOException) {
+        // A full disk: the part that did fit would only keep it full.
+        tmp.delete()
+        throw e
+    }
     if (!tmp.renameTo(target)) {
         target.delete()
         if (!tmp.renameTo(target)) {

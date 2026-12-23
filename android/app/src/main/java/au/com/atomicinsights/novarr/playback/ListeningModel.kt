@@ -27,12 +27,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import au.com.atomicinsights.novarr.api.ApiError
 import au.com.atomicinsights.novarr.api.AudiobookBookmark
 import au.com.atomicinsights.novarr.api.AudiobookDetail
@@ -50,6 +52,7 @@ import au.com.atomicinsights.novarr.domain.PlayMeter
 import au.com.atomicinsights.novarr.domain.PreparedItems
 import au.com.atomicinsights.novarr.domain.SavedCopyGrace
 import au.com.atomicinsights.novarr.domain.SleepTimer
+import au.com.atomicinsights.novarr.domain.StalledQueues
 import au.com.atomicinsights.novarr.store.ListeningPrefs
 import au.com.atomicinsights.novarr.store.ListeningStore
 import au.com.atomicinsights.novarr.store.OfflineStore
@@ -109,6 +112,9 @@ class ListeningModel(private val context: Context, private val app: AppModel) : 
     private var controller: ListenableFuture<MediaController>? = null
     private var store: ListeningStore? = null
     private var storeSession: String? = null
+
+    /** [storeSession] once its [store] is open. */
+    private val openedSession = MutableStateFlow<String?>(null)
 
     /**
      * The audiobook whose parts are set on the player (null: nothing, another
@@ -647,11 +653,19 @@ class ListeningModel(private val context: Context, private val app: AppModel) : 
         meter.tick(id, nowMs, playing)
     }
 
-    /** Sends unsent positions (also called when the network comes back and when the app returns). */
+    /** Positions not sent yet, for Settings' "waiting to sync". */
+    private val _unsent = MutableStateFlow(0)
+    val unsent: StateFlow<Int> = _unsent.asStateFlow()
+
+    /**
+     * Sends unsent positions (also called when the network comes back and
+     * when the app returns). Those left behind are tried again on the reading
+     * queue's schedule ([StalledQueues]).
+     */
     suspend fun flush() {
-        val session = app.active ?: return
+        val session = app.active ?: return app.stalledQueues.settled(StalledQueues.Queue.LISTENING)
         val target = storeFor(session) ?: return
-        target.flush { record ->
+        val outcome = target.flush { record ->
             session.client.saveAudiobookProgress(
                 record.audiobookId,
                 record.positionMs,
@@ -661,6 +675,23 @@ class ListeningModel(private val context: Context, private val app: AppModel) : 
                 record.playedMs,
             )
         }
+        val remaining = target.pendingCount()
+        // Signed out or on another server since.
+        if (store !== target) return
+        _unsent.value = remaining
+        when (outcome.needsRetry(remaining)) {
+            true -> app.stalledQueues.stalled(StalledQueues.Queue.LISTENING, ::flush)
+            false -> app.stalledQueues.settled(StalledQueues.Queue.LISTENING)
+            null -> Unit
+        }
+    }
+
+    /** [flush], after this session's file is open and any flush under way is done (the background worker, "Sync now"). */
+    suspend fun flushAll() {
+        val session = app.active ?: return
+        withTimeoutOrNull(STORE_WAIT_MS) { openedSession.first { it == session.id } } ?: return
+        storeFor(session)?.awaitIdle()
+        flush()
     }
 
     // Marking unread / finished by hand
@@ -765,7 +796,11 @@ class ListeningModel(private val context: Context, private val app: AppModel) : 
         }
         _marks.value = emptyMap()
         storeSession = id
+        // Never the last account's positions while this one's file is being read.
+        store = null
+        _unsent.value = 0
         store = (session as? Session.Active)?.let { ListeningStore.open(it.store.listeningFile) }
+        openedSession.value = id
         if (session is Session.Active) {
             restoreLast(session)
             flush()
@@ -1035,6 +1070,9 @@ class ListeningModel(private val context: Context, private val app: AppModel) : 
     companion object {
         /** Signed part URLs last 24 h; a cached detail older than this gets fresh ones before streaming. */
         const val URL_MAX_AGE_MS = 20 * 60 * 60 * 1000L
+
+        /** How long [flushAll] waits for the session's file to be opened. */
+        const val STORE_WAIT_MS = 10_000L
 
         /** Volume boost: +8 dB. */
         const val BOOST_MILLIBELS = 800

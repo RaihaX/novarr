@@ -64,7 +64,7 @@ class SettingsSectionsTest {
     fun offlineSaysWaitingUpdatesFirst() {
         assertEquals("Downloaded … · All saved data …", SettingsSections.offlineSummary(null, null, 0))
         assertEquals("Downloaded 12 MB · All saved data 40 MB", SettingsSections.offlineSummary("12 MB", "40 MB", 0))
-        assertEquals("1 reading update waiting to sync · Downloaded 12 MB · All saved data 40 MB", SettingsSections.offlineSummary("12 MB", "40 MB", 1))
-        assertEquals("3 reading updates waiting to sync · Downloaded 12 MB · All saved data 40 MB", SettingsSections.offlineSummary("12 MB", "40 MB", 3))
+        assertEquals("1 update waiting to sync · Downloaded 12 MB · All saved data 40 MB", SettingsSections.offlineSummary("12 MB", "40 MB", 1))
+        assertEquals("3 updates waiting to sync · Downloaded 12 MB · All saved data 40 MB", SettingsSections.offlineSummary("12 MB", "40 MB", 3))
     }
 }

@@ -277,6 +277,10 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
         return applied
     }
 
+    /** Settings' "Download chapters on Wi-Fi only": chapter and manga downloads wait for an unmetered network. Off by default. */
+    val wifiOnlyChapters: Flow<Boolean> = store.data.map { it[WIFI_ONLY_CHAPTERS] ?: false }
+    suspend fun setWifiOnlyChapters(on: Boolean) = store.edit { it[WIFI_ONLY_CHAPTERS] = on }
+
     // Listening (audiobooks): device-wide player choices.
 
     val listening: Flow<ListeningPrefs> = store.data.map { p ->
@@ -443,6 +447,7 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
         val REQUESTS_NOTIFY = booleanPreferencesKey("requests.notify")
         val NEW_CHAPTERS_NOTIFY = booleanPreferencesKey("newChapters.notify")
         val CHAPTER_UPDATES_STATE = stringPreferencesKey("newChapters.state")
+        val WIFI_ONLY_CHAPTERS = booleanPreferencesKey("offline.wifiOnlyChapters")
         val A_SKIP_BACK = intPreferencesKey("listening.skipBack")
         val A_SKIP_FORWARD = intPreferencesKey("listening.skipForward")
         val A_SPEED = floatPreferencesKey("listening.speed")

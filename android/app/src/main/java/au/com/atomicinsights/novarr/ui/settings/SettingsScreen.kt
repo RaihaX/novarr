@@ -96,7 +96,7 @@ fun SettingsScreen(nav: NavController) {
     val session by app.session.collectAsStateWithLifecycle()
     val active = session as? Session.Active
     val reachable by app.isReachable.collectAsStateWithLifecycle()
-    val pending by app.pendingWrites.collectAsStateWithLifecycle()
+    val pending by app.waitingToSync.collectAsStateWithLifecycle(0)
     val audiobooksOffered by app.audiobooksOffered.collectAsStateWithLifecycle()
     val requestsOffered by app.requestsOffered.collectAsStateWithLifecycle()
     val updatesOffered by app.updatesOffered.collectAsStateWithLifecycle()
@@ -192,7 +192,7 @@ fun SettingsSectionScreen(nav: NavController, section: SettingsSections.Section)
     val session by app.session.collectAsStateWithLifecycle()
     val meta by app.serverMeta.collectAsStateWithLifecycle()
     val reachable by app.isReachable.collectAsStateWithLifecycle()
-    val pending by app.pendingWrites.collectAsStateWithLifecycle()
+    val pending by app.waitingToSync.collectAsStateWithLifecycle(0)
     val downloadRevision by app.downloads.revision.collectAsStateWithLifecycle()
     val active = session as? Session.Active
     var offlineBytes by remember { mutableStateOf<Long?>(null) }
@@ -230,6 +230,7 @@ fun SettingsSectionScreen(nav: NavController, section: SettingsSections.Section)
     val sleepCover by app.prefs.sleepCover.collectAsStateWithLifecycle(false)
     val audiobooksOffered by app.audiobooksOffered.collectAsStateWithLifecycle()
     val listeningPrefs by app.prefs.listening.collectAsStateWithLifecycle(ListeningPrefs())
+    val wifiOnlyChapters by app.prefs.wifiOnlyChapters.collectAsStateWithLifecycle(false)
     val audiobookRevision by app.listening.downloadsRevision.collectAsStateWithLifecycle()
     // Re-read on every return: the user may have changed them in Android's settings (each channel can be muted).
     var notificationsAllowed by remember { mutableStateOf(Notifications.canPost(context, Notifications.NotifyChannel.APP_UPDATES)) }
@@ -422,14 +423,16 @@ fun SettingsSectionScreen(nav: NavController, section: SettingsSections.Section)
                 Value("All saved data", totalBytes?.let(::formatBytes) ?: "…")
                 if (pending > 0) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("$pending reading updates waiting to sync", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Text(SettingsSections.waitingToSync(pending), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                         if (syncing) {
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                         } else {
-                            TextButton(onClick = { app.scope.launch { syncing = true; app.flushWrites(); syncing = false } }) { Text("Sync now") }
+                            TextButton(onClick = { app.scope.launch { syncing = true; app.syncAll(); syncing = false } }) { Text("Sync now") }
                         }
                     }
                 }
+                SwitchRow("Download chapters on Wi-Fi only", wifiOnlyChapters) { on -> scope.launch { app.prefs.setWifiOnlyChapters(on) } }
+                Note("Chapters, manga and comics you download wait for Wi-Fi, and carry on when it is back while Novarr is open.")
                 Link("Clear cache…", color = MaterialTheme.colorScheme.error) { confirmClear = true }
                 Note(ClearCacheWording.note(audiobookCount, formatBytes(audiobookBytes)))
                 }
@@ -470,7 +473,7 @@ fun SettingsSectionScreen(nav: NavController, section: SettingsSections.Section)
             title = { Text("Sign out of this server?") },
             text = {
                 Text(
-                    if (pending > 0) "$pending reading updates haven't synced yet. They stay on this device and are sent the next time you sign in to this account."
+                    if (pending > 0) "Some of your reading or listening progress hasn't synced yet. It stays on this device and is sent the next time you sign in to this account."
                     else "Your offline chapters for this account stay on this device.",
                 )
             },

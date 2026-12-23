@@ -3,6 +3,7 @@ package au.com.atomicinsights.novarr.app
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.provider.Settings
 import java.io.File
@@ -14,8 +15,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -43,7 +42,7 @@ import au.com.atomicinsights.novarr.playback.AudiobookDownloads
 import au.com.atomicinsights.novarr.playback.ListeningModel
 import au.com.atomicinsights.novarr.domain.RequestFeed
 import au.com.atomicinsights.novarr.domain.Requests
-import au.com.atomicinsights.novarr.domain.WriteRetry
+import au.com.atomicinsights.novarr.domain.StalledQueues
 import au.com.atomicinsights.novarr.store.AppPrefs
 import au.com.atomicinsights.novarr.store.Credential
 import au.com.atomicinsights.novarr.store.CredentialStore
@@ -133,6 +132,10 @@ class AppModel(private val context: Context) {
     private val _reachable = MutableStateFlow(true)
     val isReachable: StateFlow<Boolean> = _reachable.asStateFlow()
 
+    /** The network in use is Wi-Fi, or another unmetered one (what WorkManager calls UNMETERED for the audiobook downloads). */
+    private val _onWifi = MutableStateFlow(false)
+    val onWifi: StateFlow<Boolean> = _onWifi.asStateFlow()
+
     /**
      * Bumped each time a request is known to have reached the server
      * ([noteSuccess], writes sent), so a screen whose own request failed
@@ -144,6 +147,9 @@ class AppModel(private val context: Context) {
 
     private val _pending = MutableStateFlow(0)
     val pendingWrites: StateFlow<Int> = _pending.asStateFlow()
+
+    /** What a flush left behind, reading and listening, tried again while the app is in the foreground. */
+    val stalledQueues = StalledQueues(scope) { inForeground() }
 
     /** Bumped after read-state or library changes so list screens know to reload. */
     private val _revision = MutableStateFlow(0)
@@ -259,6 +265,9 @@ class AppModel(private val context: Context) {
 
     /** The audiobook player (its ExoPlayer lives in playback.PlaybackService). */
     val listening: ListeningModel = ListeningModel(context, this)
+
+    /** Everything recorded here and not sent yet: reading writes and listening positions (Settings). */
+    val waitingToSync: Flow<Int> = combine(_pending, listening.unsent) { reading, listening -> reading + listening }
 
     /** Audiobook downloads for offline listening (WorkManager). */
     val audiobookDownloads = AudiobookDownloads(context, this)
@@ -395,9 +404,9 @@ class AppModel(private val context: Context) {
     private suspend fun requireSignIn(server: String, notice: String?) {
         checks.cancelAll()
         downloads.cancelAll()
-        val unsent = _pending.value
+        val unsent = _pending.value + listening.unsent.value
         val text = if (notice != null && unsent > 0) {
-            "$notice Your unsynced reading progress is kept and will be sent after you sign in."
+            "$notice Your unsynced progress is kept and will be sent after you sign in."
         } else {
             notice
         }
@@ -777,17 +786,28 @@ class AppModel(private val context: Context) {
         scope.launch { flushWrites() }
     }
 
-    /** The last flush left writes behind (a retryable failure, or something in between refused them): [retryStalledWrites] keeps trying. */
-    @Volatile private var writesStalled = false
+    /**
+     * Sends everything waiting, reading and listening ("Sync now", the
+     * background worker), after any flush already under way: when it returns,
+     * each was tried. On the main thread, like every state change here.
+     */
+    suspend fun syncAll() = withContext(Dispatchers.Main.immediate) {
+        active?.queue?.awaitIdle()
+        flushWrites()
+        listening.flushAll()
+    }
 
-    /** The foreground retry of a stalled queue, while one is waiting or running. */
-    private var writeRetry: Job? = null
-
+    /**
+     * Sends the queued writes. A queue left stalled is tried again with
+     * backoff ([StalledQueues]: 5 s doubling to 60 s), since with the network
+     * up and the server unreachable nothing else would send it until the next
+     * write, network change or return to the app.
+     */
     suspend fun flushWrites() {
-        val session = active ?: return
+        val session = active ?: return stalledQueues.settled(StalledQueues.Queue.READING)
         if (session.queue.count() == 0) {
             _pending.value = 0
-            writesStalled = false
+            stalledQueues.settled(StalledQueues.Queue.READING)
             return
         }
         val outcome = session.queue.flush { kind, age -> session.client.send(kind, age) }
@@ -804,7 +824,7 @@ class AppModel(private val context: Context) {
         if (sent > 0) _queueRevision.update { it + 1 }
         when (outcome) {
             is WriteQueue.FlushOutcome.Drained -> {
-                writesStalled = false
+                stalledQueues.settled(StalledQueues.Queue.READING)
                 if (outcome.sent > 0) {
                     _reachable.value = true
                     _serverAnswered.update { it + 1 }
@@ -819,43 +839,16 @@ class AppModel(private val context: Context) {
                     _serverAnswered.update { it + 1 }
                     _revision.update { it + 1 }
                 }
-                writesStalled = true
-                retryStalledWrites()
+                stalledQueues.stalled(StalledQueues.Queue.READING, ::flushWrites)
             }
             is WriteQueue.FlushOutcome.Stalled -> {
                 _reachable.value = false
-                writesStalled = true
-                retryStalledWrites()
+                stalledQueues.stalled(StalledQueues.Queue.READING, ::flushWrites)
             }
             // The client already reported it; the writes stay queued on disk.
-            is WriteQueue.FlushOutcome.Unauthenticated -> writesStalled = false
+            is WriteQueue.FlushOutcome.Unauthenticated -> stalledQueues.settled(StalledQueues.Queue.READING)
             // Another flush is running: its outcome decides.
             WriteQueue.FlushOutcome.Busy -> Unit
-        }
-    }
-
-    /**
-     * A stalled flush is tried again with backoff (WriteRetry: 5 s doubling
-     * to 60 s), since with the network up and the server unreachable nothing
-     * else would send the queue until the next write, network change or
-     * return to the app. Only in the foreground (going back to the
-     * background stops it; coming back flushes and, still stalled, starts it
-     * again), and only until a flush goes through or the queue is empty.
-     */
-    private fun retryStalledWrites() {
-        if (writeRetry?.isActive == true) return
-        writeRetry = scope.launch {
-            var attempt = 0
-            while (writesStalled) {
-                delay(WriteRetry.delayMs(attempt++))
-                if (!inForeground()) break
-                if ((active?.queue?.count() ?: 0) == 0) {
-                    writesStalled = false
-                    break
-                }
-                // A Stalled or Held outcome here finds this job running and leaves it to carry on.
-                flushWrites()
-            }
         }
     }
 
@@ -923,6 +916,15 @@ class AppModel(private val context: Context) {
                 override fun onAvailable(network: Network) {
                     scope.launch { flushWrites() }
                     scope.launch { listening.flush() }
+                }
+
+                // Always follows onAvailable, and comes again when the network changes.
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                    _onWifi.value = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                }
+
+                override fun onLost(network: Network) {
+                    _onWifi.value = false
                 }
             })
         }
