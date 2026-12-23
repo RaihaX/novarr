@@ -78,7 +78,7 @@ struct PlayerView: View {
                     case .speed: SpeedSheet(listening: listening)
                     case .sleep: SleepSheet(listening: listening) { sheet = nil }
                     case .chapters: ChaptersSheet(listening: listening) { sheet = nil }
-                    case .bookmarks: BookmarksSheet(listening: listening, show: show) { sheet = nil }
+                    case .bookmarks: BookmarksSheet(listening: listening) { sheet = nil }
                     }
                 }
                 .environment(app)
@@ -552,7 +552,6 @@ private struct ChaptersSheet: View {
 
 private struct BookmarksSheet: View {
     let listening: ListeningModel
-    let show: (String) -> Void
     let close: () -> Void
     @State private var note = ""
     @State private var busy = false
@@ -608,7 +607,8 @@ private struct BookmarksSheet: View {
                         }
                         .swipeActions {
                             Button("Delete", role: .destructive) {
-                                Task { if let message = await listening.deleteBookmark(bookmark.id) { show(message) } }
+                                // Said here: the player's own messages are under this sheet.
+                                Task { error = await listening.deleteBookmark(bookmark.id) }
                             }
                         }
                     }
