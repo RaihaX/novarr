@@ -382,7 +382,8 @@ struct MangaReaderView: View {
                 HStack(spacing: 16) {
                     if sliderInBar, PageSlider.isOffered(count: model.pageCount) {
                         // The arrows and the page number keep their own room.
-                        pageSlider.frame(width: readerWidth - 340)
+                        // Narrower where the bar is: half a foldable iPhone's screen when half open.
+                        pageSlider.frame(minWidth: 100, idealWidth: readerWidth - 340, maxWidth: readerWidth - 340)
                     }
                     pageNumber
                 }
