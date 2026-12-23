@@ -39,6 +39,15 @@ struct PlayerView: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .background(HardwareKeys(keys: [.space, .left, .right],
+                                 active: now != nil && sheet == nil && matching == nil && !confirmRemove) { key in
+            switch key.playerAction {
+            case .togglePlay: listening.togglePlay()
+            case .skipBack: listening.skipBack()
+            case .skipForward: listening.skipForward()
+            case nil: break
+            }
+        })
         .brandBackground()
         .navigationTitle("Now playing")
         .navigationBarTitleDisplayMode(.inline)

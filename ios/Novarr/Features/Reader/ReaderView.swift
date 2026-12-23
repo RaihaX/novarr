@@ -180,6 +180,7 @@ struct ReaderView: View {
                 PagedChapterView(
                     content: content, model: model, typography: typography, theme: theme,
                     columnWidth: width.maxWidth, margin: margins.padding, statusLine: statusLine,
+                    keysActive: !showSettings && !showChapters && highlightRequest == nil,
                     onToggleChrome: { chromeHidden.toggle() },
                     onTurn: { chromeHidden = true },
                     onLongPress: { index in

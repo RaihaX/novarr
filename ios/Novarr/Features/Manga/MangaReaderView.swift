@@ -122,7 +122,7 @@ struct MangaReaderView: View {
                     .multilineTextAlignment(.center)
                     .padding(32)
             } else if model.mode.isPaged {
-                PagedManga(pages: pages, model: model, onToggleChrome: { chromeHidden.toggle() },
+                PagedManga(pages: pages, model: model, keysActive: !showChapters, onToggleChrome: { chromeHidden.toggle() },
                            onTurn: { chromeHidden = true }, endPage: { endOfChapter(pages) })
             } else {
                 VerticalManga(pages: pages, model: model, onToggleChrome: { chromeHidden.toggle() },
@@ -330,6 +330,8 @@ private struct PagedManga<End: View>: View {
     @Environment(AppModel.self) private var app
     let pages: MangaPages
     let model: MangaReaderModel
+    /// A hardware keyboard turns pages (not while a sheet is over the reader).
+    let keysActive: Bool
     var onToggleChrome: () -> Void
     var onTurn: () -> Void
     @ViewBuilder var endPage: () -> End
@@ -339,6 +341,8 @@ private struct PagedManga<End: View>: View {
     /// The scroll view's position, by page id.
     @State private var shown: Int?
     @State private var started = false
+    /// The reader in its window, for taps on the end page.
+    @State private var area = CGRect.zero
 
     private var count: Int { pages.pages.count }
     private var rightToLeft: Bool { model.mode.isRightToLeft }
@@ -362,9 +366,7 @@ private struct PagedManga<End: View>: View {
                             endPage()
                                 .contentShape(Rectangle())
                                 .onTapGesture(coordinateSpace: .global) { location in
-                                    perform(TapZones.action(x: location.x, width: UIScreen.main.bounds.width,
-                                                            y: location.y, height: UIScreen.main.bounds.height,
-                                                            rightToLeft: rightToLeft))
+                                    perform(TapZones.action(at: location, in: area, rightToLeft: rightToLeft))
                                 }
                         }
                     }
@@ -381,7 +383,9 @@ private struct PagedManga<End: View>: View {
         .scrollIndicators(.hidden)
         // Right to left: page 2 sits to the left of page 1.
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { area = $0 }
         .ignoresSafeArea()
+        .background(HardwareKeys(active: keysActive) { perform($0.pageAction(rightToLeft: rightToLeft)) })
         .accessibilityAction(named: "Next page") { turn(forward: true) }
         .accessibilityAction(named: "Previous page") { turn(forward: false) }
         .onAppear(perform: start)
@@ -423,7 +427,8 @@ private struct PagedManga<End: View>: View {
     }
 
     private func turn(forward: Bool) {
-        let target = page + (forward ? 1 : -1)
+        // From the page being turned to: quick key presses each count.
+        let target = (shown ?? page) + (forward ? 1 : -1)
         if (0...count).contains(target) {
             withAnimation(.easeOut(duration: 0.25)) { shown = target }
         } else if forward, let next = pages.next, next.downloaded != false {

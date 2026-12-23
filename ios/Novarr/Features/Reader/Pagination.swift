@@ -189,6 +189,13 @@ enum TapZones {
         return forward ? .next : .previous
     }
 
+    /// The same for a tap at `point`, in the coordinates `area` (all of the
+    /// reader, as large as its window) is given in.
+    static func action(at point: CGPoint, in area: CGRect, rightToLeft: Bool = false) -> Action {
+        action(x: point.x - area.minX, width: area.width, y: point.y - area.minY, height: area.height,
+               rightToLeft: rightToLeft)
+    }
+
     /// A horizontal swipe of `dx` points (positive = finger moved right);
     /// nil when too short. Dragging the page leftwards shows the next one
     /// in left-to-right reading, rightwards in right-to-left.
