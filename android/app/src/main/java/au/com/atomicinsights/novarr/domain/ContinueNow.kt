@@ -99,7 +99,9 @@ object ContinueNow {
             val own = writes.filter { it.novelId == id }.sortedBy { it.recordedAt }
             val item = resume(items[id], own, series[id]) ?: continue
             val readAt = own.filter { it.kind.isActivity }.maxOfOrNull { it.recordedAt }
-            return Used(card(item), listOfNotNull(readAt, item.novel.lastReadAt?.let(ListeningSync::parseInstant)).maxOrNull())
+            // lastReadAt counts finished chapters only: one half-read on another device is dated by its place.
+            val server = listOfNotNull(item.novel.lastReadAt, item.novel.positionAt).mapNotNull(ListeningSync::parseInstant)
+            return Used(card(item), (server + listOfNotNull(readAt)).maxOrNull())
         }
         return null
     }

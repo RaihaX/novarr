@@ -7,8 +7,9 @@
 // A look-up open (`?lookup=1`, a full-text search hit) is checking a page,
 // not reading there: no page percents are posted and it is not a local write
 // for the latest-position prompt (as reader/progress.js does for text). The
-// last page still marks the chapter read, flagged `lookup` so the server
-// leaves the series' latest position alone (as reader/continuous.js does).
+// last page still marks the chapter read, once the reader has moved by their
+// own hand since it opened (reader/hand-move.js), flagged `lookup` so the
+// server leaves the series' latest position alone (as reader/automark.js does).
 import { pageToPercent, shouldSaveProgress } from './logic.js';
 import { appendDeviceFields, deviceHeaders } from '../device.js';
 import { isLookupChapter } from '../reader/latest-position.js';
@@ -47,8 +48,9 @@ export function isMangaLookup(config, id) {
  * @param {AbortSignal} o.signal this visit's lifetime
  * @param {() => void} [o.onWrite] this device wrote progress (latest-position bookkeeping)
  * @param {boolean} [o.lookup]  opened as a look-up: no percents, a `lookup` read mark
+ * @param {() => boolean} [o.moved]  a look-up's: the reader has scrolled or turned a page themselves
  */
-export function createProgress({ chapterId, url, stored, read, count, signal, storage, onWrite = () => {}, lookup = false }) {
+export function createProgress({ chapterId, url, stored, read, count, signal, storage, onWrite = () => {}, lookup = false, moved = () => true }) {
     let serverPct = stored === null || stored === undefined ? null : Number(stored);
     let readSent = !!read;
     let pending = null;      // percent waiting to be sent
@@ -157,7 +159,7 @@ export function createProgress({ chapterId, url, stored, read, count, signal, st
         pending = null;
         if (readSent && serverPct === 100) return;
         if (lookup) {
-            if (readSent) return;
+            if (readSent || !moved()) return;
             readSent = true;
             send({ read: true, lookup: true });
             return;

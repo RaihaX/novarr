@@ -4,13 +4,15 @@
 // has been the chapter on screen (page visible) for its minimum time. Every
 // automatic mark goes through here — the opened chapter, chapters appended
 // by continuous reading, Scroll and Pages modes alike. Explicit marks
-// (readstate.js) do not wait.
+// (readstate.js) do not wait. A chapter opened as a look-up also waits until
+// the reader has scrolled or turned a page themselves (hand-move.js).
 //
 // The write is the progress endpoint's `read` flag through ctx.readFetch,
 // which queues it offline. Position writes (progress.js) send `auto_read:
 // false`, so the server does not mark a chapter finished from a 100%
 // position by itself.
 import { isLookupChapter } from './latest-position.js';
+import { createHandMoves, watchHandMoves } from './hand-move.js';
 import { createReadClock, shouldAutoMark, endReached, secondsLeft } from './read-mark-logic.js';
 
 export function initAutoMark(ctx) {
@@ -18,6 +20,9 @@ export function initAutoMark(ctx) {
     const clock = createReadClock(() => Date.now(), document.visibilityState !== 'hidden');
     const marked = new Set();
     let timer = null;
+    const hand = createHandMoves();
+    if (state.lookup) watchHandMoves(document, hand, { signal });
+    ctx.notePageTurn = () => hand.note();   // pages mode (pages.js)
 
     function markRead(id) {
         if (marked.has(id) || signal.aborted) return;
@@ -42,6 +47,8 @@ export function initAutoMark(ctx) {
         clock.focus(cur.id);
         if (cur.read || marked.has(cur.id) || !cur.hasContent) return;
         if (document.visibilityState === 'hidden') return;
+        // The scroll or page turn that moves the reader runs this again.
+        if (isLookupChapter(state, cur.id) && !hand.moved) return;
         const atEnd = endReached(ctx.currentProgressPct());
         if (!atEnd) return;
         const seconds = clock.seconds(cur.id);

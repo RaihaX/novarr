@@ -93,6 +93,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -812,17 +816,36 @@ private fun ScrollChapterText(
             .collect { visible -> model.endVisible(visible) }
     }
 
+    // The reader's own scrolling (a finger, a wheel, TalkBack), which the app's own scrolls never dispatch here.
+    // The end may have been on screen since a look-up opened: it counts if it still is once the scroll settles.
+    val byHand = remember(content.id) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput) model.movedByHand()
+                return Offset.Zero
+            }
+        }
+    }
+    fun settled() {
+        if (endInView(list, footerIndex, paragraphCount, content.hasText)) model.endVisible(true)
+    }
+    LaunchedEffect(content.id) {
+        snapshotFlow { list.isScrollInProgress }.distinctUntilChanged().collect { scrolling -> if (!scrolling) settled() }
+    }
+
     // Page keys: a screen at a time, less a line or so; past either end, the next or previous chapter (as Pages does).
     val keyScope = rememberCoroutineScope()
     val density = LocalDensity.current
     val overlapPx = with(density) { maxOf(48.dp.toPx(), (settings.fontSize * settings.spacing.lineHeight * 1.5f).sp.toPx()) }.roundToInt()
     RegisterPageKeys(novelPaged = false) { forward ->
+        model.movedByHand()
         when {
-            forward && !list.canScrollForward -> content.next?.let { model.open(it.id) }
+            forward && !list.canScrollForward -> content.next?.let { model.open(it.id) } ?: settled()
             !forward && !list.canScrollBackward -> content.prev?.let { model.openAtEnd(it.id) }
             else -> keyScope.launch {
                 val step = PageKeyMap.scrollStep(list.layoutInfo.viewportSize.height, overlapPx).toFloat()
                 list.scrollBy(if (forward) step else -step)
+                settled()
             }
         }
     }
@@ -872,6 +895,7 @@ private fun ScrollChapterText(
                     state = list,
                     modifier = Modifier
                         .fillMaxSize()
+                        .nestedScroll(byHand)
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "Show or hide controls", onClick = onTap),
                     contentPadding = PaddingValues(top = bars.calculateTopPadding() + 64.dp, bottom = listBottom),
                     horizontalAlignment = Alignment.CenterHorizontally,

@@ -8,6 +8,7 @@ use App\Http\Controllers\NovelController;
 use App\Novel;
 use App\NovelChapter;
 use App\Services\NovelHealth;
+use App\Services\ReadingPositions;
 use App\Services\ReadState;
 use App\Services\ResumePoint;
 use Carbon\Carbon;
@@ -52,9 +53,10 @@ class Presenter
     /**
      * Library-wide figures every summary reads, for the current reader, from
      * the caches the Library page uses (plus the resume map): a fixed number
-     * of statements when cold, none when warm.
+     * of statements when cold; when warm only the built-in lists' ids and
+     * the reader's positions (one statement each).
      *
-     * @return array{reading: array, totals: array, aggregates: array, attention: array<int, true>, resume: array<int, int>, want_to_read: array<int, true>, favourites: array<int, true>, audiobooks: array<int, array{id: int, duration_ms: int}>, audiobook_parts: array<int, list<array{id: int, title: string, duration_ms: int, series_index: ?float}>>}
+     * @return array{reading: array, totals: array, aggregates: array, positions: array<int, string>, attention: array<int, true>, resume: array<int, int>, want_to_read: array<int, true>, favourites: array<int, true>, audiobooks: array<int, array{id: int, duration_ms: int}>, audiobook_parts: array<int, list<array{id: int, title: string, duration_ms: int, series_index: ?float}>>}
      */
     public static function context(): array
     {
@@ -68,6 +70,8 @@ class Presenter
             'reading' => $reading['reading'],
             'totals' => $reading['totals'],
             'aggregates' => NovelController::libraryAggregates($userId),
+            // When the reader's place in each series last moved: novel id => recorded_at.
+            'positions' => app(ReadingPositions::class)->recordedTimes($userId),
             'attention' => NovelHealth::attentionIds(),
             'resume' => static::resumeChapterIds($userId),
             'want_to_read' => $builtIn[\App\ReadingList::KIND_WANT_TO_READ],
@@ -109,7 +113,11 @@ class Presenter
             'read_percent' => (int) $r['percent'],
             'download_percent' => (int) $download['percent'],
             'finished' => (bool) $r['finished'],
+            // The latest time a chapter of it was marked read.
             'last_read_at' => static::timestamp($a['last_read']),
+            // When this reader's place in it last moved, on any device (reading_positions.recorded_at;
+            // a look-up never moves it); null when they have no place in it.
+            'position_at' => static::timestamp($context['positions'][$id] ?? null),
             'updated_at' => static::timestamp($a['last_download']),
             'resume_chapter_id' => $context['resume'][$id] ?? null,
             // A book's series and its number in it (App\Books\BookSeries);

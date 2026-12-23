@@ -132,7 +132,9 @@ export function initPages(ctx) {
     let landedAt = null;
     const atEnd = () => window.scrollY + visibleBottom() >= document.documentElement.scrollHeight - 2;
 
+    // Only the reader turns pages: nextPage() / prevPage() below.
     function land(y) {
+        ctx.notePageTurn?.();
         window.scrollTo({ top: Math.max(0, Math.round(y)), behavior: 'instant' });
         landedAt = window.scrollY;
         ctx.setChromeHidden?.(true);
