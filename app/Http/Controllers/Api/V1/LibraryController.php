@@ -182,8 +182,10 @@ class LibraryController extends Controller
      * GET /api/v1/novels/{id} — a summary plus synopsis, source and parked
      * chapters; last, catalogue_links [{catalogue, label, url, exact, kind}]:
      * its pages on the catalogues; with no catalogue page, a search (exact
-     * false) is the last one (App\Services\CatalogueLinks; links of kind
-     * "source" for the owner only).
+     * false) is the last one (App\Services\CatalogueLinks). Where chapters
+     * are fetched from is the owner's to see, as on the web: source_url is
+     * null for a reader, source_unavailable.message says "the source"
+     * instead of its host, and links of kind "source" are left out.
      */
     public function show($id): JsonResponse
     {
@@ -195,6 +197,7 @@ class LibraryController extends Controller
             ->get((int) $id);
         abort_if($novel === null, 404);
 
+        $isAdmin = Gate::allows('admin');
         $synopsis = NovelController::cleanSynopsis($novel->description, $novel->name);
 
         $unavailable = null;
@@ -205,7 +208,7 @@ class LibraryController extends Controller
                     'count' => $parked['count'],
                     'message' => ChapterScraper::sourceUnavailableMessage(
                         $parked['count'],
-                        parse_url((string) $novel->translator_url, PHP_URL_HOST) ?: null,
+                        $isAdmin ? (parse_url((string) $novel->translator_url, PHP_URL_HOST) ?: null) : null,
                         Carbon::parse($novel->source_recheck_at ?? now())
                     ),
                 ];
@@ -214,7 +217,7 @@ class LibraryController extends Controller
 
         $body = Presenter::summary($novel, Presenter::context()) + [
             'description' => $synopsis === null ? null : static::plainText($synopsis),
-            'source_url' => $novel->translator_url ?: null,
+            'source_url' => $isAdmin ? ($novel->translator_url ?: null) : null,
             'source_unavailable' => $unavailable,
             // Whole issue numbers a comic has no row for, as runs ({from, to, count}); [] otherwise.
             'missing_issues' => MissingIssues::forNovel($novel),
@@ -229,7 +232,7 @@ class LibraryController extends Controller
                 'comicvine_url' => \App\Comics\ComicIdentity::url($novel),
             ];
         }
-        $body['catalogue_links'] = CatalogueLinks::forNovel($novel, Gate::allows('admin'));
+        $body['catalogue_links'] = CatalogueLinks::forNovel($novel, $isAdmin);
 
         return response()->json(['novel' => $body]);
     }
