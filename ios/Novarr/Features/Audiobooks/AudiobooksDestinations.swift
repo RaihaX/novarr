@@ -118,6 +118,10 @@ struct MiniPlayerBar: View {
                 MiniPlayerContent(now: now, listening: listening) { presented = PlayerRoute(id: now.id) }
             }
         }
+        // The widget or a Shortcuts action opens something else: out of its way.
+        .onChange(of: ContinueCenter.shared.arrival) { _, arrival in
+            if let route = arrival?.route, let open = presented, route != .player(open.id) { presented = nil }
+        }
         .fullScreenCover(item: $presented) { route in
             NavigationStack {
                 PlayerView(audiobookId: route.id, closable: true)

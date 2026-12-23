@@ -2,7 +2,7 @@ import SwiftUI
 
 @main
 struct NovarrApp: App {
-    @State private var app = AppModel()
+    @State private var app: AppModel
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(AppAppearance.defaultsKey) private var appearance = AppAppearance.dark
 
@@ -11,6 +11,10 @@ struct NovarrApp: App {
         // Before launch finishes: the app-refresh task and notification taps.
         BackgroundRefresh.register()
         NotificationDelegate.install()
+        let app = AppModel()
+        _app = State(initialValue: app)
+        // The Continue widget and the Shortcuts actions (also when iOS starts the app in the background).
+        ContinueCenter.shared.attach(app)
     }
 
     var body: some Scene {
@@ -33,7 +37,12 @@ struct NovarrApp: App {
             // (the reader's last position among it) reaches the server now,
             // not when the app is next opened.
             if phase == .background {
-                app.withBackgroundTime("Send reading progress") { await app.flushBeforeSuspension() }
+                app.withBackgroundTime("Send reading progress") {
+                    // The widget first with what is known here: the server may take its time.
+                    await ContinueCenter.shared.refresh(.saved)
+                    await app.flushBeforeSuspension()
+                    await ContinueCenter.shared.refresh(.fresh)
+                }
             }
             // Listening: the position is saved on the way out; unsent ones and uploads go on return.
             if phase == .active { app.listening.becameActive() }
