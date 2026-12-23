@@ -30,7 +30,7 @@ struct RecentReading: Codable, Equatable, Sendable {
             }
         case .setRead, .bulkRead:
             guard self.novelId == novelId else { return }
-        case .highlight, .lookupRead:
+        case .highlight, .lookupRead, .audiobookBookmark:
             return
         }
         writes.append(PendingWrite(id: UUID(), kind: kind, recordedAt: at, novelId: novelId))
