@@ -18,20 +18,29 @@ Publishes Novarr for Android to Google Play through the Play Developer API
       Sets the contact details shown on the store listing. The address is
       given on the command line, never kept in the repository.
 
+  python3 scripts/play-publish.py notes [--notes "text"] [--notes-dir android/play/release-notes]
+          [--changelog android/CHANGELOG.md] [--version 1.38] [--build 39]
+      Prints the release notes `release` would send and their length, or says
+      why they can't be sent. Needs no network and no key.
+
   python3 scripts/play-publish.py release <bundle.aab> [--track internal]
-          [--status draft|completed] [--notes "text" | --changelog android/CHANGELOG.md
-          --version 1.38 --build 39] [--dry-run]
+          [--status draft|completed] [the options of notes] [--dry-run]
       Uploads the bundle and puts it on the track. Until the app's first
       release has been rolled out in the Play Console, Play accepts only
       --status draft (the default).
+
+The release notes (Play allows 500 characters) are the first of: --notes;
+<notes-dir>/<build>.txt when that file exists; the version's section of
+--changelog. The file is only needed when that section is too long.
 
 The key file: $NOVARR_PLAY_KEY, else
 /Volumes/SecondaryStorage/Projects/.secrets/novarr-play-publisher.json. Never
 put it in the repository. The package: $NOVARR_PLAY_PACKAGE, else the
 applicationId in android/app/build.gradle.kts.
 
-Every command works in one edit and commits it at the end, or discards it
-when anything fails or with --dry-run: Play never sees half a change.
+Every command that talks to Play works in one edit and commits it at the end,
+or discards it when anything fails or with --dry-run: Play never sees half a
+change.
 """
 
 import argparse
@@ -148,14 +157,15 @@ class Play:
 def read_text(path, kind):
     text = open(path, encoding="utf8").read().strip()
     if text == "":
-        raise Failure(path + " is empty.")
+        raise Failure(path + " is empty (0 characters).")
     if len(text) > LIMITS[kind]:
         raise Failure(f"{path} is {len(text)} characters; Play allows {LIMITS[kind]}.")
     return text
 
 
-def changelog_notes(path, version, build):
-    """The bullets of "## <version> (<build>)" in android/CHANGELOG.md, as plain lines."""
+def changelog_notes(path, version, build, notes_file=None):
+    """The bullets of "## <version> (<build>)" in android/CHANGELOG.md, as plain lines.
+    notes_file is where a shorter text would go, for the message when they are too long."""
     section = None
     lines = []
     for line in open(path, encoding="utf8"):
@@ -169,10 +179,42 @@ def changelog_notes(path, version, build):
             lines.append(line.strip())
     if not lines:
         raise Failure(f"No notes for {version} ({build}) in {path}.")
+    # The placeholder a new section starts with (`make release-android` refuses it too).
+    if any(re.match(r"^\W*notes to come\b", line, re.IGNORECASE) for line in lines):
+        raise Failure(f"The notes for {version} ({build}) in {path} still say \"Notes to come\".")
     text = "\n".join(re.sub(r"^[-*]\s+", "• ", line) for line in lines)
     if len(text) > LIMITS["notes"]:
-        raise Failure(f"The release notes are {len(text)} characters; Play allows {LIMITS['notes']}. Pass --notes with a shorter text.")
+        shorter = f"Write a shorter text to {notes_file}, or pass --notes." if notes_file else "Pass --notes with a shorter text."
+        raise Failure(f"The notes for {version} ({build}) in {path} are {len(text)} characters; Play allows {LIMITS['notes']}. {shorter}")
     return text
+
+
+def release_notes(args):
+    """The notes to send: --notes, else <notes-dir>/<build>.txt, else the changelog section; None without any of them."""
+    if args.notes is not None:
+        if len(args.notes) > LIMITS["notes"]:
+            raise Failure(f"The release notes are {len(args.notes)} characters; Play allows {LIMITS['notes']}.")
+        return args.notes
+    notes_file = None
+    if args.notes_dir:
+        if not args.build:
+            raise Failure("--notes-dir needs --build.")
+        notes_file = os.path.join(args.notes_dir, f"{args.build}.txt")
+        if os.path.isfile(notes_file):
+            return read_text(notes_file, "notes")
+    if args.changelog:
+        if not args.version or not args.build:
+            raise Failure("--changelog needs --version and --build.")
+        return changelog_notes(args.changelog, args.version, args.build, notes_file)
+    return None
+
+
+def command_notes(args):
+    notes = release_notes(args)
+    if not notes:
+        raise Failure("No release notes: pass --notes, --notes-dir or --changelog.")
+    print(notes)
+    print(f"({len(notes)} of {LIMITS['notes']} characters)")
 
 
 def command_check(play, args):
@@ -237,13 +279,7 @@ def command_contact(play, args):
 def command_release(play, args):
     if not os.path.isfile(args.bundle):
         raise Failure("No bundle at " + args.bundle)
-    notes = args.notes
-    if notes is None and args.changelog:
-        if not args.version or not args.build:
-            raise Failure("--changelog needs --version and --build.")
-        notes = changelog_notes(args.changelog, args.version, args.build)
-    if notes is not None and len(notes) > LIMITS["notes"]:
-        raise Failure(f"The release notes are {len(notes)} characters; Play allows {LIMITS['notes']}.")
+    notes = release_notes(args)
     play.open()
     size = os.path.getsize(args.bundle)
     print(f"uploading {args.bundle} ({size / 1048576:.1f} MB)…")
@@ -280,14 +316,18 @@ def main():
     contact.add_argument("--email", required=True)
     contact.add_argument("--website")
     contact.add_argument("--dry-run", action="store_true")
-    release = commands.add_parser("release")
+    # What `notes` and `release` share: where the release notes come from.
+    noted = argparse.ArgumentParser(add_help=False)
+    noted.add_argument("--notes")
+    noted.add_argument("--notes-dir")
+    noted.add_argument("--changelog")
+    noted.add_argument("--version")
+    noted.add_argument("--build")
+    commands.add_parser("notes", parents=[noted])
+    release = commands.add_parser("release", parents=[noted])
     release.add_argument("bundle")
     release.add_argument("--track", default="internal")
     release.add_argument("--status", default="draft", choices=["draft", "completed"])
-    release.add_argument("--notes")
-    release.add_argument("--changelog")
-    release.add_argument("--version")
-    release.add_argument("--build")
     release.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     # Progress and a refusal must come out in the order they happened, also through a pipe.
@@ -295,6 +335,9 @@ def main():
 
     play = None
     try:
+        if args.command == "notes":
+            command_notes(args)
+            return 0
         play = Play(package_name())
         {"check": command_check, "listing": command_listing, "contact": command_contact, "release": command_release}[args.command](play, args)
     except Failure as failure:
