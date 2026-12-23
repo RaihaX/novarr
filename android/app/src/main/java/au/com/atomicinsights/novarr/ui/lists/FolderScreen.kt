@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -65,6 +66,7 @@ import au.com.atomicinsights.novarr.store.OfflineStore
 import au.com.atomicinsights.novarr.ui.NovelRoute
 import au.com.atomicinsights.novarr.ui.components.CenteredProgress
 import au.com.atomicinsights.novarr.ui.components.EmptyState
+import au.com.atomicinsights.novarr.ui.components.KeepPillInView
 import au.com.atomicinsights.novarr.ui.components.LoadFailed
 import au.com.atomicinsights.novarr.ui.components.LocalApp
 import au.com.atomicinsights.novarr.ui.components.OfflinePill
@@ -215,7 +217,11 @@ fun FolderScreen(nav: NavController, listId: Int) {
             },
             modifier = Modifier.fillMaxSize().padding(padding),
         ) {
+            val offline = SavedCopy.showsOfflinePill(model.library.fromCache, model.library.retry.fetchFailed, reachable)
+            val rows = rememberLazyGridState()
+            KeepPillInView(offline, rows)
             LazyVerticalGrid(
+                state = rows,
                 columns = GridCells.Adaptive(if (wide) 150.dp else 104.dp),
                 contentPadding = PaddingValues(horizontal = if (wide) 24.dp else 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(if (wide) 22.dp else 14.dp),
@@ -223,7 +229,7 @@ fun FolderScreen(nav: NavController, listId: Int) {
                 modifier = Modifier.fillMaxSize(),
             ) {
                 val full: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
-                if (SavedCopy.showsOfflinePill(model.library.fromCache, model.library.retry.fetchFailed, reachable)) item(span = full) { Box(contentAlignment = Alignment.Center) { OfflinePill() } }
+                if (offline) item(span = full) { Box(contentAlignment = Alignment.Center) { OfflinePill() } }
                 when {
                     list == null && loadedLists -> item(span = full) {
                         EmptyState("This category is gone", "It may have been deleted on another device.", Icons.Outlined.Folder)

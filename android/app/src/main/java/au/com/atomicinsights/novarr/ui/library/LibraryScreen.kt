@@ -41,6 +41,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -116,6 +117,7 @@ import au.com.atomicinsights.novarr.ui.components.isWide
 import au.com.atomicinsights.novarr.ui.components.CenteredProgress
 import au.com.atomicinsights.novarr.ui.components.Cover
 import au.com.atomicinsights.novarr.ui.components.EmptyState
+import au.com.atomicinsights.novarr.ui.components.KeepPillInView
 import au.com.atomicinsights.novarr.ui.components.LoadFailed
 import au.com.atomicinsights.novarr.ui.components.LocalApp
 import au.com.atomicinsights.novarr.ui.components.OfflinePill
@@ -433,7 +435,11 @@ fun LibraryScreen(nav: NavController) {
                 onRefresh = { model.load(pull = true) },
                 modifier = Modifier.fillMaxSize(),
             ) {
+                val offline = SavedCopy.showsOfflinePill(model.fromCache, model.retry.fetchFailed, reachable)
+                val rows = rememberLazyGridState()
+                KeepPillInView(offline, rows)
                 LazyVerticalGrid(
+                    state = rows,
                     columns = GridCells.Adaptive(if (wide) 150.dp else 104.dp),
                     // Little above the first covers: the search row already spaces them from the tabs.
                     contentPadding = PaddingValues(start = if (wide) 24.dp else 16.dp, end = if (wide) 24.dp else 16.dp, top = 4.dp, bottom = 12.dp),
@@ -442,7 +448,7 @@ fun LibraryScreen(nav: NavController) {
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     val full: (androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope.() -> GridItemSpan) = { GridItemSpan(maxLineSpan) }
-                    if (SavedCopy.showsOfflinePill(model.fromCache, model.retry.fetchFailed, reachable)) {
+                    if (offline) {
                         item(span = full) { Box(contentAlignment = Alignment.Center) { OfflinePill() } }
                     }
                     when {

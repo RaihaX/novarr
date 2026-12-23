@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -77,6 +78,7 @@ import au.com.atomicinsights.novarr.ui.NovelRoute
 import au.com.atomicinsights.novarr.ui.PlayerRoute
 import au.com.atomicinsights.novarr.ui.components.CenteredProgress
 import au.com.atomicinsights.novarr.ui.components.EmptyState
+import au.com.atomicinsights.novarr.ui.components.KeepPillInView
 import au.com.atomicinsights.novarr.ui.components.LoadFailed
 import au.com.atomicinsights.novarr.ui.components.LocalApp
 import au.com.atomicinsights.novarr.ui.components.OfflinePill
@@ -117,13 +119,17 @@ fun StatsScreen(nav: NavController) {
             modifier = Modifier.fillMaxSize().padding(padding),
         ) {
             val stats = model.stats
+            val offline = stats != null && SavedCopy.showsOfflinePill(model.fromCache, model.retry.fetchFailed, reachable)
+            val rows = rememberLazyListState()
+            KeepPillInView(offline, rows)
             LazyColumn(
                 Modifier.fillMaxSize(),
+                state = rows,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (stats != null && SavedCopy.showsOfflinePill(model.fromCache, model.retry.fetchFailed, reachable)) item(key = "offline") { OfflinePill() }
+                if (offline) item(key = "offline") { OfflinePill() }
                 item(key = "range") { RangePicker(model.range, model::select, Modifier.readableWidth()) }
                 when {
                     stats == null && model.failure == StatsFormat.UNSUPPORTED -> item(key = "unsupported") {

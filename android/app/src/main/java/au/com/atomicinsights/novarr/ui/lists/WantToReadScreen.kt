@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -42,6 +43,7 @@ import au.com.atomicinsights.novarr.store.OfflineStore
 import au.com.atomicinsights.novarr.ui.NovelRoute
 import au.com.atomicinsights.novarr.ui.components.CenteredProgress
 import au.com.atomicinsights.novarr.ui.components.EmptyState
+import au.com.atomicinsights.novarr.ui.components.KeepPillInView
 import au.com.atomicinsights.novarr.ui.components.LoadFailed
 import au.com.atomicinsights.novarr.ui.components.LocalApp
 import au.com.atomicinsights.novarr.ui.components.OfflinePill
@@ -116,7 +118,11 @@ fun WantToReadScreen(nav: NavController) {
         ) {
             // Taken off since (here or elsewhere): gone at once.
             val shown = ReadingLists.shown(model.items, list)
+            val offline = SavedCopy.showsOfflinePill(model.fromCache, model.retry.fetchFailed, reachable)
+            val rows = rememberLazyGridState()
+            KeepPillInView(offline, rows)
             LazyVerticalGrid(
+                state = rows,
                 columns = GridCells.Adaptive(if (wide) 150.dp else 104.dp),
                 contentPadding = PaddingValues(horizontal = if (wide) 24.dp else 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(if (wide) 22.dp else 14.dp),
@@ -124,7 +130,7 @@ fun WantToReadScreen(nav: NavController) {
                 modifier = Modifier.fillMaxSize(),
             ) {
                 val full: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
-                if (SavedCopy.showsOfflinePill(model.fromCache, model.retry.fetchFailed, reachable)) {
+                if (offline) {
                     item(span = full) { Box(contentAlignment = Alignment.Center) { OfflinePill() } }
                 }
                 when {

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -130,6 +131,7 @@ import au.com.atomicinsights.novarr.ui.components.RequestsIcon
 import au.com.atomicinsights.novarr.ui.components.isWide
 import au.com.atomicinsights.novarr.ui.components.CenteredProgress
 import au.com.atomicinsights.novarr.ui.components.Cover
+import au.com.atomicinsights.novarr.ui.components.KeepPillInView
 import au.com.atomicinsights.novarr.ui.components.LoadFailed
 import au.com.atomicinsights.novarr.ui.components.LocalApp
 import au.com.atomicinsights.novarr.ui.components.OfflinePill
@@ -384,8 +386,12 @@ fun HomeScreen(nav: NavController, statsCard: (@Composable () -> Unit)? = null) 
             modifier = Modifier.fillMaxSize().padding(padding),
         ) {
             val feed = model.feed
+            val offline = SavedCopy.showsOfflinePill(model.fromCache, model.retry.fetchFailed, reachable)
+            val rows = rememberLazyListState()
+            KeepPillInView(offline, rows)
             LazyColumn(
                 Modifier.fillMaxSize(),
+                state = rows,
                 contentPadding = PaddingValues(horizontal = hPad, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -394,7 +400,7 @@ fun HomeScreen(nav: NavController, statsCard: (@Composable () -> Unit)? = null) 
                         UpdateBanner(release, onDismiss = { app.dismissUpdate(release) }, modifier = Modifier.readableWidth(1000.dp).padding(bottom = 12.dp))
                     }
                 }
-                if (SavedCopy.showsOfflinePill(model.fromCache, model.retry.fetchFailed, reachable)) item { OfflinePill(modifier = Modifier.padding(bottom = 12.dp)) }
+                if (offline) item { OfflinePill(modifier = Modifier.padding(bottom = 12.dp)) }
                 // Search everything: the library (this device's copy) and, online, the server's audiobooks.
                 item(key = "search") {
                     Column(Modifier.readableWidth(1000.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
