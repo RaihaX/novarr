@@ -307,6 +307,63 @@ extension APIClient {
             ?? SendState(status: "queued")
     }
 
+    // MARK: Download ePub
+
+    /// The series' ePub as the server has it. 422 for a manga or comic.
+    func epubState(novelId: Int) async throws -> EpubState {
+        try await call("GET", "novels/\(novelId)/epub", fresh: true, as: EpubEnvelope.self).epub
+    }
+
+    /// The series as the server has it now, never from the HTTP cache.
+    func freshSummary(novelId: Int) async throws -> NovelSummary {
+        try await call("GET", "novels/\(novelId)", fresh: true, as: NovelEnvelope.self).novel.summary
+    }
+
+    /// Has it made when it is missing, out of date or failed (202 building; 200
+    /// nothing to do). 422 for a manga or comic, or without downloaded chapters.
+    /// Never for a book: its ePub is the uploaded original (`EpubDownload`).
+    func buildEpub(novelId: Int) async throws -> EpubState {
+        try await call("POST", "novels/\(novelId)/epub", json: .object([:]), timeout: 60, as: EpubEnvelope.self).epub
+    }
+
+    /// Fetches the file a ready `state` names into a temporary folder of its own.
+    /// The web route takes the same bearer token as the API.
+    func downloadEpub(_ state: EpubState, progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> URL {
+        guard let url = EpubDownload.fileURL(state.downloadUrl, on: baseURL) else {
+            throw APIError.decoding("no download_url")
+        }
+        var request = makeRequest("GET", "", timeout: 120, fresh: true)
+        request.url = url
+        let temporary: URL
+        let response: URLResponse
+        do {
+            (temporary, response) = try await session.download(for: request, delegate: DownloadProgressWatcher(progress))
+        } catch {
+            if Task.isCancelled { throw CancellationError() }
+            throw APIError.from(error)
+        }
+        let files = FileManager.default
+        defer { try? files.removeItem(at: temporary) }
+        guard let http = response as? HTTPURLResponse else { throw APIError.unreachable("No HTTP response.") }
+        guard (200..<300).contains(http.statusCode) else {
+            if http.statusCode == 401 { onUnauthorized?(token) }
+            let body = (try? Data(contentsOf: temporary)) ?? Data()
+            throw APIError.rejected(Self.failure(status: http.statusCode, data: body, response: http))
+        }
+        // An ePub is a zip; a web page answered in its place is not one.
+        let start = try? FileHandle(forReadingFrom: temporary).read(upToCount: 2)
+        guard start == Data("PK".utf8) else { throw EpubDownload.Failure(message: EpubDownload.notAnEpub) }
+        let folder = files.temporaryDirectory.appending(path: "epub-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let file = folder.appending(path: EpubDownload.filename(state.filename))
+        do {
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+            try files.moveItem(at: temporary, to: file)
+        } catch {
+            throw EpubDownload.Failure(message: EpubDownload.notSaved)
+        }
+        return file
+    }
+
     // MARK: Stats
 
     /// The reader's own stats over the last `range` days (30, 90 or 365). An older server answers 404.
