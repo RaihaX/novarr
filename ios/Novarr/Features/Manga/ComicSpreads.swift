@@ -115,6 +115,29 @@ struct ComicSpreads: Equatable {
 /// The page slider under a manga or comic chapter: single pages, numbered
 /// from 0 here and from 1 on screen.
 enum PageSlider {
+    /// The slider while it is dragged. iOS (seen on 26.0) reports the last value once more
+    /// just after the finger lifts, as if a new drag began that never ends:
+    /// that one is not a drag, or its page label would stay on screen.
+    struct Drag: Equatable {
+        /// Where the finger is; nil when nothing is dragged.
+        private(set) var value: Double?
+        private var released: Double?
+
+        mutating func move(to value: Double) {
+            guard value != released else { return }
+            released = nil
+            self.value = value
+        }
+
+        /// The finger lifted: the value to go to, once.
+        mutating func release() -> Double? {
+            guard let value else { return nil }
+            released = value
+            self.value = nil
+            return value
+        }
+    }
+
     /// One page has nowhere to go.
     static func isOffered(count: Int) -> Bool { count > 1 }
 

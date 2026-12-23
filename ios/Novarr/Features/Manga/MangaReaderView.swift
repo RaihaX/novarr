@@ -15,7 +15,7 @@ struct MangaReaderView: View {
     @State private var chromeHidden = false
     @State private var showChapters = false
     /// The page under the finger while the slider is dragged; the pages follow when it is let go.
-    @State private var sliding: Double?
+    @State private var sliding = PageSlider.Drag()
     /// Within the safe area: the width of the bars.
     @State private var readerWidth: CGFloat = 0
     /// What an iPad's sidebar covers of the reader: pages stay beside it.
@@ -72,9 +72,9 @@ struct MangaReaderView: View {
                 if !chromeHidden { sliderRow }
             }
         }
-        .onChange(of: chromeHidden) { sliding = nil }
-        .onChange(of: model.chapterId) { sliding = nil }
-        .onChange(of: sliderInBar) { sliding = nil }
+        .onChange(of: chromeHidden) { sliding = PageSlider.Drag() }
+        .onChange(of: model.chapterId) { sliding = PageSlider.Drag() }
+        .onChange(of: sliderInBar) { sliding = PageSlider.Drag() }
         .animation(.easeInOut(duration: 0.25), value: model.latestOffer)
         .sheet(isPresented: $showChapters) {
             ChapterListSheet(
@@ -250,8 +250,8 @@ struct MangaReaderView: View {
     /// Above the bottom bar: the page being dragged to, and the slider when it isn't in the bar.
     @ViewBuilder
     private var sliderRow: some View {
-        if let sliding {
-            Text(PageSlider.label(PageSlider.page(sliding, count: model.pageCount), count: model.pageCount))
+        if let value = sliding.value {
+            Text(PageSlider.label(PageSlider.page(value, count: model.pageCount), count: model.pageCount))
                 .font(.ui(.headline))
                 .monospacedDigit()
                 .foregroundStyle(Color(white: 0.9))
@@ -277,11 +277,10 @@ struct MangaReaderView: View {
     private var pageSlider: some View {
         let count = model.pageCount
         return Slider(
-            value: Binding(get: { sliding ?? Double(model.currentPage) }, set: { sliding = $0 }),
+            value: Binding(get: { sliding.value ?? Double(model.currentPage) }, set: { sliding.move(to: $0) }),
             in: 0...Double(max(count - 1, 1))
         ) { dragging in
-            guard !dragging, let value = sliding else { return }
-            sliding = nil
+            guard !dragging, let value = sliding.release() else { return }
             model.jump(toPage: PageSlider.page(value, count: count))
         }
         .tint(Color(white: 0.85))

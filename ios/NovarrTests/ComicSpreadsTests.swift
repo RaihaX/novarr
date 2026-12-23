@@ -151,6 +151,24 @@ struct ComicSpreadsTests {
         #expect(ComicSpreads.sidebar(EdgeInsets()) == EdgeInsets())
     }
 
+    /// iOS (seen on 26.0) sends the last value again right after the finger lifts.
+    @Test func aDragEndsWhenTheFingerLifts() {
+        var drag = PageSlider.Drag()
+        #expect(drag.release() == nil)
+        drag.move(to: 7.4)
+        drag.move(to: 11.6)
+        #expect(drag.value == 11.6)
+        #expect(drag.release() == 11.6)
+        #expect(drag.value == nil)
+        drag.move(to: 11.6)
+        #expect(drag.value == nil)
+        #expect(drag.release() == nil)
+        // The next drag counts, also back to where the last one ended.
+        drag.move(to: 11)
+        drag.move(to: 11.6)
+        #expect(drag.release() == 11.6)
+    }
+
     /// A step back from a pair leaves it (one page back would be the same pair again).
     @Test func voiceOverStepsPastTheWholePair() {
         #expect(PageSlider.step(forward: true, from: .init(3, 4), count: 8) == 5)
