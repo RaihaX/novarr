@@ -13,6 +13,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.runBlocking
 import au.com.atomicinsights.novarr.api.ServerUrl
 import au.com.atomicinsights.novarr.domain.AppAppearance
 import au.com.atomicinsights.novarr.domain.AppMove
@@ -250,6 +251,16 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
     /** Settings' "E-ink mode" (default Auto: on for Onyx Boox devices). */
     val einkMode: Flow<EinkMode> = store.data.map { EinkMode.from(it[EINK_MODE]) }
     suspend fun setEinkMode(mode: EinkMode) = store.edit { it[EINK_MODE] = mode.name }
+
+    /** [appearance] and [einkMode] as they are now. */
+    class Look(val appearance: AppAppearance, val einkMode: EinkMode)
+
+    /**
+     * The look the first frame is drawn in. Waits for the file (a few
+     * milliseconds, once per process): drawn first and corrected after, a
+     * dark app would start with a light flash.
+     */
+    fun lookNow(): Look = runBlocking { snapshot().let { Look(AppAppearance.from(it[APPEARANCE]), EinkMode.from(it[EINK_MODE])) } }
 
     /** Settings' "Book cover when asleep" (Onyx Boox): the book being read as the sleep image. Off by default. */
     val sleepCover: Flow<Boolean> = store.data.map { it[SLEEP_COVER] ?: false }

@@ -19,9 +19,7 @@ import au.com.atomicinsights.novarr.app.Notifications
 import android.provider.OpenableColumns
 import au.com.atomicinsights.novarr.domain.AudiobookUploads
 import au.com.atomicinsights.novarr.domain.BookUploads
-import au.com.atomicinsights.novarr.domain.AppAppearance
 import au.com.atomicinsights.novarr.domain.Eink
-import au.com.atomicinsights.novarr.domain.EinkMode
 import au.com.atomicinsights.novarr.domain.Requests
 import au.com.atomicinsights.novarr.ui.audiobooks.AudiobookUploadScreen
 import au.com.atomicinsights.novarr.ui.audiobooks.AudiobookUploadViewModel
@@ -30,6 +28,7 @@ import au.com.atomicinsights.novarr.ui.share.ShareEpubScreen
 import au.com.atomicinsights.novarr.ui.share.ShareEpubViewModel
 import au.com.atomicinsights.novarr.ui.theme.LocalEink
 import au.com.atomicinsights.novarr.ui.theme.NovarrTheme
+import au.com.atomicinsights.novarr.ui.theme.StartLook
 
 /**
  * "Share to Novarr" / "Open with Novarr" for ePubs (ACTION_SEND,
@@ -39,16 +38,19 @@ import au.com.atomicinsights.novarr.ui.theme.NovarrTheme
  */
 class ShareEpubActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        val app = (application as NovarrApplication).model
+        // Before anything creates the window: its background is the first thing seen.
+        val look = app.prefs.lookNow()
+        setTheme(StartLook.theme(look.appearance, Eink.resolve(look.einkMode, Build.MANUFACTURER, Build.BRAND)))
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        val app = (application as NovarrApplication).model
         val uris = sharedUris(intent)
         val type = intent?.type
         val audio = isAudioShare(uris, type)
         setContent {
-            val einkMode by app.prefs.einkMode.collectAsStateWithLifecycle(null)
-            val eink = Eink.resolve(einkMode ?: EinkMode.AUTO, Build.MANUFACTURER, Build.BRAND)
-            val appearance by app.prefs.appearance.collectAsStateWithLifecycle(AppAppearance.SYSTEM)
+            val einkMode by app.prefs.einkMode.collectAsStateWithLifecycle(look.einkMode)
+            val eink = Eink.resolve(einkMode, Build.MANUFACTURER, Build.BRAND)
+            val appearance by app.prefs.appearance.collectAsStateWithLifecycle(look.appearance)
             CompositionLocalProvider(LocalEink provides eink) {
                 NovarrTheme(dark = appearance.isDark(isSystemInDarkTheme()), eink = eink) {
                     CompositionLocalProvider(LocalApp provides app) {
