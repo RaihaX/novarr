@@ -113,6 +113,27 @@ final class AndroidChangelog
     }
 
     /**
+     * Whether a note is for the owner only: it starts with "Owner:" or, as
+     * older sections wrote it, "For the owner:" (any case). The new version
+     * email leaves these out for readers.
+     */
+    public static function isOwnerOnly(string $note): bool
+    {
+        return (bool) preg_match('/^\s*(?:for the )?owner:/iu', $note);
+    }
+
+    /**
+     * The notes of $notes that concern readers (all but the owner-only ones).
+     *
+     * @param list<string> $notes
+     * @return list<string>
+     */
+    public static function forReaders(array $notes): array
+    {
+        return array_values(array_filter($notes, fn(string $note) => !self::isOwnerOnly($note)));
+    }
+
+    /**
      * Notes as shown anywhere: strings only, trimmed, no blanks, Markdown
      * emphasis and code marks dropped, each and the list capped.
      *

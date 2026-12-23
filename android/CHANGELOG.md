@@ -5,7 +5,9 @@ Newest first. Each section is `## <versionName> (<versionCode>)` from
 readers. `make release-android` sends the section of the version it builds
 with the APK (the update prompt in the app, the download page and the
 "new version" email show it) and refuses to release while the section is
-missing or still says "Notes to come". Google Play takes at most 500
+missing or still says "Notes to come". Start a bullet that only concerns the
+owner with "Owner:": readers' emails leave it out, and a version with only
+such bullets is not emailed to readers. Google Play takes at most 500
 characters: when a section is longer, write a shorter text for Play in
 `play/release-notes/<versionCode>.txt`.
 
