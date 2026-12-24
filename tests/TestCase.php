@@ -20,6 +20,10 @@ abstract class TestCase extends BaseTestCase
         // No test reaches the network through the HTTP client (the breached-
         // password check, the human check): a test fakes what it needs.
         \Illuminate\Support\Facades\Http::preventStrayRequests();
+        // Nor through the scraper's client (pages, FlareSolverr, the cover
+        // downloadCoverImage() fetches), which Http::fake() never sees: a
+        // test routes what it needs with a FakeFetcher.
+        $this->app->singleton(\App\Scraping\Fetcher::class, \Tests\Support\OfflineFetcher::class);
         // The chapter dispatcher starts lanes as detached processes; tests
         // run them in-process (tests that check the dispatch bind their own).
         $this->app->instance(\App\Services\LaneProcessStarter::class, new \Tests\Support\InlineLaneStarter());

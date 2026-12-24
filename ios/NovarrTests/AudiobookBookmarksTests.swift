@@ -303,6 +303,16 @@ struct BookmarkPlayerTests {
         await app.store?.load(AudiobookDetail.self, as: ListeningModel.detailKey(12))?.bookmarks.map(\.id) ?? []
     }
 
+    /// Sends what is queued, the way the app's retry loop does (its wait is
+    /// the tests' to end, `Setup.launch`). The app flushes by itself too: when
+    /// it starts, when the network monitor first reports, after a bookmark is
+    /// made. A flush asked for while one of those runs is `.busy` and sends
+    /// nothing, so it is asked again until one is this test's own or finds
+    /// the queue empty.
+    private func flushed(_ app: AppModel) async throws {
+        try await eventually("a flush that isn't busy") { await app.flushWrites() != .busy }
+    }
+
     private func eventually(_ what: Comment, _ condition: @MainActor () async -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(10)
         while !(await condition()) {
@@ -332,7 +342,7 @@ struct BookmarkPlayerTests {
         #expect(app.listening.nowPlaying?.positionMs == 60_000)
 
         setup.server.mode = .up
-        await app.flushWrites()
+        try await flushed(app)
         #expect(ids(app) == [3, 10])
         #expect(notes(app) == ["First", "here"])
         #expect(await saved(app) == [3, 10])
@@ -352,7 +362,7 @@ struct BookmarkPlayerTests {
         // A refresh meanwhile shows the server's, once.
         await app.listening.refreshAudiobook(12)
         #expect(ids(app) == [3, 10])
-        await app.flushWrites()
+        try await flushed(app)
         #expect(ids(app) == [3, 10])
         #expect(setup.server.ids == [3, 10])
         #expect(app.pendingWrites == 0)
@@ -372,7 +382,7 @@ struct BookmarkPlayerTests {
         #expect(await app.listening.deleteBookmark(3) != nil)
         #expect(ids(app) == [3])
         setup.server.mode = .up
-        await app.flushWrites()
+        try await flushed(app)
         #expect(setup.server.ids == [3])
         #expect(await app.listening.deleteBookmark(3) == nil)
         #expect(ids(app).isEmpty)

@@ -4,6 +4,7 @@ namespace Tests\Support;
 
 use App\Scraping\Fetcher;
 use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 /**
@@ -30,6 +31,9 @@ class FakeFetcher extends Fetcher
 
     /** @var string[] */
     public array $unexpected = [];
+
+    /** @var array<string, string> exact URL => body, for the raw client (raw()) */
+    private array $raw = [];
 
     /**
      * @param array<string, string|array> $routes   exact URL => fixture/body/fail()
@@ -185,17 +189,30 @@ class FakeFetcher extends Fetcher
         return is_array($json) ? $json : null;
     }
 
-    /** Any raw client use is a network call too: fail loudly. */
+    /**
+     * What the raw client (client(): downloadCoverImage()'s cover fetch)
+     * answers for exactly $url: a 200 with $body.
+     */
+    public function raw(string $url, string $body): static
+    {
+        $this->raw[$url] = $body;
+        return $this;
+    }
+
+    /** Any other raw client use is a network call too: fail loudly. */
     public function client(): HttpClientInterface
     {
         return new MockHttpClient(function (string $method, string $url) {
             $this->calls[] = ['method' => 'client', 'url' => $url];
+            if (isset($this->raw[$url])) {
+                return new MockResponse($this->raw[$url]);
+            }
             $this->unexpected[] = $url;
             throw new UnexpectedFetch("FakeFetcher: unexpected raw HTTP {$method} {$url}");
         });
     }
 
-    /** URLs requested, optionally only for one method (html/session/plain/json). */
+    /** URLs requested, optionally only for one method (html/session/plain/json/client). */
     public function urls(?string $method = null): array
     {
         return array_values(array_map(

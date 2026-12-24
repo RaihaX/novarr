@@ -430,13 +430,19 @@ class BookCataloguesTest extends TestCase
         $page->assertSee('(Apple Books)', false);
 
         // An alt-N choice takes that cover; the owner's choice is marked manual.
+        // The cover is fetched by downloadCoverImage(), through the scraper's
+        // client (Http::fake() does not answer it), into the real public folder.
         $alt = $request->fresh()->candidateList()[0]['covers'][1]['url'];
-        \Illuminate\Support\Facades\Http::fake([$alt => Http::response(\Tests\Support\FakeAudioProbe::jpeg(400, 600), 200, ['Content-Type' => 'image/jpeg'])]);
+        $fetcher = (new \Tests\Support\FakeFetcher())->raw($alt, \Tests\Support\FakeAudioProbe::jpeg(400, 600));
+        $this->app->instance(\App\Scraping\Fetcher::class, $fetcher);
         $this->post("/books/review/{$request->id}/approve", [
             'match' => '0', 'title' => 'Dune', 'author' => 'Frank Herbert', 'description' => '', 'genres' => '', 'cover' => 'alt-1',
         ])->assertRedirect();
         $book = Novel::books()->sole();
-        $this->assertNotNull($book->file()->first());
+        $cover = $book->file()->first();
+        $this->assertNotNull($cover);
+        @unlink(storage_path('app/public/' . basename((string) $cover->file_path)));
+        $this->assertSame([$alt], $fetcher->urls('client'));
         $this->assertSame('manual', $book->fresh()->cover_source);
         $this->post("/books/review/{$request->id}/approve", ['match' => '0', 'title' => 'x', 'cover' => 'alt-x'])->assertSessionHasErrors('cover');
         \Tests\Support\EpubBuilder::cleanup();
