@@ -88,7 +88,8 @@ final class AuthorPage
         if ($catalogue['state'] === 'found') {
             $listed = $row->seriesList();
             $titles = array_merge([], ...array_map(fn(array $s) => array_column($s['entries'], 'title'), $listed));
-            $match = new CatalogueMatch($author['units'], [...$author['series'], ...array_column($listed, 'name')], $titles);
+            // The author's works are their Hardcover record's too, whatever it calls them (AuthorCatalogue::unitsUnder()).
+            $match = new CatalogueMatch(AuthorCatalogue::unitsUnder($author['units'], $row->hardcover_name), [...$author['series'], ...array_column($listed, 'name')], $titles);
             $wanted = $forOwner ? OwnerAdd::open() : [];
             $cards = [];
             foreach ($listed as $series) {
@@ -106,7 +107,7 @@ final class AuthorPage
                 $cards[] = [
                     'units' => $units,
                     'minor' => (bool) ($series['minor'] ?? false),
-                    'card' => static::catalogueCard($series, $units, $sets, $wanted, $name),
+                    'card' => static::catalogueCard($series, $units, $sets, $wanted, $name, $row->hardcover_name),
                 ];
             }
             $library = static::link($library, $cards);
@@ -285,11 +286,14 @@ final class AuthorPage
      * @param  list<?array>  $sets  the library's set that holds an entry the library lacks by itself, in their order
      * @param  array<array-key, list<array{author: ?string, wanted: bool}>>  $wanted  OwnerAdd::open()
      */
-    private static function catalogueCard(array $series, array $units, array $sets, array $wanted, string $authorName): array
+    private static function catalogueCard(array $series, array $units, array $sets, array $wanted, string $authorName, ?string $hardcoverName = null): array
     {
         $entries = [];
         foreach ($series['entries'] as $i => $entry) {
             $unit = $units[$i];
+            // A book by the page's author may have been asked for under the library's name or Hardcover's.
+            $askedUnder = $entry['authors'] === [] || AuthorCatalogue::isUnder($entry['authors'], $hardcoverName)
+                ? [...$entry['authors'], $authorName] : $entry['authors'];
             $set = ($sets[$i]['novel'] ?? null) !== null ? $sets[$i] : null;
             $entries[] = array_diff_key($entry, ['compilation' => true]) + [
                 'in_library' => $unit !== null,
@@ -297,7 +301,7 @@ final class AuthorPage
                 'in_set' => $set === null ? null : ['novel_id' => (int) $set['novel']->id, 'title' => (string) ($set['novel']->name ?? $set['titles'][0] ?? '')],
                 'request_query' => $unit !== null ? null : trim($entry['title'] . ' ' . ($entry['authors'][0] ?? $authorName)),
                 // Another author's open request for the same title is another book.
-                'wanted' => $unit !== null ? null : OwnerAdd::openFor($wanted, (string) $entry['title'], $entry['authors'] ?: [$authorName]),
+                'wanted' => $unit !== null ? null : OwnerAdd::openFor($wanted, (string) $entry['title'], $askedUnder),
             ];
         }
         $years = array_filter(array_column($entries, 'year'), fn($year) => $year !== null);

@@ -85,6 +85,35 @@ class AuthorCatalogueCleanTest extends TestCase
         $this->assertSame([1, 3], self::ids([$translated, $editions, $mixed, $both], [self::unit('Amber Rising')]));
     }
 
+    public function test_the_librarys_works_are_the_hardcover_authors_under_whatever_name(): void
+    {
+        // The library knows the author by a pen name Hardcover's books do not carry.
+        $translator = ['contributions' => [['contribution' => null, 'author' => ['name' => 'Ada Wren']], ['contribution' => 'Translator', 'author' => ['name' => 'Bo Finch']]]];
+        $translated = self::series(1, 'Der lange Himmel', self::books(1, 2, $translator));
+        $units = [['titles' => ['Amber Rising'], 'authors' => ['Zed Quill'], 'series_index' => null]];
+
+        $this->assertSame([], self::ids([$translated], $units), 'by the names alone it is nobody the library has');
+        $this->assertSame([1], self::ids([$translated], AuthorCatalogue::unitsUnder($units, 'Ada Wren')));
+
+        // Each work that names an author names the Hardcover one too, once; a work that names nobody stays so.
+        $this->assertSame([['authors' => ['Zed Quill', 'Ada Wren']], ['authors' => ['Ada Wren']], ['authors' => []]],
+            AuthorCatalogue::unitsUnder([['authors' => ['Zed Quill']], ['authors' => ['Ada Wren']], ['authors' => []]], ' Ada Wren '));
+        $this->assertSame($units, AuthorCatalogue::unitsUnder($units, null));
+        $this->assertSame($units, AuthorCatalogue::unitsUnder($units, ' '));
+    }
+
+    public function test_a_hardcover_book_is_the_authors_by_the_records_name(): void
+    {
+        $this->assertTrue(AuthorCatalogue::isUnder(['Cixin Liu'], 'Cixin Liu'));
+        $this->assertTrue(AuthorCatalogue::isUnder(['Bo Finch', 'Christopher G. Nuttall'], 'Christopher Nuttall'));
+        // A translator of the same surname is somebody else, and so is anybody when the record has no name.
+        $this->assertFalse(AuthorCatalogue::isUnder(['Ken Liu'], 'Cixin Liu'));
+        $this->assertFalse(AuthorCatalogue::isUnder(['Baoshu'], 'Cixin Liu'));
+        $this->assertFalse(AuthorCatalogue::isUnder([], 'Cixin Liu'));
+        $this->assertFalse(AuthorCatalogue::isUnder(['Cixin Liu'], null));
+        $this->assertFalse(AuthorCatalogue::isUnder(['Various'], 'Various'));
+    }
+
     public function test_of_two_near_duplicates_the_linked_one_is_kept_else_the_bigger(): void
     {
         $small = self::series(1, 'Long Sky', self::books(1, 4), []);
@@ -130,9 +159,28 @@ class AuthorCatalogueCleanTest extends TestCase
     {
         $long = self::series(1, 'Long Sky', self::books(1, 6));
         $short = self::series(2, 'long  sky', self::books(6, 7));
-        $other = self::series(3, 'Long Sky', self::books(10, 12));
 
-        $this->assertEqualsCanonicalizing([1, 3], self::ids([$long, $short, $other]));
+        $this->assertSame([1], self::ids([$long, $short]));
+    }
+
+    public function test_records_of_one_name_without_a_work_in_common_share_a_card(): void
+    {
+        // Hardcover keeps "Liu Cixin Graphic Novels" as two records, of six books and of one: one series to a reader.
+        $long = self::series(1, 'Long Sky', self::books(1, 6), ['description' => 'The long one.']);
+        $other = self::series(3, 'long  sky', [self::row(10, 'Juniper Rising', 2, ['users_count' => 900]), self::row(11, 'Kelp Rising', 9)]);
+        $apart = self::series(4, 'Long Sky Stories', self::books(12, 12));
+
+        $kept = AuthorCatalogue::clean([$other, $apart, $long], []);
+        $this->assertEqualsCanonicalizing([1, 4], array_column($kept, 'hardcover_id'));
+        $one = array_values(array_filter($kept, fn(array $s) => $s['hardcover_id'] === 1))[0];
+        // The bigger record's card, with the other's books in their places after its own.
+        $this->assertSame(['name' => 'Long Sky', 'slug' => 'series-1', 'description' => 'The long one.', 'books_count' => 8, 'readers' => 900],
+            array_intersect_key($one, ['name' => 1, 'slug' => 1, 'description' => 1, 'books_count' => 1, 'readers' => 1]));
+        $this->assertSame(
+            ['Amber Rising', 'Birch Rising', 'Juniper Rising', 'Cedar Rising', 'Dune Rising', 'Ember Rising', 'Fjord Rising', 'Kelp Rising'],
+            array_column($one['entries'], 'title'),
+        );
+        $this->assertSame([1.0, 2.0, 2.0, 3.0, 4.0, 5.0, 6.0, 9.0], array_map('floatval', array_column($one['entries'], 'position')));
     }
 
     public function test_a_hardly_read_series_is_minor_and_last_the_others_by_readers_then_name(): void

@@ -2,6 +2,8 @@
 
 namespace App\Services\Requests;
 
+use App\BookAuthorCatalogue;
+use App\Books\AuthorCatalogue;
 use App\Audiobook;
 use App\Audiobooks\AudiobookExistence;
 use App\Audiobooks\AudiobookLibrary;
@@ -76,6 +78,9 @@ class Requests
 
     /** Set while audiobookArrived() runs: a save it causes never fulfils again (no recursion). */
     private static bool $fulfilling = false;
+
+    /** @var ?array<string, list<string>> AuthorCatalogue::otherNames(), once read */
+    private ?array $otherNames = null;
 
     /** The admin's "N pending" nav badge (pendingCount()); forgotten on every change. */
     public const PENDING_COUNT_CACHE = 'requests_pending_count';
@@ -376,7 +381,7 @@ class Requests
         $author = static::clean($author);
         $normalized = Discover::normalizeName($title);
         $wanted = $normalized === '' ? null : static::openRequests($normalized, Novel::MEDIUM_BOOK)->orderBy('id')->get()
-            ->first(fn(NovelRequest $r) => $r->displayStatus() !== NovelRequest::STATUS_AVAILABLE && static::sameAuthor($r, $author));
+            ->first(fn(NovelRequest $r) => $r->displayStatus() !== NovelRequest::STATUS_AVAILABLE && $this->sameAuthor($r, $author));
         if ($wanted !== null) {
             return ['request' => $wanted, 'added' => false];
         }
@@ -870,7 +875,7 @@ class Requests
             $made = Cache::lock(self::CREATE_LOCK, 10)->block(5, function () use ($user, $fields, $normalized) {
                 $open = static::openRequests($normalized, $fields['medium'])->orderBy('id')->get();
                 if (!empty($fields['same_author_only'])) {
-                    $open = $open->filter(fn(NovelRequest $r) => static::sameAuthor($r, $fields['author']))->values();
+                    $open = $open->filter(fn(NovelRequest $r) => $this->sameAuthor($r, $fields['author']))->values();
                 }
                 // Approving adds the series at once, but until a chapter is
                 // downloaded the request is the useful thing to join.
@@ -958,10 +963,29 @@ class Requests
             ->whereIn('status', NovelRequest::OPEN_STATUSES);
     }
 
-    /** May this request be for a book by $author? (OwnerAdd::isBy(); an unknown author on either side: yes.) */
-    private static function sameAuthor(NovelRequest $request, ?string $author): bool
+    /**
+     * May this request be for a book by $author? (OwnerAdd::isBy(); an
+     * unknown author on either side: yes.) Under either of the author's
+     * names, the library's or Hardcover's (namesOf()).
+     */
+    private function sameAuthor(NovelRequest $request, ?string $author): bool
     {
-        return OwnerAdd::isBy($request->author, $author !== null ? [$author] : []);
+        return OwnerAdd::isBy($request->author, $author !== null ? $this->namesOf($author) : []);
+    }
+
+    /**
+     * An author's name, and the other one when Hardcover knows them under
+     * another than the library does ("Cixin Liu" for the library's "Liu
+     * Cixin": AuthorCatalogue::otherNames(), read once). A book asked for
+     * under one name is the library's book under the other.
+     *
+     * @return list<string>
+     */
+    private function namesOf(string $author): array
+    {
+        $this->otherNames ??= AuthorCatalogue::otherNames();
+
+        return [$author, ...($this->otherNames[BookAuthorCatalogue::keyOf($author)] ?? [])];
     }
 
     /**
@@ -1008,14 +1032,21 @@ class Requests
     {
         $library ??= $this->discover->libraryIndex();
         $author = isset($fields['author']) && trim((string) $fields['author']) !== '' ? (string) $fields['author'] : null;
-        foreach ((array) ($fields['candidates'] ?? []) as $candidate) {
-            $match = $this->discover->libraryMatch(['name' => $candidate['title'], 'url' => $candidate['url'], 'author' => $author], $library, $medium);
+        // Under the name given, then under the author's other one (namesOf()): the library may spell them as Hardcover does not.
+        foreach ($author !== null && $medium === Novel::MEDIUM_BOOK ? $this->namesOf($author) : [$author] as $name) {
+            foreach ((array) ($fields['candidates'] ?? []) as $candidate) {
+                $match = $this->discover->libraryMatch(['name' => $candidate['title'], 'url' => $candidate['url'], 'author' => $name], $library, $medium);
+                if ($match !== null) {
+                    return $match;
+                }
+            }
+            $match = app(DuplicateSeries::class)->match($library, $medium, [(string) $fields['title']], null, $name);
             if ($match !== null) {
                 return $match;
             }
         }
 
-        return app(DuplicateSeries::class)->match($library, $medium, [(string) $fields['title']], null, $author);
+        return null;
     }
 
     /**
