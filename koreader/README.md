@@ -189,8 +189,12 @@ On a missing book:
   the result to ask for.
 - **The owner** can *Add to the wanted list* or *Search for an edition…*. **Add all
   missing**, at the top of a series, puts every missing book of it on the wanted list
-  after asking; they are searched one after another, so they do not use up the day's
-  searches. A book already asked for says *On the wanted list* or *Waiting for review*.
+  after asking; the question says what it costs in the server's own words (how often
+  they are searched, and how many of the day's searches they can use). When Hardcover's
+  author was picked by name alone, the page says so and the row reads *Add all: confirm
+  the author first*: the owner confirms the author on the website. A book already asked
+  for says *On the wanted list* or *Waiting for review*; one the library holds only
+  inside a set of the series says *In a set you have*, and Add all leaves it out.
 
 An author's page needs a connection. Without one it shows their series in the library
 from the saved list, with a row to connect. The Kindle shows these pages as plain text:

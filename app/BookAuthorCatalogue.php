@@ -18,7 +18,11 @@ use Illuminate\Database\Eloquent\Model;
  *           description: ?string, books_count: ?int, completed: ?bool,
  *           readers: int, minor: bool, entries: [..]}], the entries as in
  *         BookSeriesInfo::entries (Hardcover's shape).
- * linked_by_owner_at: the owner chose the Hardcover author; hidden_by_owner_at:
+ * uncertain: that author was picked by name alone (AuthorCatalogue::pick()
+ * found none of the library's series or titles there) and may be somebody
+ * else; never with linked_by_owner_at.
+ * linked_by_owner_at: the owner chose the Hardcover author, or confirmed the
+ * one picked; hidden_by_owner_at:
  * the owner hid the list. Either keeps the row when the library no longer
  * has the author.
  */
@@ -31,6 +35,7 @@ class BookAuthorCatalogue extends Model
     protected $casts = [
         'hardcover_ids' => 'array',
         'series' => 'array',
+        'uncertain' => 'boolean',
         'linked_by_owner_at' => 'datetime',
         'hidden_by_owner_at' => 'datetime',
         'checked_at' => 'datetime',

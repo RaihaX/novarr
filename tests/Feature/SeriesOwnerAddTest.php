@@ -170,6 +170,21 @@ class SeriesOwnerAddTest extends TestCase
         $this->assertStringNotContainsString('data-want', $html);
     }
 
+    public function test_another_authors_open_request_for_the_title_is_not_this_book(): void
+    {
+        $this->enableSignIn();
+        $this->openRequest($this->makeReader(), 'Defiant', ['author' => 'Someone Else']);
+
+        $this->asSignedIn($this->owner());
+        $row = $this->row($this->page(), 'Defiant');
+        $this->assertStringContainsString('data-want-add', $row);
+        $this->assertStringNotContainsString('data-wanted', $row);
+
+        // The same author under another spelling is the same book.
+        $this->openRequest($this->makeReader('kim', 'Kim'), 'Defiant', ['author' => 'PATTERSON, Janci']);
+        $this->assertStringContainsString('data-wanted>On the wanted list', $this->row($this->page(), 'Defiant'));
+    }
+
     // --- Adding ----------------------------------------------------------------------
 
     public function test_adding_puts_the_book_on_the_wanted_list_as_the_owners_request(): void

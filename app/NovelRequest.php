@@ -86,6 +86,13 @@ class NovelRequest extends Model
      */
     public ?\Illuminate\Support\Carbon $searchAt = null;
 
+    /**
+     * Not a column, never saved here: one of many books the owner added
+     * together (Requests::addWantedMany()). Set before the first save, so
+     * the created hook marks its wanted row (DownloadWanted::$bulk).
+     */
+    public bool $bulk = false;
+
     protected $guarded = ['id'];
 
     protected $casts = [

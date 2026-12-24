@@ -62,6 +62,9 @@ class AuthorPageTest extends TestCase
             'novarr.prowlarr.api_key' => 'secret-key',
             'novarr.downloads.auto_search' => true,
             'novarr.downloads.add_many_spacing_minutes' => 30,
+            // A share of the day that lets one every 30 minutes through (WantedList::addManySpacing()).
+            'novarr.downloads.searches_per_day' => 60,
+            'novarr.downloads.add_many_share' => 1,
         ]);
     }
 
@@ -303,6 +306,51 @@ class AuthorPageTest extends TestCase
         $this->assertSame(['library' => ['Sea'], 'more' => [], 'minor' => []], $this->names());
     }
 
+    public function test_a_book_the_library_holds_in_a_set_says_so_and_add_all_leaves_it_out(): void
+    {
+        // Filed under no series, so no series of the library stands for Hardcover's list.
+        $set = $this->book('Dungeon Life Omnibus (1-3)');
+        $this->book('Dungeon Life: Volume 4');
+        $this->catalogue([$this->series(26, 'Dungeon Life', ['Dungeon Life 1', 'Dungeon Life 2', 'Dungeon Life 3', 'Dungeon Life 4', 'Dungeon Life 5'])]);
+
+        $card = AuthorPage::build('ada wren', true)['more'][0];
+        // Volume 4 is "Dungeon Life 4" however it is written; 1 to 3 are in the omnibus, 5 is missing.
+        $this->assertSame([false, false, false, true, false], array_column($card['entries'], 'in_library'));
+        $this->assertSame([$set->id, $set->id, $set->id, null, null], array_map(fn(array $e) => $e['in_set']['novel_id'] ?? null, $card['entries']));
+        $this->assertSame('Dungeon Life Omnibus (1-3)', $card['entries'][0]['in_set']['title']);
+        $this->assertSame([1, 4, 3, 1], [$card['held'], $card['missing'], $card['in_sets'], $card['to_add']]);
+        $this->assertSame(['Dungeon Life 5'], array_column(AuthorPage::toAdd($card, 'Ada Wren'), 'title'));
+
+        $html = $this->card($this->html(), 'Dungeon Life');
+        $this->assertStringContainsString('3 in a set of the library', $this->text($html));
+        $first = $this->entry($html, 'Dungeon Life 1');
+        $this->assertStringContainsString("In the library's Dungeon Life Omnibus (1-3)", $this->text($first));
+        $this->assertStringContainsString(route('novels.show', $set->id), $first);
+        // The single book can still be added by itself; Add all names the one book it adds.
+        $this->assertStringContainsString('data-want', $first);
+        $this->assertStringContainsString('Add all 1 missing', $this->text($html));
+        $this->assertStringContainsString('Add 1 book of', $html);
+    }
+
+    public function test_a_book_is_not_its_graphic_novel_nor_another_series_book_two(): void
+    {
+        $this->book('Dune: The Graphic Novel');
+        $this->book('Lightbringer: Book 2', 'Lightbringer', 2);
+        $this->book('Lightbringer: Book 1', 'Lightbringer', 1);
+        $this->catalogue([
+            $this->series(27, 'Dune Saga', ['Dune', 'Dune Messiah']),
+            $this->series(28, 'Galactic Empire', ['Galactic Empire: Book 1', 'Galactic Empire: Book 2']),
+        ]);
+
+        $page = AuthorPage::build('ada wren', true);
+        // Galactic Empire is not the library's Lightbringer, and keeps its card with both books to add.
+        $this->assertSame(['Dune Saga', 'Galactic Empire'], array_column($page['more'], 'name'));
+        foreach ($page['more'] as $card) {
+            $this->assertSame([false, false], array_column($card['entries'], 'in_library'), $card['name']);
+            $this->assertSame(2, $card['to_add'], $card['name']);
+        }
+    }
+
     public function test_same_named_series_of_two_authors_stay_apart(): void
     {
         $this->book('Inception', 'Star Force', 1, 'Cy Finch');
@@ -387,10 +435,20 @@ class AuthorPageTest extends TestCase
         // Two of the four missing ones are asked for already.
         $this->assertStringContainsString('Add the other 2', $this->text($card));
         $this->assertStringContainsString('2 of 6 in the library 2 asked for', $this->text($card));
-        $this->assertStringContainsString("Add 2 books of “Anthology” to the wanted list? They are searched one every 30 minutes, so they do not use up the day's searches.", html_entity_decode($card, ENT_QUOTES));
+        $confirm = fn() => html_entity_decode($this->card($this->html(), 'Anthology'), ENT_QUOTES);
+        $this->assertStringContainsString("Add 2 books of “Anthology” to the wanted list? They are searched one every 30 minutes, after everything else that is wanted. "
+            . "Books added this way can use all of the day's 60 searches, and one that is not found is tried again a day later.", $confirm());
 
+        // What it says is what happens: with half of the day's 60 searches theirs, one every 48 minutes is all that fits.
+        config(['novarr.downloads.add_many_share' => 0.5]);
+        $this->assertStringContainsString("They are searched one every 48 minutes, after everything else that is wanted. "
+            . "Books added this way use at most 30 of the day's 60 searches, and one that is not found is tried again a day later.", $confirm());
         config(['novarr.downloads.add_many_spacing_minutes' => 0]);
-        $this->assertStringContainsString('to the wanted list? Each is searched at once.', $this->card($this->html(), 'Anthology'));
+        $this->assertStringContainsString('to the wanted list? They are searched at once, after everything else that is wanted. Books added this way use at most 30', $confirm());
+        config(['novarr.downloads.add_many_share' => 0]);
+        $this->assertStringContainsString("Books added many at a time have no share of the day's searches, so each waits for Search now on the Downloads page.", $confirm());
+        config(['novarr.downloads.add_many_share' => 1, 'novarr.downloads.auto_search' => false]);
+        $this->assertStringContainsString('to the wanted list? Automatic searching is off, so they wait for Search now on the Downloads page.', $confirm());
     }
 
     public function test_a_reader_has_request_and_none_of_the_owners_tools(): void
@@ -566,7 +624,7 @@ class AuthorPageTest extends TestCase
         $this->catalogue([$this->series(73, 'Mountain', ['Granite'])]);
         $posts = [
             'series.authors.link' => ['address' => 'ada-wren'], 'series.authors.unlink' => [], 'series.authors.refresh' => [],
-            'series.authors.hide' => [], 'series.want_all' => ['hardcover_id' => 73],
+            'series.authors.confirm' => [], 'series.authors.hide' => [], 'series.want_all' => ['hardcover_id' => 73],
         ];
         foreach ($posts as $route => $data) {
             $this->post(route($route), $data + ['author' => 'Nobody Here'])->assertNotFound();
@@ -581,8 +639,76 @@ class AuthorPageTest extends TestCase
         Bus::assertNotDispatched(RunNovelCommand::class);
     }
 
-    // --- Add all -------------------------------------------------------------------
+    // --- An author picked by name alone ------------------------------------------
 
+    public function test_an_author_picked_by_name_alone_says_so_and_has_no_add_all_until_confirmed(): void
+    {
+        $this->book('Tide', 'Sea', 1);
+        $row = $this->catalogue([$this->series(74, 'Mountain', ['Granite', 'Scree'])], 'Ada Wren', ['uncertain' => true]);
+        $owner = $this->enableSignIn();
+        $token = $this->tokenFor($owner);
+        $this->asSignedIn($owner);
+
+        $page = AuthorPage::build('ada wren', true);
+        $this->assertTrue($page['catalogue']['uncertain']);
+        $this->assertSame(2, $page['more'][0]['to_add']);
+        $html = $this->html();
+        $this->assertStringContainsString('picked by name alone', $this->text($html));
+        $this->assertStringContainsString(route('series.authors.confirm'), $html);
+        $card = $this->card($html, 'Mountain');
+        $this->assertStringNotContainsString('data-want-all ', $card);
+        $this->assertStringContainsString('Say above that this is the right author to add all 2.', $this->text($card));
+        // One book at a time is the owner's to add: its title is in front of them.
+        $this->assertStringContainsString('data-want-add', $this->entry($card, 'Granite'));
+
+        // The website and the API both refuse, whatever a page still open offers.
+        $this->post(route('series.want_all'), ['author' => 'Ada Wren', 'hardcover_id' => 74])
+            ->assertRedirect(route('series.authors', ['author' => 'Ada Wren']))->assertSessionHas('error', AuthorPage::addAllRefusal($page));
+        $this->asToken($token)->postJson('/api/v1/wanted/series', ['author' => 'Ada Wren', 'hardcover_id' => 74])
+            ->assertStatus(409)->assertJsonPath('code', 'author_uncertain');
+        $this->asToken($token)->getJson('/api/v1/authors/catalogue?author=Ada+Wren')->assertOk()->assertJsonPath('catalogue.uncertain', true);
+        $this->assertSame(0, NovelRequest::count());
+
+        // The owner says it is the author: theirs from now on, and Add all is back. Hardcover is not asked.
+        $this->asSignedIn($owner);
+        $this->post(route('series.authors.confirm'), ['author' => 'Ada Wren'])
+            ->assertRedirect(route('series.authors', ['author' => 'Ada Wren']))->assertSessionHas('success', 'Ada Wren on Hardcover is kept as this author.');
+        $row->refresh();
+        $this->assertFalse($row->uncertain);
+        $this->assertNotNull($row->linked_by_owner_at);
+        $this->assertSame([7], $row->hardcover_ids);
+        Bus::assertNotDispatched(RunNovelCommand::class);
+        $html = $this->html();
+        $this->assertStringNotContainsString('picked by name alone', $this->text($html));
+        $this->assertStringContainsString('Add all 2 missing', $this->text($this->card($html, 'Mountain')));
+        $this->post(route('series.want_all'), ['author' => 'Ada Wren', 'hardcover_id' => 74])->assertSessionHas('success');
+        $this->assertSame(2, NovelRequest::count());
+    }
+
+    public function test_a_reader_is_told_of_an_uncertain_author_and_has_no_way_to_confirm_it(): void
+    {
+        $this->book('Tide', 'Sea', 1);
+        $this->catalogue([$this->series(75, 'Mountain', ['Granite'])], 'Ada Wren', ['uncertain' => true]);
+        $this->enableSignIn();
+        $this->asSignedIn($this->makeReader());
+
+        $html = $this->html();
+        $this->assertStringContainsString('picked by name alone', $this->text($html));
+        $this->assertStringNotContainsString(route('series.authors.confirm'), $html);
+        $this->assertStringNotContainsString('data-want-all-off', $html);
+    }
+
+    public function test_there_is_nothing_to_confirm_before_an_author_is_picked(): void
+    {
+        $this->book('Tide', 'Sea', 1);
+        AuthorCatalogue::sync();
+
+        $this->post(route('series.authors.confirm'), ['author' => 'Ada Wren'])
+            ->assertRedirect()->assertSessionHas('error', 'No Hardcover author has been picked for this author yet.');
+        $this->assertNull(BookAuthorCatalogue::forAuthor('Ada Wren')->linked_by_owner_at);
+    }
+
+    // --- Add all -------------------------------------------------------------------
     public function test_add_all_adds_the_missing_books_one_after_another(): void
     {
         $this->book('Tide', 'Sea', 1);
@@ -685,17 +811,18 @@ class AuthorPageTest extends TestCase
 
         $entry = fn(int $n, string $title, ?int $novel, ?bool $wanted) => [
             'position' => $n, 'title' => $title, 'authors' => ['Ada Wren'], 'year' => 2009 + $n, 'cover_url' => null,
-            'in_library' => $novel !== null, 'novel_id' => $novel, 'wanted' => $wanted,
+            'in_library' => $novel !== null, 'novel_id' => $novel, 'in_set' => null, 'wanted' => $wanted,
         ];
         $expected = fn(bool $isOwner) => [
             'author' => ['name' => 'Ada Wren', 'key' => 'ada wren'],
             'also' => [],
             'catalogue' => [
                 'state' => 'found', 'name' => 'Ada Wren', 'url' => 'https://hardcover.app/authors/the-author',
-                'checked_at' => now()->toIso8601String(), 'linked_by_owner' => false,
+                'checked_at' => now()->toIso8601String(), 'linked_by_owner' => false, 'uncertain' => false,
             ],
             'can_add' => $isOwner,
             'add_all_spacing_minutes' => 30,
+            'add_all_note' => "They are searched one every 30 minutes, after everything else that is wanted. Books added this way can use all of the day's 60 searches, and one that is not found is tried again a day later.",
             'library' => [[
                 'key' => 'sea', 'name' => 'Sea', 'held' => 1, 'listed' => 1, 'known' => false, 'works' => 1, 'theirs' => 1,
                 'description' => 'Salt.', 'completed' => false, 'cover_url' => null, 'hardcover_name' => 'Sea Saga',
@@ -703,7 +830,7 @@ class AuthorPageTest extends TestCase
             'more' => [[
                 'hardcover_id' => 92, 'name' => 'Anthology', 'url' => 'https://hardcover.app/series/series-92', 'description' => null,
                 'books_count' => 5, 'completed' => null, 'years' => [2010, 2012], 'cover_url' => null, 'held' => 1, 'missing' => 2,
-                'to_add' => $isOwner ? 1 : 2,
+                'in_sets' => 0, 'to_add' => $isOwner ? 1 : 2,
                 'entries' => [
                     $entry(1, 'Tide', (int) $book->id, null),
                     $entry(2, 'Undertow', null, $isOwner ? true : null),
@@ -713,7 +840,7 @@ class AuthorPageTest extends TestCase
             'minor' => [[
                 'hardcover_id' => 93, 'name' => 'Pamphlets', 'url' => 'https://hardcover.app/series/series-93', 'description' => null,
                 'books_count' => 1, 'completed' => null, 'years' => [2010, 2010], 'cover_url' => null, 'held' => 0, 'missing' => 1,
-                'to_add' => 1,
+                'in_sets' => 0, 'to_add' => 1,
                 'entries' => [$entry(1, 'Gardening Weekly', null, null)],
             ]],
         ];

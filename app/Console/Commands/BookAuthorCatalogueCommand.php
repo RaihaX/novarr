@@ -14,7 +14,8 @@ use Illuminate\Console\Command;
  *
  *   books:author-catalogue                 a row per author, then Hardcover for at most
  *                                          --limit authors never asked or asked 30+ days ago
- *   books:author-catalogue --author="Name" that author only (asked even when fresh)
+ *   books:author-catalogue --author="Name" that author only (asked even when fresh); the other
+ *                                          authors' rows are left alone
  *   books:author-catalogue --all           every author, also those asked in the last 30 days
  *                                          (--limit is ignored; --author wins over it)
  *   books:author-catalogue --dry-run       say what would be asked, ask and change nothing
@@ -42,14 +43,14 @@ class BookAuthorCatalogueCommand extends Command
         $dryRun = (bool) $this->option('dry-run');
         $prefix = $dryRun ? '[dry run] ' : '';
 
-        if (!$dryRun) {
+        $one = trim((string) $this->option('author'));
+        if (!$dryRun && $one === '') {
             $s = AuthorCatalogue::sync();
             $this->info("Authors: {$s['authors']} in the library, {$s['created']} new, {$s['deleted']} removed.");
         }
 
-        $one = trim((string) $this->option('author'));
         if ($one !== '') {
-            $row = BookAuthorCatalogue::forAuthor($one);
+            $row = $dryRun ? BookAuthorCatalogue::forAuthor($one) : AuthorCatalogue::rowFor($one);
             if ($row === null && $dryRun && ($author = AuthorWorks::of($one)) !== null) {
                 $row = new BookAuthorCatalogue(['name' => $author['name']]);   // a real run would make it
             }
@@ -85,7 +86,8 @@ class BookAuthorCatalogueCommand extends Command
         $inARow = 0;
         foreach ($rows as $row) {
             $counts['asked']++;
-            $result = $catalogue->refresh($row);
+            // A copy: refresh() fills it with the author's series, which $rows would hold on to for the whole run.
+            $result = $catalogue->refresh(clone $row);
             if ($result === null) {
                 $counts['failed']++;
                 if (++$inARow >= self::MAX_FAILURES) {

@@ -762,7 +762,7 @@ final class SeriesPage
      * a description ("A LitRPG Adventure", "An Epic Fantasy Saga"). Number
      * words alone are a title: "Seven of Nine".
      */
-    private static function namesNoWork(string $text): bool
+    public static function namesNoWork(string $text): bool
     {
         $words = static::titleWords($text);
         if ($words === '') {

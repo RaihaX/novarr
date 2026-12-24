@@ -639,6 +639,27 @@
 .series-card-books,
 .series-card-all { grid-column: 1 / -1; }
 
+.series-card-all-off {
+    margin: 0;
+    font-size: $fs-caption;
+    color: $text-muted;
+}
+
+// An author picked by name alone: said plainly, with the owner's way to settle it.
+.series-author-uncertain {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $s-2 $s-3;
+    margin: $s-2 0;
+    padding: $s-2 $s-3;
+    border: 1px solid $border;
+    border-radius: $radius;
+    font-size: $fs-caption;
+
+    p { flex: 1 1 18rem; min-width: 0; }
+}
+
 .series-card-books > summary,
 .series-author-minor > summary {
     min-height: 32px;
@@ -694,6 +715,15 @@
 
 .series-card-year,
 .series-card-state { color: $text-muted; }
+
+// A book the library holds only in a set: said under its title.
+.series-card-set {
+    display: block;
+    color: $text-muted;
+    font-size: .8125rem;
+
+    a { color: $text-muted; text-decoration: underline; }
+}
 
 // ---- Books table: a series row ----------------------------------------------
 .table-novels .lib-series-row .novel-name { font-weight: 600; }

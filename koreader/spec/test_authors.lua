@@ -93,6 +93,12 @@ T.it("page: a line while looking and for none; the others say nothing", function
     for _i, state in ipairs({ "off", "hidden", "found" }) do T.eq(first(state).kind, "heading", state) end
 end)
 
+T.it("page: an author picked by name alone says so, above the series", function()
+    local rows = A.page({ catalogue = { state = "found", uncertain = true }, library = PAGE.library, more = PAGE.more })
+    T.eq(rows[1], { kind = "state", text = "Hardcover's author was picked by name alone and may be another writer of that name." })
+    T.eq(rows[2].kind, "heading")
+end)
+
 T.it("page: no heading over nothing, and never an empty screen", function()
     T.eq(field(A.page({ catalogue = { state = "found" }, library = {}, more = PAGE.more }), "kind"),
         { "heading", "more", "more", "more" })
@@ -140,6 +146,28 @@ T.it("entries: Add all first, for the owner, while some can be added", function(
     T.eq(A.entries({ missing = 3, to_add = 3 }, true)[1].text, "Add all 3 missing")
     T.eq(A.entries({ missing = 3, to_add = 0 }, true), {}, "all asked for already")
     T.eq(A.entries({ missing = 3, to_add = 3 }, false), {}, "a reader")
+    -- A book held in a set of the library is missing, but not one Add all adds.
+    T.eq(A.entries({ missing = 5, in_sets = 3, to_add = 2 }, true)[1].text, "Add all 2 missing")
+    T.eq(A.entries({ missing = 5, in_sets = 3, to_add = 1 }, true)[1].text, "Add the other 1")
+end)
+
+T.it("entries: no Add all for an author picked by name alone", function()
+    local rows = A.entries(SERIES, true, true)
+    T.eq({ rows[1].kind, rows[1].text }, { "add_all_off", "Add all: confirm the author first" })
+    T.eq(rows[1].info:find("This is the right author", 1, true) ~= nil, true)
+    T.eq(#rows, 5)
+    T.eq(A.entries(SERIES, false, true)[1].kind, "entry", "a reader has no word of it")
+    T.eq(A.entries({ missing = 3, to_add = 0 }, true, true), {}, "nothing to add anyway")
+    T.eq(A.uncertain({ catalogue = { state = "found", uncertain = true } }), true)
+    T.eq(A.uncertain({ catalogue = { state = "found", uncertain = false } }), false)
+    T.eq(A.uncertain({ catalogue = { state = "found" } }), false, "an older server")
+    T.eq(A.uncertain(nil), false)
+end)
+
+T.it("entryState: a book held only in a set says so", function()
+    T.eq(A.entryState({ in_library = false, in_set = { novel_id = 7, title = "Omnibus (1-3)" } }), "In a set you have")
+    T.eq(A.entryState({ in_library = false, wanted = true, in_set = { novel_id = 7 } }), "On the wanted list")
+    T.eq(A.entryState({ in_library = false }), "Missing")
 end)
 
 T.it("entryAction: what choosing a book does", function()
@@ -153,12 +181,13 @@ T.it("entryAction: what choosing a book does", function()
     T.eq(A.entryAction(e[4], true, true), "asked")
 end)
 
-T.it("addAllQuestion: the number, the series and the spacing", function()
-    T.eq(A.addAllQuestion({ name = "WorShip", to_add = 4 }, 30), "Add 4 books of “WorShip” to the wanted list? "
-        .. "They are searched one every 30 minutes, so they do not use up the day's searches.")
-    T.eq(A.addAllQuestion({ name = "WorShip", to_add = 1 }, 0), "Add 1 book of “WorShip” to the wanted list? Each is searched at once.")
-    T.eq(A.addAllQuestion({ name = "100%1", to_add = 2 }, 1), "Add 2 books of “100%1” to the wanted list? "
-        .. "They are searched one every minute, so they do not use up the day's searches.")
+T.it("addAllQuestion: the number, the series and what the server says it costs", function()
+    local note = "They are searched one every 48 minutes, after everything else that is wanted. Books added this way use at most 30 of the day's 60 searches."
+    T.eq(A.addAllQuestion({ name = "WorShip", to_add = 4 }, note), "Add 4 books of “WorShip” to the wanted list? " .. note)
+    T.eq(A.addAllQuestion({ name = "100%1", to_add = 1 }, "100%1 sure."), "Add 1 book of “100%1” to the wanted list? 100%1 sure.")
+    -- An older server gives none: nothing is promised.
+    T.eq(A.addAllQuestion({ name = "WorShip", to_add = 2 }), "Add 2 books of “WorShip” to the wanted list? They are searched one after another.")
+    T.eq(A.addAllQuestion({ name = "WorShip", to_add = 2 }, ""), "Add 2 books of “WorShip” to the wanted list? They are searched one after another.")
 end)
 
 T.it("requestQuery: the title and the book's first author, else the page's", function()

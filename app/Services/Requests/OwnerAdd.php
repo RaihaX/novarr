@@ -2,11 +2,15 @@
 
 namespace App\Services\Requests;
 
+use App\Books\AuthorNames;
 use App\Books\AuthorPage;
 use App\Downloads\DownloadProfile;
 use App\Downloads\Downloads;
+use App\Downloads\SearchBudget;
+use App\Downloads\WantedList;
 use App\Novel;
 use App\NovelRequest;
+use App\Services\Discover;
 use App\User;
 
 /**
@@ -97,11 +101,24 @@ class OwnerAdd
      * The normalised titles (Discover::normalizeName()) of every open book
      * request that is not available yet, as keys: true for a wanted book
      * (looked for), false for an upload waiting for review. Nothing while
-     * requests are switched off.
+     * requests are switched off. The title alone: a caller that knows the
+     * book's authors asks openFor() instead.
      *
      * @return array<array-key, bool>
      */
     public static function openTitles(): array
+    {
+        return array_map(fn(array $requests) => in_array(true, array_column($requests, 'wanted'), true), static::open());
+    }
+
+    /**
+     * The open requests openTitles() speaks of, per normalised title, each
+     * with its author: what openFor() is asked against, from one query for
+     * any number of books.
+     *
+     * @return array<array-key, list<array{author: ?string, wanted: bool}>>
+     */
+    public static function open(): array
     {
         if (!config('novarr.requests.enabled', true)) {
             return [];
@@ -111,13 +128,89 @@ class OwnerAdd
             ->whereIn('status', NovelRequest::OPEN_STATUSES)
             // Available: approved with available_at (NovelRequest::displayStatus()).
             ->where(fn($q) => $q->where('status', '!=', NovelRequest::STATUS_APPROVED)->orWhereNull('available_at'))
-            ->get(['id', 'medium', 'normalized_title', 'upload_meta']);
+            ->get(['id', 'medium', 'normalized_title', 'author', 'upload_meta']);
         foreach ($open as $request) {
-            $key = (string) $request->normalized_title;
-            $titles[$key] = ($titles[$key] ?? false) || $request->isWanted();
+            $titles[(string) $request->normalized_title][] = ['author' => $request->author, 'wanted' => $request->isWanted()];
         }
 
         return $titles;
+    }
+
+    /**
+     * Is this book asked for already? null: no open request is for it; true:
+     * it is wanted (looked for); false: only an upload of it waits for
+     * review. A request is for it when the title is the same and its author
+     * may be one of $authors (isBy()).
+     *
+     * @param  array<array-key, list<array{author: ?string, wanted: bool}>>  $open  open()
+     * @param  list<string>  $authors  [] when unknown: the title decides
+     */
+    public static function openFor(array $open, string $title, array $authors): ?bool
+    {
+        $found = null;
+        foreach ($open[Discover::normalizeName($title)] ?? [] as $request) {
+            if (static::isBy($request['author'], $authors)) {
+                $found = $found || $request['wanted'];
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * May a request naming $requestAuthor be for a book by $authors? As the
+     * library's books are told apart (App\Services\DuplicateSeries::
+     * bookOfTitle()): not when they contradict (AuthorNames::compatible()),
+     * and a side that names nobody never does.
+     *
+     * @param  list<string>  $authors
+     */
+    public static function isBy(?string $requestAuthor, array $authors): bool
+    {
+        foreach ($authors as $author) {
+            if (AuthorNames::compatible($author, $requestAuthor)) {
+                return true;
+            }
+        }
+
+        return $authors === [];
+    }
+
+    /**
+     * What adding many books at a time costs, for the question asked before
+     * it ("Add 20 books of … to the wanted list?"): how they are searched,
+     * and how much of the day's searches they can use. The same words on the
+     * website and in the API (add_all_note).
+     */
+    public static function addAllNote(): string
+    {
+        if (!Downloads::enabled()) {
+            return 'Downloads are not set up, so they wait on the Requests page.';
+        }
+        if (!DownloadProfile::autoSearch()) {
+            return 'Automatic searching is off, so they wait for Search now on the Downloads page.';
+        }
+        $share = SearchBudget::bulkPerDay();
+        if ($share <= 0) {
+            return 'Books added many at a time have no share of the day\'s searches, so each waits for Search now on the Downloads page.';
+        }
+        $spacing = WantedList::addManySpacing();
+        $day = DownloadProfile::searchesPerDay();
+        $use = $share >= $day
+            ? 'can use all of the day\'s ' . number_format($day) . ' searches'
+            : 'use at most ' . number_format($share) . ' of the day\'s ' . number_format($day) . ' searches';
+        $hours = (float) (array_values((array) config('novarr.downloads.add_many_backoff_hours', [24]))[0] ?? 24);
+        $again = match (true) {
+            $hours === 24.0 => 'a day',
+            $hours > 24 && fmod($hours, 24) === 0.0 => number_format($hours / 24) . ' days',
+            $hours === 1.0 => 'an hour',
+            default => rtrim(rtrim(number_format($hours, 1), '0'), '.') . ' hours',
+        };
+
+        return ($spacing > 0
+            ? 'They are searched one every ' . ($spacing === 1 ? 'minute' : number_format($spacing) . ' minutes')
+            : 'They are searched at once')
+            . ", after everything else that is wanted. Books added this way {$use}, and one that is not found is tried again {$again} later.";
     }
 
     /** What a missing row says in place of Add once its title has an open request: wanted, or an upload under review. */

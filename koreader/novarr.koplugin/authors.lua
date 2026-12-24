@@ -158,6 +158,9 @@ function Authors.page(data)
     elseif state == "none" then
         table.insert(out, { kind = "state", text = _("Hardcover lists no series for this author.") })
     end
+    if Authors.uncertain(data) then
+        table.insert(out, { kind = "state", text = _("Hardcover's author was picked by name alone and may be another writer of that name.") })
+    end
     local library, more, minor = Authors.libraryRows(data.library), Authors.moreRows(data.more), rows(data.minor)
     if #library > 0 then
         table.insert(out, { kind = "heading", text = _("In the library") })
@@ -175,6 +178,11 @@ function Authors.page(data)
         table.insert(out, { kind = "state", text = _("No series to show for this author.") })
     end
     return out
+end
+
+--- Whether Hardcover's author was picked by the name alone (catalogue.uncertain): no "Add all" until the owner confirms it on the website.
+function Authors.uncertain(data)
+    return type(data) == "table" and type(data.catalogue) == "table" and data.catalogue.uncertain == true
 end
 
 --- A Hardcover series of an author's page (more or minor) by its id, or nil.
@@ -202,19 +210,27 @@ function Authors.entryState(entry)
     if entry.in_library then return _("In the library") end
     if entry.wanted == true then return _("On the wanted list") end
     if entry.wanted == false then return _("Waiting for review") end
+    -- Not held by itself, but inside a set of the series the library has (an omnibus of books 1 to 3).
+    if type(entry.in_set) == "table" then return _("In a set you have") end
     return _("Missing")
 end
 
 --[[--
 The books of one Hardcover series as rows (kind "entry", entry), after
-"Add all N missing" (kind "add_all") for the owner while some can be added.
+"Add all N missing" (kind "add_all") for the owner while some can be added:
+the missing ones in no set of the library and not asked for yet (to_add).
+With an author picked by name alone (uncertain) the row says why there is
+no Add all instead (kind "add_all_off", info: what choosing it tells).
 ]]
-function Authors.entries(series, can_add)
+function Authors.entries(series, can_add, uncertain)
     local out = {}
     local to_add = int(series.to_add)
-    if can_add and to_add > 0 then
+    if can_add and to_add > 0 and uncertain then
+        table.insert(out, { kind = "add_all_off", text = _("Add all: confirm the author first"),
+            info = _("Hardcover's author was picked by name alone and may be another writer of that name. Open this author's page on the Novarr website and choose “This is the right author”; then the books can be added all at once.") })
+    elseif can_add and to_add > 0 then
         table.insert(out, { kind = "add_all", series = series,
-            text = fill(to_add < int(series.missing) and _("Add the other %1") or _("Add all %1 missing"), digits(to_add)) })
+            text = fill(to_add < int(series.missing) - int(series.in_sets) and _("Add the other %1") or _("Add all %1 missing"), digits(to_add)) })
     end
     for _i, e in ipairs(rows(series.entries)) do
         local n = Authors.position(e.position)
@@ -240,17 +256,14 @@ function Authors.entryAction(entry, can_add, can_request)
     return can_request and "request" or "none"
 end
 
---- The question before "Add all".
-function Authors.addAllQuestion(series, spacing_minutes)
-    local spacing = int(spacing_minutes)
-    local how
-    if spacing <= 0 then
-        how = _("Each is searched at once.")
-    elseif spacing == 1 then
-        how = _("They are searched one every minute, so they do not use up the day's searches.")
-    else
-        how = fill(_("They are searched one every %1 minutes, so they do not use up the day's searches."), digits(spacing))
-    end
+--[[--
+The question before "Add all": what it costs is the server's own sentence
+(add_all_note: how the books are searched and how many of the day's
+searches they can use), so the Kindle never promises what the server does
+not do; without one, only that they are searched one after another.
+]]
+function Authors.addAllQuestion(series, note)
+    local how = type(note) == "string" and note ~= "" and note or _("They are searched one after another.")
     return fill(_("Add %1 of “%2” to the wanted list?"), booksText(series.to_add), series.name or "") .. " " .. how
 end
 

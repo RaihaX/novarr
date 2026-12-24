@@ -45,6 +45,15 @@ use Illuminate\Support\Str;
  *     part: findAll() gives the first such entry of a list part 1, the
  *     second part 2, and so on, and none a part the library lacks.
  *
+ * What is left of a title without its series is a form only when it names
+ * a work: never a number or a part ("Lightbringer: Book 2" is not
+ * "Galactic Empire: Book 2"), a description ("A LitRPG Adventure") or a
+ * bare set ("Box Set 1-3"): saysNothing(). A book of a series named by its
+ * number alone is that series and number however it is written ("Dungeon
+ * Life: Volume 1", "Dungeon Life 1", "Dungeon Life, Book 1"), and never
+ * another number's. And a subtitle or a note that makes a title another
+ * work stays part of it: "Dune: The Graphic Novel" is not "Dune".
+ *
  * One per author's page: the forms of the library's works are worked out
  * once, and an entry is found in constant time.
  */
@@ -64,6 +73,12 @@ final class CatalogueMatch
 
     /** @var array<array-key, array<int, int>> a title without its part's number, as a form => the number => the unit */
     private array $parts = [];
+
+    /** @var list<array{name: string, from: int, to: int, unit: int}> the library's sets: the name without what calls it a set, and its range */
+    private array $sets = [];
+
+    /** A subtitle or a note with one of these makes the title another work than the one before it. */
+    private const ANOTHER_WORK = 'graphic novel|manga|comics?|adaptation|adapted|abridged|colou?ring book|screenplay|script|companion|guide|cookbook|sampler|excerpt|preview|summary|workbook|journal|anthology';
 
     /** @var array<string, ?array> */
     private array $found = [];
@@ -113,6 +128,9 @@ final class CatalogueMatch
                     foreach ($this->forms($part[0]) as $form) {
                         $this->parts[$form][$part[1]] ??= $i;
                     }
+                }
+                if (($set = static::set(static::clean((string) $title))) !== null) {
+                    $this->sets[] = ['name' => $set[0], 'from' => $set[1], 'to' => $set[2], 'unit' => $i];
                 }
             }
         }
@@ -214,7 +232,7 @@ final class CatalogueMatch
         // A note after a series' name is the title.
         $noted = static::noted($title);
         foreach ($noted[0] ?? [] as $head) {
-            if (isset($this->leads[$head]) || isset($this->series[$head])) {
+            if ((isset($this->leads[$head]) || isset($this->series[$head])) && !static::saysNothing($noted[1])) {
                 $forms[$noted[1]] = true;
             }
         }
@@ -224,7 +242,10 @@ final class CatalogueMatch
         if ($split !== null) {
             [$lead, $rest] = $split;
             if (isset($this->leads[$lead]) || isset($this->series[$lead])) {
-                $forms[$rest] = true;
+                // What follows a series' name is the title only when it names a work.
+                if (!static::saysNothing($rest)) {
+                    $forms[$rest] = true;
+                }
                 $led = true;
             }
         }
@@ -234,24 +255,29 @@ final class CatalogueMatch
                 continue;
             }
             $plain = static::words(SeriesPage::plainTitle($clean, $name));
-            if ($plain !== '' && $plain !== $whole) {
+            // Not what is left of "Star Force: Foo Saga: Book 2" without its Foo Saga: the other series' name.
+            $onlyLead = $split !== null && $plain === $split[0] && $this->namesSeries($plain, true);
+            if ($plain !== '' && $plain !== $whole && !$onlyLead && !static::saysNothing($plain)) {
                 $forms[$plain] = true;
                 $led = $led || str_starts_with($whole . ' ', $words . ' ');
             }
         }
         // A subtitle, when what stands before the colon is the work's own name.
-        if ($split !== null && !$led && !static::isPart($split[1])) {
+        if ($split !== null && !$led && !static::isPart($split[1]) && !static::isAnotherWork($split[1])) {
             $forms[$split[0]] = true;
         }
         // Between colons: what is left without the parts that only name a series.
         $segments = array_values(array_filter(array_map('trim', preg_split('/:(?=\s|$)/u', $clean) ?: []), fn(string $s) => $s !== ''));
         $own = array_values(array_filter($segments, fn(string $segment, int $at) => !$this->namesSeries(static::words($segment), $at === 0), ARRAY_FILTER_USE_BOTH));
-        if ($own !== [] && count($own) < count($segments) && ($left = static::words(implode(': ', $own))) !== '') {
+        if ($own !== [] && count($own) < count($segments) && ($left = static::words(implode(': ', $own))) !== '' && !static::saysNothing($left)) {
             $forms[$left] = true;
         }
         // A collection: its range, and its name without what only calls it a set.
-        if (($set = static::collection($clean)) !== null) {
-            $forms[$set] = true;
+        if (($set = static::set($clean)) !== null) {
+            $forms[$set[0] . ' {' . $set[1] . '-' . $set[2] . '}'] = true;
+        } elseif (($numbered = static::seriesAndNumber($whole)) !== null) {
+            // A book named by its series and number alone, however the number is written.
+            $forms[$numbered] = true;
         }
 
         return array_map('strval', array_keys($forms));
@@ -273,20 +299,91 @@ final class CatalogueMatch
         return false;
     }
 
+    /** The words that only call a title a set. */
+    private const SET_WORDS = 'box|boxed|boxset|set|omnibus|collection|collected|bundle|series|books?|volumes?|vols?|edition|complete';
+
     /**
-     * A collection's form: the title's words without its range and without
-     * the words that only call it a set, then the range ("star force origin
-     * {1-4}"); null for a title without a range of numbers.
+     * A collection: the title's words without its range and without the
+     * words that only call it a set ("star force origin"), and the range;
+     * null for a title without a range of numbers.
+     *
+     * @return ?array{0: string, 1: int, 2: int}
      */
-    private static function collection(string $clean): ?string
+    private static function set(string $clean): ?array
     {
         if (!preg_match('/(?<![\d.])#?(\d{1,4})\s*[-\x{2013}\x{2014}]\s*#?(\d{1,4})(?![\d.])/u', $clean, $m) || (int) $m[1] >= (int) $m[2]) {
             return null;
         }
-        $rest = static::words(str_replace($m[0], ' ', $clean));
-        $rest = trim((string) preg_replace('/\s+/', ' ', (string) preg_replace('/\b(?:box|boxed|boxset|set|omnibus|collection|collected|bundle|series|books?|volumes?|vols?|edition|complete)\b/', ' ', $rest)));
+        $rest = static::withoutSetWords(static::words(str_replace($m[0], ' ', $clean)));
 
-        return $rest === '' ? null : $rest . ' {' . (int) $m[1] . '-' . (int) $m[2] . '}';
+        return $rest === '' ? null : [$rest, (int) $m[1], (int) $m[2]];
+    }
+
+    private static function withoutSetWords(string $words): string
+    {
+        return trim((string) preg_replace('/\s+/', ' ', (string) preg_replace('/\b(?:' . self::SET_WORDS . ')\b/', ' ', $words)));
+    }
+
+    /**
+     * Whether what is left of a title without its series names no work: a
+     * number or a part, a description (SeriesPage::namesNoWork()), or
+     * nothing but a set's words and numbers ("box set 1 3").
+     */
+    private static function saysNothing(string $words): bool
+    {
+        return static::isPart($words)
+            || SeriesPage::namesNoWork($words)
+            || trim((string) preg_replace('/\b(?:\d+|the|and|to|of)\b/', ' ', static::withoutSetWords($words))) === '';
+    }
+
+    /** Whether a subtitle or a note makes the title another work (ANOTHER_WORK). */
+    private static function isAnotherWork(string $words): bool
+    {
+        return preg_match('/\b(?:' . self::ANOTHER_WORK . ')\b/iu', $words) === 1;
+    }
+
+    /**
+     * "dungeon life {#1}" for a title that is a name and a number alone
+     * ("Dungeon Life 1", "Dungeon Life: Volume 1", "Dungeon Life, Book
+     * 1"); null otherwise. A part ("Part 1") is not a book's number.
+     */
+    private static function seriesAndNumber(string $whole): ?string
+    {
+        if (!preg_match('/^(.+?) (?:(?:book|bk|volume|vol|number|no) )?(\d{1,3})$/u', $whole, $m) || (int) $m[2] < 1) {
+            return null;
+        }
+        $name = trim($m[1]);
+
+        return !preg_match('/\p{L}/u', $name) || static::isPart($name) ? null : $name . ' {#' . (int) $m[2] . '}';
+    }
+
+    /**
+     * The library's set that holds a book the library lacks by itself: the
+     * book stands at a whole number within the set's range, and the set is
+     * of that series (its name without what calls it a set is the series',
+     * or the library files it under a series of that name). Null: none.
+     * "Dungeon Life Omnibus (1-3)" holds books 1 to 3 of Dungeon Life.
+     *
+     * @return ?array  the set's unit
+     */
+    public function setHolding(string $series, mixed $position): ?array
+    {
+        if ($this->sets === [] || !is_numeric($position) || (float) $position !== floor((float) $position)) {
+            return null;
+        }
+        $name = static::withoutSetWords(static::words($series));
+        foreach ($this->sets as $set) {
+            if ((int) $position < $set['from'] || (int) $position > $set['to']) {
+                continue;
+            }
+            $unit = $this->units[$set['unit']];
+            $filed = static::withoutSetWords(static::words((string) (($unit['novel'] ?? null)?->series ?? '')));
+            if ($name !== '' && ($set['name'] === $name || $filed === $name)) {
+                return $unit;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -315,6 +412,10 @@ final class CatalogueMatch
             $note = trim($m[1]);
             if (preg_match('/^\d{1,4}(?:\.\d+)?$/', $note)) {
                 return ' ' . $note . ' ';
+            }
+            // "(Book 2)", "(Volume Two)": the book's number, as if it stood alone.
+            if (($number = static::bookNumber($note)) !== null) {
+                return ' ' . $number . ' ';
             }
             return static::tells($note) ? ' ' . $note . ' ' : ' ';
         }, $title);
@@ -357,7 +458,8 @@ final class CatalogueMatch
     private static function tells(string $note): bool
     {
         return preg_match('/\d\s*(?:[-\x{2013}\x{2014}&,]|to|and)\s*\d/iu', $note) === 1
-            || preg_match('/\b(?:part|parts|box|boxed|boxset|omnibus|collection|books|volumes)\b/iu', $note) === 1;
+            || preg_match('/\b(?:part|parts|box|boxed|boxset|omnibus|collection|books|volumes)\b/iu', $note) === 1
+            || static::isAnotherWork($note);
     }
 
     /**
@@ -375,6 +477,17 @@ final class CatalogueMatch
         $rest = static::words($m[2]);
 
         return $lead === '' || $rest === '' ? null : [$lead, $rest];
+    }
+
+    /** The number a note gives a book ("Book 2", "Vol. Two", "#3"); null for anything else, a part ("Part 2") included. */
+    private static function bookNumber(string $note): ?int
+    {
+        $words = ['one' => 1, 'two' => 2, 'three' => 3, 'four' => 4, 'five' => 5, 'six' => 6, 'seven' => 7, 'eight' => 8, 'nine' => 9, 'ten' => 10, 'eleven' => 11, 'twelve' => 12];
+        if (!preg_match('/^(?:#|(?:book|bk|volume|vol|number|no)\b\.?)\s*#?(\d{1,3}|' . implode('|', array_keys($words)) . ')$/iu', trim($note), $m)) {
+            return null;
+        }
+
+        return is_numeric($m[1]) ? (int) $m[1] : $words[mb_strtolower($m[1])];
     }
 
     /** Whether what follows a colon only numbers a part ("Part Two", "Book 2", "3"). */

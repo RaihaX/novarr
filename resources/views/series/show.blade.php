@@ -15,7 +15,8 @@
      with the library's book and audiobooks side by side, a missing one muted
      with a Request link to the Requests page's search (for the owner: Add,
      straight on the wanted list, with Search beside it for that search, or
-     "On the wanted list" once it has an open request: $wantedTitles; $canAdd
+     "On the wanted list" once it has an open request, one by another
+     author not counting: $wantedTitles, OwnerAdd::open(); $canAdd
      is off while requests are switched off), and each run of
      numbers no book holds (SeriesPage::gaps()) as one quiet gap row with a
      link to look for them. $reading is the Library's per-book index,
@@ -210,7 +211,7 @@
                                 'author' => $entryAuthor !== '' ? $entryAuthor : $seriesAuthor,
                                 'coverUrl' => $entry['cover_url'],
                                 'requestQuery' => $entry['request_query'],
-                                'wanted' => $wantedTitles[\App\Services\Discover::normalizeName((string) $entry['title'])] ?? null,
+                                'wanted' => \App\Services\Requests\OwnerAdd::openFor($wantedTitles, (string) $entry['title'], array_values(array_filter([$entryAuthor !== '' ? $entryAuthor : $seriesAuthor], fn($a) => trim((string) $a) !== ''))),
                             ])
                         @endif
                     </div>

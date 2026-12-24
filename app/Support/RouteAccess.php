@@ -273,7 +273,7 @@ final class RouteAccess
         // A book series: refresh from Hardcover, the description, the owner's book list, a missing book on the wanted list
         'series.refresh', 'series.description', 'series.entries', 'series.want',
         // An author's page: which Hardcover author it is, refresh, hide Hardcover's list, a series' missing books on the wanted list
-        'series.authors.link', 'series.authors.unlink', 'series.authors.refresh', 'series.authors.hide', 'series.want_all',
+        'series.authors.link', 'series.authors.unlink', 'series.authors.refresh', 'series.authors.confirm', 'series.authors.hide', 'series.want_all',
         // Audiobooks: the inbox, matching, "Scan now", removing one (a duplicate copy)
         'audiobooks.manage', 'audiobooks.manage.scan', 'audiobooks.manage.retry', 'audiobooks.manage.discard', 'audiobooks.manage.match', 'audiobooks.manage.ask_ebook', 'audiobooks.manage.lookup', 'audiobooks.manage.request_ready', 'audiobooks.manage.language', 'audiobooks.manage.remove',
         'comics.manage', 'comics.manage.scan', 'comics.manage.retry', 'comics.manage.discard', 'comics.lookup',
