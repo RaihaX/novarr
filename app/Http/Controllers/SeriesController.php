@@ -9,13 +9,11 @@ use App\Books\SeriesIndex;
 use App\Books\SeriesList;
 use App\Books\SeriesPage;
 use App\BookSeriesInfo;
-use App\Downloads\DownloadProfile;
-use App\Downloads\Downloads;
 use App\Novel;
 use App\NovelRequest;
 use App\Services\CatalogueLinks;
+use App\Services\Requests\OwnerAdd;
 use App\Services\Requests\RequestRefused;
-use App\Services\Requests\Requests;
 use App\Support\CurrentReader;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -168,13 +166,13 @@ class SeriesController extends Controller
 
     /**
      * The owner's "Add" on a missing book: straight on the wanted list
-     * (Requests::addWanted()). JSON for the page script (series-want.js):
+     * (OwnerAdd::one()). JSON for the page script (series-want.js):
      * {state: added | already, message, label, request_id}, a refusal as
      * {message, code, ...}; otherwise back to the page with a word. A 404
      * while requests are switched off (novarr.requests.enabled), as the
      * Requests page is.
      */
-    public function want(Request $request, Requests $requests)
+    public function want(Request $request, OwnerAdd $add)
     {
         abort_unless(config('novarr.requests.enabled', true), 404);
         $data = $request->validate([
@@ -184,29 +182,12 @@ class SeriesController extends Controller
         ]);
 
         try {
-            $made = $requests->addWanted(app(CurrentReader::class)->user(), $data['title'], $data['author'] ?? null, $data['cover_url'] ?? null);
+            $made = $add->one(app(CurrentReader::class)->user(), $data['title'], $data['author'] ?? null, $data['cover_url'] ?? null);
         } catch (RequestRefused $refused) {
             return $request->expectsJson() ? $refused->toResponse() : back()->with('error', $refused->getMessage());
         }
 
-        $wanted = $made['request']->isWanted();
-        $message = "“{$data['title']}” " . match (true) {
-            !$made['added'] && !$wanted => 'has an upload waiting for review already.',
-            !$made['added'] => 'is already on the wanted list.',
-            !Downloads::enabled() => 'is on the wanted list. Downloads are not set up, so it waits on the Requests page.',
-            !DownloadProfile::autoSearch() => 'is on the wanted list. Automatic searching is off, so it waits for Search now on the Downloads page.',
-            default => 'is on the wanted list: the search has started.',
-        };
-
-        return $request->expectsJson()
-            ? response()->json(['state' => $made['added'] ? 'added' : 'already', 'message' => $message, 'label' => static::wantedLabel($wanted), 'request_id' => (int) $made['request']->id])
-            : back()->with('success', $message);
-    }
-
-    /** What a missing row says in place of Add once its title has an open request: wanted, or an upload under review. */
-    public static function wantedLabel(bool $wanted): string
-    {
-        return $wanted ? 'On the wanted list' : 'Waiting for review';
+        return $request->expectsJson() ? response()->json($made) : back()->with('success', $made['message']);
     }
 
     /**

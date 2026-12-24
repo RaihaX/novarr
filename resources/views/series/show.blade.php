@@ -205,7 +205,7 @@
                                 @endforeach
                             </div>
                         @elseif($canAdd && isset($wantedTitles[$wantedKey = \App\Services\Discover::normalizeName((string) $entry['title'])]))
-                            <span class="series-entry-wanted" data-wanted>{{ \App\Http\Controllers\SeriesController::wantedLabel($wantedTitles[$wantedKey]) }}</span>
+                            <span class="series-entry-wanted" data-wanted>{{ \App\Services\Requests\OwnerAdd::label($wantedTitles[$wantedKey]) }}</span>
                         @elseif($canAdd)
                             {{-- resources/js/series-want.js adds it without a page load. --}}
                             <div class="series-entry-actions">

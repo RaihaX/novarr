@@ -402,6 +402,10 @@ return [
     |                   searches_per_run a run and searches_per_day in all
     |                   (NZBgeek / NZBFinder have daily API limits; manual
     |                   searches count too, but are never refused).
+    | add_many_spacing_minutes  books the owner adds many at a time (a whole
+    |                   series) get their first search one every this many
+    |                   minutes, so they leave searches for the readers'
+    |                   requests (0 = all at once).
     | auto_grab         grab the best result when it is a confident match
     |                   (DownloadProfile::confident()); otherwise it waits for
     |                   the owner ("Needs your choice", emailed once).
@@ -429,6 +433,7 @@ return [
         'auto_approve' => (bool) env('NOVARR_DOWNLOADS_AUTO_APPROVE', true),
         'searches_per_day' => (int) env('NOVARR_DOWNLOADS_SEARCHES_PER_DAY', 60),
         'searches_per_run' => (int) env('NOVARR_DOWNLOADS_SEARCHES_PER_RUN', 10),
+        'add_many_spacing_minutes' => (int) env('NOVARR_DOWNLOADS_ADD_MANY_SPACING_MINUTES', 30),
         'backoff_hours' => array_values(array_filter(array_map('floatval', explode(',', (string) env('NOVARR_DOWNLOADS_BACKOFF_HOURS', '1,6,24,72'))), fn($h) => $h > 0)) ?: [1, 6, 24, 72],
         'min_score' => (float) env('NOVARR_DOWNLOADS_MIN_SCORE', 80),
         'formats' => [

@@ -71,6 +71,9 @@ class Requests
     public const FORMAT_AUDIOBOOK = 'audiobook';
     public const FORMATS = [self::FORMAT_EBOOK, self::FORMAT_AUDIOBOOK];
 
+    /** The most books addWantedMany() takes at once. */
+    public const ADD_MANY_MAX = 200;
+
     /** Set while audiobookArrived() runs: a save it causes never fulfils again (no recursion). */
     private static bool $fulfilling = false;
 
@@ -344,17 +347,16 @@ class Requests
      * with nothing to choose, rank or announce. A title with an open request
      * that is not available yet, whoever made it, is wanted already: that
      * request is answered (added: false), and the owner does not follow it.
-     * A $coverUrl that is not http(s) is left out.
+     * A $coverUrl that is not http(s) is left out. $searchAt: when a new
+     * one is first searched (NovelRequest::$searchAt); null: at once.
      *
      * @return array{request: NovelRequest, added: bool}
      *
      * @throws RequestRefused 403 forbidden (not the owner), 422 invalid_title, 409 in_library, 503 busy
      */
-    public function addWanted(User $owner, string $title, ?string $author = null, ?string $coverUrl = null): array
+    public function addWanted(User $owner, string $title, ?string $author = null, ?string $coverUrl = null, ?\Illuminate\Support\Carbon $searchAt = null): array
     {
-        if (!$owner->isAdmin()) {
-            throw new RequestRefused(403, 'Only the owner can add a book straight to the wanted list.', 'forbidden');
-        }
+        static::refuseUnlessOwner($owner);
         $normalized = Discover::normalizeName($title);
         $wanted = $normalized === '' ? null : static::openRequests($normalized, Novel::MEDIUM_BOOK)->orderBy('id')->get()
             ->first(fn(NovelRequest $r) => $r->displayStatus() !== NovelRequest::STATUS_AVAILABLE);
@@ -372,6 +374,7 @@ class Requests
                 'note' => null,
                 'link' => null,
                 'candidates' => [],
+                'search_at' => $searchAt,
             ]);
         } catch (RequestRefused $e) {
             // Added twice at the same moment: the first one's request.
@@ -388,6 +391,67 @@ class Requests
         }
 
         return ['request' => $made['request'], 'added' => !$made['joined']];
+    }
+
+    /**
+     * Many books at once (a whole series), each through addWanted() in the
+     * order given; one that is refused is told in `refused` and the rest go
+     * on. Their first searches are spaced out (novarr.downloads.
+     * add_many_spacing_minutes), so they do not use up the day's searches
+     * that readers' requests share: the first new book is searched at once,
+     * each further one that many minutes after the one before. While an
+     * earlier lot is still waiting, the new ones queue behind it. A book
+     * wanted already, or refused, takes no place. Spacing 0: all at once.
+     *
+     * last_search_at: the last new book's time; null when it was searched at
+     * once, or nothing was added.
+     *
+     * @param  list<array{title: string, author?: ?string, cover_url?: ?string}>  $books
+     * @return array{added: list<NovelRequest>, already: list<NovelRequest>, refused: list<array{title: string, message: string, code: string}>, spacing_minutes: int, last_search_at: ?\Illuminate\Support\Carbon}
+     *
+     * @throws RequestRefused 403 forbidden (not the owner), 422 too_many; nothing is added then
+     */
+    public function addWantedMany(User $owner, array $books): array
+    {
+        static::refuseUnlessOwner($owner);
+        if (count($books) > self::ADD_MANY_MAX) {
+            throw new RequestRefused(422, 'That is more than ' . self::ADD_MANY_MAX . ' books at once.', 'too_many');
+        }
+
+        $spacing = max(0, (int) config('novarr.downloads.add_many_spacing_minutes', 30));
+        $added = $already = $refused = [];
+        // The next new book's time; null: at once.
+        $next = $spacing > 0 ? \App\Downloads\WantedList::firstSearchesEnd()?->copy()->addMinutes($spacing) : null;
+        $last = null;
+        foreach ($books as $book) {
+            try {
+                $made = $this->addWanted($owner, (string) $book['title'], $book['author'] ?? null, $book['cover_url'] ?? null, $next);
+            } catch (RequestRefused $e) {
+                $refused[] = ['title' => (string) $book['title'], 'message' => $e->getMessage(), 'code' => $e->errorCode];
+
+                continue;
+            }
+            if (!$made['added']) {
+                $already[] = $made['request'];
+
+                continue;
+            }
+            $added[] = $made['request'];
+            $last = $next;
+            if ($spacing > 0) {
+                $next = ($next ?? now())->copy()->addMinutes($spacing);
+            }
+        }
+
+        return ['added' => $added, 'already' => $already, 'refused' => $refused, 'spacing_minutes' => $spacing, 'last_search_at' => $last];
+    }
+
+    /** @throws RequestRefused 403 forbidden */
+    private static function refuseUnlessOwner(User $user): void
+    {
+        if (!$user->isAdmin()) {
+            throw new RequestRefused(403, 'Only the owner can add a book straight to the wanted list.', 'forbidden');
+        }
     }
 
     /**
@@ -812,6 +876,8 @@ class Requests
                 ]);
                 // A book's "Ask for the audiobook": its wanted row is bound to that book (the created hook).
                 $request->wantedBookId = isset($fields['wanted_book_id']) ? (int) $fields['wanted_book_id'] : null;
+                // One of many added together: its first search waits for its turn (the created hook).
+                $request->searchAt = $fields['search_at'] ?? null;
                 $request->save();
 
                 return ['joined' => false, 'request' => $request];
