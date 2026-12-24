@@ -1,0 +1,1894 @@
+{
+    "data": {
+        "series": [
+            {
+                "id": 176964,
+                "name": "Star Force: Phase 2",
+                "slug": "star-force-phase-2",
+                "description": null,
+                "books_count": 56,
+                "primary_books_count": 61,
+                "is_completed": null,
+                "author": {
+                    "name": "Aer-ki Jyr"
+                },
+                "book_series": [
+                    {
+                        "position": 1,
+                        "details": "1",
+                        "featured": true,
+                        "book": {
+                            "id": 1903946,
+                            "title": "Star Force: Earth Evacuation:",
+                            "slug": "star-force-earth-evacuation",
+                            "release_year": null,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 3,
+                        "details": "3",
+                        "featured": true,
+                        "book": {
+                            "id": 1903973,
+                            "title": "Star Force: Mak'to'ran",
+                            "slug": "star-force-2eafeeda-738a-4926-aec5-71b77386559d",
+                            "release_year": null,
+                            "users_count": 0,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 4,
+                        "details": "4",
+                        "featured": true,
+                        "book": {
+                            "id": 1903971,
+                            "title": "Star Force: Mak'to'ran",
+                            "slug": "star-force-maktoran-maktoran",
+                            "release_year": null,
+                            "users_count": 0,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 5,
+                        "details": "5",
+                        "featured": true,
+                        "book": {
+                            "id": 1903972,
+                            "title": "Star Force: Mak'to'ran",
+                            "slug": "star-force-c9b24dee-42da-4237-89e1-54f9f6c4b48e",
+                            "release_year": null,
+                            "users_count": 0,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 6,
+                        "details": "6",
+                        "featured": true,
+                        "book": {
+                            "id": 1903941,
+                            "title": "Star Force: Mak'to'ran",
+                            "slug": "star-force-maktoran",
+                            "release_year": null,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 7,
+                        "details": "7",
+                        "featured": true,
+                        "book": {
+                            "id": 1903940,
+                            "title": "Star Force: Endless Crusade:",
+                            "slug": "star-force-endless-crusade",
+                            "release_year": null,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 8,
+                        "details": "8",
+                        "featured": false,
+                        "book": {
+                            "id": 1903939,
+                            "title": "Star Force: Lost Destiny",
+                            "slug": "star-force-lost-destiny",
+                            "release_year": null,
+                            "users_count": 0,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 9,
+                        "details": "9",
+                        "featured": false,
+                        "book": {
+                            "id": 1903869,
+                            "title": "Star Force: Evasion: Wayward Trilogy 2",
+                            "slug": "star-force-evasion-wayward-trilogy-2",
+                            "release_year": null,
+                            "users_count": 0,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 10,
+                        "details": "10",
+                        "featured": false,
+                        "book": {
+                            "id": 1903938,
+                            "title": "Star Force: Persistent Ravage: Wayward Trilogy 3",
+                            "slug": "star-force-persistent-ravage-wayward-trilogy-3",
+                            "release_year": null,
+                            "users_count": 0,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 11,
+                        "details": "11",
+                        "featured": true,
+                        "book": {
+                            "id": 2124379,
+                            "title": "Star Force: The Admiral",
+                            "slug": "star-force-the-admiral-2016",
+                            "release_year": 2016,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/1461338/963d39db17e7628472c39d88af0a0fdf1805d775.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 11,
+                        "details": "11",
+                        "featured": true,
+                        "book": {
+                            "id": 1903712,
+                            "title": "Star Force: The Admiral:",
+                            "slug": "star-force-the-admiral",
+                            "release_year": null,
+                            "users_count": 0,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 12,
+                        "details": "12",
+                        "featured": true,
+                        "book": {
+                            "id": 1903716,
+                            "title": "Ice Queen",
+                            "slug": "ice-queen-8d3d1f11-56df-40cc-bcbf-a8cce1277c5d",
+                            "release_year": null,
+                            "users_count": 2,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 12,
+                        "details": "12",
+                        "featured": true,
+                        "book": {
+                            "id": 2124378,
+                            "title": "Star Force: Ice Queen",
+                            "slug": "star-force-ice-queen",
+                            "release_year": 2017,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/32326044/4596c7fe8e7e8f1fabd7ee867995626ce5949356.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 13,
+                        "details": "13",
+                        "featured": true,
+                        "book": {
+                            "id": 1903711,
+                            "title": "Star Force: Uriti Strike:",
+                            "slug": "star-force-uriti-strike",
+                            "release_year": null,
+                            "users_count": 2,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 24,
+                        "details": "24",
+                        "featured": true,
+                        "book": {
+                            "id": 1903701,
+                            "title": "Star Force: Instinct:",
+                            "slug": "star-force-instinct",
+                            "release_year": null,
+                            "users_count": 2,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 25,
+                        "details": "25",
+                        "featured": true,
+                        "book": {
+                            "id": 1903937,
+                            "title": "Star Force: Dominance:",
+                            "slug": "star-force-dominance",
+                            "release_year": null,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 26,
+                        "details": "26",
+                        "featured": true,
+                        "book": {
+                            "id": 1903936,
+                            "title": "Star Force: Essence:",
+                            "slug": "star-force-essence",
+                            "release_year": null,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 27,
+                        "details": "27",
+                        "featured": true,
+                        "book": {
+                            "id": 1903871,
+                            "title": "Star Force: Dawn of the Apocalypse:",
+                            "slug": "star-force-dawn-of-the-apocalypse",
+                            "release_year": null,
+                            "users_count": 0,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 28,
+                        "details": "28",
+                        "featured": true,
+                        "book": {
+                            "id": 3209576,
+                            "title": "Star Force: Uriti Tamer: (SF53)",
+                            "slug": "star-force-uriti-tamer-sf53",
+                            "release_year": 2018,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/4962200/679551410f3d0544b1b2bb8fa5b05bd17094c479.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 29,
+                        "details": "29",
+                        "featured": true,
+                        "book": {
+                            "id": 3209574,
+                            "title": "Star Force: Ysalamir: (SF54)",
+                            "slug": "star-force-ysalamir-sf54",
+                            "release_year": 2018,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/4962197/fb9bc0f30f50f8afe8d0d528ece87af6b9808dcb.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 60,
+                        "details": "60",
+                        "featured": true,
+                        "book": {
+                            "id": 3209539,
+                            "title": "Star Force: Gateways: (SF85)",
+                            "slug": "star-force-gateways-sf85",
+                            "release_year": 2021,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/4962135/f0c05ff334976753db8e3de8de7cb6034aff6c01.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 61,
+                        "details": "61",
+                        "featured": true,
+                        "book": {
+                            "id": 2124406,
+                            "title": "Star Force: Deus Ex:",
+                            "slug": "star-force-deus-ex",
+                            "release_year": null,
+                            "users_count": 2,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            {
+                "id": 242019,
+                "name": "Star Force",
+                "slug": "star-force-aer-ki-jyr",
+                "description": null,
+                "books_count": 43,
+                "primary_books_count": 61,
+                "is_completed": null,
+                "author": {
+                    "name": "Aer-ki Jyr"
+                },
+                "book_series": [
+                    {
+                        "position": 13,
+                        "details": "13",
+                        "featured": false,
+                        "book": {
+                            "id": 3016597,
+                            "title": "Secession",
+                            "slug": "secession-2012",
+                            "release_year": 2012,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/4344417/12a16e11543aaadb63faf6a045cf9f4f71e15a04.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 14,
+                        "details": "14",
+                        "featured": false,
+                        "book": {
+                            "id": 3016601,
+                            "title": "Star Force: Zen'zat",
+                            "slug": "star-force-zenzat",
+                            "release_year": 2012,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/4344421/605d1d9f2f351cb9a6c75fafd610d101e7b0328e.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 15,
+                        "details": "15",
+                        "featured": false,
+                        "book": {
+                            "id": 3016602,
+                            "title": "Star Force: Colonization",
+                            "slug": "star-force-colonization",
+                            "release_year": 2012,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/4344437/dfc30ed7c32d1b240bd0f1144181b76e812cc638.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 16,
+                        "details": "16",
+                        "featured": false,
+                        "book": {
+                            "id": 3016592,
+                            "title": "Star Force: Canderous",
+                            "slug": "star-force-canderous",
+                            "release_year": 2012,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/4344412/f9c607b2dd07d500a468ac34c9cbb9d85917cfe4.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 17,
+                        "details": "17",
+                        "featured": false,
+                        "book": {
+                            "id": 3016594,
+                            "title": "Star Force: Intimidation",
+                            "slug": "star-force-intimidation",
+                            "release_year": 2013,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/4344426/54f55029780b5c323159152e496260bc4be533b2.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 59,
+                        "details": "59",
+                        "featured": false,
+                        "book": {
+                            "id": 3016539,
+                            "title": "Star Force: Shame",
+                            "slug": "star-force-shame",
+                            "release_year": 2014,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/4344358/1c2e74d65b5ce3077a4eeb18ce9ed662827f55f1.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 61,
+                        "details": "61",
+                        "featured": false,
+                        "book": {
+                            "id": 3016534,
+                            "title": "Initiation",
+                            "slug": "initiation-1430c598-c16e-4b70-a16f-be3be6815d56",
+                            "release_year": 2014,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/4344351/53e35be14bcfcadabd7853ebb5352e68fadb612f.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            {
+                "id": 122954,
+                "name": "Star Force: Phase 1 - The Origin Series",
+                "slug": "star-force-phase-1-the-origin-series-aer-ki-jyr",
+                "description": null,
+                "books_count": 26,
+                "primary_books_count": 97,
+                "is_completed": null,
+                "author": {
+                    "name": "Aer-ki Jyr"
+                },
+                "book_series": [
+                    {
+                        "position": 1,
+                        "details": "1-4",
+                        "featured": true,
+                        "book": {
+                            "id": 1603803,
+                            "title": "Star Force: Origin Series 1-4",
+                            "slug": "star-force-origin-series-1-4",
+                            "release_year": null,
+                            "users_count": 8,
+                            "compilation": true,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/61704753/7819d9d58538d8aba23f2fc90c6314473409dbb0.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 4,
+                        "details": "4",
+                        "featured": true,
+                        "book": {
+                            "id": 2352012,
+                            "title": "Star Force: Trailblazer",
+                            "slug": "star-force-trailblazer",
+                            "release_year": 2012,
+                            "users_count": 3,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/2255020/c436632fa28b8d7e6b8bc16d833c9cde4b83718c.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 5,
+                        "details": "5",
+                        "featured": true,
+                        "book": {
+                            "id": 2352011,
+                            "title": "Star Force: Gemini",
+                            "slug": "star-force-gemini",
+                            "release_year": 2012,
+                            "users_count": 3,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/2255013/cef8dc3a6c1862c378f0482dc5de455dec10b895.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 5,
+                        "details": "5-8",
+                        "featured": true,
+                        "book": {
+                            "id": 2477673,
+                            "title": "Star Force: Origin Series 5-8",
+                            "slug": "star-force-origin-series-5-8",
+                            "release_year": null,
+                            "users_count": 1,
+                            "compilation": true,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/2702804/897050d4053bc455886bb39568b54f1c4ff6054a.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 8,
+                        "details": "8",
+                        "featured": false,
+                        "book": {
+                            "id": 3016599,
+                            "title": "Star Force: Flashpoint",
+                            "slug": "star-force-flashpoint",
+                            "release_year": 2012,
+                            "users_count": 2,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/4344420/2b89114d97bd4f04a83572e3b03ea6686f9668bd.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 9,
+                        "details": "9-12",
+                        "featured": true,
+                        "book": {
+                            "id": 2477677,
+                            "title": "Star Force: Origin Series 9-12",
+                            "slug": "star-force-origin-series-9-12",
+                            "release_year": null,
+                            "users_count": 0,
+                            "compilation": true,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/2702847/a23db84875f1c01213c6f70acfe46e1c98db56fa.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 9,
+                        "details": "9",
+                        "featured": false,
+                        "book": {
+                            "id": 3016600,
+                            "title": "Star Force: Mettle",
+                            "slug": "star-force-mettle",
+                            "release_year": 2012,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/4344433/2cb484169cf166cd2d7fee9ef36d79d81a81374d.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 9,
+                        "details": "9-12",
+                        "featured": true,
+                        "book": {
+                            "id": 1903862,
+                            "title": "Star Force: Origin Series Box Set #9-12",
+                            "slug": "star-force-origin-series-box-set-9-12",
+                            "release_year": null,
+                            "users_count": 1,
+                            "compilation": true,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 10,
+                        "details": "10",
+                        "featured": false,
+                        "book": {
+                            "id": 3016603,
+                            "title": "Star Force: Disarmament",
+                            "slug": "star-force-disarmament",
+                            "release_year": 2012,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/4344424/34488834db9b5bfdd676a1765a239f13c91a2c87.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 13,
+                        "details": "13-16",
+                        "featured": true,
+                        "book": {
+                            "id": 1903725,
+                            "title": "Star Force: Origin Box Set #13-16",
+                            "slug": "star-force-origin-box-set-13-16",
+                            "release_year": null,
+                            "users_count": 1,
+                            "compilation": true,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 37,
+                        "details": "37-40",
+                        "featured": true,
+                        "book": {
+                            "id": 1903865,
+                            "title": "Star Force: Origin Series 37-40",
+                            "slug": "star-force-origin-series-37-40",
+                            "release_year": null,
+                            "users_count": 0,
+                            "compilation": true,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 41,
+                        "details": "41-44",
+                        "featured": true,
+                        "book": {
+                            "id": 1903720,
+                            "title": "Star Force: Origin Series 41-44",
+                            "slug": "star-force-origin-series-41-44",
+                            "release_year": null,
+                            "users_count": 0,
+                            "compilation": true,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 45,
+                        "details": "45-48",
+                        "featured": true,
+                        "book": {
+                            "id": 1903866,
+                            "title": "Star Force: Origin Series 45-48",
+                            "slug": "star-force-origin-series-45-48",
+                            "release_year": null,
+                            "users_count": 0,
+                            "compilation": true,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 49,
+                        "details": "49-52",
+                        "featured": true,
+                        "book": {
+                            "id": 1903721,
+                            "title": "Star Force: Origin Series 49-52",
+                            "slug": "star-force-origin-series-49-52",
+                            "release_year": null,
+                            "users_count": 1,
+                            "compilation": true,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 90,
+                        "details": "90",
+                        "featured": false,
+                        "book": {
+                            "id": 3016519,
+                            "title": "Star Force: Collaboration",
+                            "slug": "star-force-collaboration",
+                            "release_year": 2015,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/4344414/f68d93567a1638808e36e57a122cf259de90db6e.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 91,
+                        "details": "91",
+                        "featured": false,
+                        "book": {
+                            "id": 3016504,
+                            "title": "Star Force: Reclamation",
+                            "slug": "star-force-reclamation",
+                            "release_year": 2015,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/4344332/2d545d6eec1dc9f6b1bb00913aff854967509b9b.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 93,
+                        "details": "93-96",
+                        "featured": true,
+                        "book": {
+                            "id": 1903949,
+                            "title": "Star Force: Origin Series 93-96",
+                            "slug": "star-force-origin-series-93-96",
+                            "release_year": null,
+                            "users_count": 0,
+                            "compilation": true,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 97,
+                        "details": "97-100",
+                        "featured": true,
+                        "book": {
+                            "id": 1903947,
+                            "title": "Star Force: Origin Series 97-100",
+                            "slug": "star-force-origin-series-97-100",
+                            "release_year": null,
+                            "users_count": 0,
+                            "compilation": true,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            {
+                "id": 51434,
+                "name": "Star Force: Phase 1, The Origin Series",
+                "slug": "star-force-phase-1-the-origin-series",
+                "description": null,
+                "books_count": 13,
+                "primary_books_count": 100,
+                "is_completed": null,
+                "author": {
+                    "name": "Aer-ki Jyr"
+                },
+                "book_series": [
+                    {
+                        "position": 1,
+                        "details": "1-4",
+                        "featured": true,
+                        "book": {
+                            "id": 2684165,
+                            "title": "Star Force: Origin Series",
+                            "slug": "star-force-origin-series",
+                            "release_year": null,
+                            "users_count": 1,
+                            "compilation": true,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 2,
+                        "details": "2",
+                        "featured": true,
+                        "book": {
+                            "id": 2349987,
+                            "title": "Star Force: Integration",
+                            "slug": "star-force-integration",
+                            "release_year": 2012,
+                            "users_count": 3,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/2251018/bc27770f1b85449a94322336937c0d07a86867b0.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 3,
+                        "details": "3",
+                        "featured": true,
+                        "book": {
+                            "id": 2349994,
+                            "title": "Star Force: Nemesis",
+                            "slug": "star-force-nemesis",
+                            "release_year": 2012,
+                            "users_count": 3,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/2250997/b5021b59636963f5525aa15787dc3a2c33875c94.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 6,
+                        "details": "6",
+                        "featured": true,
+                        "book": {
+                            "id": 2352009,
+                            "title": "Star Force: Ambrosia",
+                            "slug": "star-force-ambrosia",
+                            "release_year": 2012,
+                            "users_count": 3,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/2255055/a5f5f5f8e246825aedaab1b4fed9861887e00fb2.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 7,
+                        "details": "7",
+                        "featured": true,
+                        "book": {
+                            "id": 2352013,
+                            "title": "Star Force: Fabrication",
+                            "slug": "star-force-fabrication",
+                            "release_year": 2012,
+                            "users_count": 3,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/2255074/50b216385ac815f57b0745cdcf151af2ebeb4689.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 13,
+                        "details": "13-16",
+                        "featured": true,
+                        "book": {
+                            "id": 2941704,
+                            "title": "Star Force: Origin Series 13-16",
+                            "slug": "star-force-origin-series-13-16",
+                            "release_year": null,
+                            "users_count": 1,
+                            "compilation": true,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/4246473/f168fc22b03c1adbe2b9c4b1520b09be832c4003.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 53,
+                        "details": "53-56",
+                        "featured": true,
+                        "book": {
+                            "id": 3044884,
+                            "title": "Star Force: Origin Series 53-56",
+                            "slug": "star-force-origin-series-53-56",
+                            "release_year": 2016,
+                            "users_count": 0,
+                            "compilation": true,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/4403830/f0468e3e3f540a844337afd0ba24385d2d5eb004.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 57,
+                        "details": "57-60",
+                        "featured": true,
+                        "book": {
+                            "id": 3044886,
+                            "title": "Star Force: Origin Series 57-60",
+                            "slug": "star-force-origin-series-57-60",
+                            "release_year": 2016,
+                            "users_count": 0,
+                            "compilation": true,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/4403829/1e51891b1d53530633bef169f934d6c1c3e991c2.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 61,
+                        "details": "61-64",
+                        "featured": true,
+                        "book": {
+                            "id": 3044885,
+                            "title": "Star Force: Origin Series 61-64",
+                            "slug": "star-force-origin-series-61-64",
+                            "release_year": 2016,
+                            "users_count": 0,
+                            "compilation": true,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/4403828/84c44a866fd273062a2d0b90009f4f5f349f98a2.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 98,
+                        "details": "98",
+                        "featured": true,
+                        "book": {
+                            "id": 3016496,
+                            "title": "Star Force: Shiva",
+                            "slug": "star-force-shiva",
+                            "release_year": 2016,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/4344328/ae1fd2764107574b8e852204769036f64a88193f.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 99,
+                        "details": "99",
+                        "featured": true,
+                        "book": {
+                            "id": 3016497,
+                            "title": "Star Force: Kaalo",
+                            "slug": "star-force-kaalo",
+                            "release_year": 2016,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/4344387/232adc4a6f11d145102a8b4ff9b8a324ece3aa98.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 100,
+                        "details": "100",
+                        "featured": true,
+                        "book": {
+                            "id": 3016495,
+                            "title": "Star Force: Intransigent",
+                            "slug": "star-force-intransigent",
+                            "release_year": 2016,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/4344331/5614a7fe0644a7f4c678aa4f2ac62697c6e2d01e.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": null,
+                        "details": null,
+                        "featured": true,
+                        "book": {
+                            "id": 820930,
+                            "title": "Star Force: Origin Series Box Set",
+                            "slug": "star-force",
+                            "release_year": null,
+                            "users_count": 12,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            {
+                "id": 230076,
+                "name": "Starship Fleet Commander",
+                "slug": "starship-fleet-commander",
+                "description": null,
+                "books_count": 10,
+                "primary_books_count": 10,
+                "is_completed": null,
+                "author": {
+                    "name": "Aer-ki Jyr"
+                },
+                "book_series": [
+                    {
+                        "position": 1,
+                        "details": "1",
+                        "featured": true,
+                        "book": {
+                            "id": 2124278,
+                            "title": "Starship Fleet Commander",
+                            "slug": "starship-fleet-commander",
+                            "release_year": 2024,
+                            "users_count": 6,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/32325871/5d4d0760-98f8-4a8d-a2c0-20be79c698bd.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 2,
+                        "details": "2",
+                        "featured": true,
+                        "book": {
+                            "id": 2260090,
+                            "title": "Empire Undone",
+                            "slug": "empire-undone",
+                            "release_year": 2024,
+                            "users_count": 2,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/32498948/761dc0ac-17f5-4e01-9047-dddf8b0d53c7.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 3,
+                        "details": "3",
+                        "featured": true,
+                        "book": {
+                            "id": 2260091,
+                            "title": "Revenge of the Vitri",
+                            "slug": "revenge-of-the-vitri",
+                            "release_year": 2025,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/32498949/8e9886a4-7506-40ba-9e21-4bf540de1c73.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 4,
+                        "details": "4",
+                        "featured": true,
+                        "book": {
+                            "id": 2260092,
+                            "title": "Frontier Wars",
+                            "slug": "frontier-wars",
+                            "release_year": 2025,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/32498950/367f22e5-799d-4d3c-8d8b-6ba84dd2d646.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 5,
+                        "details": "5",
+                        "featured": true,
+                        "book": {
+                            "id": 2260093,
+                            "title": "Space Military Reforging",
+                            "slug": "space-military-reforging",
+                            "release_year": 2025,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/32498952/04063172-c8e0-4483-9b42-20eead2ff44e.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 6,
+                        "details": "6",
+                        "featured": true,
+                        "book": {
+                            "id": 2260094,
+                            "title": "Dynastic Space Opera",
+                            "slug": "dynastic-space-opera",
+                            "release_year": 2025,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/32498953/d157a0bf-0624-41d3-9606-86ec9c4ed1df.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 7,
+                        "details": "7",
+                        "featured": true,
+                        "book": {
+                            "id": 2260095,
+                            "title": "Halo of Rebellion",
+                            "slug": "halo-of-rebellion",
+                            "release_year": 2026,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/32498954/417298d8-c3db-4126-8e4a-a81475c0845e.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 8,
+                        "details": "8",
+                        "featured": true,
+                        "book": {
+                            "id": 2623395,
+                            "title": "Diplomatic Hail Mary",
+                            "slug": "diplomatic-hail-mary",
+                            "release_year": 2026,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/32928417/57b662f8-382f-41c4-871f-4ad706655404.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 9,
+                        "details": "9",
+                        "featured": true,
+                        "book": {
+                            "id": 2623397,
+                            "title": "War Within Wars",
+                            "slug": "war-within-wars",
+                            "release_year": 2026,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/32928420/b04da33e-25e5-4359-b4c1-ed57b09c42e8.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 10,
+                        "details": "10",
+                        "featured": true,
+                        "book": {
+                            "id": 2623398,
+                            "title": "Imperial Rift",
+                            "slug": "imperial-rift",
+                            "release_year": 2026,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/32928422/508cb32b-f168-498b-8cb4-d17647398c52.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            {
+                "id": 177006,
+                "name": "Wayward Trilogy",
+                "slug": "wayward-trilogy",
+                "description": null,
+                "books_count": 3,
+                "primary_books_count": 3,
+                "is_completed": null,
+                "author": {
+                    "name": "Aer-ki Jyr"
+                },
+                "book_series": [
+                    {
+                        "position": 1,
+                        "details": "1",
+                        "featured": false,
+                        "book": {
+                            "id": 1903939,
+                            "title": "Star Force: Lost Destiny",
+                            "slug": "star-force-lost-destiny",
+                            "release_year": null,
+                            "users_count": 0,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 2,
+                        "details": "2",
+                        "featured": false,
+                        "book": {
+                            "id": 1903869,
+                            "title": "Star Force: Evasion: Wayward Trilogy 2",
+                            "slug": "star-force-evasion-wayward-trilogy-2",
+                            "release_year": null,
+                            "users_count": 0,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 3,
+                        "details": "3",
+                        "featured": false,
+                        "book": {
+                            "id": 1903938,
+                            "title": "Star Force: Persistent Ravage: Wayward Trilogy 3",
+                            "slug": "star-force-persistent-ravage-wayward-trilogy-3",
+                            "release_year": null,
+                            "users_count": 0,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            {
+                "id": 208858,
+                "name": "Star Force: Phase 3, Gauntlet Wars",
+                "slug": "star-force-phase-3-gauntlet-wars",
+                "description": null,
+                "books_count": 1,
+                "primary_books_count": 1,
+                "is_completed": null,
+                "author": {
+                    "name": "Aer-ki Jyr"
+                },
+                "book_series": [
+                    {
+                        "position": 1,
+                        "details": "1",
+                        "featured": true,
+                        "book": {
+                            "id": 2124341,
+                            "title": "Gauntlet Wars",
+                            "slug": "gauntlet-wars",
+                            "release_year": 2022,
+                            "users_count": 2,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/4962132/5218d7165052cb5c0578100f4bbda2435f069875.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Aer-ki Jyr"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        ]
+    }
+}

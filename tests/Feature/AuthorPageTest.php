@@ -242,7 +242,7 @@ class AuthorPageTest extends TestCase
         $this->book('Ember', 'Fire', 1);
         $this->book('Granite', 'Rocks', 1);
         $this->catalogue([
-            $this->series(21, 'Ocean Chronicles', ['Tide', 'Undertow', 'Breakwater', 'Ember']),
+            $this->series(21, 'Ocean Chronicles', ['Tide', 'Undertow', 'Ember']),
             $this->series(22, 'Collected Works', ['Ember', 'Bonfire', 'Chimney Sweep']),
             $this->series(23, 'Stones', ['Granite']),
         ]);
@@ -251,6 +251,56 @@ class AuthorPageTest extends TestCase
         $cards = array_column(AuthorPage::build('ada wren')['library'], 'hardcover_name', 'name');
         $this->assertSame(['Fire' => null, 'Rocks' => 'Stones', 'Sea' => 'Ocean Chronicles'], $cards);
         $this->assertStringContainsString('1 of 3 in the library', $this->text($this->card($this->html(), 'Collected Works')));
+    }
+
+    public function test_a_series_shared_books_link_keeps_its_card_while_it_lists_a_book_the_library_lacks(): void
+    {
+        $this->book('Tide', 'Sea', 1);
+        $this->book('Undertow', 'Sea', 2);
+        $this->catalogue([$this->series(21, 'Ocean Chronicles', ['Tide', 'Undertow', 'Breakwater'])]);
+
+        // Two of three are the library's "Sea", but nothing else would show "Breakwater".
+        $this->assertSame(['library' => ['Sea'], 'more' => ['Ocean Chronicles'], 'minor' => []], $this->names());
+        $this->assertNull(AuthorPage::build('ada wren')['library'][0]['hardcover_name']);
+        $this->assertStringContainsString('2 of 3 in the library', $this->text($this->card($this->html(), 'Ocean Chronicles')));
+    }
+
+    public function test_several_series_sharing_books_with_one_of_the_librarys_give_it_no_name(): void
+    {
+        $this->book('Tide', 'Sea', 1);
+        $this->book('Undertow', 'Sea', 2);
+        $this->book('Breakwater', 'Sea', 3);
+        $this->book('Lighthouse', 'Sea', 4);
+        $this->catalogue([
+            $this->series(21, 'Ocean Chronicles: Part One', ['Tide', 'Undertow']),
+            $this->series(22, 'Ocean Chronicles: Part Two', ['Breakwater', 'Lighthouse']),
+        ]);
+
+        $this->assertSame(['library' => ['Sea'], 'more' => [], 'minor' => []], $this->names());
+        $this->assertNull(AuthorPage::build('ada wren')['library'][0]['hardcover_name']);
+    }
+
+    public function test_a_box_set_and_a_book_without_a_place_are_listed_only_when_the_library_has_them(): void
+    {
+        $this->book('Tide', 'Sea', 1);
+        $this->book('Sea: Box Set (1-3)', 'Sea', 9);
+        $series = $this->series(21, 'Ocean Chronicles', ['Tide', 'Undertow', 'Ocean Chronicles: Books 4-6', 'Sea Box Set #1-3', 'A Sea Sampler']);
+        $series['entries'][2]['compilation'] = true;
+        $series['entries'][3]['compilation'] = true;
+        $series['entries'][4]['position'] = null;
+        $this->catalogue([$series]);
+
+        $card = AuthorPage::build('ada wren', true)['more'][0];
+        $this->assertSame(['Tide', 'Undertow', 'Sea Box Set #1-3'], array_column($card['entries'], 'title'));
+        $this->assertSame([true, false, true], array_column($card['entries'], 'in_library'));
+        $this->assertSame([2, 1, 1], [$card['held'], $card['missing'], $card['to_add']]);
+        $this->assertArrayNotHasKey('compilation', $card['entries'][2]);
+
+        // A series of nothing but sets the library lacks has no card.
+        $sets = $this->series(22, 'Sea Omnibus Editions', ['Sea Omnibus 4-6']);
+        $sets['entries'][0]['compilation'] = true;
+        $this->catalogue([$sets]);
+        $this->assertSame(['library' => ['Sea'], 'more' => [], 'minor' => []], $this->names());
     }
 
     public function test_same_named_series_of_two_authors_stay_apart(): void
