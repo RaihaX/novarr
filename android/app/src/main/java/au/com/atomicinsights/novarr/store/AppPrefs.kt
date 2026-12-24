@@ -10,8 +10,10 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import au.com.atomicinsights.novarr.api.ServerUrl
@@ -127,7 +129,15 @@ enum class ReaderWidth(val title: String, val maxWidthDp: Int) { NARROW("Narrow"
 class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
     constructor(context: Context) : this(context.dataStore)
 
-    suspend fun snapshot(): Preferences = store.data.first()
+    /**
+     * The store's values, always read off the caller's thread. The store's first read holds a lock
+     * and goes on in its reader's own context: begun by a reader on the main thread it needs that
+     * thread again to finish, and [lookNow] holds the main thread until the read is done. Never
+     * read `store.data` directly.
+     */
+    private val data: Flow<Preferences> = store.data.flowOn(Dispatchers.IO)
+
+    suspend fun snapshot(): Preferences = data.first()
 
     suspend fun serverUrl(): String? = snapshot()[SERVER_URL]
     suspend fun setServerUrl(url: String) = store.edit { it[SERVER_URL] = url }
@@ -165,11 +175,11 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
     suspend fun decline(scope: String, novelId: Int, at: Long) = store.edit { it[declineKey(scope, novelId)] = at }
 
     /** The app build whose "newer version" banner was dismissed; a newer build shows it again. */
-    val dismissedUpdateBuild: Flow<Int?> = store.data.map { it[UPDATE_DISMISSED] }
+    val dismissedUpdateBuild: Flow<Int?> = data.map { it[UPDATE_DISMISSED] }
     suspend fun setDismissedUpdateBuild(build: Int) = store.edit { it[UPDATE_DISMISSED] = build }
 
     /** Settings' "Notify me about app updates" (default on): the background check posts a notification. */
-    val updateNotifications: Flow<Boolean> = store.data.map { it[UPDATE_NOTIFY] ?: true }
+    val updateNotifications: Flow<Boolean> = data.map { it[UPDATE_NOTIFY] ?: true }
     suspend fun setUpdateNotifications(on: Boolean) = store.edit { it[UPDATE_NOTIFY] = on }
 
     /** The newest app build the user has been told about (notified, or shown in the app); a newer build notifies again. */
@@ -199,7 +209,7 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
     suspend fun setNotificationPermissionAsked() = store.edit { it[NOTIFY_ASKED] = true }
 
     /** Settings' "Notify me about requests" (default on): the background check posts the request feed. */
-    val requestNotifications: Flow<Boolean> = store.data.map { it[REQUESTS_NOTIFY] ?: true }
+    val requestNotifications: Flow<Boolean> = data.map { it[REQUESTS_NOTIFY] ?: true }
     suspend fun setRequestNotifications(on: Boolean) = store.edit { it[REQUESTS_NOTIFY] = on }
 
     /** Whether [server]'s meta last said it offers reader requests (null: not known yet). */
@@ -218,12 +228,12 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
     }
 
     /** Feed items not seen yet in the app (the dot on the Requests entry), per server and account. */
-    fun requestsUnseen(scope: String): Flow<Int> = store.data.map { it[unseenKey(scope)] ?: 0 }
+    fun requestsUnseen(scope: String): Flow<Int> = data.map { it[unseenKey(scope)] ?: 0 }
     suspend fun addRequestsUnseen(scope: String, count: Int) = store.edit { it[unseenKey(scope)] = (it[unseenKey(scope)] ?: 0) + count }
     suspend fun clearRequestsUnseen(scope: String) = store.edit { it.remove(unseenKey(scope)) }
 
     /** Settings' "New chapter notifications" (default on): the background check posts the one combined notification. */
-    val newChapterNotifications: Flow<Boolean> = store.data.map { it[NEW_CHAPTERS_NOTIFY] ?: true }
+    val newChapterNotifications: Flow<Boolean> = data.map { it[NEW_CHAPTERS_NOTIFY] ?: true }
     suspend fun setNewChapterNotifications(on: Boolean) = store.edit { it[NEW_CHAPTERS_NOTIFY] = on }
 
     /**
@@ -245,11 +255,11 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
     suspend fun setCheckLastRun(key: String, at: Long) = store.edit { it[checkRunKey(key)] = at }
 
     /** Settings' "Appearance" (default System). */
-    val appearance: Flow<AppAppearance> = store.data.map { AppAppearance.from(it[APPEARANCE]) }
+    val appearance: Flow<AppAppearance> = data.map { AppAppearance.from(it[APPEARANCE]) }
     suspend fun setAppearance(value: AppAppearance) = store.edit { it[APPEARANCE] = value.name }
 
     /** Settings' "E-ink mode" (default Auto: on for Onyx Boox devices). */
-    val einkMode: Flow<EinkMode> = store.data.map { EinkMode.from(it[EINK_MODE]) }
+    val einkMode: Flow<EinkMode> = data.map { EinkMode.from(it[EINK_MODE]) }
     suspend fun setEinkMode(mode: EinkMode) = store.edit { it[EINK_MODE] = mode.name }
 
     /** [appearance] and [einkMode] as they are now. */
@@ -263,7 +273,7 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
     fun lookNow(): Look = runBlocking { snapshot().let { Look(AppAppearance.from(it[APPEARANCE]), EinkMode.from(it[EINK_MODE])) } }
 
     /** Settings' "Book cover when asleep" (Onyx Boox): the book being read as the sleep image. Off by default. */
-    val sleepCover: Flow<Boolean> = store.data.map { it[SLEEP_COVER] ?: false }
+    val sleepCover: Flow<Boolean> = data.map { it[SLEEP_COVER] ?: false }
     suspend fun setSleepCover(on: Boolean) = store.edit { it[SLEEP_COVER] = on }
 
     /** The last sleep image handed to the Boox: its fingerprint (domain.SleepCover) and file name; nulls: none. */
@@ -274,11 +284,11 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
     }
 
     /** Settings' "Volume keys turn pages"; null until touched (domain.PageKeyMap.volumeKeys). */
-    val volumeKeys: Flow<Boolean?> = store.data.map { it[VOLUME_KEYS] }
+    val volumeKeys: Flow<Boolean?> = data.map { it[VOLUME_KEYS] }
     suspend fun setVolumeKeys(on: Boolean) = store.edit { it[VOLUME_KEYS] = on }
 
     /** The manga and comic reader's "Two pages side by side in landscape" (domain.ComicSpreads); on until switched off. */
-    val comicSpreads: Flow<Boolean> = store.data.map { it[COMIC_SPREADS] ?: true }
+    val comicSpreads: Flow<Boolean> = data.map { it[COMIC_SPREADS] ?: true }
     suspend fun setComicSpreads(on: Boolean) = store.edit { it[COMIC_SPREADS] = on }
 
     /**
@@ -300,12 +310,12 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
     }
 
     /** Settings' "Download chapters on Wi-Fi only": chapter and manga downloads wait for an unmetered network. Off by default. */
-    val wifiOnlyChapters: Flow<Boolean> = store.data.map { it[WIFI_ONLY_CHAPTERS] ?: false }
+    val wifiOnlyChapters: Flow<Boolean> = data.map { it[WIFI_ONLY_CHAPTERS] ?: false }
     suspend fun setWifiOnlyChapters(on: Boolean) = store.edit { it[WIFI_ONLY_CHAPTERS] = on }
 
     // Listening (audiobooks): device-wide player choices.
 
-    val listening: Flow<ListeningPrefs> = store.data.map { p ->
+    val listening: Flow<ListeningPrefs> = data.map { p ->
         ListeningPrefs(
             skipBackSeconds = ListeningPrefs.validSkip(p[A_SKIP_BACK], ListeningPrefs.DEFAULT_SKIP_BACK),
             skipForwardSeconds = ListeningPrefs.validSkip(p[A_SKIP_FORWARD], ListeningPrefs.DEFAULT_SKIP_FORWARD),
@@ -340,7 +350,7 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
 
     // Home: what it shows, and which tab the app opens on.
 
-    val homeLayout: Flow<HomeLayout> = store.data.map { p ->
+    val homeLayout: Flow<HomeLayout> = data.map { p ->
         HomeLayout(
             continueReading = p[H_CONTINUE_READING] ?: true,
             continueListening = p[H_CONTINUE_LISTENING] ?: true,
@@ -377,7 +387,7 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
     suspend fun string(name: String): String? = snapshot()[stringPreferencesKey(name)]
     suspend fun setString(name: String, value: String) = store.edit { it[stringPreferencesKey(name)] = value }
 
-    val readerSettings: Flow<ReaderSettings> = store.data.map { p ->
+    val readerSettings: Flow<ReaderSettings> = data.map { p ->
         ReaderSettings(
             fontSize = p[R_SIZE] ?: 19f,
             font = enumOr(p[R_FONT], ReaderFont.LITERATA),
@@ -426,7 +436,7 @@ class AppPrefs internal constructor(private val store: DataStore<Preferences>) {
 
     /** This device's reading-mode choice for a manga series on [server] (never sent to the server). */
     fun mangaMode(server: String, novelId: Int): Flow<MangaModeOverride> =
-        store.data.map { MangaModeOverride.from(it[mangaModeKey(server, novelId)]) }
+        data.map { MangaModeOverride.from(it[mangaModeKey(server, novelId)]) }
 
     suspend fun setMangaMode(server: String, novelId: Int, mode: MangaModeOverride) = store.edit {
         // "Follow series" is the default: drop the key rather than store it.
