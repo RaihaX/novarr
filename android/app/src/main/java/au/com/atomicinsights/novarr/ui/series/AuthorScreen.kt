@@ -215,8 +215,10 @@ class AuthorViewModel(private val app: AppModel, private val author: String) : V
                 val error = ApiError.from(e)
                 app.noteFailure(error)
                 notice = Requests.message(error)
-                // It arrived since the page was loaded: show it so.
-                if (Requests.code(error) == AuthorPage.IN_LIBRARY_CODE) load()
+                // The book arrived, or the author became uncertain, since the page was loaded: show it so.
+                when (Requests.code(error)) {
+                    AuthorPage.IN_LIBRARY_CODE, AuthorPage.AUTHOR_UNCERTAIN_CODE -> load()
+                }
             } finally {
                 adding = adding - id
             }
@@ -304,6 +306,7 @@ fun AuthorScreen(nav: NavController, author: String) {
                                         AuthorPage.offer(row.entry, page.canAdd, requestsOffered),
                                         adding = row.entry.id in model.adding || row.card.id in model.adding,
                                         onOpen = row.entry.novelId?.takeIf { row.entry.inLibrary }?.let { id -> { nav.navigate(NovelRoute(id)) } },
+                                        onOpenSet = row.entry.inSet?.novelId?.let { id -> { nav.navigate(NovelRoute(id)) } },
                                         onAdd = { model.add(row.entry) },
                                         onFind = { findInRequests(row.entry) },
                                     )
@@ -319,6 +322,12 @@ fun AuthorScreen(nav: NavController, author: String) {
                                             ) { model.confirming = row.card }
                                         }
                                     }
+                                    is AuthorPage.Row.AddAllOff -> Text(
+                                        AuthorPage.ADD_ALL_OFF,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+                                    )
                                     is AuthorPage.Row.Minor -> {
                                         HorizontalDivider(Modifier.padding(top = 12.dp))
                                         Fold(AuthorPage.minorLabel(row.count), row.expanded) { model.toggleMinor() }
@@ -341,7 +350,7 @@ fun AuthorScreen(nav: NavController, author: String) {
         AlertDialog(
             onDismissRequest = { model.confirming = null },
             title = { Text(AuthorPage.ADD_ALL_TITLE) },
-            text = { Text(AuthorPage.addAllText(card, page?.spacingMinutes ?: 0)) },
+            text = { Text(AuthorPage.addAllText(card, page?.addAllNote)) },
             confirmButton = { TextButton(onClick = { model.addAll(card) }) { Text("Add all") } },
             dismissButton = { TextButton(onClick = { model.confirming = null }) { Text("Cancel") } },
         )
@@ -382,6 +391,7 @@ private fun AuthorHeader(page: AuthorPage.Page, modifier: Modifier = Modifier, o
                     .semantics { contentDescription = if (url != null) "$note, opens in your browser" else note },
             )
         }
+        AuthorPage.uncertainNote(page)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = muted) }
     }
 }
 
@@ -489,9 +499,10 @@ private fun CatalogueCard(card: AuthorPage.Card, canAdd: Boolean) {
 }
 
 /**
- * A book of a series: its number, title and year, and at the end what
- * [offer] says. The owner's two buttons go under the title on a phone, where
- * they would leave it no room.
+ * A book of a series: its number, title, year and the set that holds it
+ * ([onOpenSet] opens that), and at the end what [offer] says. The owner's
+ * two buttons go under the title on a phone, where they would leave it no
+ * room.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -500,6 +511,7 @@ private fun BookRow(
     offer: AuthorPage.Offer,
     adding: Boolean,
     onOpen: (() -> Unit)?,
+    onOpenSet: (() -> Unit)?,
     onAdd: () -> Unit,
     onFind: () -> Unit,
 ) {
@@ -532,6 +544,18 @@ private fun BookRow(
         Column(Modifier.weight(1f)) {
             Text(entry.title, style = MaterialTheme.typography.bodyMedium)
             entry.year?.let { Text(it.toString(), style = MaterialTheme.typography.labelSmall, color = muted) }
+            AuthorPage.setNote(entry)?.let { note ->
+                Text(
+                    note,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (onOpenSet != null) MaterialTheme.colorScheme.primary else muted,
+                    modifier = if (onOpenSet != null) {
+                        Modifier.clickable(role = Role.Button, onClickLabel = "Open", onClick = onOpenSet).padding(vertical = 4.dp)
+                    } else {
+                        Modifier
+                    },
+                )
+            }
             if (offer is AuthorPage.Offer.Add && !wide) addAndSearch()
         }
         when (offer) {

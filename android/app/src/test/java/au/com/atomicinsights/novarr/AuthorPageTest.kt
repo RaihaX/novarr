@@ -26,7 +26,7 @@ class AuthorPageTest {
         {"author": {"name": "Ada Wren", "key": "ada wren"}, "also": ["Bo Lark"],
          "catalogue": {"state": "found", "name": "A. Wren", "url": "https://hardcover.app/authors/the-author",
                        "checked_at": "2026-12-24T10:00:00+00:00", "linked_by_owner": false},
-         "can_add": true, "add_all_spacing_minutes": 45,
+         "can_add": true, "add_all_note": " They use 2 of the day's searches. ",
          "library": [{"key": "sea", "name": "Sea", "held": 1, "listed": 3, "known": true, "works": 1, "theirs": 1,
                       "description": "Salt.", "completed": false, "cover_url": null, "hardcover_name": "Sea Saga"}],
          "more": [{"hardcover_id": 92, "name": "Anthology", "url": "https://hardcover.app/series/series-92", "description": null,
@@ -57,7 +57,8 @@ class AuthorPageTest {
         assertEquals("A. Wren", page.catalogueName)
         assertEquals("https://hardcover.app/authors/the-author", page.catalogueUrl)
         assertTrue(page.canAdd)
-        assertEquals(45, page.spacingMinutes)
+        assertEquals("They use 2 of the day's searches.", page.addAllNote)
+        assertFalse(page.uncertain)
 
         val sea = page.library.single()
         assertEquals("Sea", sea.series.name)
@@ -83,8 +84,8 @@ class AuthorPageTest {
     @Test
     fun looseAndWrongTypedFieldsNeverFailTheAnswer() {
         val page = page(
-            """{"author": "Ada", "also": ["Bo Lark", " ", {"x": 1}, null, "Bo Lark"], "catalogue": {"state": 5, "url": "javascript:alert(1)"},
-                "can_add": 1, "add_all_spacing_minutes": -4,
+            """{"author": "Ada", "also": ["Bo Lark", " ", {"x": 1}, null, "Bo Lark"], "catalogue": {"state": 5, "url": "javascript:alert(1)", "uncertain": {"x": 1}},
+                "can_add": 1, "add_all_note": ["x"],
                 "library": [{"key": 7, "name": "Sea", "held": "2", "listed": {"n": 1}, "known": true}, {"held": 3}, "sea"],
                 "more": [{"hardcover_id": "92", "name": "Anthology", "url": "ftp://x", "years": "2010", "completed": "perhaps",
                           "entries": [{"title": "Tide", "position": "x", "year": [], "authors": "Ada", "in_library": "true", "novel_id": "12", "wanted": "maybe"},
@@ -97,7 +98,8 @@ class AuthorPageTest {
         assertEquals(State.OFF, page.state)
         assertNull(page.catalogueUrl)
         assertTrue(page.canAdd)
-        assertEquals(0, page.spacingMinutes)
+        assertNull(page.addAllNote)
+        assertFalse(page.uncertain)
         assertEquals("2 books", AuthorPage.libraryLine(page.library.single(), en))
         val card = page.more.single()
         assertEquals(92, card.hardcoverId)
@@ -121,7 +123,8 @@ class AuthorPageTest {
         assertEquals("Asked For", empty.name)
         assertEquals(State.OFF, empty.state)
         assertFalse(empty.canAdd)
-        assertEquals(30, empty.spacingMinutes)
+        assertNull(empty.addAllNote)
+        assertFalse(empty.uncertain)
         assertTrue(empty.also.isEmpty() && empty.library.isEmpty() && empty.more.isEmpty() && empty.minor.isEmpty())
         assertTrue(AuthorPage.rows(empty, emptySet(), minorShown = false).isEmpty())
     }
@@ -254,21 +257,107 @@ class AuthorPageTest {
     }
 
     @Test
-    fun addAllAsksFirst() {
-        assertEquals(
-            "Add 2 books of “Anthology” to the wanted list? They are searched one every 30 minutes, so they do not use up the day's searches.",
-            AuthorPage.addAllText(card, 30, en),
-        )
-        assertEquals(
-            "Add 1 book of “Anthology” to the wanted list? They are searched one every minute, so they do not use up the day's searches.",
-            AuthorPage.addAllText(card.copy(toAdd = 1), 1, en),
-        )
-        assertEquals("Add 2 books of “Anthology” to the wanted list? Each is searched at once.", AuthorPage.addAllText(card, 0, en))
+    fun addAllAsksFirstAndSaysWhatItCosts() {
+        assertEquals("Add 2 books of “Anthology” to the wanted list? They use 2 of the day's searches.", AuthorPage.addAllText(card, page.addAllNote, en))
+        assertEquals("Add 1 book of “Anthology” to the wanted list? It is searched at once.", AuthorPage.addAllText(card.copy(toAdd = 1), "It is searched at once.", en))
+        assertEquals("Add 1,200 books of “Anthology” to the wanted list? They are searched one after another.", AuthorPage.addAllText(card.copy(toAdd = 1200), null, en))
+        assertEquals("Add 1 book of “Anthology” to the wanted list? They are searched one after another.", AuthorPage.addAllText(card.copy(toAdd = 1), " ", en))
     }
 
     @Test
     fun theMinorSeriesLine() {
         assertEquals("1,234 more that hardly anyone on Hardcover has", AuthorPage.minorLabel(1234, en))
+    }
+
+    // An author picked by name alone
+
+    @Test
+    fun anUncertainAuthorTurnsAddAllOffForTheOwner() {
+        val uncertain = page(full.replace("\"linked_by_owner\": false", "\"linked_by_owner\": false, \"uncertain\": true"))
+        assertTrue(uncertain.uncertain)
+        fun addAll(page: AuthorPage.Page) = AuthorPage.rows(page, emptySet(), false).filter { it is AuthorPage.Row.AddAll || it is AuthorPage.Row.AddAllOff }
+        assertEquals(listOf(AuthorPage.Row.AddAllOff(card)), addAll(uncertain))
+        assertEquals("${card.id}/all", addAll(uncertain).single().id)
+        assertEquals(listOf(AuthorPage.Row.AddAll(card)), addAll(page))
+        assertTrue(addAll(uncertain.copy(canAdd = false)).isEmpty())
+        assertTrue(addAll(uncertain.copy(more = listOf(card.copy(toAdd = 0)))).isEmpty())
+        assertTrue(addAll(uncertain.copy(more = listOf(card.copy(hardcoverId = null)))).isEmpty())
+        // One book's Add stays.
+        assertEquals(Offer.Add, AuthorPage.offer(uncertain.more.single().entries[1], uncertain.canAdd, requestsOffered = true))
+        assertEquals(
+            "Add all is off until the author is confirmed: open this author's page on the Novarr website and choose “This is the right author”.",
+            AuthorPage.ADD_ALL_OFF,
+        )
+    }
+
+    @Test
+    fun onlyAnUncertainAuthorThatWasFoundIsSaidToBeSo() {
+        fun note(state: String, uncertain: String) = AuthorPage.uncertainNote(page("""{"catalogue": {"state": "$state", "uncertain": $uncertain}}"""))
+        assertEquals("Hardcover's author was picked by name alone and may be another writer of that name.", note("found", "true"))
+        assertNull(note("found", "false"))
+        assertNull(note("found", "null"))
+        assertNull(AuthorPage.uncertainNote(page))
+        for (state in listOf("none", "looking", "hidden", "off")) assertNull(note(state, "true"))
+    }
+
+    // A book held only inside a set
+
+    private fun sets(counts: String = "") = page(
+        """{"can_add": true, "catalogue": {"state": "found"}, "more": [{"hardcover_id": 94, "name": "Shoals", "years": [2010, 2014], "completed": true$counts,
+            "entries": [{"position": 1, "title": "One", "in_library": true, "novel_id": 1},
+                        {"position": 2, "title": "Two", "in_set": {"novel_id": 31, "title": " Shoals, Books 2 and 3 "}},
+                        {"position": 3, "title": "Three", "in_set": {"novel_id": null, "title": " "}},
+                        {"position": 4, "title": "Four", "wanted": true},
+                        {"position": 5, "title": "Five", "in_set": null}]}]}""",
+    )
+
+    @Test
+    fun aBookInASetSaysWhichAndKeepsWhatItOffers() {
+        val (one, two, three) = sets().more.single().entries
+        assertNull(AuthorPage.setNote(one))
+        assertEquals("In a set you have: Shoals, Books 2 and 3", AuthorPage.setNote(two))
+        assertEquals("In a set you have", AuthorPage.setNote(three))
+        assertEquals(31, two.inSet?.novelId)
+        assertNull(three.inSet?.novelId)
+        assertEquals(Offer.Add, AuthorPage.offer(two, canAdd = true, requestsOffered = true))
+        assertEquals(Offer.Request, AuthorPage.offer(two, canAdd = false, requestsOffered = true))
+    }
+
+    @Test
+    fun booksInSetsAreCountedApart() {
+        val card = sets().more.single()
+        // Left out by the server: counted from the books.
+        assertEquals(listOf(1, 4, 2, 1), listOf(card.held, card.missing, card.inSets, card.toAdd))
+        assertEquals("1 of 5 in the library · 2 in a set of the library · 1 asked for · 2010–2014 · Complete", AuthorPage.moreLine(card, canAdd = true, locale = en))
+        assertEquals("1 of 5 in the library · 2 in a set of the library · 2010 to 2014 · Complete", AuthorPage.spokenMoreLine(card, canAdd = false, locale = en))
+        assertEquals("Add the other 1", AuthorPage.addAllLabel(card, en))
+        assertEquals("Add all 2 missing", AuthorPage.addAllLabel(card.copy(toAdd = 2), en))
+
+        val sent = sets(""", "held": 1, "missing": 9, "in_sets": 3, "to_add": 4""").more.single()
+        assertEquals(listOf(9, 3, 4), listOf(sent.missing, sent.inSets, sent.toAdd))
+        assertEquals(0, sets(""", "in_sets": -2""").more.single().inSets)
+        assertEquals(2, sets(""", "in_sets": "many"""").more.single().inSets)
+        assertEquals(0, this.card.inSets)
+    }
+
+    @Test
+    fun addingABookOfASetLeavesAddAllsCountAlone() {
+        val page = sets()
+        val (_, two, _, _, five) = page.more.single().entries
+        val after = AuthorPage.added(page, two.id, null).more.single()
+        assertEquals(1, after.toAdd)
+        assertEquals("On the wanted list", after.entries[1].asked)
+        assertEquals("In a set you have: Shoals, Books 2 and 3", AuthorPage.setNote(after.entries[1]))
+        assertEquals(0, AuthorPage.added(page, five.id, null).more.single().toAdd)
+    }
+
+    @Test
+    fun aMalformedSetIsNone() {
+        fun entry(set: String) = page("""{"more": [{"name": "Shoals", "entries": [{"title": "Two", "in_set": $set}]}]}""").more.single().entries.single()
+        for (set in listOf("null", "\"Shoals\"", "7", "[]", "true")) assertNull(entry(set).inSet)
+        // Nothing known of the set, but it is one.
+        assertEquals(AuthorPage.InSet(null, null), entry("{}").inSet)
+        assertEquals(AuthorPage.InSet(null, null), entry("""{"novel_id": "x", "title": {"a": 1}}""").inSet)
     }
 
     // Meta and the saved copy

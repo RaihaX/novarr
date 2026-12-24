@@ -13,7 +13,8 @@ struct AuthorCatalogueAnswer: Codable, Hashable, Sendable {
     var catalogue: AuthorCatalogueState?
     /// The caller is the owner and requests are on: Add, Search and Add all.
     var canAdd: Bool
-    var addAllSpacingMinutes: Int?
+    /// What Add all costs, in the server's words; nil from an older server.
+    var addAllNote: String?
     /// The library's series of theirs.
     var library: [AuthorLibrarySeries]
     /// What Hardcover lists that the library lacks, or has only part of.
@@ -22,7 +23,7 @@ struct AuthorCatalogueAnswer: Codable, Hashable, Sendable {
     var minor: [CatalogueSeries]
 
     enum CodingKeys: String, CodingKey {
-        case author, also, catalogue, canAdd, addAllSpacingMinutes, library, more, minor
+        case author, also, catalogue, canAdd, addAllNote, library, more, minor
     }
 
     init(from decoder: Decoder) throws {
@@ -31,7 +32,7 @@ struct AuthorCatalogueAnswer: Codable, Hashable, Sendable {
         also = c.lossyArray(String.self, .also)
         catalogue = try? c.decodeIfPresent(AuthorCatalogueState.self, forKey: .catalogue)
         canAdd = c.lenientBool(.canAdd) ?? false
-        addAllSpacingMinutes = c.lenientInt(.addAllSpacingMinutes)
+        addAllNote = BookSeriesDetail.text(c.lenientString(.addAllNote))
         library = c.lossyArray(AuthorLibrarySeries.self, .library)
         more = c.lossyArray(CatalogueSeries.self, .more)
         minor = c.lossyArray(CatalogueSeries.self, .minor)
@@ -60,8 +61,10 @@ struct AuthorCatalogueState: Codable, Hashable, Sendable {
     var url: String?
     var checkedAt: String?
     var linkedByOwner: Bool
+    /// Picked by the name alone: maybe another writer of that name.
+    var uncertain: Bool
 
-    enum CodingKeys: String, CodingKey { case state, name, url, checkedAt, linkedByOwner }
+    enum CodingKeys: String, CodingKey { case state, name, url, checkedAt, linkedByOwner, uncertain }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -70,6 +73,7 @@ struct AuthorCatalogueState: Codable, Hashable, Sendable {
         url = c.lenientString(.url)
         checkedAt = c.lenientString(.checkedAt)
         linkedByOwner = c.lenientBool(.linkedByOwner) ?? false
+        uncertain = c.lenientBool(.uncertain) ?? false
     }
 }
 
@@ -117,14 +121,16 @@ struct CatalogueSeries: Codable, Hashable, Sendable {
     /// `[from, to]`; empty when unknown.
     var years: [Int]
     var coverUrl: URL?
-    /// How many of `entries` the library has, how many it lacks, and how many of those have no open request.
+    /// How many of `entries` the library has, how many it lacks, how many of
+    /// those it holds inside a set, and how many of the rest have no open request.
     var held: Int?
     var missing: Int?
+    var inSets: Int?
     var toAdd: Int?
     var entries: [CatalogueEntry]
 
     enum CodingKeys: String, CodingKey {
-        case hardcoverId, name, url, description, booksCount, completed, years, coverUrl, held, missing, toAdd, entries
+        case hardcoverId, name, url, description, booksCount, completed, years, coverUrl, held, missing, inSets, toAdd, entries
     }
 
     init(from decoder: Decoder) throws {
@@ -139,6 +145,7 @@ struct CatalogueSeries: Codable, Hashable, Sendable {
         coverUrl = c.lenientURL(.coverUrl)
         held = c.lenientInt(.held)
         missing = c.lenientInt(.missing)
+        inSets = c.lenientInt(.inSets)
         toAdd = c.lenientInt(.toAdd)
         entries = c.lossyArray(CatalogueEntry.self, .entries)
     }
@@ -153,10 +160,12 @@ struct CatalogueEntry: Codable, Hashable, Sendable {
     var coverUrl: URL?
     var inLibrary: Bool
     var novelId: Int?
+    /// The library's set that holds it, when the library lacks the book by itself.
+    var inSet: CatalogueSet?
     /// For the owner: on the wanted list (true), an upload waiting for review (false), no open request (nil).
     var wanted: Bool?
 
-    enum CodingKeys: String, CodingKey { case position, title, authors, year, coverUrl, inLibrary, novelId, wanted }
+    enum CodingKeys: String, CodingKey { case position, title, authors, year, coverUrl, inLibrary, novelId, inSet, wanted }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -167,8 +176,24 @@ struct CatalogueEntry: Codable, Hashable, Sendable {
         coverUrl = c.lenientURL(.coverUrl)
         inLibrary = c.lenientBool(.inLibrary) ?? false
         novelId = c.lenientInt(.novelId)
+        inSet = try? c.decodeIfPresent(CatalogueSet.self, forKey: .inSet)
         // Not `lenientBool`: a word it doesn't know would read as "waiting for review".
         wanted = try? c.decodeIfPresent(Bool.self, forKey: .wanted)
+    }
+}
+
+/// A set of the library (an omnibus of books 1 to 3). An object without usable fields is still a set
+/// ("In a set you have"), as on Android and the Kindle; anything that is not an object is none.
+struct CatalogueSet: Codable, Hashable, Sendable {
+    var novelId: Int?
+    var title: String?
+
+    enum CodingKeys: String, CodingKey { case novelId, title }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        novelId = c.lenientInt(.novelId)
+        title = BookSeriesDetail.text(c.lenientString(.title))
     }
 }
 

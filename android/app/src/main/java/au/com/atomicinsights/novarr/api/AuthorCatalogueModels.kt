@@ -21,7 +21,8 @@ data class AuthorCatalogueAnswer(
     @Serializable(with = AuthorCatalogueStateOrNull::class) val catalogue: AuthorCatalogueState? = null,
     /** The caller is the owner and requests are on: Add, Search and Add all. */
     @SerialName("can_add") @Serializable(with = LooseFlag::class) val canAdd: Boolean = false,
-    @SerialName("add_all_spacing_minutes") @Serializable(with = IntOrNull::class) val addAllSpacingMinutes: Int? = null,
+    /** What Add all costs, to show after its question; none from an older server. */
+    @SerialName("add_all_note") @Serializable(with = LooseString::class) val addAllNote: String? = null,
     /** The library's series of theirs. */
     @Serializable(with = AuthorLibrarySeriesList::class) val library: List<AuthorLibrarySeries> = emptyList(),
     /** What Hardcover lists that the library lacks, or has only part of. */
@@ -45,6 +46,8 @@ data class AuthorCatalogueState(
     @Serializable(with = LooseString::class) val url: String? = null,
     @SerialName("checked_at") @Serializable(with = LooseString::class) val checkedAt: String? = null,
     @SerialName("linked_by_owner") @Serializable(with = LooseFlag::class) val linkedByOwner: Boolean = false,
+    /** Picked by the name alone, so it may be another writer: no Add all until the owner confirms it on the website. */
+    @Serializable(with = LooseFlag::class) val uncertain: Boolean = false,
 )
 
 /** One of the library's series: the figures of [AuthorSeries], with what its card shows. */
@@ -76,9 +79,11 @@ data class CatalogueSeries(
     /** `[from, to]`; empty when unknown. */
     @Serializable(with = IntList::class) val years: List<Int> = emptyList(),
     @SerialName("cover_url") @Serializable(with = LooseString::class) val coverUrl: String? = null,
-    /** How many of [entries] the library has, how many it lacks, and how many of those have no open request. */
+    /** How many of [entries] the library has, how many it lacks, and what Add all would add of those: neither asked for nor in a set. */
     @Serializable(with = IntOrNull::class) val held: Int? = null,
     @Serializable(with = IntOrNull::class) val missing: Int? = null,
+    /** How many of the missing ones a set in the library holds. */
+    @SerialName("in_sets") @Serializable(with = IntOrNull::class) val inSets: Int? = null,
     @SerialName("to_add") @Serializable(with = IntOrNull::class) val toAdd: Int? = null,
     @Serializable(with = CatalogueEntryList::class) val entries: List<CatalogueEntry> = emptyList(),
 )
@@ -93,8 +98,17 @@ data class CatalogueEntry(
     @SerialName("cover_url") @Serializable(with = LooseString::class) val coverUrl: String? = null,
     @SerialName("in_library") @Serializable(with = LooseFlag::class) val inLibrary: Boolean = false,
     @SerialName("novel_id") @Serializable(with = IntOrNull::class) val novelId: Int? = null,
+    /** The library's set that holds this book, which it lacks by itself. */
+    @SerialName("in_set") @Serializable(with = CatalogueSetOrNull::class) val inSet: CatalogueSet? = null,
     /** For the owner: on the wanted list (true), an upload waiting for review (false), no open request (null). */
     @Serializable(with = BooleanOrNull::class) val wanted: Boolean? = null,
+)
+
+/** A set in the library ("Books 1 to 3") that holds a [CatalogueEntry]. */
+@Serializable
+data class CatalogueSet(
+    @SerialName("novel_id") @Serializable(with = IntOrNull::class) val novelId: Int? = null,
+    @Serializable(with = LooseString::class) val title: String? = null,
 )
 
 /** `POST /wanted`: the book is on the wanted list ("added"), or had an open request ("already"). */
@@ -128,6 +142,7 @@ object CatalogueAuthorOrNull : OrNullSerializer<CatalogueAuthor>(CatalogueAuthor
 object AuthorCatalogueStateOrNull : OrNullSerializer<AuthorCatalogueState>(AuthorCatalogueState.serializer())
 object AuthorLibrarySeriesList : LossyListSerializer<AuthorLibrarySeries>(AuthorLibrarySeries.serializer())
 object CatalogueSeriesList : LossyListSerializer<CatalogueSeries>(CatalogueSeries.serializer())
+object CatalogueSetOrNull : OrNullSerializer<CatalogueSet>(CatalogueSet.serializer())
 object CatalogueEntryList : LossyListSerializer<CatalogueEntry>(CatalogueEntry.serializer())
 object RefusedWantedList : LossyListSerializer<RefusedWanted>(RefusedWanted.serializer())
 object IntList : LossyListSerializer<Int>(Int.serializer())

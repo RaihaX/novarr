@@ -10,6 +10,8 @@ enum AuthorPage {
     static let inLibrary = "In the library"
     static let moreHeading = "More on Hardcover"
     static let addAllTitle = "Add the missing books?"
+    static let uncertainNote = "Hardcover's author was picked by name alone and may be another writer of that name."
+    static let addAllOff = "Add all is off until the author is confirmed: open this author's page on the Novarr website and choose “This is the right author”."
     static let addedAll = "Added to the wanted list."
     static let unsupported = "This server can't show authors' pages yet — update Novarr."
 
@@ -17,8 +19,11 @@ enum AuthorPage {
     static let unknownAuthorCode = "unknown_author"
     /// The refusal of an Add for a book the library has by now.
     static let inLibraryCode = "in_library"
+    /// The refusal of an Add all for an author picked by name alone.
+    static let uncertainCode = "author_uncertain"
 
-    private static let defaultSpacingMinutes = 30
+    /// What Add all costs, when the server doesn't say.
+    private static let defaultAddAllNote = "They are searched one after another."
 
     /// What is known of the author on Hardcover. An answer this app doesn't know says nothing, like `off`.
     enum State: String, Sendable {
@@ -38,9 +43,12 @@ enum AuthorPage {
         /// Hardcover's name for the author (`name` when it gives none), and their page there.
         var catalogueName: String
         var catalogueURL: URL?
+        /// Found by the name alone: maybe another writer's list, so no Add all.
+        var uncertain: Bool
         /// The owner, while requests are on: Add, Search and Add all.
         var canAdd: Bool
-        var spacingMinutes: Int
+        /// What Add all costs, in the server's words.
+        var addAllNote: String?
         var library: [Held]
         var more: [Card]
         var minor: [Card]
@@ -74,7 +82,9 @@ enum AuthorPage {
         var coverURL: URL?
         var held: Int
         var missing: Int
-        /// What Add all would add: the missing books with no open request.
+        /// How many of the missing books the library holds inside a set.
+        var inSets: Int
+        /// What Add all would add: the missing books in no set and with no open request.
         var toAdd: Int
         var entries: [Entry]
     }
@@ -91,8 +101,15 @@ enum AuthorPage {
         var coverURL: URL?
         var inLibrary: Bool
         var novelID: Int?
+        /// The library's set that holds it, when the library lacks the book by itself.
+        var inSet: HeldSet?
         /// The owner's open request for it ("On the wanted list"); nil when there is none.
         var asked: String?
+    }
+
+    struct HeldSet: Hashable, Sendable {
+        var novelID: Int?
+        var title: String?
     }
 
     /// What a book's row offers.
@@ -115,6 +132,8 @@ enum AuthorPage {
         case books(Card, expanded: Bool)
         case book(Card, Entry)
         case addAll(Card)
+        /// In place of Add all while the author is uncertain: why there is none.
+        case addAllOff(Card)
         /// The fold over the series hardly anyone has.
         case minor(count: Int, expanded: Bool)
 
@@ -125,7 +144,7 @@ enum AuthorPage {
             case .series(let card, _): card.id
             case .books(let card, _): "\(card.id)/books"
             case .book(_, let entry): entry.id
-            case .addAll(let card): "\(card.id)/all"
+            case .addAll(let card), .addAllOff(let card): "\(card.id)/all"
             case .minor: "minor"
             }
         }
@@ -161,11 +180,12 @@ enum AuthorPage {
         }
         let more = answer.more.compactMap { (one: CatalogueSeries) -> Card? in card(one, author: name, ids: &ids) }
         let minor = answer.minor.compactMap { (one: CatalogueSeries) -> Card? in card(one, author: name, ids: &ids) }
-        return Page(name: name, also: also, state: State(sent: answer.catalogue?.state),
+        let state = State(sent: answer.catalogue?.state)
+        return Page(name: name, also: also, state: state,
                     catalogueName: answer.catalogue?.name ?? name,
                     catalogueURL: answer.catalogue?.url.flatMap(CatalogueLinks.webURL),
-                    canAdd: answer.canAdd,
-                    spacingMinutes: max(answer.addAllSpacingMinutes ?? defaultSpacingMinutes, 0),
+                    uncertain: state == .found && answer.catalogue?.uncertain == true,
+                    canAdd: answer.canAdd, addAllNote: answer.addAllNote,
                     library: library, more: more, minor: minor)
     }
 
@@ -180,6 +200,7 @@ enum AuthorPage {
                 id: ids.unique("\(id)/\(number ?? "")/\(title)"), number: number, title: title,
                 author: book.authors.compactMap(BookSeriesDetail.text).first ?? author,
                 year: book.year, coverURL: book.coverUrl, inLibrary: book.inLibrary, novelID: book.novelId,
+                inSet: book.inSet.map { (set: CatalogueSet) -> HeldSet in HeldSet(novelID: set.novelId, title: set.title) },
                 asked: book.wanted.map { $0 ? onWantedList : waitingForReview }))
         }
         return Card(id: id, hardcoverID: one.hardcoverId, name: name, url: one.url.flatMap(CatalogueLinks.webURL),
@@ -188,7 +209,8 @@ enum AuthorPage {
                     coverURL: one.coverUrl,
                     held: one.held ?? entries.filter(\.inLibrary).count,
                     missing: one.missing ?? entries.filter { !$0.inLibrary }.count,
-                    toAdd: max(one.toAdd ?? entries.filter { !$0.inLibrary && $0.asked == nil }.count, 0),
+                    inSets: max(one.inSets ?? entries.filter { $0.inSet != nil }.count, 0),
+                    toAdd: max(one.toAdd ?? entries.filter { !$0.inLibrary && $0.inSet == nil && $0.asked == nil }.count, 0),
                     entries: entries)
     }
 
@@ -206,7 +228,9 @@ enum AuthorPage {
                     rows.append(.books(card, expanded: open))
                     if open { rows += card.entries.map { (entry: Entry) -> Row in .book(card, entry) } }
                 }
-                if page.canAdd, card.toAdd > 0, card.hardcoverID != nil { rows.append(.addAll(card)) }
+                if page.canAdd, card.toAdd > 0, card.hardcoverID != nil {
+                    rows.append(page.uncertain ? .addAllOff(card) : .addAll(card))
+                }
             }
         }
         if !page.library.isEmpty {
@@ -240,14 +264,15 @@ enum AuthorPage {
     }
 
     /// The page once the book `entryID` was added: its row says `label` in
-    /// place of the buttons, and its series has one less to add. The same
-    /// page when that book is gone from it or already said so.
+    /// place of the buttons, and its series has one less to add, unless a set
+    /// holds the book: those were never counted. The same page when that book
+    /// is gone from it or already said so.
     static func added(_ page: Page, entryID: String, label: String?) -> Page {
         func update(_ cards: [Card]) -> [Card] {
             cards.map { (card: Card) -> Card in
                 guard let index = card.entries.firstIndex(where: { $0.id == entryID && $0.asked == nil }) else { return card }
                 var card = card
-                card.toAdd = max(card.toAdd - 1, 0)
+                if card.entries[index].inSet == nil { card.toAdd = max(card.toAdd - 1, 0) }
                 card.entries[index].asked = BookSeriesDetail.text(label) ?? onWantedList
                 return card
             }
@@ -277,6 +302,16 @@ enum AuthorPage {
         }
     }
 
+    /// Said under `stateNote` while the author is uncertain.
+    static func uncertainLine(_ page: Page) -> String? { page.uncertain ? uncertainNote : nil }
+
+    /// "In a set you have: Sea Omnibus"; nil for a book in no set.
+    static func setNote(_ entry: Entry) -> String? {
+        entry.inSet.map { (set: HeldSet) -> String in
+            set.title.map { "In a set you have: \($0)" } ?? "In a set you have"
+        }
+    }
+
     /// "3 of 9 · 1 by this author · Complete · “Sea Saga” on Hardcover".
     static func libraryLine(_ held: Held) -> String {
         libraryParts(SeriesByAuthor.line(held.series), held).joined(separator: " · ")
@@ -291,7 +326,7 @@ enum AuthorPage {
         [count, held.complete ? "Complete" : nil, held.hardcoverName.map { "“\($0)” on Hardcover" }].compactMap { $0 }
     }
 
-    /// "1 of 3 in the library · 1 asked for · 2010–2012 · Complete".
+    /// "1 of 5 in the library · 2 in a set of the library · 1 asked for · 2010–2014 · Complete".
     static func moreLine(_ card: Card, canAdd: Bool) -> String {
         moreParts(card, canAdd: canAdd, to: "–").joined(separator: " · ")
     }
@@ -306,7 +341,8 @@ enum AuthorPage {
         var parts = card.held > 0
             ? ["\(card.held.formatted()) of \(total.formatted()) in the library"]
             : [books(total), "none in the library"]
-        let asked = card.missing - card.toAdd
+        if card.inSets > 0 { parts.append("\(card.inSets.formatted()) in a set of the library") }
+        let asked = card.missing - card.inSets - card.toAdd
         if canAdd, asked > 0 { parts.append("\(asked.formatted()) asked for") }
         if let years = card.years {
             parts.append(years.from == years.until ? "\(years.from)" : "\(years.from)\(to)\(years.until)")
@@ -317,19 +353,12 @@ enum AuthorPage {
 
     /// "Add all 3 missing", or "Add the other 2" when some are asked for already.
     static func addAllLabel(_ card: Card) -> String {
-        card.toAdd == card.missing ? "Add all \(card.toAdd.formatted()) missing" : "Add the other \(card.toAdd.formatted())"
+        card.toAdd == card.missing - card.inSets ? "Add all \(card.toAdd.formatted()) missing" : "Add the other \(card.toAdd.formatted())"
     }
 
-    /// What Add all asks before it does it.
-    static func addAllText(_ card: Card, spacingMinutes: Int) -> String {
-        let pace: String
-        if spacingMinutes <= 0 {
-            pace = "Each is searched at once."
-        } else {
-            let every = spacingMinutes == 1 ? "minute" : "\(spacingMinutes.formatted()) minutes"
-            pace = "They are searched one every \(every), so they do not use up the day's searches."
-        }
-        return "Add \(books(card.toAdd)) of “\(card.name)” to the wanted list? \(pace)"
+    /// What Add all asks before it does it; `note` is what it costs (`Page.addAllNote`).
+    static func addAllText(_ card: Card, note: String?) -> String {
+        "Add \(books(card.toAdd)) of “\(card.name)” to the wanted list? \(note ?? defaultAddAllNote)"
     }
 
     /// "7 more that hardly anyone on Hardcover has".

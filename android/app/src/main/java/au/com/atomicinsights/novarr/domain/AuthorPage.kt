@@ -22,7 +22,12 @@ object AuthorPage {
     /** The refusal of an Add for a book the library has by now. */
     const val IN_LIBRARY_CODE = "in_library"
 
-    private const val DEFAULT_SPACING_MINUTES = 30
+    /** The refusal of an Add all for an author picked by name alone ([Page.uncertain]). */
+    const val AUTHOR_UNCERTAIN_CODE = "author_uncertain"
+
+    const val ADD_ALL_OFF =
+        "Add all is off until the author is confirmed: open this author's page on the Novarr website and choose “This is the right author”."
+    private const val DEFAULT_ADD_ALL_NOTE = "They are searched one after another."
 
     /** What is known of the author on Hardcover. An answer this app doesn't know says nothing, like [OFF]. */
     enum class State(val sent: String) {
@@ -41,9 +46,12 @@ object AuthorPage {
         /** Hardcover's name for the author ([name] when it gives none), and their page there. */
         val catalogueName: String,
         val catalogueUrl: String?,
+        /** Hardcover's author was picked by name alone: no Add all until the owner confirms it on the website. */
+        val uncertain: Boolean,
         /** The owner, while requests are on: Add, Search and Add all. */
         val canAdd: Boolean,
-        val spacingMinutes: Int,
+        /** What Add all costs, in the server's words; null when it gives none. */
+        val addAllNote: String?,
         val library: List<Held>,
         val more: List<Card>,
         val minor: List<Card>,
@@ -71,7 +79,9 @@ object AuthorPage {
         val coverUrl: String?,
         val held: Int,
         val missing: Int,
-        /** What Add all would add: the missing books with no open request. */
+        /** How many of the missing books a set in the library holds. */
+        val inSets: Int,
+        /** What Add all would add: the missing books in no set and with no open request. */
         val toAdd: Int,
         val entries: List<Entry>,
     )
@@ -88,9 +98,14 @@ object AuthorPage {
         val coverUrl: String?,
         val inLibrary: Boolean,
         val novelId: Int?,
+        /** The library's set that holds it, when the library lacks the book by itself. */
+        val inSet: InSet?,
         /** The owner's open request for it ("On the wanted list"); null when there is none. */
         val asked: String?,
     )
+
+    /** A set in the library: its book there and its title, where known. */
+    data class InSet(val novelId: Int?, val title: String?)
 
     /** What a book's row offers. */
     sealed interface Offer {
@@ -125,6 +140,10 @@ object AuthorPage {
         data class AddAll(val card: Card) : Row {
             override val id get() = "${card.id}/all"
         }
+        /** In place of [AddAll] while the author is uncertain: [ADD_ALL_OFF]. */
+        data class AddAllOff(val card: Card) : Row {
+            override val id get() = "${card.id}/all"
+        }
         /** The fold over the series hardly anyone has. */
         data class Minor(val count: Int, val expanded: Boolean) : Row {
             override val id get() = "minor"
@@ -155,6 +174,7 @@ object AuthorPage {
                 coverUrl = one.coverUrl.text(),
                 inLibrary = one.inLibrary,
                 novelId = one.novelId,
+                inSet = one.inSet?.let { InSet(it.novelId, it.title.text()) },
                 asked = one.wanted?.let { if (it) ON_WANTED_LIST else WAITING_FOR_REVIEW },
             )
         }
@@ -175,7 +195,8 @@ object AuthorPage {
                 coverUrl = one.coverUrl.text(),
                 held = one.held ?: entries.count { it.inLibrary },
                 missing = missing,
-                toAdd = (one.toAdd ?: entries.count { !it.inLibrary && it.asked == null }).coerceAtLeast(0),
+                inSets = (one.inSets ?: entries.count { it.inSet != null }).coerceAtLeast(0),
+                toAdd = (one.toAdd ?: entries.count { !it.inLibrary && it.inSet == null && it.asked == null }).coerceAtLeast(0),
                 entries = entries,
             )
         }
@@ -186,8 +207,9 @@ object AuthorPage {
             state = state,
             catalogueName = answer.catalogue?.name.text() ?: name,
             catalogueUrl = CatalogueLinks.webAddress(answer.catalogue?.url),
+            uncertain = state == State.FOUND && answer.catalogue?.uncertain == true,
             canAdd = answer.canAdd,
-            spacingMinutes = (answer.addAllSpacingMinutes ?: DEFAULT_SPACING_MINUTES).coerceAtLeast(0),
+            addAllNote = answer.addAllNote.text(),
             library = answer.library.mapNotNull { one ->
                 val series = one.name.text() ?: return@mapNotNull null
                 Held(
@@ -212,7 +234,9 @@ object AuthorPage {
                 add(Row.Books(card, open))
                 if (open) card.entries.forEach { add(Row.Book(card, it)) }
             }
-            if (page.canAdd && card.toAdd > 0 && card.hardcoverId != null) add(Row.AddAll(card))
+            if (page.canAdd && card.toAdd > 0 && card.hardcoverId != null) {
+                add(if (page.uncertain) Row.AddAllOff(card) else Row.AddAll(card))
+            }
         }
         if (page.library.isNotEmpty()) {
             add(Row.Heading("In the library"))
@@ -241,14 +265,15 @@ object AuthorPage {
 
     /**
      * The page once the book [entryId] was added: its row says [label] in
-     * place of the buttons, and its series has one less to add. The same
-     * page when that book is gone from it or already said so.
+     * place of the buttons, and its series has one less to add (unless a set
+     * holds the book: it was never counted). The same page when that book is
+     * gone from it or already said so.
      */
     fun added(page: Page, entryId: String, label: String?): Page {
         fun update(cards: List<Card>) = cards.map { card ->
-            if (card.entries.none { it.id == entryId && it.asked == null }) return@map card
+            val entry = card.entries.firstOrNull { it.id == entryId && it.asked == null } ?: return@map card
             card.copy(
-                toAdd = (card.toAdd - 1).coerceAtLeast(0),
+                toAdd = if (entry.inSet == null) (card.toAdd - 1).coerceAtLeast(0) else card.toAdd,
                 entries = card.entries.map { if (it.id == entryId) it.copy(asked = label.text() ?: ON_WANTED_LIST) else it },
             )
         }
@@ -272,6 +297,10 @@ object AuthorPage {
         State.HIDDEN, State.OFF -> null
     }
 
+    /** Said under [stateNote] while the author is uncertain; null otherwise. */
+    fun uncertainNote(page: Page): String? =
+        "Hardcover's author was picked by name alone and may be another writer of that name.".takeIf { page.uncertain }
+
     /** "3 of 9 · 1 by this author · Complete · “Sea Saga” on Hardcover". */
     fun libraryLine(held: Held, locale: Locale = Locale.getDefault()): String =
         libraryLine(SeriesByAuthor.line(held.series, locale), held)
@@ -286,7 +315,7 @@ object AuthorPage {
         held.hardcoverName?.let { "“$it” on Hardcover" },
     ).joinToString(" · ")
 
-    /** "1 of 3 in the library · 1 asked for · 2010–2012 · Complete". */
+    /** "1 of 5 in the library · 2 in a set of the library · 1 asked for · 2010–2014 · Complete". */
     fun moreLine(card: Card, canAdd: Boolean, locale: Locale = Locale.getDefault()): String = moreLine(card, canAdd, "–", locale)
 
     /** [moreLine] read out: "2010 to 2012". */
@@ -296,27 +325,25 @@ object AuthorPage {
         val total = card.entries.size
         return listOfNotNull(
             if (card.held > 0) "${number(card.held, locale)} of ${number(total, locale)} in the library" else "${books(total, locale)} · none in the library",
-            (card.missing - card.toAdd).takeIf { canAdd && it > 0 }?.let { "${number(it, locale)} asked for" },
+            card.inSets.takeIf { it > 0 }?.let { "${number(it, locale)} in a set of the library" },
+            (card.missing - card.inSets - card.toAdd).takeIf { canAdd && it > 0 }?.let { "${number(it, locale)} asked for" },
             card.years?.let { (from, until) -> if (from == until) "$from" else "$from$to$until" },
             "Complete".takeIf { card.complete },
         ).joinToString(" · ")
     }
 
-    /** "Add all 3 missing", or "Add the other 2" when some are asked for already. */
-    fun addAllLabel(card: Card, locale: Locale = Locale.getDefault()): String =
-        if (card.toAdd == card.missing) "Add all ${number(card.toAdd, locale)} missing" else "Add the other ${number(card.toAdd, locale)}"
-
-    /** What Add all asks before it does it. */
-    fun addAllText(card: Card, spacingMinutes: Int, locale: Locale = Locale.getDefault()): String {
-        val pace = when {
-            spacingMinutes <= 0 -> "Each is searched at once."
-            else -> {
-                val every = if (spacingMinutes == 1) "minute" else "${number(spacingMinutes, locale)} minutes"
-                "They are searched one every $every, so they do not use up the day's searches."
-            }
-        }
-        return "Add ${books(card.toAdd, locale)} of “${card.name}” to the wanted list? $pace"
+    /** "In a set you have: Sea, Books 1 to 3", under a book only a set in the library holds; null for any other. */
+    fun setNote(entry: Entry): String? = entry.inSet?.let { set ->
+        if (set.title != null) "In a set you have: ${set.title}" else "In a set you have"
     }
+
+    /** "Add all 3 missing" (those in no set), or "Add the other 2" when some are asked for already. */
+    fun addAllLabel(card: Card, locale: Locale = Locale.getDefault()): String =
+        if (card.toAdd == card.missing - card.inSets) "Add all ${number(card.toAdd, locale)} missing" else "Add the other ${number(card.toAdd, locale)}"
+
+    /** What Add all asks before it does it; [note] is [Page.addAllNote]. */
+    fun addAllText(card: Card, note: String?, locale: Locale = Locale.getDefault()): String =
+        "Add ${books(card.toAdd, locale)} of “${card.name}” to the wanted list? ${note.text() ?: DEFAULT_ADD_ALL_NOTE}"
 
     /** "7 more that hardly anyone on Hardcover has". */
     fun minorLabel(count: Int, locale: Locale = Locale.getDefault()): String = "${number(count, locale)} more that hardly anyone on Hardcover has"

@@ -51,7 +51,9 @@ struct AuthorPageTests {
         #expect(page.catalogueName == "A. Wren")
         #expect(page.catalogueURL?.absoluteString == "https://hardcover.app/authors/the-author")
         #expect(page.canAdd)
-        #expect(page.spacingMinutes == 45)
+        // Fields an older server doesn't send.
+        #expect(!page.uncertain && page.addAllNote == nil)
+        #expect(page.more[0].inSets == 0 && page.more[0].entries.allSatisfy { $0.inSet == nil })
 
         let sea = try #require(page.library.first)
         #expect(sea.series == AuthorSeries(key: "sea", name: "Sea", held: 1, listed: 3, known: true, works: 1, theirs: 1))
@@ -82,7 +84,7 @@ struct AuthorPageTests {
     @Test func looseAndWrongTypedFieldsNeverFailTheAnswer() throws {
         let page = try Self.page("""
             {"author": "Ada", "also": ["Bo Lark", " ", {"x": 1}, null, "Bo Lark"], "catalogue": {"state": 5, "url": "javascript:alert(1)"},
-             "can_add": 1, "add_all_spacing_minutes": -4,
+             "can_add": 1, "add_all_note": {"x": 1},
              "library": [{"key": 7, "name": "Sea", "held": "2", "listed": {"n": 1}, "known": true}, {"held": 3}, "sea"],
              "more": [{"hardcover_id": "92", "name": "Anthology", "url": "ftp://x", "years": "2010", "completed": "perhaps",
                        "entries": [{"title": "Tide", "position": "x", "year": [], "authors": "Ada", "in_library": "true", "novel_id": "12", "wanted": "maybe"},
@@ -95,7 +97,7 @@ struct AuthorPageTests {
         #expect(page.state == .off)
         #expect(page.catalogueURL == nil)
         #expect(page.canAdd)
-        #expect(page.spacingMinutes == 0)
+        #expect(page.addAllNote == nil)
         #expect(page.library.map(AuthorPage.libraryLine) == ["2 books"])
         #expect(page.more.count == 1)
         let card = try #require(page.more.first)
@@ -113,9 +115,73 @@ struct AuthorPageTests {
     @Test func missingFieldsReadAsNothing() throws {
         let empty = try Self.page("{}")
         #expect(empty.name == "Asked For")
-        #expect(empty.state == .off && !empty.canAdd && empty.spacingMinutes == 30)
+        #expect(empty.state == .off && !empty.canAdd && !empty.uncertain && empty.addAllNote == nil)
         #expect(empty.also.isEmpty && empty.library.isEmpty && empty.more.isEmpty && empty.minor.isEmpty)
         #expect(AuthorPage.rows(empty, expanded: [], minorShown: false).isEmpty)
+    }
+
+    /// Five books: one held, two in a set (one without a title), one asked for, one missing.
+    static let setsJSON = """
+        {"author": {"name": "Ada Wren"}, "can_add": true, "add_all_note": " It costs little. ",
+         "catalogue": {"state": "found", "uncertain": true},
+         "more": [{"hardcover_id": 92, "name": "Anthology", "years": [2010, 2014], "completed": true,
+                   "held": 1, "missing": 4, "in_sets": 2, "to_add": 1,
+                   "entries": [{"title": "Tide", "in_library": true, "novel_id": 12, "in_set": null},
+                               {"title": "Undertow", "in_set": {"novel_id": 40, "title": " Sea Omnibus "}},
+                               {"title": "Ebb", "in_set": {"novel_id": 41, "title": " "}},
+                               {"title": "Drift", "wanted": true},
+                               {"title": "Foam"}]}]}
+        """
+
+    @Test func readsTheUncertainAuthorTheNoteAndTheSets() throws {
+        let page = try Self.page(Self.setsJSON)
+        #expect(page.uncertain)
+        #expect(page.addAllNote == "It costs little.")
+        let card = page.more[0]
+        #expect(card.inSets == 2)
+        #expect(card.entries.map(\.inSet) == [nil, AuthorPage.HeldSet(novelID: 40, title: "Sea Omnibus"),
+                                              AuthorPage.HeldSet(novelID: 41, title: nil), nil, nil])
+        let blank = try Self.page(Self.setsJSON.replacingOccurrences(of: " It costs little. ", with: "  "))
+        #expect(blank.addAllNote == nil)
+        let answer = try Self.answer(Self.setsJSON)
+        #expect(try JSONCoding.decoder().decode(AuthorCatalogueAnswer.self, from: JSONCoding.encoder().encode(answer)) == answer)
+    }
+
+    @Test func aMalformedSetIsNone() throws {
+        for sent in [#""Sea Omnibus""#, "[1]", "5", "true"] {
+            let page = try Self.page(#"{"more": [{"name": "Anthology", "entries": [{"title": "Tide", "in_set": \#(sent)}]}]}"#)
+            #expect(page.more.first?.entries.map(\.title) == ["Tide"])
+            #expect(page.more.first?.entries.first?.inSet == nil && page.more.first?.inSets == 0)
+        }
+    }
+
+    /// As Android and the Kindle: an object is a set, whatever is readable in it.
+    @Test func aSetWithNothingReadableIsStillASet() throws {
+        for sent in ["{}", #"{"novel_id": [], "title": {}}"#] {
+            let page = try Self.page(#"{"more": [{"name": "Anthology", "entries": [{"title": "Tide", "in_set": \#(sent)}]}]}"#)
+            let entry = try #require(page.more.first?.entries.first)
+            #expect(entry.inSet == AuthorPage.HeldSet(novelID: nil, title: nil))
+            #expect(AuthorPage.setNote(entry) == "In a set you have" && page.more.first?.inSets == 1)
+        }
+    }
+
+    @Test func figuresLeftOutAreCountedWithoutTheSets() throws {
+        let json = Self.setsJSON.replacingOccurrences(of: #""held": 1, "missing": 4, "in_sets": 2, "to_add": 1,"#, with: "")
+        #expect(json != Self.setsJSON)
+        let card = try Self.page(json).more[0]
+        #expect(card.held == 1 && card.missing == 4 && card.inSets == 2 && card.toAdd == 1)
+        let negative = Self.setsJSON.replacingOccurrences(of: #""in_sets": 2"#, with: #""in_sets": -2"#)
+        #expect(try Self.page(negative).more[0].inSets == 0)
+    }
+
+    @Test func uncertainOnlyWhenTheAuthorIsFound() throws {
+        #expect(try AuthorPage.uncertainLine(Self.page(Self.setsJSON))
+                == "Hardcover's author was picked by name alone and may be another writer of that name.")
+        #expect(try AuthorPage.uncertainLine(Self.page()) == nil)
+        for state in ["looking", "none", "hidden", "off"] {
+            let page = try Self.page(Self.setsJSON.replacingOccurrences(of: #""found""#, with: "\"\(state)\""))
+            #expect(!page.uncertain && AuthorPage.uncertainLine(page) == nil)
+        }
     }
 
     // MARK: Rows
@@ -128,6 +194,7 @@ struct AuthorPageTests {
         case .books(_, let expanded): "books \(expanded)"
         case .book(_, let entry): entry.title
         case .addAll: "add all"
+        case .addAllOff: "add all off"
         case .minor(let count, let expanded): "minor \(count) \(expanded)"
         }
     }
@@ -169,6 +236,28 @@ struct AuthorPageTests {
         var unnumbered = try Self.page()
         unnumbered.more[0].hardcoverID = nil
         #expect(!offered(unnumbered))
+    }
+
+    @Test func addAllIsOffWhileTheAuthorIsUncertain() throws {
+        func kinds(_ page: AuthorPage.Page) -> [String] {
+            AuthorPage.rows(page, expanded: [], minorShown: false).map(Self.kind)
+        }
+        var page = try Self.page(Self.setsJSON)
+        #expect(kinds(page) == ["More on Hardcover", "series Anthology true", "books false", "add all off"])
+        #expect(AuthorPage.rows(page, expanded: [], minorShown: false).last?.id == "\(page.more[0].id)/all")
+        #expect(AuthorPage.addAllOff == "Add all is off until the author is confirmed: open this author's page on the Novarr website and choose “This is the right author”.")
+        var reader = page
+        reader.canAdd = false
+        #expect(kinds(reader) == ["More on Hardcover", "series Anthology true", "books false"])
+        page.more[0].toAdd = 0
+        #expect(kinds(page) == ["More on Hardcover", "series Anthology true", "books false"])
+    }
+
+    @Test func aBookInASetSaysSoAndKeepsItsButtons() throws {
+        let entries = try Self.page(Self.setsJSON).more[0].entries
+        #expect(entries.map(AuthorPage.setNote) == [nil, "In a set you have: Sea Omnibus", "In a set you have", nil, nil])
+        #expect(AuthorPage.offer(entries[1], canAdd: true, requestsOffered: true) == .add)
+        #expect(AuthorPage.offer(entries[1], canAdd: false, requestsOffered: true) == .request)
     }
 
     @Test func whatABookOffers() throws {
@@ -216,6 +305,15 @@ struct AuthorPageTests {
         let minor = AuthorPage.added(page, entryID: page.minor[0].entries[0].id, label: nil).minor[0]
         #expect(minor.toAdd == 0)
         #expect(minor.entries[0].asked == "On the wanted list")
+    }
+
+    @Test func addingASetsBookLeavesAsManyToAdd() throws {
+        let page = try Self.page(Self.setsJSON)
+        let entries = page.more[0].entries
+        let set = AuthorPage.added(page, entryID: entries[1].id, label: nil).more[0]
+        #expect(set.toAdd == 1 && set.entries[1].asked == "On the wanted list")
+        let ordinary = AuthorPage.added(page, entryID: entries[4].id, label: nil).more[0]
+        #expect(ordinary.toAdd == 0 && ordinary.entries[4].asked == "On the wanted list")
     }
 
     // MARK: Wording
@@ -271,15 +369,30 @@ struct AuthorPageTests {
         #expect(AuthorPage.moreLine(page.minor[0], canAdd: true) == "1 book · none in the library · Complete")
     }
 
+    @Test func theLineAndAddAllLeaveTheSetsOut() throws {
+        var card = try Self.page(Self.setsJSON).more[0]
+        #expect(AuthorPage.moreLine(card, canAdd: true)
+                == "1 of 5 in the library · 2 in a set of the library · 1 asked for · 2010–2014 · Complete")
+        #expect(AuthorPage.spokenMoreLine(card, canAdd: true)
+                == "1 of 5 in the library, 2 in a set of the library, 1 asked for, 2010 to 2014, Complete")
+        #expect(AuthorPage.moreLine(card, canAdd: false)
+                == "1 of 5 in the library · 2 in a set of the library · 2010–2014 · Complete")
+        #expect(AuthorPage.addAllLabel(card) == "Add the other 1")
+        card.toAdd = 2
+        #expect(AuthorPage.addAllLabel(card) == "Add all 2 missing")
+        #expect(AuthorPage.moreLine(card, canAdd: true)
+                == "1 of 5 in the library · 2 in a set of the library · 2010–2014 · Complete")
+    }
+
     @Test func addAllSaysHowManyAndAsksFirst() throws {
         var card = try Self.page().more[0]
         #expect(AuthorPage.addAllLabel(card) == "Add the other 2")
-        #expect(AuthorPage.addAllText(card, spacingMinutes: 30)
-                == "Add 2 books of “Anthology” to the wanted list? They are searched one every 30 minutes, so they do not use up the day's searches.")
-        #expect(AuthorPage.addAllText(card, spacingMinutes: 0) == "Add 2 books of “Anthology” to the wanted list? Each is searched at once.")
+        #expect(AuthorPage.addAllText(card, note: "It costs little.") == "Add 2 books of “Anthology” to the wanted list? It costs little.")
+        #expect(AuthorPage.addAllText(card, note: nil)
+                == "Add 2 books of “Anthology” to the wanted list? They are searched one after another.")
         card.toAdd = 1
-        #expect(AuthorPage.addAllText(card, spacingMinutes: 1)
-                == "Add 1 book of “Anthology” to the wanted list? They are searched one every minute, so they do not use up the day's searches.")
+        #expect(AuthorPage.addAllText(card, note: nil)
+                == "Add 1 book of “Anthology” to the wanted list? They are searched one after another.")
         card.toAdd = 3
         #expect(AuthorPage.addAllLabel(card) == "Add all 3 missing")
     }
@@ -531,6 +644,29 @@ struct AuthorScreenTests {
         #expect(model.notice == "Undertow is in the library.")
         #expect(loads.value == 2)
         #expect(model.adding.isEmpty)
+    }
+
+    @Test func addAllRefusedForAnUncertainAuthorLoadsThePageAgain() async throws {
+        let refused = Locked(false)
+        let app = Self.app { request, _ in
+            if Self.isCatalogue(request) {
+                let json = AuthorPageTests.fullJSON
+                return (200, Data((refused.value
+                    ? json.replacingOccurrences(of: #""linked_by_owner": false"#, with: #""linked_by_owner": false, "uncertain": true"#)
+                    : json).utf8))
+            }
+            refused.mutate { $0 = true }
+            return (409, Data(#"{"message":"Confirm the author first.","code":"author_uncertain"}"#.utf8))
+        }
+        let model = Self.model()
+        await model.load(app: app)
+        let card = try #require(model.page?.more.first)
+        #expect(model.rows.contains(.addAll(card)))
+        await model.addAll(card, app: app)
+        #expect(model.notice == "Confirm the author first.")
+        #expect(model.adding.isEmpty)
+        #expect(model.page?.uncertain == true)
+        #expect(model.rows.contains(.addAllOff(card)) && !model.rows.contains(.addAll(card)))
     }
 
     @Test func addAllSaysWhatItDidAndLoadsThePageAgain() async throws {

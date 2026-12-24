@@ -114,8 +114,8 @@ final class AuthorModel {
             guard error != .cancelled else { return }
             app.noteFailure(error)
             notice = Requests.message(error)
-            // It arrived since the page was loaded: show it so.
-            if error.code == AuthorPage.inLibraryCode { await load(app: app) }
+            // The book arrived, or the author turned out uncertain, since the page was loaded: show it so.
+            if error.code == AuthorPage.inLibraryCode || error.code == AuthorPage.uncertainCode { await load(app: app) }
         }
     }
 

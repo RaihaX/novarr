@@ -42,7 +42,7 @@ struct AuthorView: View {
             Button("Add all") { Task { await model.addAll(card, app: app) } }
             Button("Cancel", role: .cancel) {}
         } message: { card in
-            Text(AuthorPage.addAllText(card, spacingMinutes: model.page?.spacingMinutes ?? 0))
+            Text(AuthorPage.addAllText(card, note: model.page?.addAllNote))
         }
         .refreshable { await model.load(app: app) }
         // Also on coming back: from Requests, something may have been asked for.
@@ -113,6 +113,12 @@ private struct AuthorHeader: View {
                         .padding(.vertical, 4)
                 }
             }
+            if let uncertain = AuthorPage.uncertainLine(page) {
+                Text(uncertain)
+                    .font(.ui(.footnote))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }
@@ -176,6 +182,13 @@ private struct AuthorRow: View {
                 ) { Task { await model.add(entry, app: app) } }
             case .addAll(let card):
                 addAllButton(card)
+            case .addAllOff:
+                Text(AuthorPage.addAllOff)
+                    .font(.ui(.footnote))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 4)
+                    .padding(.bottom, 12)
             case .minor(let count, let expanded):
                 Divider().padding(.top, 12)
                 AuthorFold(label: AuthorPage.minorLabel(count), spoken: AuthorPage.minorLabel(count),
@@ -335,7 +348,10 @@ private struct AuthorBookRow: View {
     private func row(opens: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {
-                about
+                VStack(alignment: .leading, spacing: 2) {
+                    about
+                    setNote(link: !opens).padding(.leading, numberWidth + 12)
+                }
                 Spacer(minLength: 0)
                 if !actionsBelow { actions }
                 if opens {
@@ -350,6 +366,33 @@ private struct AuthorBookRow: View {
         .padding(.vertical, 6)
         .frame(minHeight: 44)
         .contentShape(Rectangle())
+    }
+
+    /// The set that holds the book; it opens the set, unless the row is a
+    /// link itself. Outside `about`, which hides what is in it from VoiceOver.
+    @ViewBuilder
+    private func setNote(link: Bool) -> some View {
+        if let note = AuthorPage.setNote(entry) {
+            let text = Text(note)
+                .font(.ui(.caption))
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            if link, let novelID = entry.inSet?.novelID {
+                NavigationLink(value: NovelRoute(id: novelID, summary: nil)) {
+                    text
+                        .foregroundStyle(Color.brandAccent)
+                        .padding(.vertical, 6)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens the set")
+            } else {
+                // Read out with the title.
+                text
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 
     private var about: some View {
@@ -369,7 +412,8 @@ private struct AuthorBookRow: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([entry.number.map { "Book \($0)" }, entry.title, entry.year.map { String($0) }]
+        .accessibilityLabel([entry.number.map { "Book \($0)" }, entry.title, entry.year.map { String($0) },
+                             AuthorPage.setNote(entry)]
             .compactMap { $0 }.joined(separator: ", "))
     }
 
