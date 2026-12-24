@@ -316,6 +316,36 @@ struct AuthorPageTests {
         #expect(ordinary.toAdd == 0 && ordinary.entries[4].asked == "On the wanted list")
     }
 
+    /// The server goes by title and author, whatever the series.
+    @Test func anAddedBookIsMarkedInEverySeriesThatListsIt() throws {
+        let page = try Self.page("""
+            {"author": {"name": "Ada Wren"}, "can_add": true,
+             "more": [{"hardcover_id": 1, "name": "Sea", "to_add": 2,
+                       "entries": [{"title": "Été  Tide", "authors": ["Ada Wren"]}, {"title": "Foam"}]},
+                      {"hardcover_id": 2, "name": "Anthology", "to_add": 3,
+                       "entries": [{"title": " ete tide ", "authors": [" ADA WREN "]},
+                                   {"title": "Été Tide", "authors": ["Bo Lark"]},
+                                   {"title": "Été Tide", "wanted": false}, {"title": "Drift"}]},
+                      {"hardcover_id": 3, "name": "Omnibus", "to_add": 1,
+                       "entries": [{"title": "Été Tide", "in_set": {"novel_id": 40}}, {"title": "Ebb"}]}],
+             "minor": [{"hardcover_id": 4, "name": "Oddments", "to_add": 1, "entries": [{"title": "ÉTÉ TIDE"}]},
+                       {"hardcover_id": 5, "name": "Held", "to_add": 0,
+                        "entries": [{"title": "Été Tide", "in_library": true}]}]}
+            """)
+        let after = AuthorPage.added(page, entryID: page.more[0].entries[0].id, label: "Asked")
+        #expect(after.more[0].entries.map(\.asked) == ["Asked", nil])
+        // Not Bo Lark's book of that title, nor the one asked for before.
+        #expect(after.more[1].entries.map(\.asked) == ["Asked", nil, "Waiting for review", nil])
+        #expect(after.more[2].entries.map(\.asked) == ["Asked", nil])
+        #expect(after.minor.flatMap(\.entries).map(\.asked) == ["Asked", nil])
+        // A set's book was never counted.
+        #expect(after.more.map(\.toAdd) == [1, 2, 1])
+        #expect(after.minor.map(\.toAdd) == [0, 0])
+        // Bo Lark's marks its own row only.
+        let other = AuthorPage.added(page, entryID: page.more[1].entries[1].id, label: "Asked")
+        #expect(other.more.map(\.toAdd) == [2, 2, 1] && other.minor == page.minor)
+    }
+
     // MARK: Wording
 
     @Test func theTotalsLine() throws {
@@ -572,6 +602,8 @@ struct AuthorScreenTests {
         await model.load(app: app)
         #expect(model.page == nil && model.unknown == "Nobody by that name." && model.failure == nil)
         #expect(!model.fromCache && !model.retry.fetchFailed)
+        // And its saved copy, so the old page doesn't flash on the next open.
+        #expect(await app.cached(AuthorCatalogueAnswer.self, AuthorModel.cacheKey(model.asked)) == nil)
     }
 
     @Test func anOlderServerIsSaidSo() async {
@@ -579,6 +611,45 @@ struct AuthorScreenTests {
         await model.load(app: Self.app { _, _ in (404, Data(#"{"message":"Not found"}"#.utf8)) })
         #expect(model.failure == AuthorPage.unsupported && model.unknown == nil)
         #expect(!model.retry.fetchFailed)
+    }
+
+    @Test func anOlderServerLeavesTheSavedCopy() async {
+        let offered = Locked(true)
+        let app = Self.app { _, _ in
+            offered.value ? (200, Data(AuthorPageTests.fullJSON.utf8)) : (404, Data(#"{"message":"Not found"}"#.utf8))
+        }
+        let shown = Self.model()
+        await shown.load(app: app)
+        offered.mutate { $0 = false }
+        let opened = Self.model()
+        for model in [shown, opened] {
+            await model.load(app: app)
+            // Shown as a saved copy, but the server answered: no offline note, no asking again by itself.
+            #expect(model.page?.name == "Ada Wren" && model.fromCache && !model.retry.fetchFailed)
+            #expect(model.failure == nil && model.unknown == nil)
+        }
+        #expect(await app.cached(AuthorCatalogueAnswer.self, AuthorModel.cacheKey(shown.asked)) != nil)
+    }
+
+    @Test func aGatewaysStatusIsNoAnswer() {
+        #expect([502, 504, 520, 524, 527].allSatisfy { !AuthorPage.isAnswer(status: $0) })
+        #expect([403, 404, 409, 422, 500, 503].allSatisfy { AuthorPage.isAnswer(status: $0) })
+    }
+
+    /// A gateway's 504 to Add all: the server may have run it, so it is said and the page loads again.
+    @Test func addAllAnsweredByAGatewayLoadsThePageAgain() async throws {
+        let loads = Locked(0)
+        let app = Self.app { request, _ in
+            guard Self.isCatalogue(request) else { return (504, Data("<html>Gateway time-out</html>".utf8)) }
+            loads.mutate { $0 += 1 }
+            return (200, Data(AuthorPageTests.fullJSON.utf8))
+        }
+        let model = Self.model()
+        await model.load(app: app)
+        let card = try #require(model.page?.more.first)
+        await model.addAll(card, app: app)
+        #expect(model.notice == AuthorPage.addAllNoAnswer && loads.value == 2)
+        #expect(model.adding.isEmpty)
     }
 
     @Test func offlineShowsTheSavedCopyOfThatAuthorOnly() async {
@@ -688,6 +759,112 @@ struct AuthorScreenTests {
         #expect(model.notice == "2 books added.")
         #expect(model.page?.more.first?.toAdd == 0)
         #expect(!model.rows.contains { $0.id == "\(card.id)/all" })
+    }
+
+    /// Waits until `done`, for ten seconds at most.
+    private static func wait(until done: () -> Bool) async throws {
+        for _ in 0..<1000 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(done())
+    }
+
+    @Test(arguments: [URLError.Code.timedOut, .networkConnectionLost])
+    func addAllWithoutAnAnswerSaysSoAndLoadsThePageAgain(_ code: URLError.Code) async throws {
+        let loads = Locked(0)
+        let reload = StubURLProtocol.Held(body: AuthorPageTests.fullJSON.replacingOccurrences(of: #""to_add": 2"#, with: #""to_add": 0"#))
+        let app = Self.app { request, _ in
+            guard Self.isCatalogue(request) else { throw URLError(code) }
+            loads.mutate { $0 += 1 }
+            if loads.value > 1 { throw reload }
+            return (200, Data(AuthorPageTests.fullJSON.utf8))
+        }
+        let model = Self.model()
+        await model.load(app: app)
+        let card = try #require(model.page?.more.first)
+        let adding = Task { await model.addAll(card, app: app) }
+        try await Self.wait { loads.value == 2 }
+        // Only the load says whether the server is there.
+        #expect(app.isReachable)
+        #expect(model.notice == "No answer from the server. Some of the books may have been added.")
+        #expect(model.adding == [card.id])
+        reload.release()
+        await adding.value
+        #expect(model.adding.isEmpty && model.page?.more.first?.toAdd == 0)
+        #expect(app.isReachable && !model.fromCache)
+    }
+
+    @Test func addAllRefusedSaysWhyAndLeavesThePage() async throws {
+        let loads = Locked(0)
+        let app = Self.app { request, _ in
+            guard Self.isCatalogue(request) else {
+                return (422, Data(#"{"message":"That is too many at once.","code":"too_many"}"#.utf8))
+            }
+            loads.mutate { $0 += 1 }
+            return (200, Data(AuthorPageTests.fullJSON.utf8))
+        }
+        let model = Self.model()
+        await model.load(app: app)
+        await model.addAll(try #require(model.page?.more.first), app: app)
+        #expect(model.notice == "That is too many at once." && loads.value == 1)
+    }
+
+    @Test func anAnswerFromBeforeAnAddIsNotShown() async throws {
+        let loads = Locked(0)
+        let (old, new) = (StubURLProtocol.Held(body: AuthorPageTests.fullJSON), StubURLProtocol.Held(body: Self.undertowAsked))
+        let app = Self.app { request, _ in
+            guard Self.isCatalogue(request) else { return (200, Data(#"{"label":"On the wanted list"}"#.utf8)) }
+            loads.mutate { $0 += 1 }
+            switch loads.value {
+            case 1: return (200, Data(AuthorPageTests.fullJSON.utf8))
+            case 2: throw old
+            default: throw new
+            }
+        }
+        let model = Self.model()
+        await model.load(app: app)
+        let refresh = Task { await model.load(app: app) }
+        try await Self.wait { loads.value == 2 }
+        await model.add(try #require(model.page?.more.first?.entries[1]), app: app)
+        old.release()
+        // Asked for again, and the Add button is not back meanwhile.
+        try await Self.wait { loads.value == 3 }
+        #expect(model.page?.more.first?.entries[1].asked == "On the wanted list" && model.page?.more.first?.toAdd == 1)
+        new.release()
+        await refresh.value
+        #expect(model.page?.more.first?.entries[1].asked == "On the wanted list" && model.page?.more.first?.toAdd == 1)
+        // The new answer, not only the marked page.
+        #expect(model.page?.library.first?.description == "Salt and foam.")
+        #expect(loads.value == 3 && !model.fromCache)
+    }
+
+    /// `fullJSON` once Undertow was added.
+    private static let undertowAsked = AuthorPageTests.fullJSON
+        .replacingOccurrences(of: #""year": 2011, "cover_url": "https://covers.example/2.jpg", "in_library": false, "novel_id": null, "wanted": null"#,
+                              with: #""year": 2011, "cover_url": null, "in_library": false, "novel_id": null, "wanted": true"#)
+        .replacingOccurrences(of: #""to_add": 2"#, with: #""to_add": 1"#)
+        .replacingOccurrences(of: "Salt.", with: "Salt and foam.")
+
+    @Test func addAllLoadsThePageThoughALoadIsRunning() async throws {
+        let loads = Locked(0)
+        let old = StubURLProtocol.Held(body: AuthorPageTests.fullJSON)
+        let app = Self.app { request, _ in
+            guard Self.isCatalogue(request) else { return (200, Data(#"{"added":2,"message":"2 books added."}"#.utf8)) }
+            loads.mutate { $0 += 1 }
+            switch loads.value {
+            case 1: return (200, Data(AuthorPageTests.fullJSON.utf8))
+            case 2: throw old
+            default: return (200, Data(AuthorPageTests.fullJSON.replacingOccurrences(of: #""to_add": 2"#, with: #""to_add": 0"#).utf8))
+            }
+        }
+        let model = Self.model()
+        await model.load(app: app)
+        let refresh = Task { await model.load(app: app) }
+        try await Self.wait { loads.value == 2 }
+        // Its own load, not the one still waiting.
+        await model.addAll(try #require(model.page?.more.first), app: app)
+        #expect(loads.value == 3 && model.page?.more.first?.toAdd == 0)
+        old.release()
+        await refresh.value
+        #expect(loads.value == 4 && model.page?.more.first?.toAdd == 0)
     }
 
     @Test func nothingLeadsThereUntilTheServerOffersIt() throws {

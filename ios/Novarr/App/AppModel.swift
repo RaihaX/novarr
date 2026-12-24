@@ -555,6 +555,11 @@ final class AppModel {
         await store?.load(type, as: key)
     }
 
+    /// Forgets a saved answer: what it was about is gone.
+    func removeCached(_ key: OfflineStore.Key) async {
+        await store?.remove(key)
+    }
+
     // MARK: Writes
 
     /// Queues a read-state write (persisted immediately) and tries to send it.

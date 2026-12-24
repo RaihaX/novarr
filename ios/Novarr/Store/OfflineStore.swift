@@ -127,6 +127,11 @@ actor OfflineStore {
         read(type, from: root.appending(path: key.relativePath))
     }
 
+    /// Forgets a saved answer: what it was about is gone.
+    func remove(_ key: Key) {
+        try? FileManager.default.removeItem(at: root.appending(path: key.relativePath))
+    }
+
     // MARK: Chapter content
 
     private func contentDirectory(novelId: Int) -> URL {

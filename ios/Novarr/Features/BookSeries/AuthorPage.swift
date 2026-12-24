@@ -13,6 +13,14 @@ enum AuthorPage {
     static let uncertainNote = "Hardcover's author was picked by name alone and may be another writer of that name."
     static let addAllOff = "Add all is off until the author is confirmed: open this author's page on the Novarr website and choose “This is the right author”."
     static let addedAll = "Added to the wanted list."
+    static let addAllNoAnswer = "No answer from the server. Some of the books may have been added."
+
+    /// Whether an HTTP `status` is Novarr's own answer. A gateway's is not
+    /// (502, 504, and 520 to 527 of the tunnel in front of it): the request
+    /// may have reached the server and run all the same.
+    static func isAnswer(status: Int) -> Bool {
+        status != 502 && status != 504 && !(520...527).contains(status)
+    }
     static let unsupported = "This server can't show authors' pages yet — update Novarr."
 
     /// The refusal of an author the library has nothing by; any other 404 is a server from before the page.
@@ -264,16 +272,28 @@ enum AuthorPage {
     }
 
     /// The page once the book `entryID` was added: its row says `label` in
-    /// place of the buttons, and its series has one less to add, unless a set
-    /// holds the book: those were never counted. The same page when that book
-    /// is gone from it or already said so.
+    /// place of the buttons, as does every other row of the same title and
+    /// author (the server goes by those, not by the series), and each series
+    /// has that many less to add (a book a set holds was never counted). The
+    /// same page when that book is gone from it or already said so.
     static func added(_ page: Page, entryID: String, label: String?) -> Page {
+        guard let book = (page.more + page.minor).lazy.flatMap(\.entries).first(where: { $0.id == entryID }),
+              book.asked == nil else { return page }
+        let title = SeriesByAuthor.fold(book.title)
+        let author = book.author.trimmingCharacters(in: .whitespacesAndNewlines)
+        let said = BookSeriesDetail.text(label) ?? onWantedList
+        func isIt(_ entry: Entry) -> Bool {
+            !entry.inLibrary && entry.asked == nil
+                && entry.author.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(author) == .orderedSame
+                && SeriesByAuthor.fold(entry.title) == title
+        }
         func update(_ cards: [Card]) -> [Card] {
             cards.map { (card: Card) -> Card in
-                guard let index = card.entries.firstIndex(where: { $0.id == entryID && $0.asked == nil }) else { return card }
                 var card = card
-                if card.entries[index].inSet == nil { card.toAdd = max(card.toAdd - 1, 0) }
-                card.entries[index].asked = BookSeriesDetail.text(label) ?? onWantedList
+                for index in card.entries.indices where isIt(card.entries[index]) {
+                    if card.entries[index].inSet == nil { card.toAdd = max(card.toAdd - 1, 0) }
+                    card.entries[index].asked = said
+                }
                 return card
             }
         }

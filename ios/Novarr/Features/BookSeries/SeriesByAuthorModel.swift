@@ -31,29 +31,44 @@ final class SeriesByAuthorModel {
         defer { retry.ended() }
         let key = Self.cacheKey
         if answer == nil, let cached = await app.cached(SeriesAuthors.self, key), !Task.isCancelled {
-            show(cached)
-            fromCache = true
+            let built = await Self.build(cached, shown: nil)
+            // Another load may have been quicker.
+            if answer == nil, !Task.isCancelled {
+                show(cached, built.index)
+                fromCache = true
+            }
         }
         let result = await app.load(key) { try await $0.seriesByAuthor() }
         guard !Task.isCancelled, !result.wasCancelled else { return }
         if result.error?.status == 404 {
-            show(nil)
+            show(nil, SeriesByAuthor.Index([]))
             fromCache = false
             failure = SeriesByAuthor.unsupported
             retry.fetchFailed = false
             return
         }
-        if let value = result.value { show(value) }
+        if let value = result.value {
+            let built = await Self.build(value, shown: answer)
+            if answer == nil || !built.same { show(value, built.index) }
+        }
         fromCache = answer != nil && result.error != nil
         failure = answer != nil ? nil : (result.error?.localizedDescription ?? "Couldn't load your series.")
         retry.fetchFailed = result.error != nil
     }
 
-    private func show(_ new: SeriesAuthors?) {
-        guard new != answer else { return }
+    private func show(_ new: SeriesAuthors?, _ index: SeriesByAuthor.Index) {
         answer = new
-        index = SeriesByAuthor.Index(new?.authors ?? [])
+        self.index = index
         find()
+    }
+
+    /// The answer's names folded for the find field, and whether it is the
+    /// one `shown`. Off the main actor: a library has thousands of names.
+    nonisolated private static func build(_ answer: SeriesAuthors,
+                                          shown: SeriesAuthors?) async -> (index: SeriesByAuthor.Index, same: Bool) {
+        await Task.detached(priority: .userInitiated) { () -> (index: SeriesByAuthor.Index, same: Bool) in
+            (index: SeriesByAuthor.Index(answer.authors), same: answer == shown)
+        }.value
     }
 
     private func find() {

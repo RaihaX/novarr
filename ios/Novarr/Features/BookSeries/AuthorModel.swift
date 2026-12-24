@@ -29,6 +29,8 @@ final class AuthorModel {
     var notice: String?
     /// Loads again when the server answers after a failed fetch.
     let retry = SavedCopyRetry()
+    /// How often this screen changed the wanted list: an answer asked for before the last change is not shown.
+    @ObservationIgnored private var changes = 0
 
     init(route: AuthorRoute) {
         asked = BookSeriesDetail.text(route.author) ?? ""
@@ -46,31 +48,54 @@ final class AuthorModel {
         let asked = asked
         let key = Self.cacheKey(asked)
         if page == nil, let cached = await app.cached(AuthorCatalogueAnswer.self, key), !Task.isCancelled {
-            show(AuthorPage.page(cached, asked: asked))
-            fromCache = true
+            let built = await Self.build(cached, asked: asked, shown: nil)
+            // Another load may have been quicker.
+            if page == nil, !Task.isCancelled {
+                page = built.page
+                fromCache = true
+            }
         }
-        let result = await app.load(key) { try await $0.authorCatalogue(author: asked) }
-        guard !Task.isCancelled, !result.wasCancelled else { return }
-        if let error = result.error, error.status == 404 {
-            // Nothing by them any more, or a server without the page: a saved copy would be of what is gone.
-            let nobody = error.code == AuthorPage.unknownAuthorCode
-            show(nil)
+        var result: Loaded<AuthorCatalogueAnswer>
+        var before: Int
+        repeat {
+            before = changes
+            result = await app.load(key) { try await $0.authorCatalogue(author: asked) }
+            guard !Task.isCancelled, !result.wasCancelled else { return }
+            // A failed fetch's saved copy only where there is nothing: what is shown may be newer (an Add).
+            if let value = result.value, !result.fromCache || page == nil {
+                let built = await Self.build(value, asked: asked, shown: page)
+                if changes == before, page == nil || !(built.same || result.fromCache) { page = built.page }
+            }
+            // Something was added meanwhile: this answer would bring its Add back.
+        } while result.error == nil && changes != before
+        if let error = result.error, error.status == 404, error.code == AuthorPage.unknownAuthorCode {
+            // Nothing by them any more: a saved copy would be of books that are gone.
+            page = nil
             fromCache = false
-            unknown = nobody ? Requests.message(error) : nil
-            failure = nobody ? nil : AuthorPage.unsupported
+            unknown = Requests.message(error)
+            failure = nil
             retry.fetchFailed = false
+            await app.removeCached(key)
             return
         }
-        // A failed fetch's saved copy only where there is nothing: what is shown may be newer (an Add).
-        if let value = result.value, !result.fromCache || page == nil { show(AuthorPage.page(value, asked: asked)) }
+        // Any other 404 is a server from before the page: said only where there is nothing to show.
+        let unsupported = page == nil && result.error?.status == 404
         unknown = nil
         fromCache = page != nil && result.error != nil
-        failure = page != nil ? nil : (result.error?.localizedDescription ?? "Couldn't load this author.")
-        retry.fetchFailed = result.error != nil
+        failure = page != nil ? nil : unsupported ? AuthorPage.unsupported
+            : (result.error?.localizedDescription ?? "Couldn't load this author.")
+        // A 404 is the server's answer, not a lost connection: no offline note over the saved copy, as on Android.
+        retry.fetchFailed = result.error != nil && result.error?.status != 404
     }
 
-    private func show(_ new: AuthorPage.Page?) {
-        if new != page { page = new }
+    /// The answer's page, and whether it is the one `shown`. Off the main
+    /// actor: a prolific author's answer is several MB.
+    nonisolated private static func build(_ answer: AuthorCatalogueAnswer, asked: String,
+                                          shown: AuthorPage.Page?) async -> (page: AuthorPage.Page, same: Bool) {
+        await Task.detached(priority: .userInitiated) { () -> (page: AuthorPage.Page, same: Bool) in
+            let page = AuthorPage.page(answer, asked: asked)
+            return (page: page, same: page == shown)
+        }.value
     }
 
     func toggleBooks(_ card: AuthorPage.Card) {
@@ -86,7 +111,8 @@ final class AuthorModel {
         await send(entry.id, app: app) { client in
             let answer = try await client.addWanted(title: entry.title, author: entry.author, coverURL: entry.coverURL)
             app.noteSuccess()
-            if let page { show(AuthorPage.added(page, entryID: entry.id, label: answer.label)) }
+            changes += 1
+            if let page { self.page = AuthorPage.added(page, entryID: entry.id, label: answer.label) }
             notice = answer.message ?? answer.label ?? AuthorPage.onWantedList
         }
     }
@@ -96,9 +122,19 @@ final class AuthorModel {
         confirming = nil
         guard let name = page?.name, let hardcoverID = card.hardcoverID else { return }
         await send(card.id, app: app) { client in
-            let answer = try await client.addWantedSeries(author: name, hardcoverID: hardcoverID)
-            app.noteSuccess()
-            notice = answer.message ?? AuthorPage.addedAll
+            do {
+                // Refused too: a page asked for before may not show why.
+                defer { changes += 1 }
+                let answer = try await client.addWantedSeries(author: name, hardcoverID: hardcoverID)
+                app.noteSuccess()
+                notice = answer.message ?? AuthorPage.addedAll
+            } catch {
+                let error = APIError.from(error)
+                let answered = error.status.map { (status: Int) -> Bool in AuthorPage.isAnswer(status: status) } ?? false
+                guard error != .cancelled, !answered else { throw error }
+                // No answer, or only a gateway's: some may have been added. The load finds out whether the server is there.
+                notice = AuthorPage.addAllNoAnswer
+            }
             // The button waits for the new figures.
             await load(app: app)
         }
