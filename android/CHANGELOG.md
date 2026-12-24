@@ -11,6 +11,15 @@ such bullets is not emailed to readers. Google Play takes at most 500
 characters: when a section is longer, write a shorter text for Play in
 `play/release-notes/<versionCode>.txt`.
 
+## 1.46 (47)
+
+- Fixed: the app could stay on its opening screen and never finish starting. If that happened to you, this version puts it right.
+- Ready for foldable phones. Fold or unfold in the middle of a chapter, a comic or an audiobook and you stay where you were, with nothing marked as read by accident.
+- Comics show two pages side by side on an unfolded phone, meeting at the fold.
+- The audiobook player fits an unfolded screen. Half open on a table, the book is above the fold and the controls below.
+- Open menus, Library filters and typed searches stay put when you fold, unfold or turn the phone.
+- Home: "See all" now sits at the end of its row.
+
 ## 1.45 (46)
 
 - Opening a search result or a highlight no longer marks the chapter as read. It counts once you scroll or turn a page yourself and reach the end.
