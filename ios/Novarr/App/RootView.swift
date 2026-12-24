@@ -234,10 +234,12 @@ struct RootView: View {
                 }
             }
             .id(selection)
-            .miniPlayerInset()
         }
         // Side by side in portrait too, as the iPad Settings app; collapsible.
         .navigationSplitViewStyle(.balanced)
+        // Around the split view: inside the detail column it would be part of
+        // each section's first screen, and gone from the screens pushed there.
+        .sidebarMiniPlayerInset()
         // Out here: set inside the detail column it doesn't reach the screens pushed there.
         .environment(\.sidebarShown, columns.isOut(reading: reading))
         .onChange(of: reading) { columns.readerChanged() }
@@ -356,10 +358,34 @@ extension View {
         safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerBar().background(MiniPlayerRoom()) }
     }
 
+    /// The same around a split view, at the foot of its detail column.
+    func sidebarMiniPlayerInset() -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) { SidebarMiniPlayer() }
+    }
+
     /// A reader on screen: the mini-player stays out of the way until it is left.
     /// `active`: only then (selecting: the selection's actions are at the foot
     /// of the screen, where the mini-player would cover them).
     func hidesMiniPlayer(_ active: Bool = true) -> some View { modifier(HidesMiniPlayer(active: active)) }
+}
+
+/// The sidebar layout's mini-player: at the foot of the detail column only.
+private struct SidebarMiniPlayer: View {
+    @Environment(\.layoutDirection) private var direction
+    /// What of the window's width is the sidebar's; nil until it is known.
+    @State private var span: MiniPlayerRoom.Span?
+
+    var body: some View {
+        let left = span?.left ?? 0
+        let right = span?.right ?? 0
+        // Not over the sides: the foldable iPhone has the screen's own buttons
+        // there (Home's search), which this bar, outside the screen, would cover.
+        MiniPlayerBar(bleeds: .bottom)
+            .padding(.leading, direction == .leftToRight ? left : right)
+            .padding(.trailing, direction == .leftToRight ? right : left)
+            .opacity(span == nil ? 0 : 1)
+            .background(MiniPlayerRoom { span = $0 })
+    }
 }
 
 private struct HidesMiniPlayer: ViewModifier {
