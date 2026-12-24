@@ -200,9 +200,18 @@ class SeriesCatalogue
      * Skyward Series"), Hardcover is asked which series one of its works is
      * in (seriesFor(): the first book, else the first audiobook) and that
      * series is fetched: two calls more, only on such a miss. When the
-     * library already has a row by that name, the catalogue goes to that
-     * row and the works join it (this row then goes at the next sync());
-     * otherwise this row keeps the library's name and takes the catalogue.
+     * library already has a row by that name whose own works are by that
+     * series' author too (chooseSeries(), or name no author), the
+     * catalogue goes to that row and the works join it (this row then goes
+     * at the next sync()); otherwise this row keeps the library's name and
+     * takes the catalogue. The library's "Star Force" (Aer-Ki Jyr's) is
+     * not B.V. Larson's "Star Force", which a book filed under
+     * "Starforce" is in: a name is never enough to hand a catalogue over.
+     *
+     * A row that holds another author's series (isForeign()), or the very
+     * series that was just found and turned down for its author, loses it
+     * on such a miss (unlink()): what a wrong hand-over once stored does
+     * not stay.
      */
     public function refresh(BookSeriesInfo $info): ?bool
     {
@@ -212,10 +221,7 @@ class SeriesCatalogue
         try {
             $works = SeriesWorks::load((string) $info->key);
             $units = SeriesWorks::units($works['books'], $works['audiobooks']);
-            $authors = [];
-            foreach ($units as $unit) {
-                array_push($authors, ...$unit['authors']);
-            }
+            $authors = static::authorsOf($units);
             $found = $this->fetch((string) $info->name);
             if ($found === null) {
                 return null;
@@ -235,19 +241,34 @@ class SeriesCatalogue
                     $series = static::chooseSeries($alsoFound, $authors);
                     $row = $series !== null ? BookSeriesInfo::findByName((string) ($series['name'] ?? $other)) : null;
                     if ($row !== null && $row->id !== $info->id) {
-                        $target = $row;
                         $theirs = SeriesWorks::load((string) $row->key);
-                        $units = array_merge($units, SeriesWorks::units($theirs['books'], $theirs['audiobooks']));
+                        $theirUnits = SeriesWorks::units($theirs['books'], $theirs['audiobooks']);
+                        // The same name is not the same series: that row's own works must be the author's too.
+                        if (static::chooseSeries([$series], static::authorsOf($theirUnits)) !== null) {
+                            $target = $row;
+                            $units = array_merge($units, $theirUnits);
+                        }
                     }
                 }
             }
             if ($series === null) {
+                // None of them is by an author of the library's works: neither is the one a wrong hand-over
+                // left here. (Works that name no author turn nothing down: what the row holds stays.)
+                $named = array_filter($authors, fn($a) => AuthorNames::people((string) $a) !== []) !== [];
+                $heldIsOneOfThem = $named && $info->hardcover_id !== null
+                    && in_array((int) $info->hardcover_id, array_map(fn(array $s) => (int) ($s['id'] ?? 0), $found), true);
+                if ($info->source !== BookSeriesInfo::SOURCE_MANUAL && ($heldIsOneOfThem || static::isForeign($info, $authors))) {
+                    static::unlink($info);
+                }
                 $info->forceFill(['checked_at' => now()])->save();
 
                 return false;
             }
             $this->store($target, $series, $units);
             if ($target->id !== $info->id) {
+                if (static::isForeign($info, $authors)) {
+                    static::unlink($info);
+                }
                 $info->forceFill(['checked_at' => now()])->save();
             }
         } catch (\Throwable $e) {
@@ -588,11 +609,16 @@ class SeriesCatalogue
     }
 
     /**
-     * Which of the same-named series is the library's: the first (most
-     * books) whose author is one of the library's works' authors
-     * (AuthorNames::compatible(); the series' own author, else its books').
-     * When the library's works name no author, only a name no other
-     * series shares is taken. Null: none of them. Pure.
+     * Which of the same-named series is the library's: the one most of the
+     * library's works are by (ties: the first, which has the most books),
+     * and never one none of them is by. A work is by a series' author when
+     * the two fields share a person (AuthorNames::compatible(): initials,
+     * accents, "Surname, Given" and co-authors aside); a series' author is
+     * its own, else its books'. $libraryAuthors names an author per work
+     * (authorsOf()), so one stray book of another author's same-named
+     * series does not decide for the rest. When the library's works name no
+     * author, only a name no other series shares is taken. Null: none of
+     * them. Pure.
      *
      * @param  list<array>  $series  Hardcover's, most books first
      * @param  list<string>  $libraryAuthors
@@ -603,20 +629,110 @@ class SeriesCatalogue
         if ($known === []) {
             return count($series) === 1 ? $series[0] : null;
         }
+        $chosen = null;
+        $most = 0;
         foreach ($series as $s) {
-            foreach (static::seriesAuthors($s) as $theirs) {
-                if (AuthorNames::people($theirs) === []) {
-                    continue;
-                }
-                foreach ($known as $ours) {
-                    if (AuthorNames::compatible($ours, $theirs)) {
-                        return $s;
-                    }
+            $by = static::worksBy($known, static::seriesAuthors($s));
+            if ($by > $most) {
+                [$chosen, $most] = [$s, $by];
+            }
+        }
+
+        return $chosen;
+    }
+
+    /**
+     * The authors the library's works name, one per work and author field
+     * (not made distinct: chooseSeries() counts works by them).
+     *
+     * @param  list<array{authors: list<string>}>  $units  SeriesWorks::units()
+     * @return list<string>
+     */
+    public static function authorsOf(array $units): array
+    {
+        $authors = [];
+        foreach ($units as $unit) {
+            array_push($authors, ...array_values($unit['authors']));
+        }
+
+        return $authors;
+    }
+
+    /**
+     * Whether the catalogue series a row holds is another author's: the
+     * row has one with an author, the library's works of the series name
+     * authors, and none of them shares a person with it (chooseSeries()'s
+     * rule). Never the owner's own series, and never a guess: a side that
+     * names nobody is not foreign. Pure.
+     *
+     * @param  list<string>  $libraryAuthors  authorsOf()
+     */
+    public static function isForeign(BookSeriesInfo $info, array $libraryAuthors): bool
+    {
+        if ($info->hardcover_id === null || $info->source === BookSeriesInfo::SOURCE_MANUAL) {
+            return false;
+        }
+        $theirs = (string) $info->author;
+        $known = array_values(array_filter($libraryAuthors, fn($a) => AuthorNames::people((string) $a) !== []));
+        if ($known === [] || AuthorNames::people($theirs) === []) {
+            return false;
+        }
+
+        return static::worksBy($known, [$theirs]) === 0;
+    }
+
+    /**
+     * A row without its catalogue series: the values that take it away
+     * (the owner's description and book list stay, as store() keeps them).
+     * Pure.
+     *
+     * @return array<string, null>
+     */
+    public static function unlinkedValues(BookSeriesInfo $info): array
+    {
+        $values = ['author' => null, 'completed' => null, 'hardcover_id' => null, 'hardcover_slug' => null];
+        if ($info->description_edited_at === null) {
+            $values['description'] = null;
+        }
+        if (!$info->hasOwnersList()) {
+            $values['entries'] = null;
+            $values['books_count'] = null;
+        }
+        if ($info->source !== BookSeriesInfo::SOURCE_MANUAL) {
+            $values['source'] = null;
+        }
+
+        return $values;
+    }
+
+    /** Take a row's catalogue series away (unlinkedValues()); the works keep their series. */
+    public static function unlink(BookSeriesInfo $info): void
+    {
+        Log::info("Series \"{$info->name}\" no longer holds Hardcover series {$info->hardcover_id}: not the library's.");
+        $info->forceFill(static::unlinkedValues($info))->save();
+    }
+
+    /**
+     * How many of the library's author fields share a person with one of
+     * $theirs. Pure.
+     *
+     * @param  list<string>  $ours  fields that name somebody
+     * @param  list<string>  $theirs
+     */
+    private static function worksBy(array $ours, array $theirs): int
+    {
+        $theirs = array_values(array_filter($theirs, fn($a) => AuthorNames::people((string) $a) !== []));
+        $n = 0;
+        foreach ($ours as $mine) {
+            foreach ($theirs as $author) {
+                if (AuthorNames::compatible((string) $mine, (string) $author)) {
+                    $n++;
+                    break;
                 }
             }
         }
 
-        return null;
+        return $n;
     }
 
     /**

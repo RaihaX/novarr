@@ -61,6 +61,12 @@ use Illuminate\Support\Facades\Log;
  * library lacks has none, and rule 2 is not used: the library's number 4
  * (House Atreides) is not the catalogue's (God Emperor of Dune).
  *
+ * The catalogue's series is the library's only while one of the library's
+ * works is by its author (SeriesCatalogue::isForeign()): B.V. Larson's
+ * "Star Force" on the row of Aer-Ki Jyr's is left out of the page, which
+ * then shows the library's own books and author until the row is asked
+ * again.
+ *
  * Entries are in series order, by the number each row has on the page:
  * unnumbered first, then the number, then the catalogue's rows in its order
  * before the library's own.
@@ -97,6 +103,13 @@ final class SeriesPage
             return null;
         }
         $info = BookSeriesInfo::where('key', $key)->first();
+        // A catalogue series none of the library's works is by (another author's of the same name, stored
+        // before a name stopped being enough) is not shown: the row is read as never asked, here only, so
+        // the page lists the library's own books and its first-visit refresh (queueFirstRefresh()) puts
+        // the row right.
+        if ($info !== null && SeriesCatalogue::isForeign($info, SeriesCatalogue::authorsOf(SeriesWorks::units($works['books'], $works['audiobooks'])))) {
+            $info = (clone $info)->forceFill(SeriesCatalogue::unlinkedValues($info) + ['checked_at' => null]);
+        }
         // The owner's list (SeriesList) brings no work in: the nightly job adopts by Hardcover's only.
         if ($info !== null && is_array($info->entries) && $info->entries !== [] && !$info->hasOwnersList()) {
             $works = static::withListedWorks($works, (string) $info->name, $info->entries);

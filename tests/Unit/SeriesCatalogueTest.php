@@ -144,6 +144,58 @@ class SeriesCatalogueTest extends TestCase
         $this->assertSame('skyward-jeremy-dale', SeriesCatalogue::chooseSeries([$three[2]], [])['slug']);
     }
 
+    public function test_among_same_named_series_the_one_most_of_the_librarys_works_are_by_is_chosen(): void
+    {
+        // Hardcover's order: most books first.
+        $larson = ['id' => 3012, 'name' => 'Star Force', 'author' => ['name' => 'B.V. Larson'], 'book_series' => []];
+        $jyr = ['id' => 242019, 'name' => 'Star Force', 'author' => ['name' => 'Aer-ki Jyr'], 'book_series' => []];
+        $library = [...array_fill(0, 84, 'Aer-Ki Jyr'), 'B. V. Larson, David Vandyke'];
+
+        // One stray book of Larson's among 84 of Aer-Ki Jyr's does not decide for them.
+        $this->assertSame(242019, SeriesCatalogue::chooseSeries([$larson, $jyr], $library)['id']);
+        $this->assertSame(242019, SeriesCatalogue::chooseSeries([$jyr, $larson], $library)['id']);
+        // Each alone, by its own author only: never by the name.
+        $this->assertSame(3012, SeriesCatalogue::chooseSeries([$larson, $jyr], ['B. V. Larson, David Vandyke'])['id']);
+        $this->assertNull(SeriesCatalogue::chooseSeries([$larson], ['Aer-Ki Jyr', 'Aer-Ki Jyr']));
+        // As many works by each: the first, which has the most books.
+        $this->assertSame(3012, SeriesCatalogue::chooseSeries([$larson, $jyr], ['Aer-Ki Jyr', 'B.V. Larson'])['id']);
+        // A series without an author of its own is by its books' authors.
+        $shared = ['id' => 7, 'name' => 'Dune', 'author' => null, 'book_series' => [
+            ['book' => ['id' => 1, 'title' => 'Dune', 'contributions' => [['author' => ['name' => 'Frank Herbert']]]]],
+            ['book' => ['id' => 2, 'title' => 'House Atreides', 'contributions' => [['author' => ['name' => 'Brian Herbert']], ['author' => ['name' => 'Kevin J. Anderson']]]]],
+        ]];
+        $this->assertSame(7, SeriesCatalogue::chooseSeries([$shared], ['Kevin J. Anderson; Brian Herbert'])['id']);
+        $this->assertNull(SeriesCatalogue::chooseSeries([$shared], ['Aer-Ki Jyr']));
+
+        $units = [self::work('Inception', 'Aer-Ki Jyr'), ['authors' => ['B. V. Larson', 'David Vandyke']], ['authors' => []]];
+        $this->assertSame(['Aer-Ki Jyr', 'B. V. Larson', 'David Vandyke'], SeriesCatalogue::authorsOf($units));
+    }
+
+    public function test_a_row_holds_another_authors_series_only_when_no_work_of_the_library_is_by_its_author(): void
+    {
+        $row = fn(array $values = []) => (new BookSeriesInfo())->forceFill($values + ['name' => 'Star Force', 'author' => 'B.V. Larson', 'source' => 'hardcover', 'hardcover_id' => 3012]);
+
+        $this->assertTrue(SeriesCatalogue::isForeign($row(), ['Aer-Ki Jyr', 'Aer-Ki Jyr']));
+        // One work by the author is enough: a series several authors wrote stays (Dune, Jason Bourne).
+        $this->assertFalse(SeriesCatalogue::isForeign($row(), ['Aer-Ki Jyr', 'B. V. Larson, David Vandyke']));
+        // Spellings of one person: initials, case, accents, the surname first.
+        $this->assertFalse(SeriesCatalogue::isForeign($row(), ['Larson, B. V.']));
+        $this->assertFalse(SeriesCatalogue::isForeign($row(['author' => 'Aer-ki Jyr']), ['Aer-Ki Jyr']));
+        $this->assertFalse(SeriesCatalogue::isForeign($row(['author' => 'Fujino Omori']), ['Fujino Ōmori']));
+        // Never a guess: a side that names nobody, a row without a catalogue series, the owner's own series.
+        $this->assertFalse(SeriesCatalogue::isForeign($row(), []));
+        $this->assertFalse(SeriesCatalogue::isForeign($row(), ['Unknown', '']));
+        $this->assertFalse(SeriesCatalogue::isForeign($row(['author' => null]), ['Aer-Ki Jyr']));
+        $this->assertFalse(SeriesCatalogue::isForeign($row(['hardcover_id' => null]), ['Aer-Ki Jyr']));
+        $this->assertFalse(SeriesCatalogue::isForeign($row(['source' => 'manual']), ['Aer-Ki Jyr']));
+
+        // Let go, the row keeps the owner's description and book list.
+        $this->assertSame(['author', 'completed', 'hardcover_id', 'hardcover_slug', 'description', 'entries', 'books_count', 'source'], array_keys(SeriesCatalogue::unlinkedValues($row())));
+        $this->assertSame(['author', 'completed', 'hardcover_id', 'hardcover_slug', 'source'],
+            array_keys(SeriesCatalogue::unlinkedValues($row(['description_edited_at' => now(), 'entries_edited_at' => now()]))));
+        $this->assertSame(['author', 'completed', 'hardcover_id', 'hardcover_slug', 'description', 'entries', 'books_count'], array_keys(SeriesCatalogue::unlinkedValues($row(['source' => 'manual']))));
+    }
+
     public function test_the_catalogue_fields_of_a_series(): void
     {
         $values = SeriesCatalogue::seriesValues(array_merge(self::fixture()[1], ['description' => '<p>A comic.</p><p>Dragonflies.</p>']), []);
