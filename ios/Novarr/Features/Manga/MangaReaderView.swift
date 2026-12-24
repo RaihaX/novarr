@@ -391,8 +391,13 @@ struct MangaReaderView: View {
                 HStack(spacing: 16) {
                     if sliderInBar, PageSlider.isOffered(count: model.pageCount) {
                         // The arrows and the page number keep their own room.
-                        // Narrower where the bar is: half a foldable iPhone's screen when half open.
-                        pageSlider.frame(minWidth: 100, idealWidth: readerWidth - 340, maxWidth: readerWidth - 340)
+                        if #available(iOS 27, *) {
+                            // Narrower where the bar is: half a foldable iPhone's screen when half open.
+                            pageSlider.frame(minWidth: 100, idealWidth: readerWidth - 340, maxWidth: readerWidth - 340)
+                        } else {
+                            // Before iOS 27 the bar gives a slider that may shrink its least width, and none is half a screen.
+                            pageSlider.frame(width: readerWidth - 340)
+                        }
                     }
                     pageNumber
                 }
