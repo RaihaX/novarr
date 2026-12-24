@@ -20,15 +20,25 @@ use App\Services\Requests\OwnerAdd;
  * wins:
  *   1. whose row was linked to it (BookSeriesInfo::hardcover_id);
  *   2. of the same name (BookSeriesInfo::keyOf());
- *   3. that most of its books in the library belong to, when those are at
- *      least two and at least half of its books, or its only book. Less is
- *      not enough: a novella collected in two series would hide one of
- *      them, and a series holding the library's among many others (a
- *      universe's whole list) keeps its card, for those others show nowhere
- *      else.
+ *   3. that most of its books are in, when the library has every book it
+ *      lists: such a card would say nothing new. A series with a book the
+ *      library lacks keeps its card ("24 of 56"), for only the first two
+ *      rules give the library's own series page that list: its missing
+ *      books would show nowhere else. The library's series is told the
+ *      Hardcover name only when the two are much the same: the books they
+ *      share are at least half of each ("Wayward Trilogy" is no name for
+ *      the twenty-five books of "Star Force Universe"), and no other
+ *      Hardcover series shares it so.
  *
  * A Hardcover book is one of the library's by CatalogueMatch (its title,
  * strictly), over the author's works (AuthorWorks), in any series or none.
+ * A box set (`compilation`) and a book without a place in the series are
+ * listed only when the library has them: a set's books are listed one by
+ * one, and neither is asked for unseen.
+ * Hardcover keeps one real series as several records (Aer-ki Jyr's hundred
+ * Origin novellas are three series, each with a part of them, box sets
+ * among them): each links to the library's series by the rules above, so
+ * only what the library lacks a good part of keeps a card.
  *
  * A fixed number of statements, whatever the number of series and books:
  * the works and the series lines (AuthorWorks, SeriesIndex), the author's
@@ -72,7 +82,15 @@ final class AuthorPage
             $wanted = $forOwner ? OwnerAdd::openTitles() : [];
             $cards = [];
             foreach ($listed as $series) {
-                $units = array_map([$match, 'find'], $series['entries']);
+                $units = $match->findAll($series['entries']);
+                // A box set the library lacks is not listed (its books are, one by one), nor is a book without a place.
+                $listed = array_filter($series['entries'], fn(array $entry, int $i) => $units[$i] !== null
+                    || (empty($entry['compilation']) && ($entry['position'] ?? null) !== null), ARRAY_FILTER_USE_BOTH);
+                if ($listed === []) {
+                    continue;
+                }
+                $units = array_values(array_intersect_key($units, $listed));
+                $series['entries'] = array_values($listed);
                 $cards[] = [
                     'units' => $units,
                     'minor' => (bool) ($series['minor'] ?? false),
@@ -249,7 +267,7 @@ final class AuthorPage
         $entries = [];
         foreach ($series['entries'] as $i => $entry) {
             $unit = $units[$i];
-            $entries[] = $entry + [
+            $entries[] = array_diff_key($entry, ['compilation' => true]) + [
                 'in_library' => $unit !== null,
                 'novel_id' => $unit !== null && $unit['novel'] !== null ? (int) $unit['novel']->id : null,
                 'request_query' => $unit !== null ? null : trim($entry['title'] . ' ' . ($entry['authors'][0] ?? $authorName)),
@@ -280,7 +298,8 @@ final class AuthorPage
     /**
      * Mark each Hardcover card with whether a library series is it (the
      * class comment's rules), and give that series' card the Hardcover name
-     * when it differs: that of the link by the first rule.
+     * when it differs: that of the link by the first rule; by the third,
+     * only a name the class comment's measure allows.
      *
      * @param  list<array>  $library  libraryCards()
      * @param  list<array{units: list<?array>, card: array}>  $cards  each gets `linked`
@@ -298,9 +317,11 @@ final class AuthorPage
         }
 
         $ruleOf = [];
+        $byBooks = [];   // per library series: how many cards only shared books link to it
         foreach ($cards as &$c) {
             $card = $c['card'];
             $rule = 1;
+            $named = false;
             $i = $byId[$card['hardcover_id']] ?? null;
             if ($i === null) {
                 $rule = 2;
@@ -308,28 +329,41 @@ final class AuthorPage
             }
             if ($i === null) {
                 $rule = 3;
-                $i = static::sharing($c['units'], $byKey);
+                [$i, $shared] = in_array(null, $c['units'], true) ? [null, 0] : static::sharing($c['units'], $byKey);
+                $named = $i !== null && $shared * 2 >= count($c['units']) && $shared * 2 >= (int) $library[$i]['works'];
             }
             $c['linked'] = $i !== null;
-            if ($i !== null && $rule < ($ruleOf[$i] ?? 4)) {
+            if ($i === null || ($rule === 3 && !$named)) {
+                continue;
+            }
+            if ($rule === 3) {
+                $byBooks[$i] = ($byBooks[$i] ?? 0) + 1;
+            }
+            if ($rule < ($ruleOf[$i] ?? 4)) {
                 $ruleOf[$i] = $rule;
                 $library[$i]['hardcover_name'] = BookSeriesInfo::keyOf($card['name']) !== $library[$i]['key'] ? $card['name'] : null;
             }
         }
         unset($c);
+        foreach ($ruleOf as $i => $rule) {
+            if ($rule === 3 && $byBooks[$i] > 1) {
+                $library[$i]['hardcover_name'] = null;
+            }
+        }
 
         return $library;
     }
 
     /**
      * Rule 3: the library series most of the entries' works are in (ties:
-     * the page's first), or null when they share too few (the class
-     * comment's measure). Pure.
+     * the page's first; null when none is in a series), and how many of
+     * that series' works they are. Pure.
      *
      * @param  list<?array>  $units  one per entry
      * @param  array<array-key, int>  $byKey  series key => index on the page
+     * @return array{0: ?int, 1: int}
      */
-    private static function sharing(array $units, array $byKey): ?int
+    private static function sharing(array $units, array $byKey): array
     {
         $works = [];   // per series: its works among the entries', each once (two entries can be one book)
         foreach ($units as $unit) {
@@ -339,15 +373,13 @@ final class AuthorPage
             }
         }
         if ($works === []) {
-            return null;
+            return [null, 0];
         }
         $shared = array_map('count', $works);
         ksort($shared);
         $most = max($shared);
 
-        $enough = count($units) === 1 || ($most >= 2 && $most * 2 >= count($units));
-
-        return $enough ? array_search($most, $shared, true) : null;
+        return [array_search($most, $shared, true), $most];
     }
 
     /** The key of the series a work is in: its book's, else its audiobooks'; '' for none. */

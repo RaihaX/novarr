@@ -574,4 +574,86 @@ class BookAuthorCatalogueTest extends TestCase
         $this->assertSame([self::hit(1)], app(Hardcover::class)->searchAuthors('Ada Wren'));
         $this->assertSame([], app(Hardcover::class)->searchAuthors('Nobody'));
     }
+
+    // --- The owner's own example, from Hardcover's real answers --------------
+
+    /**
+     * Aer-ki Jyr as Hardcover answered on 2026-12-24 (rows trimmed, nothing
+     * else changed), against books titled as a library has them: the
+     * hundred Origin novellas under their own names, their box sets and
+     * the Phase 2 books in a second series.
+     */
+    public function test_aer_ki_jyrs_real_lists_line_up_with_a_library_of_his_books(): void
+    {
+        $who = 'Aer-Ki Jyr';
+        $in = function (string $series, array $titles) use ($who) {
+            foreach ($titles as $index => $title) {
+                $this->book($title, $who, $series)->forceFill(['series_index' => $index])->save();
+            }
+        };
+        $in('Star Force', [
+            2 => 'Integration', 3 => 'Nemesis', 4 => 'Trailblazer', 5 => 'Gemini', 6 => 'Ambrosia', 7 => 'Fabrication', 8 => 'Flashpoint', 9 => 'Mettle',
+            10 => 'Disarmament', 13 => 'Secession', 14 => "Zen'zat", 15 => 'Colonization', 16 => 'Canderous', 17 => 'Intimidation', 59 => 'Shame',
+            61 => 'Initiation', 90 => 'Collaboration', 91 => 'Reclamation', 98 => 'Shiva', 99 => 'Kaalo', 100 => 'Intransigent',
+        ]);
+        $in('Star Force Universe', [
+            1 => 'Star Force: Origin Series Box Set (1-4)', 4 => 'Star Force: Origin Series Box Set (13-16)', 10 => 'Star Force: Origin Series Box Set (37-40)',
+            13 => 'Star Force: Origin Series Box Set (49-52)', 14 => 'Star Force: Origin Series Box Set (53-56)', 15 => 'Star Force: Origin Series Box Set (57-60)',
+            16 => 'Star Force: Origin Series Box Set (61-64)', 24 => 'Star Force: Origin Series Box Set (93-96)', 25 => 'Star Force: Origin Series Box Set (97-100)',
+            26 => 'Star Force: Wayward Trilogy (Lost Destiny)', 27 => "Star Force: Mak'to'ran (1)", 28 => "Star Force: Mak'to'ran (2)",
+            29 => 'Star Force: Wayward Trilogy (Evasion)', 30 => "Star Force: Mak'to'ran (3)", 31 => "Star Force: Mak'to'ran (4)",
+            32 => 'Star Force: Wayward Trilogy (Persistent Ravage)', 33 => "Star Force: Mak'to'ran (5)", 34 => 'Star Force: The Admiral (1)',
+            35 => 'Star Force: Earth Evacuation', 36 => 'Star Force: Endless Crusade', 37 => 'Star Force: Ice Queen', 38 => 'Star Force: Uriti Strike',
+            49 => 'Star Force: Instinct', 50 => 'Star Force: Dominance', 51 => 'Star Force: Essence',
+        ]);
+        $in('Apex', [1 => 'Apex']);
+        AuthorWorks::forget();
+        AuthorCatalogue::sync();
+        $row = BookAuthorCatalogue::forAuthor($who);
+
+        $fixture = fn(string $file) => json_decode((string) file_get_contents(base_path('tests/fixtures/hardcover/' . $file)), true)['data'];
+        $this->fakeHardcover(series: $fixture('author-series-aer-ki-jyr.json')['series'], authors: $fixture('author-by-slug-aer-ki-jyr.json')['authors']);
+
+        // The owner names the author; the series are asked of that record.
+        $this->assertTrue(app(AuthorCatalogue::class)->linkBySlug($row, 'https://hardcover.app/authors/aer-ki-jyr'));
+        $this->assertTrue($this->refresh($row->fresh()));
+        $this->assertSame([[484173]], array_column($this->seriesAsked(), 'ids'));
+        $row = $row->fresh();
+        $this->assertSame([[484173], 'Aer-ki Jyr', 'aer-ki-jyr'], [$row->hardcover_ids, $row->hardcover_name, $row->hardcover_slug]);
+        $this->assertCount(7, $row->seriesList());
+
+        AuthorWorks::forget();
+        $page = \App\Books\AuthorPage::build(BookAuthorCatalogue::keyOf($who), true);
+
+        // The library's three series; Hardcover's three Origin records and its Wayward Trilogy are those, so have no card.
+        $this->assertSame(['Apex', 'Star Force', 'Star Force Universe'], array_column($page['library'], 'name'));
+        $this->assertSame([null, null, null], array_column($page['library'], 'hardcover_name'));
+        $this->assertSame(['Starship Fleet Commander', 'Star Force: Phase 2', 'Star Force: Phase 3, Gauntlet Wars'], array_column($page['more'], 'name'));
+        $this->assertSame([], $page['minor']);
+
+        // Phase 2: what the library has under other names is in the library, the rest is what to add.
+        $phase2 = array_column($page['more'], null, 'name')['Star Force: Phase 2'];
+        $have = array_column($phase2['entries'], 'in_library', 'position');
+        foreach ([1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 24, 25, 26] as $position) {
+            $this->assertTrue($have[$position], "position {$position}");
+        }
+        $missing = array_values(array_map(fn(array $e) => $e['title'], array_filter($phase2['entries'], fn(array $e) => !$e['in_library'])));
+        $this->assertSame([
+            'Star Force: Dawn of the Apocalypse', 'Star Force: Uriti Tamer (SF53)', 'Star Force: Ysalamir (SF54)', 'Star Force: Gateways (SF85)', 'Star Force: Deus Ex',
+        ], $missing);
+        $this->assertSame([15, 5, 5], [$phase2['held'], $phase2['missing'], $phase2['to_add']]);
+        // The four records of "Mak'to'ran" are the library's parts 1 to 4, in order.
+        $parts = array_values(array_filter($phase2['entries'], fn(array $e) => $e['title'] === "Star Force: Mak'to'ran"));
+        $this->assertSame(
+            Novel::where('name', 'like', "Star Force: Mak'to'ran (%")->orderBy('series_index')->limit(4)->pluck('id')->all(),
+            array_column($parts, 'novel_id'),
+        );
+
+        // Nothing of his that the library lacks is a box set.
+        foreach ([...$page['more'], ...$page['minor']] as $card) {
+            foreach ($card['entries'] as $entry) {
+                $this->assertDoesNotMatchRegularExpression('/\d\s*-\s*\d|box set/i', $entry['title']);
+            }
+        }
+    }
 }

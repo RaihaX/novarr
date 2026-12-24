@@ -44,11 +44,27 @@ class AuthorCatalogue
     /** Two series whose books (or titles) overlap this much (Jaccard index) are the same list. */
     public const SAME_LIST = 0.8;
 
-    /** A page of the series of those authors, most books first, each with its reading order. */
+    /**
+     * A series is one hardly anyone has (`minor`, folded away on the page)
+     * when the author's most read series has more than this many times its
+     * readers: B. V. Larson's two Polish "Legion Nieśmiertelnych" lists, no
+     * translator named, have 1 and 2 readers to Undying Mercenaries' 255,
+     * where his least read series of its own has 6.
+     */
+    public const HARDLY_READ = 100;
+
+    /**
+     * A page of the series of those authors, most books first, each with
+     * its reading order. Run against Hardcover on 2026-12-24 (saved, rows
+     * trimmed, in tests/fixtures/hardcover/author-series-*.json): 7 series
+     * and 157 rows in 0.4 s for Aer-ki Jyr, 17 and 107 for B. V. Larson.
+     * A series without books (books_count 0) is an empty record there
+     * ("Star Force Universe" and "Apex" of Aer-ki Jyr's): nothing to list.
+     */
     public const QUERY_SERIES = 'query ($ids: [Int!], $limit: Int!, $offset: Int!) { series(where: {author_id: {_in: $ids}, books_count: {_gt: 0}, canonical_id: {_is_null: true}}, order_by: [{books_count: desc}, {id: asc}], limit: $limit, offset: $offset) { '
         . SeriesCatalogue::SERIES_FIELDS_START . self::ROWS . SeriesCatalogue::SERIES_FIELDS_END . ' } }';
 
-    /** The author of a page address on Hardcover. */
+    /** The author of a page address on Hardcover (run on 2026-12-24: tests/fixtures/hardcover/author-by-slug-aer-ki-jyr.json). */
     private const QUERY_BY_SLUG = 'query ($slug: String!) { authors(where: {slug: {_eq: $slug}}, limit: 3) { id name slug books_count } }';
 
     public function __construct(private Hardcover $hardcover)
@@ -386,12 +402,47 @@ class AuthorCatalogue
                     'completed' => $values['completed'],
                     'readers' => static::readers($one),
                     'minor' => false,
-                    'entries' => $values['entries'],
+                    'entries' => static::entries($one, $values['entries']),
                 ],
             ];
         }
 
         return static::ordered(static::withMinor(static::withoutDuplicates($kept, $linkedIds)));
+    }
+
+    /**
+     * A series' entries as they are stored: the title tidied (tidy()), and
+     * `compilation` true on a box set (absent otherwise), which the page
+     * lists only when the library has it (AuthorPage): what Hardcover
+     * marks as one, and what calls itself one ("Star Force: Origin Series
+     * Box Set" is not marked).
+     */
+    private static function entries(array $one, array $entries): array
+    {
+        $sets = [];
+        foreach (static::books($one) as $book) {
+            if (!empty($book['compilation'])) {
+                $sets[(int) $book['id']] = true;
+            }
+        }
+
+        $isSet = fn(array $entry) => isset($sets[(int) ($entry['hardcover_book_id'] ?? 0)])
+            || preg_match('/\b(?:box(?:ed)?[ -]?set|omnibus)\b/iu', (string) $entry['title']) === 1;
+
+        return array_map(fn(array $entry) => array_replace($entry, ['title' => static::tidy((string) $entry['title'])])
+            + ($isSet($entry) ? ['compilation' => true] : []), $entries);
+    }
+
+    /**
+     * A title without what Hardcover's records leave hanging: "Star Force:
+     * Earth Evacuation:" and "Star Force: Uriti Tamer: (SF53)" are "Star
+     * Force: Earth Evacuation" and "Star Force: Uriti Tamer (SF53)".
+     */
+    public static function tidy(string $title): string
+    {
+        $tidy = rtrim(static::squash((string) preg_replace('/\s*:\s*(?=[\(\[])/u', ' ', $title)), ' :');
+
+        return $tidy !== '' ? $tidy : static::squash($title);
     }
 
     /** Whether a series has an id and a name. */
@@ -515,13 +566,13 @@ class AuthorCatalogue
 
     /**
      * Mark the series hardly anyone reads (`minor`): the author's most read
-     * one has more than SeriesCatalogue::HARDLY_READ times its readers.
+     * one has more than HARDLY_READ times its readers.
      */
     private static function withMinor(array $series): array
     {
         $most = max([0, ...array_column($series, 'readers')]);
 
-        return array_map(fn(array $s) => array_replace($s, ['minor' => $s['readers'] * SeriesCatalogue::HARDLY_READ < $most]), $series);
+        return array_map(fn(array $s) => array_replace($s, ['minor' => $s['readers'] * self::HARDLY_READ < $most]), $series);
     }
 
     /** The minor ones last, then the most readers first, then by name. */

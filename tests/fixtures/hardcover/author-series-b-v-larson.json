@@ -1,0 +1,2066 @@
+{
+    "data": {
+        "series": [
+            {
+                "id": 8720,
+                "name": "Undying Mercenaries",
+                "slug": "undying-mercenaries",
+                "description": null,
+                "books_count": 26,
+                "primary_books_count": 26,
+                "is_completed": null,
+                "author": {
+                    "name": "B.V. Larson"
+                },
+                "book_series": [
+                    {
+                        "position": 1,
+                        "details": "1",
+                        "featured": true,
+                        "book": {
+                            "id": 481793,
+                            "title": "Steel World",
+                            "slug": "steel-world",
+                            "release_year": 2013,
+                            "users_count": 255,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/61442164/bf19a447e776a551badbe5fca111b01c4221d69b.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 2,
+                        "details": "2",
+                        "featured": true,
+                        "book": {
+                            "id": 670410,
+                            "title": "Dust World",
+                            "slug": "dust-world",
+                            "release_year": 2014,
+                            "users_count": 148,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/editions/30655836/9107784760198316.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 3,
+                        "details": "3",
+                        "featured": true,
+                        "book": {
+                            "id": 670407,
+                            "title": "Tech World",
+                            "slug": "tech-world",
+                            "release_year": 2014,
+                            "users_count": 132,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/40471949/75a76033b0f8a977f9583d94413b3daf84194d90.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 4,
+                        "details": "4",
+                        "featured": true,
+                        "book": {
+                            "id": 670404,
+                            "title": "Machine World",
+                            "slug": "machine-world",
+                            "release_year": 2015,
+                            "users_count": 122,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/editions/30655830/330430653700951.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 5,
+                        "details": "5",
+                        "featured": true,
+                        "book": {
+                            "id": 670403,
+                            "title": "Death World",
+                            "slug": "death-world",
+                            "release_year": 2015,
+                            "users_count": 114,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/books/670403/98014426-8e28-4e84-a050-e31a2e7a9ed7.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 6,
+                        "details": "6",
+                        "featured": true,
+                        "book": {
+                            "id": 670402,
+                            "title": "Home World",
+                            "slug": "home-world",
+                            "release_year": 2016,
+                            "users_count": 101,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/books/670402/adc2b985-c4cb-471c-831a-413e96780b2d.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 7,
+                        "details": "7",
+                        "featured": true,
+                        "book": {
+                            "id": 670409,
+                            "title": "Rogue World",
+                            "slug": "rogue-world",
+                            "release_year": 2017,
+                            "users_count": 91,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/books/670409/bda0dcae-4dbc-4c59-87c1-c61e07365193.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 8,
+                        "details": "8",
+                        "featured": true,
+                        "book": {
+                            "id": 2732456,
+                            "title": "Blood World: Undying Mercenaries, Book 8",
+                            "slug": "blood-world-undying-mercenaries-book-8",
+                            "release_year": 2018,
+                            "users_count": 3,
+                            "compilation": false,
+                            "canonical_id": 670408,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/4323695/704d8534a5256871a61cb96ee955e3cc5813dd8d.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 8,
+                        "details": "8",
+                        "featured": true,
+                        "book": {
+                            "id": 670408,
+                            "title": "Blood World",
+                            "slug": "blood-world-2017",
+                            "release_year": 2017,
+                            "users_count": 97,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/editions/30655834/98cb44e0-7e54-4460-be31-790fbd544d36.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 9,
+                        "details": "9",
+                        "featured": true,
+                        "book": {
+                            "id": 670405,
+                            "title": "Dark World",
+                            "slug": "dark-world-2018",
+                            "release_year": 2018,
+                            "users_count": 91,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/30550317/5338851b64d2abd07f50d6438ec1dc0d6bda9316.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 9,
+                        "details": "9",
+                        "featured": true,
+                        "book": {
+                            "id": 2732436,
+                            "title": "Dark World: Undying Mercenaries, Book 9",
+                            "slug": "dark-world-undying-mercenaries-book-9",
+                            "release_year": null,
+                            "users_count": 4,
+                            "compilation": false,
+                            "canonical_id": 670405,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 10,
+                        "details": "10",
+                        "featured": true,
+                        "book": {
+                            "id": 670406,
+                            "title": "Storm World",
+                            "slug": "storm-world-2018",
+                            "release_year": 2018,
+                            "users_count": 89,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/30655832/5f3d734c-d044-4b27-bb6a-d9cd0bc230e0.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 10,
+                        "details": "10",
+                        "featured": true,
+                        "book": {
+                            "id": 2003243,
+                            "title": "The Undying Mercenary Series Book 10",
+                            "slug": "the-undying-mercenary-series-book-10",
+                            "release_year": null,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 10,
+                        "details": "10",
+                        "featured": true,
+                        "book": {
+                            "id": 2732431,
+                            "title": "Storm World: Undying Mercenaries, Book 10",
+                            "slug": "storm-world-undying-mercenaries-book-10",
+                            "release_year": 2019,
+                            "users_count": 4,
+                            "compilation": false,
+                            "canonical_id": 670406,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/4323705/7476e48d97819fc06dc30a3fe3e3ddf5ee970760.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                },
+                                {
+                                    "contribution": "Narrator",
+                                    "author": {
+                                        "name": "Mark Boyett"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            {
+                "id": 3012,
+                "name": "Star Force",
+                "slug": "star-force",
+                "description": null,
+                "books_count": 14,
+                "primary_books_count": 12,
+                "is_completed": null,
+                "author": {
+                    "name": "B.V. Larson"
+                },
+                "book_series": [
+                    {
+                        "position": 1,
+                        "details": "1",
+                        "featured": true,
+                        "book": {
+                            "id": 447013,
+                            "title": "Swarm",
+                            "slug": "swarm",
+                            "release_year": 2010,
+                            "users_count": 129,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/36904920/7d915b938258e359b682720268519eea7f06f265.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 2,
+                        "details": "2",
+                        "featured": true,
+                        "book": {
+                            "id": 2587475,
+                            "title": "Zagłada",
+                            "slug": "zaglada-2017",
+                            "release_year": 2017,
+                            "users_count": 0,
+                            "compilation": false,
+                            "canonical_id": 447010,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/32889163/765d1089-ecdd-4003-83d8-8a28dd4cd64f.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                },
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "Justyn Łyżwa"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 2,
+                        "details": "2",
+                        "featured": true,
+                        "book": {
+                            "id": 447010,
+                            "title": "Extinction",
+                            "slug": "extinction-2011",
+                            "release_year": 2011,
+                            "users_count": 78,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/30407991/6db63d901f9e855ca2180c68893c0fc767fd70c9.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                },
+                                {
+                                    "contribution": "Narrator",
+                                    "author": {
+                                        "name": "Mark Boyett"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 3,
+                        "details": "3",
+                        "featured": true,
+                        "book": {
+                            "id": 468612,
+                            "title": "Rebellion",
+                            "slug": "rebellion-star-force-book-3-2011",
+                            "release_year": 2011,
+                            "users_count": 67,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/59492032/fb31d43a95476d0f0d3e763c6eb80c2cab15209f.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 3,
+                        "details": "3",
+                        "featured": true,
+                        "book": {
+                            "id": 2587476,
+                            "title": "Bunt",
+                            "slug": "bunt-2017",
+                            "release_year": 2017,
+                            "users_count": 0,
+                            "compilation": false,
+                            "canonical_id": 468612,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/32889164/75b9e8b3752741be2ade6a8bf78cdb717a05253f.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                },
+                                {
+                                    "contribution": "Translator",
+                                    "author": {
+                                        "name": "Paweł Dembowski"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 4,
+                        "details": "4",
+                        "featured": true,
+                        "book": {
+                            "id": 2526273,
+                            "title": "Podbój",
+                            "slug": "podboj",
+                            "release_year": 2017,
+                            "users_count": 0,
+                            "compilation": false,
+                            "canonical_id": 1109467,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/32821387/0b8ac607-5b0a-4ec1-b582-bfc599412ced.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                },
+                                {
+                                    "contribution": "Translator",
+                                    "author": {
+                                        "name": "Justyn Łyżwa"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 4,
+                        "details": "4",
+                        "featured": true,
+                        "book": {
+                            "id": 1109467,
+                            "title": "Conquest",
+                            "slug": "conquest-36b203c8-095b-4e7c-88b9-f61162a2ae41",
+                            "release_year": 2011,
+                            "users_count": 68,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/27282614/1745cc10fb669868b728bc2af505bb2f016a2ec2.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 4.5,
+                        "details": "4.5",
+                        "featured": true,
+                        "book": {
+                            "id": 1131483,
+                            "title": "Army of One",
+                            "slug": "army-of-one-2013",
+                            "release_year": 2013,
+                            "users_count": 38,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/60916056/fb5baa1b82fe0052e892aa148ca5b904fea185ac.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                },
+                                {
+                                    "contribution": "Narrator",
+                                    "author": {
+                                        "name": "Mark Boyett"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            {
+                "id": 168932,
+                "name": "Hyborean Dragons",
+                "slug": "hyborean-dragons",
+                "description": null,
+                "books_count": 6,
+                "primary_books_count": 6,
+                "is_completed": null,
+                "author": {
+                    "name": "B.V. Larson"
+                },
+                "book_series": [
+                    {
+                        "position": 1,
+                        "details": "1",
+                        "featured": true,
+                        "book": {
+                            "id": 1819288,
+                            "title": "To Dream with the Dragons",
+                            "slug": "to-dream-with-the-dragons",
+                            "release_year": 2011,
+                            "users_count": 3,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 2,
+                        "details": "2",
+                        "featured": false,
+                        "book": {
+                            "id": 2533229,
+                            "title": "The Dragon-Child",
+                            "slug": "the-dragon-child",
+                            "release_year": 2011,
+                            "users_count": 4,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/2822639/059a8153823abd8ed249a85f27ada414b127300e.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 3,
+                        "details": "3",
+                        "featured": true,
+                        "book": {
+                            "id": 2124336,
+                            "title": "Of Shadows and Dragons",
+                            "slug": "of-shadows-and-dragons",
+                            "release_year": 2011,
+                            "users_count": 6,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/1461075/f70cb6538d9e5d0167b89909e3e53be8eca8b4bb.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 4,
+                        "details": "4",
+                        "featured": true,
+                        "book": {
+                            "id": 2348192,
+                            "title": "The Swords of Corium",
+                            "slug": "the-swords-of-corium",
+                            "release_year": 2011,
+                            "users_count": 4,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/2244401/4f5aebb7c33abe88529bf8c71cf7b3e9cfda8279.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 5,
+                        "details": "5",
+                        "featured": false,
+                        "book": {
+                            "id": 2533226,
+                            "title": "The Sorcerer's Bane",
+                            "slug": "the-sorcerers-bane-2011",
+                            "release_year": 2011,
+                            "users_count": 3,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/2822641/88503c9687ed65c4f88d040548c4eb83cab205fd.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 6,
+                        "details": "6",
+                        "featured": true,
+                        "book": {
+                            "id": 2348808,
+                            "title": "The Dragon Wicked",
+                            "slug": "the-dragon-wicked",
+                            "release_year": 2011,
+                            "users_count": 4,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/2246891/67cd972cf92c93f6d4508ca004b85b33b91f1692.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            {
+                "id": 157164,
+                "name": "Red Company",
+                "slug": "red-company",
+                "description": null,
+                "books_count": 5,
+                "primary_books_count": 5,
+                "is_completed": null,
+                "author": {
+                    "name": "B.V. Larson"
+                },
+                "book_series": [
+                    {
+                        "position": 1,
+                        "details": "1",
+                        "featured": true,
+                        "book": {
+                            "id": 1730088,
+                            "title": "First Strike!",
+                            "slug": "first-strike-2023",
+                            "release_year": 2023,
+                            "users_count": 21,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/31830906/cecf225a-1af7-4e9d-9e0e-b4d318ec8b1f.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 1,
+                        "details": "1",
+                        "featured": false,
+                        "book": {
+                            "id": 2459961,
+                            "title": "Red Company: First Strike!",
+                            "slug": "red-company-first-strike",
+                            "release_year": 2023,
+                            "users_count": 5,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/32742551/4cc14940118b22bdbb4812e6016f8ce43591f8a7.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 2,
+                        "details": "2",
+                        "featured": true,
+                        "book": {
+                            "id": 1730089,
+                            "title": "Discovery",
+                            "slug": "discovery-2023",
+                            "release_year": 2023,
+                            "users_count": 17,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/31830907/6da7d639-d832-45d9-80cd-e0188f833ba7.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 3,
+                        "details": "3",
+                        "featured": true,
+                        "book": {
+                            "id": 1730087,
+                            "title": "Contact",
+                            "slug": "contact-2023",
+                            "release_year": 2023,
+                            "users_count": 17,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/31830905/05f073d3-b7e3-42df-9711-a72f4eeeeb38.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 4,
+                        "details": "4",
+                        "featured": true,
+                        "book": {
+                            "id": 1730084,
+                            "title": "Invasion",
+                            "slug": "invasion-2024",
+                            "release_year": 2024,
+                            "users_count": 5,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/31830902/44bf1757-7bcf-4a6f-bf0c-89f3fdc1cbb1.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 5,
+                        "details": "5",
+                        "featured": true,
+                        "book": {
+                            "id": 1846720,
+                            "title": "Red Company: Steel Rain",
+                            "slug": "red-company",
+                            "release_year": 2024,
+                            "users_count": 7,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/31976852/4f21f126-1826-43bd-9f49-3121167cfe58.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            {
+                "id": 17369,
+                "name": "Rebel Fleet",
+                "slug": "rebel-fleet",
+                "description": null,
+                "books_count": 4,
+                "primary_books_count": 4,
+                "is_completed": null,
+                "author": {
+                    "name": "B.V. Larson"
+                },
+                "book_series": [
+                    {
+                        "position": 1,
+                        "details": "1",
+                        "featured": true,
+                        "book": {
+                            "id": 507225,
+                            "title": "Rebel Fleet",
+                            "slug": "rebel-fleet",
+                            "release_year": 2016,
+                            "users_count": 52,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/30458448/9d801cb72599924b406233870d9c4c8f4326f685.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 2,
+                        "details": "2",
+                        "featured": true,
+                        "book": {
+                            "id": 507327,
+                            "title": "Orion Fleet",
+                            "slug": "orion-fleet",
+                            "release_year": 2017,
+                            "users_count": 35,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/236463/80209cae2bc464ccb224d6722ddd829c31777204.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 3,
+                        "details": "3",
+                        "featured": false,
+                        "book": {
+                            "id": 507328,
+                            "title": "Alpha Fleet",
+                            "slug": "alpha-fleet",
+                            "release_year": null,
+                            "users_count": 29,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 4,
+                        "details": "4",
+                        "featured": false,
+                        "book": {
+                            "id": 507326,
+                            "title": "Earth Fleet",
+                            "slug": "earth-fleet",
+                            "release_year": null,
+                            "users_count": 25,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 4,
+                        "details": "4",
+                        "featured": true,
+                        "book": {
+                            "id": 2724870,
+                            "title": "Rebel Fleet. Tom 4. Flota Ziemi",
+                            "slug": "rebel-fleet-tom-4-flota-ziemi",
+                            "release_year": null,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            {
+                "id": 281937,
+                "name": "Legion Nieśmiertelnych",
+                "slug": "legion-niesmiertelnych",
+                "description": null,
+                "books_count": 4,
+                "primary_books_count": 17,
+                "is_completed": null,
+                "author": {
+                    "name": "B.V. Larson"
+                },
+                "book_series": [
+                    {
+                        "position": 2,
+                        "details": "2",
+                        "featured": false,
+                        "book": {
+                            "id": 2724764,
+                            "title": "Świat pyłu",
+                            "slug": "swiat-pylu",
+                            "release_year": 2014,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/3169368/c65fad5833711d07a7f97d00f5e926fd49a3c4e8.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 3,
+                        "details": "3",
+                        "featured": false,
+                        "book": {
+                            "id": 2724826,
+                            "title": "Świat postępu",
+                            "slug": "swiat-postepu",
+                            "release_year": 2014,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/3169436/bc8b09f2ccc81c07ab5c20b17aee3d365166d28b.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 4,
+                        "details": "4",
+                        "featured": false,
+                        "book": {
+                            "id": 2724815,
+                            "title": "Świat maszyn",
+                            "slug": "swiat-maszyn",
+                            "release_year": 2015,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/3169410/920a1b39d17211eefad980ad143469be9e48296e.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 17,
+                        "details": "17",
+                        "featured": false,
+                        "book": {
+                            "id": 2724781,
+                            "title": "Świat Miasta",
+                            "slug": "swiat-miasta",
+                            "release_year": null,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/3169394/c789581eed8deb2dbc34c14f427fae67ff68b4be.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            {
+                "id": 284035,
+                "name": "Imperium series",
+                "slug": "imperium-series",
+                "description": null,
+                "books_count": 4,
+                "primary_books_count": 4,
+                "is_completed": null,
+                "author": {
+                    "name": "B.V. Larson"
+                },
+                "book_series": [
+                    {
+                        "position": null,
+                        "details": null,
+                        "featured": false,
+                        "book": {
+                            "id": 2744567,
+                            "title": "Mech 2: The Savant",
+                            "slug": "mech-2-the-savant",
+                            "release_year": null,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": null,
+                        "details": null,
+                        "featured": false,
+                        "book": {
+                            "id": 2744574,
+                            "title": "Mech Zero: The Dominant",
+                            "slug": "mech-zero-the-dominant",
+                            "release_year": null,
+                            "users_count": 3,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": null,
+                        "details": null,
+                        "featured": false,
+                        "book": {
+                            "id": 2744572,
+                            "title": "Mech 1: The Parent",
+                            "slug": "mech-1",
+                            "release_year": null,
+                            "users_count": 3,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": null,
+                        "details": null,
+                        "featured": false,
+                        "book": {
+                            "id": 2744568,
+                            "title": "Mech 3: The Empress",
+                            "slug": "mech-3-the-empress",
+                            "release_year": null,
+                            "users_count": 3,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            {
+                "id": 3011,
+                "name": "Unspeakable Things",
+                "slug": "unspeakable-things",
+                "description": null,
+                "books_count": 3,
+                "primary_books_count": 3,
+                "is_completed": null,
+                "author": {
+                    "name": "B.V. Larson"
+                },
+                "book_series": [
+                    {
+                        "position": 1,
+                        "details": "1",
+                        "featured": true,
+                        "book": {
+                            "id": 795541,
+                            "title": "Technomancer",
+                            "slug": "technomancer-2012",
+                            "release_year": 2012,
+                            "users_count": 52,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/30801723/d6323e0447dc16b0e99537a420ccb91f7c5a3076.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 1,
+                        "details": "1",
+                        "featured": true,
+                        "book": {
+                            "id": 2984802,
+                            "title": "Technomancer",
+                            "slug": "technomancer-9cb90eed-12ba-4b5d-858c-edba4e057810",
+                            "release_year": 2012,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/33326769/91334973a2e8a8b06e259f66b98ad07de3d55b1a.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 2,
+                        "details": "2",
+                        "featured": false,
+                        "book": {
+                            "id": 468611,
+                            "title": "The Bone Triangle",
+                            "slug": "the-bone-triangle",
+                            "release_year": 2013,
+                            "users_count": 21,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/30386445/17155963._SX98_.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 2,
+                        "details": "2",
+                        "featured": true,
+                        "book": {
+                            "id": 2003345,
+                            "title": "The Bone Triangle (Unspeakable Things Book 2) by Larson, B. V. (2013) Paperback",
+                            "slug": "the-bone-triangle-unspeakable-things-book-2-by-larson-b-v-2013-paperback",
+                            "release_year": 2013,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 2,
+                        "details": "2",
+                        "featured": true,
+                        "book": {
+                            "id": 2984375,
+                            "title": "The Bone Triangle: Unspeakable Things Series, Book 2",
+                            "slug": "the-bone-triangle-unspeakable-things-series-book-2",
+                            "release_year": 2013,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/4299362/96643c2ee7c4049407f08bbc6653bdeb563df89d.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 3,
+                        "details": "3",
+                        "featured": true,
+                        "book": {
+                            "id": 1936563,
+                            "title": "The Elixir",
+                            "slug": "the-elixir",
+                            "release_year": 2014,
+                            "users_count": 4,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            {
+                "id": 17400,
+                "name": "Lost Colonies Trilogy",
+                "slug": "lost-colonies-trilogy",
+                "description": null,
+                "books_count": 3,
+                "primary_books_count": 3,
+                "is_completed": null,
+                "author": {
+                    "name": "B.V. Larson"
+                },
+                "book_series": [
+                    {
+                        "position": 1,
+                        "details": "1",
+                        "featured": true,
+                        "book": {
+                            "id": 507333,
+                            "title": "Battle Cruiser",
+                            "slug": "battle-cruiser",
+                            "release_year": 2015,
+                            "users_count": 66,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/books/507333/1082675365306367.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 2,
+                        "details": "2",
+                        "featured": true,
+                        "book": {
+                            "id": 856835,
+                            "title": "Dreadnought",
+                            "slug": "dreadnought-a3aefc3b-f3f2-4a13-a6f6-3630ac80b61e",
+                            "release_year": 2015,
+                            "users_count": 45,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/books/856835/9800559716838688.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 3,
+                        "details": "3",
+                        "featured": true,
+                        "book": {
+                            "id": 856833,
+                            "title": "Star Carrier",
+                            "slug": "star-carrier",
+                            "release_year": 2016,
+                            "users_count": 34,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/30872714/4e921ed2-7b0d-48c5-bb26-7b679d34e3f2.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            {
+                "id": 74824,
+                "name": "Imperium: Mech",
+                "slug": "imperium-mech",
+                "description": null,
+                "books_count": 3,
+                "primary_books_count": 4,
+                "is_completed": null,
+                "author": {
+                    "name": "B.V. Larson"
+                },
+                "book_series": [
+                    {
+                        "position": 1,
+                        "details": "1",
+                        "featured": true,
+                        "book": {
+                            "id": 1141008,
+                            "title": "The Parent",
+                            "slug": "the-parent",
+                            "release_year": 2010,
+                            "users_count": 34,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/24799697/2627058df9457194c2aa7dd4e33aa51eb2b0945f.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 3,
+                        "details": "3",
+                        "featured": true,
+                        "book": {
+                            "id": 1388539,
+                            "title": "The Empress",
+                            "slug": "the-empress-2012",
+                            "release_year": 2012,
+                            "users_count": 20,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/31414872/17f3de2523f4a0e8441fbcda066af7d7da9396ca.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 4,
+                        "details": "4",
+                        "featured": true,
+                        "book": {
+                            "id": 1936568,
+                            "title": "The Black Ship",
+                            "slug": "the-black-ship-38162cff-ca7f-4569-9f8b-23446d456c28",
+                            "release_year": null,
+                            "users_count": 4,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/32090041/de61eb63-351e-4793-85aa-792086b3e46d.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            {
+                "id": 80593,
+                "name": "Star Runner",
+                "slug": "star-runner",
+                "description": null,
+                "books_count": 3,
+                "primary_books_count": 3,
+                "is_completed": null,
+                "author": {
+                    "name": "B.V. Larson"
+                },
+                "book_series": [
+                    {
+                        "position": 1,
+                        "details": "1",
+                        "featured": false,
+                        "book": {
+                            "id": 1180143,
+                            "title": "Star Runner",
+                            "slug": "star-runner",
+                            "release_year": 2020,
+                            "users_count": 25,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/edition/31204794/56d93794c3732297aceb5881cbbf709317dece88.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 2,
+                        "details": "2",
+                        "featured": false,
+                        "book": {
+                            "id": 1388149,
+                            "title": "Fire Fight",
+                            "slug": "fire-fight-db781c6d-5777-4866-92a9-3f82e3122a19",
+                            "release_year": null,
+                            "users_count": 11,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 3,
+                        "details": "3",
+                        "featured": false,
+                        "book": {
+                            "id": 1859482,
+                            "title": "Androids and Aliens",
+                            "slug": "androids-and-aliens-2ae49a77-3184-4b4a-b415-cf49876baa60",
+                            "release_year": null,
+                            "users_count": 10,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            {
+                "id": 281953,
+                "name": "Legion Niesmiertelnych",
+                "slug": "legion-niesmiertelnych-bv-larson",
+                "description": null,
+                "books_count": 3,
+                "primary_books_count": 9,
+                "is_completed": null,
+                "author": {
+                    "name": "B.V. Larson"
+                },
+                "book_series": [
+                    {
+                        "position": 6,
+                        "details": "6",
+                        "featured": false,
+                        "book": {
+                            "id": 2724812,
+                            "title": "Świat ludzi",
+                            "slug": "swiat-ludzi",
+                            "release_year": null,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/3169428/e7ad813ef880a11dabb8b353fe9ebacabb56c6d1.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 8,
+                        "details": "8",
+                        "featured": false,
+                        "book": {
+                            "id": 2724811,
+                            "title": "Swiat Krwi",
+                            "slug": "swiat-krwi",
+                            "release_year": null,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 9,
+                        "details": "9",
+                        "featured": false,
+                        "book": {
+                            "id": 2724822,
+                            "title": "Swiat ciemnosci",
+                            "slug": "swiat-ciemnosci",
+                            "release_year": null,
+                            "users_count": 2,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            {
+                "id": 300278,
+                "name": "Imperium Series",
+                "slug": "imperium-series-bv-larson",
+                "description": null,
+                "books_count": 2,
+                "primary_books_count": 2,
+                "is_completed": null,
+                "author": {
+                    "name": "B.V. Larson"
+                },
+                "book_series": [
+                    {
+                        "position": 0.5,
+                        "details": "0.5",
+                        "featured": true,
+                        "book": {
+                            "id": 1388541,
+                            "title": "The Dominant",
+                            "slug": "the-dominant-2012",
+                            "release_year": 2012,
+                            "users_count": 22,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/book/1388541/d7cd0675-9f0a-4357-8916-1b6aa642501d.jpg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                },
+                                {
+                                    "contribution": "Narrator",
+                                    "author": {
+                                        "name": "Mirron Willis"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 2,
+                        "details": "2",
+                        "featured": true,
+                        "book": {
+                            "id": 1388540,
+                            "title": "Mech 2: The Savant",
+                            "slug": "mech-2-the-savant-2010",
+                            "release_year": 2010,
+                            "users_count": 19,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/4200541/28bd5ae7bda15d26773e600946fcf5775cf96ae9.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                },
+                                {
+                                    "contribution": "Narrator",
+                                    "author": {
+                                        "name": "Mirron Willis"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            {
+                "id": 77221,
+                "name": "Star Force Universe",
+                "slug": "star-force-universe",
+                "description": null,
+                "books_count": 1,
+                "primary_books_count": 1,
+                "is_completed": null,
+                "author": {
+                    "name": "B.V. Larson"
+                },
+                "book_series": [
+                    {
+                        "position": 1,
+                        "details": "1",
+                        "featured": false,
+                        "book": {
+                            "id": 1156851,
+                            "title": "Outcast",
+                            "slug": "outcast-2014",
+                            "release_year": 2014,
+                            "users_count": 46,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/60318279/fc8d414a639ef847b51ba8157be68b37e766e7e8.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                },
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "David VanDyke"
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        "position": 1,
+                        "details": "1",
+                        "featured": false,
+                        "book": {
+                            "id": 2526284,
+                            "title": "Star Force. Tom 10 Wygnaniec",
+                            "slug": "star-force-tom-10-wygnaniec",
+                            "release_year": 2014,
+                            "users_count": 0,
+                            "compilation": false,
+                            "canonical_id": 1156851,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            {
+                "id": 277751,
+                "name": "Haven",
+                "slug": "haven-bv-larson",
+                "description": null,
+                "books_count": 1,
+                "primary_books_count": 1,
+                "is_completed": null,
+                "author": {
+                    "name": "B.V. Larson"
+                },
+                "book_series": [
+                    {
+                        "position": 1,
+                        "details": "1",
+                        "featured": true,
+                        "book": {
+                            "id": 2675107,
+                            "title": "Amber Magic",
+                            "slug": "amber-magic",
+                            "release_year": 2010,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": {
+                                "url": "https://assets.hardcover.app/external_data/3106092/978e9fe7d9fd238367d54afc65effc1c69274c6b.jpeg"
+                            },
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                },
+                                {
+                                    "contribution": "Reading",
+                                    "author": {
+                                        "name": "Mark Boyett"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            {
+                "id": 284051,
+                "name": "Haven Series #3",
+                "slug": "haven-series-3",
+                "description": null,
+                "books_count": 1,
+                "primary_books_count": 1,
+                "is_completed": null,
+                "author": {
+                    "name": "B.V. Larson"
+                },
+                "book_series": [
+                    {
+                        "position": null,
+                        "details": null,
+                        "featured": false,
+                        "book": {
+                            "id": 2744622,
+                            "title": "Shadow Magic",
+                            "slug": "shadow-magic-bebe2de5-1adb-4590-826c-e55dfb147d7a",
+                            "release_year": null,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+            {
+                "id": 284053,
+                "name": "Haven Series #1",
+                "slug": "haven-series-1",
+                "description": null,
+                "books_count": 1,
+                "primary_books_count": 1,
+                "is_completed": null,
+                "author": {
+                    "name": "B.V. Larson"
+                },
+                "book_series": [
+                    {
+                        "position": null,
+                        "details": null,
+                        "featured": false,
+                        "book": {
+                            "id": 2744628,
+                            "title": "Amber Magic",
+                            "slug": "amber-magic-b2ce8879-8d94-4bce-bb33-35c32a7df51c",
+                            "release_year": null,
+                            "users_count": 1,
+                            "compilation": false,
+                            "canonical_id": null,
+                            "image": null,
+                            "contributions": [
+                                {
+                                    "contribution": "Author",
+                                    "author": {
+                                        "name": "B.V. Larson"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        ]
+    }
+}

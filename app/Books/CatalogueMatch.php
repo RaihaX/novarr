@@ -32,6 +32,19 @@ use Illuminate\Support\Str;
  * (Evasion)" is "Evasion"). A form that several different works of the
  * library share says nothing of which one it is, and is none's.
  *
+ * Three more, each from Hardcover's real lists (Aer-ki Jyr's):
+ *
+ *   - a series named after a later colon is no part of the title either
+ *     ("Star Force: Evasion: Wayward Trilogy 2" is "Evasion");
+ *   - a collection is its range and its name, whatever it calls itself:
+ *     "Star Force: Origin Series Box Set (1-4)", "Star Force: Origin
+ *     Series 1-4" and "Star Force: Origin Box Set #1-4" are one set, and
+ *     none of them is the set of 5 to 8;
+ *   - a work the library holds in numbered parts ("Star Force: Mak'to'ran
+ *     (1)" to "(5)") is listed by Hardcover under the one title, once per
+ *     part: findAll() gives the first such entry of a list part 1, the
+ *     second part 2, and so on, and none a part the library lacks.
+ *
  * One per author's page: the forms of the library's works are worked out
  * once, and an entry is found in constant time.
  */
@@ -48,6 +61,9 @@ final class CatalogueMatch
 
     /** @var array<array-key, array<int, true>> a form => the units that have it */
     private array $byForm = [];
+
+    /** @var array<array-key, array<int, int>> a title without its part's number, as a form => the number => the unit */
+    private array $parts = [];
 
     /** @var array<string, ?array> */
     private array $found = [];
@@ -93,6 +109,11 @@ final class CatalogueMatch
                 foreach ($this->forms((string) $title) as $form) {
                     $this->byForm[$form][$i] = true;
                 }
+                if (($part = static::numbered((string) $title)) !== null) {
+                    foreach ($this->forms($part[0]) as $form) {
+                        $this->parts[$form][$part[1]] ??= $i;
+                    }
+                }
             }
         }
         // A form of several works is theirs only when they are one work (a title in common: two copies of a
@@ -134,6 +155,45 @@ final class CatalogueMatch
         }
 
         return $this->found[$id] = $audiobook;
+    }
+
+    /**
+     * find() for every entry of one series' list, in its order; an entry
+     * find() does not know can be a part of a work the library numbers
+     * (the class comment's last rule): the n-th entry of a title is part n.
+     *
+     * @param  list<array{title: string, authors?: list<string>}>  $entries
+     * @return list<?array>  one per entry
+     */
+    public function findAll(array $entries): array
+    {
+        $nth = [];
+        $units = [];
+        foreach (array_values($entries) as $entry) {
+            $unit = $this->find($entry);
+            if ($unit === null && $this->parts !== []) {
+                $title = static::full((string) $entry['title']);
+                $nth[$title] = ($nth[$title] ?? 0) + 1;
+                $unit = $this->part($entry, $nth[$title]);
+            }
+            $units[] = $unit;
+        }
+
+        return $units;
+    }
+
+    /** The library's part of that number of the work an entry names, or null. */
+    private function part(array $entry, int $number): ?array
+    {
+        $authors = array_values(array_map('strval', (array) ($entry['authors'] ?? [])));
+        foreach ($this->forms((string) $entry['title']) as $form) {
+            $i = $this->parts[$form][$number] ?? null;
+            if ($i !== null && static::sharesAuthor($authors, $this->units[$i]['authors'])) {
+                return $this->units[$i];
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -183,8 +243,66 @@ final class CatalogueMatch
         if ($split !== null && !$led && !static::isPart($split[1])) {
             $forms[$split[0]] = true;
         }
+        // Between colons: what is left without the parts that only name a series.
+        $segments = array_values(array_filter(array_map('trim', preg_split('/:(?=\s|$)/u', $clean) ?: []), fn(string $s) => $s !== ''));
+        $own = array_values(array_filter($segments, fn(string $segment, int $at) => !$this->namesSeries(static::words($segment), $at === 0), ARRAY_FILTER_USE_BOTH));
+        if ($own !== [] && count($own) < count($segments) && ($left = static::words(implode(': ', $own))) !== '') {
+            $forms[$left] = true;
+        }
+        // A collection: its range, and its name without what only calls it a set.
+        if (($set = static::collection($clean)) !== null) {
+            $forms[$set] = true;
+        }
 
         return array_map('strval', array_keys($forms));
+    }
+
+    /** Whether words are a series' name alone or with the work's number ("Wayward Trilogy 2", "Undying Mercenaries, Book 8"); a lead counts in front. */
+    private function namesSeries(string $words, bool $first): bool
+    {
+        if ($first && isset($this->leads[$words])) {
+            return true;
+        }
+        foreach ($this->series as $series => $name) {
+            $series = (string) $series;
+            if ($words === $series || (str_starts_with($words, $series . ' ') && static::isPart(substr($words, strlen($series) + 1)))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * A collection's form: the title's words without its range and without
+     * the words that only call it a set, then the range ("star force origin
+     * {1-4}"); null for a title without a range of numbers.
+     */
+    private static function collection(string $clean): ?string
+    {
+        if (!preg_match('/(?<![\d.])#?(\d{1,4})\s*[-\x{2013}\x{2014}]\s*#?(\d{1,4})(?![\d.])/u', $clean, $m) || (int) $m[1] >= (int) $m[2]) {
+            return null;
+        }
+        $rest = static::words(str_replace($m[0], ' ', $clean));
+        $rest = trim((string) preg_replace('/\s+/', ' ', (string) preg_replace('/\b(?:box|boxed|boxset|set|omnibus|collection|collected|bundle|series|books?|volumes?|vols?|edition|complete)\b/', ' ', $rest)));
+
+        return $rest === '' ? null : $rest . ' {' . (int) $m[1] . '-' . (int) $m[2] . '}';
+    }
+
+    /**
+     * A title that ends with a number alone in brackets, a part's ("Star
+     * Force: Mak'to'ran (3)"): the title without it, and the number; null
+     * otherwise.
+     *
+     * @return ?array{0: string, 1: int}
+     */
+    private static function numbered(string $title): ?array
+    {
+        if (!preg_match('/^(.*\p{L}.*?)\s*[\(\[]\s*#?(\d{1,3})\s*[\)\]]\s*$/u', trim($title), $m) || (int) $m[2] < 1) {
+            return null;
+        }
+
+        return [trim($m[1]), (int) $m[2]];
     }
 
     /**
