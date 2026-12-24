@@ -138,6 +138,44 @@ class ReadMarkTest {
     }
 
     @Test
+    fun unfoldingThePhoneNeitherMarksNorMovesAnything() {
+        val tracker = ProgressTracker(4_000) { now }
+        tracker.reset(read = false, progress = 80)
+        tracker.laidOutAnew()
+        // The larger screen shows the end, and again after folding back: not reached by reading.
+        repeat(2) { assertFalse(tracker.reachedEnd()) }
+        assertTrue(tracker.placeWaitsForMove)
+        assertEquals(80, tracker.current)
+        // Scrolled or turned by hand: what is on screen counts again.
+        assertTrue(tracker.movedByHand())
+        assertFalse(tracker.placeWaitsForMove)
+        assertTrue(tracker.reachedEnd())
+    }
+
+    @Test
+    fun aLookUpStaysUnmarkedThroughAFoldEvenAfterAMove() {
+        val tracker = lookUp()
+        tracker.movedByHand()
+        tracker.laidOutAnew()
+        assertFalse(tracker.reachedEnd())
+        tracker.movedByHand()
+        assertTrue(tracker.reachedEnd())
+    }
+
+    @Test
+    fun theAppGoingSomewhereNewIsAPlaceButNoEnd() {
+        val tracker = ProgressTracker(4_000) { now }
+        tracker.reset(read = false, progress = 10)
+        tracker.laidOutAnew()
+        // Another device's position, or read-aloud going on.
+        tracker.placeCounts()
+        assertFalse(tracker.placeWaitsForMove)
+        assertFalse(tracker.reachedEnd())
+        // Read to its end aloud, or left for the next chapter: finished all the same.
+        assertTrue(tracker.reachedEnd(finished = true))
+    }
+
+    @Test
     fun theReadMarkIsSentAsProgressHundredWithTheReadFlag() {
         val body = ApiClient.progressBody(WriteKind.Progress(7, 100, true), age = 1_200)
         assertEquals(100, body["progress"]!!.jsonPrimitive.int)

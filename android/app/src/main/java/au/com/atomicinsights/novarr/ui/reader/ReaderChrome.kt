@@ -51,6 +51,11 @@ import androidx.core.view.WindowInsetsControllerCompat
 import au.com.atomicinsights.novarr.store.ReaderFont
 import au.com.atomicinsights.novarr.ui.theme.BrandFonts
 import au.com.atomicinsights.novarr.store.ReaderTheme
+import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.platform.LocalWindowInfo
 
 /** Colours of a reading surface. [eink]: the e-ink palette, opaque throughout. */
 data class ReaderColors(val background: Color, val text: Color, val isDark: Boolean, val eink: Boolean = false) {
@@ -118,6 +123,28 @@ fun ReaderSystemBars(hidden: Boolean, darkSurface: Boolean, keepScreenOn: Boolea
             controller.show(WindowInsetsCompat.Type.systemBars())
             controller.isAppearanceLightStatusBars = !appDark
             controller.isAppearanceLightNavigationBars = !appDark
+        }
+    }
+}
+
+/** Tells [model] the window's size before anything in it is laid out ([BaseReaderViewModel.windowIs]). */
+@Composable
+fun ReportWindow(model: BaseReaderViewModel) {
+    val size = LocalWindowInfo.current.containerSize
+    // After the composition, before its LaunchedEffects run: they report places.
+    SideEffect { model.windowIs(size.width, size.height) }
+}
+
+/**
+ * The reader's own scrolling (a finger, a wheel, TalkBack) reported as
+ * [BaseReaderViewModel.movedByHand]; the app's own scrolls never dispatch here.
+ */
+@Composable
+internal fun rememberByHand(model: BaseReaderViewModel): NestedScrollConnection = remember(model) {
+    object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            if (source == NestedScrollSource.UserInput) model.movedByHand()
+            return Offset.Zero
         }
     }
 }

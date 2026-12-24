@@ -17,7 +17,10 @@ import kotlin.math.roundToInt
  *   [discardPending] drops them;
  * - while [endWaitsForMove] (a look-up's chapter, opened at a passage), the
  *   end being on screen marks nothing: only once the reader has moved by
- *   their own hand ([movedByHand]) does reaching it count.
+ *   their own hand ([movedByHand]) does reaching it count;
+ * - the same after a new layout ([laidOutAnew]: the device folded, unfolded
+ *   or turned), which may bring the end on screen or shift the top line: nor
+ *   is what is on screen a new place then ([placeWaitsForMove]).
  * Positions that arrive at the server late are handled there: each write
  * carries its `age`, and older writes never overwrite newer ones.
  */
@@ -112,12 +115,30 @@ class ProgressTracker(private val intervalMs: Long = DEFAULT_INTERVAL_MS, privat
         endWaitsForMove = true
     }
 
+    /** What is on screen says nothing about the place: only the layout changed since it was taken. */
+    var placeWaitsForMove = false
+        private set
+
+    /** The window has another size or shape: the same place, laid out differently. */
+    fun laidOutAnew() {
+        endWaitsForMove = true
+        placeWaitsForMove = true
+    }
+
+    /** The app itself went to a new place (another device's position, read-aloud): that one counts. */
+    fun placeCounts() {
+        placeWaitsForMove = false
+    }
+
     /**
      * The reader scrolled or turned a page themselves (not the app going to
      * a passage, a restored screen or a new layout). True the first time it
      * was waited for.
      */
-    fun movedByHand(): Boolean = endWaitsForMove.also { endWaitsForMove = false }
+    fun movedByHand(): Boolean {
+        placeWaitsForMove = false
+        return endWaitsForMove.also { endWaitsForMove = false }
+    }
 
     /**
      * The end of the chapter is on screen. True when the read mark must be

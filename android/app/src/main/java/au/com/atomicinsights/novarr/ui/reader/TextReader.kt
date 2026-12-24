@@ -94,8 +94,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -518,8 +516,9 @@ fun TextReaderScreen(nav: NavController, route: ReaderRoute) {
     val eink = LocalEink.current
     val colors = if (eink) ReaderColors.Eink else settings.theme.colors()
     var chromeHidden by rememberSaveable { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
-    var showChapters by remember { mutableStateOf(false) }
+    // Open sheets stay open when the device is folded, unfolded or turned.
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showChapters by rememberSaveable { mutableStateOf(false) }
     // The Chapters button and the tappable title, unless the book has no other chapter to go to.
     val openChapters: (() -> Unit)? = if (model.offersChapterList) ({ showChapters = true }) else null
     /** The passage the highlight sheet is open for. */
@@ -527,6 +526,7 @@ fun TextReaderScreen(nav: NavController, route: ReaderRoute) {
     val context = LocalContext.current
     val checkRevisions by app.checks.revisions.collectAsStateWithLifecycle()
 
+    ReportWindow(model)
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { model.stopped() }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { model.started() }
     LaunchedEffect(checkRevisions[model.novelId]) { if (checkRevisions[model.novelId] != null) model.refreshNext() }
@@ -540,7 +540,7 @@ fun TextReaderScreen(nav: NavController, route: ReaderRoute) {
         }
     }
     val readAloud by app.readAloud.state.collectAsStateWithLifecycle()
-    var showReadAloud by remember { mutableStateOf(false) }
+    var showReadAloud by rememberSaveable { mutableStateOf(false) }
     val readAloudMessage by app.readAloud.message.collectAsStateWithLifecycle()
     LaunchedEffect(readAloudMessage) {
         Toast.makeText(context, readAloudMessage ?: return@LaunchedEffect, Toast.LENGTH_LONG).show()
@@ -795,6 +795,8 @@ private fun ScrollChapterText(
         snapshotFlow { if (anchorLive) list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset else null }
             .collect { position ->
                 val (index, offset) = position ?: return@collect
+                // Only laid out anew (folded, turned): the line kept from before stands, or each time would move it up a little.
+                if (model.keepsPlace) return@collect
                 val paragraph = index - HEADER_ITEMS
                 model.anchorOffset = when {
                     !content.hasText || paragraph < 0 -> 0
@@ -816,16 +818,9 @@ private fun ScrollChapterText(
             .collect { visible -> model.endVisible(visible) }
     }
 
-    // The reader's own scrolling (a finger, a wheel, TalkBack), which the app's own scrolls never dispatch here.
-    // The end may have been on screen since a look-up opened: it counts if it still is once the scroll settles.
-    val byHand = remember(content.id) {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput) model.movedByHand()
-                return Offset.Zero
-            }
-        }
-    }
+    // The end may have been on screen since a look-up opened, or the layout changed: it counts if it still is
+    // once the reader's own scroll settles.
+    val byHand = rememberByHand(model)
     fun settled() {
         if (endInView(list, footerIndex, paragraphCount, content.hasText)) model.endVisible(true)
     }

@@ -137,6 +137,17 @@ class ComicSpreadsTest {
     }
 
     @Test
+    fun anUnfoldedPhoneShowsTwoUprightToo() {
+        assertTrue(ComicSpreads.sideBySide(on = true, widthDp = 673f, heightDp = 841f, bookFold = true))
+        assertTrue(ComicSpreads.sideBySide(on = true, widthDp = 852f, heightDp = 883f, bookFold = true))
+        assertTrue(ComicSpreads.sideBySide(on = true, widthDp = 841f, heightDp = 701f, bookFold = true))
+        // Too narrow (half a split screen), switched off, or folding the other way: as anywhere else.
+        assertFalse(ComicSpreads.sideBySide(on = true, widthDp = 420f, heightDp = 841f, bookFold = true))
+        assertFalse(ComicSpreads.sideBySide(on = false, widthDp = 673f, heightDp = 841f, bookFold = true))
+        assertFalse(ComicSpreads.sideBySide(on = true, widthDp = 673f, heightDp = 841f, bookFold = false))
+    }
+
+    @Test
     fun rotatingKeepsThePage() {
         // Page 5 upright, then 4-5 side by side, then upright again: still 5.
         assertEquals(4, ComicSpreads.place(4, Spread(3, 4)))
