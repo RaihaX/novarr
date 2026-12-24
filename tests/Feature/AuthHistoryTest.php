@@ -308,6 +308,11 @@ class AuthHistoryTest extends TestCase
 
     public function test_old_history_is_pruned_daily_unless_kept_forever(): void
     {
+        // The entry made "one day ago" sits exactly on the last prune's
+        // cutoff, so the clock stands still: a second passing between the two
+        // would put it past the cutoff, and it would be deleted.
+        $this->freezeSecond();
+
         foreach ([200, 181, 179, 1] as $days) {
             AuthEvent::create(['occurred_at' => now()->subDays($days), 'event' => AuthEvent::SIGN_IN]);
         }

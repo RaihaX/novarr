@@ -1,21 +1,27 @@
 name: App tests
 
-# The unit tests of the two apps, which docker-publish.yml does not run:
-# Android (both flavors, plus a debug build of each) on Linux and the
-# iPhone/iPad app on a simulator. Only when an app, or this file, changes.
+# The unit tests of the two apps, which docker-publish.yml does not run.
+#
+# Android (both flavors, plus a debug build of each) runs on Linux whenever
+# the Android app, or this file, changes.
+#
+# The iPhone/iPad app's tests run only when this workflow is started by hand
+# (Actions > App tests > Run workflow, or `gh workflow run "App tests"`).
+# They need a hosted macOS runner, and those are short: the job was often
+# cancelled unstarted after fifteen minutes in the queue, which GitHub reports
+# as a failed run. They are run on a Mac before a change to `ios/` is merged
+# instead: see "Continuous integration" in the readme.
 
 on:
   push:
     branches: [master]
     paths:
       - 'android/**'
-      - 'ios/**'
       - '.github/workflows/app-tests.yml'
   pull_request:
     branches: [master]
     paths:
       - 'android/**'
-      - 'ios/**'
       - '.github/workflows/app-tests.yml'
   workflow_dispatch:
 
@@ -36,30 +42,27 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       android: ${{ steps.diff.outputs.android }}
-      ios: ${{ steps.diff.outputs.ios }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      # A manual run, or a change to this file, tests both apps.
+      # A manual run, or a change to this file, tests Android whatever changed.
       - name: Which app changed
         id: diff
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          android=true; ios=true
+          android=true
           if [ "$EVENT" != "workflow_dispatch" ] && [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             files=$(git diff --name-only "$BASE" HEAD)
             if ! printf '%s\n' "$files" | grep -q '^\.github/workflows/app-tests\.yml$'; then
               printf '%s\n' "$files" | grep -q '^android/' || android=false
-              printf '%s\n' "$files" | grep -q '^ios/' || ios=false
             fi
           fi
           echo "android=$android" >> "$GITHUB_OUTPUT"
-          echo "ios=$ios" >> "$GITHUB_OUTPUT"
 
   android:
     name: Android (unit tests, both flavors)
@@ -97,8 +100,8 @@ jobs:
 
   ios:
     name: iOS (unit tests on a simulator)
-    needs: changes
-    if: needs.changes.outputs.ios == 'true'
+    # By hand only: see the top of this file.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
