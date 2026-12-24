@@ -71,8 +71,14 @@ function Entries:current()
 end
 
 function Entries:items()
-    local items = toItems(Authors.entries(self:current(), self.author:canAdd()), function(row)
-        if row.kind == "add_all" then self:askAddAll() else self:choose(row.entry) end
+    local items = toItems(Authors.entries(self:current(), self.author:canAdd(), Authors.uncertain(self.author.data)), function(row)
+        if row.kind == "add_all" then
+            self:askAddAll()
+        elseif row.kind == "add_all_off" then
+            UI.info(row.info)
+        else
+            self:choose(row.entry)
+        end
     end)
     if #items == 0 then table.insert(items, noteRow(_("Hardcover lists no books in this series."))) end
     return items
@@ -145,7 +151,7 @@ end
 function Entries:askAddAll()
     local series = self:current()
     UI.confirm({
-        text = Authors.addAllQuestion(series, self.author.data.add_all_spacing_minutes),
+        text = Authors.addAllQuestion(series, self.author.data.add_all_note),
         ok_text = _("Add all"),
         ok = function()
             self:send(function(api) return api:wantedAddSeries(self.author:name(), series.hardcover_id) end)
