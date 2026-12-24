@@ -143,7 +143,7 @@ end
 An author's screen as flat rows, each {kind, text, mandatory, ...}: a state
 line (kind "state") while Hardcover's list is missing for a reason worth
 saying, "In the library" (kind "heading") and its series (kind "library",
-series), "Not in the library" and its series (kind "more", series), and one
+series), "More on Hardcover" and its series (kind "more", series), and one
 row (kind "minor_fold", series = the list) for those hardly anyone has.
 ]]
 function Authors.page(data)
@@ -164,7 +164,7 @@ function Authors.page(data)
         add(library)
     end
     if #more > 0 then
-        table.insert(out, { kind = "heading", text = _("Not in the library") })
+        table.insert(out, { kind = "heading", text = _("More on Hardcover") })
         add(more)
     end
     if #minor > 0 then

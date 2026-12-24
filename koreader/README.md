@@ -177,7 +177,7 @@ Tap an author for their page (also **More by …** on a book's page):
 - **In the library**: their series, each with how much of it the library has ("3 of 9",
   or "3 books" when nothing tells how long the series is, and "1 by this author" when
   they wrote only some of it). Tap one for its books in order, and a book for its page.
-- **Not in the library**: the other series Hardcover lists for them, "6 of 14" when the
+- **More on Hardcover**: the other series Hardcover lists for them, those the library has only a part of included, "6 of 14" when the
   library has some of the books, "14 books" when it has none. The ones hardly anyone on
   Hardcover has are behind one row at the end. Tap a series for its books, each *In the
   library* (tap to open its page) or *Missing*. An author Novarr has not looked up yet

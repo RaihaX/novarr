@@ -72,7 +72,7 @@ local PAGE = {
 T.it("page: the library, what it lacks, then the fold", function()
     local rows = A.page(PAGE)
     T.eq(field(rows, "kind"), { "heading", "library", "heading", "more", "more", "more", "minor_fold" })
-    T.eq(field(rows, "text"), { "In the library", "Dune", "Not in the library", "WorShip", "ConSentiency", "Lone",
+    T.eq(field(rows, "text"), { "In the library", "Dune", "More on Hardcover", "WorShip", "ConSentiency", "Lone",
         "1 more that hardly anyone on Hardcover has" })
     T.eq(rows[2].mandatory, "3 of 6")
     T.eq(rows[2].series, PAGE.library[1])
