@@ -140,6 +140,10 @@ import au.com.atomicinsights.novarr.ui.components.ReloadWhenServerAnswers
 import au.com.atomicinsights.novarr.ui.components.formatBytes
 import au.com.atomicinsights.novarr.ui.components.readableWidth
 import au.com.atomicinsights.novarr.ui.components.rememberNotificationPermissionRequest
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.runtime.saveable.rememberSaveable
+import au.com.atomicinsights.novarr.domain.FoldPosture
+import au.com.atomicinsights.novarr.ui.components.LocalFold
 
 private enum class PlayerSheet { SPEED, SLEEP, CHAPTERS, BOOKMARKS }
 
@@ -155,7 +159,8 @@ fun PlayerScreen(nav: NavController, audiobookId: Int) {
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val marker = rememberAudiobookMarker(snackbar)
-    var sheet by remember { mutableStateOf<PlayerSheet?>(null) }
+    // An open sheet stays open when the device is folded, unfolded or turned.
+    var sheet by rememberSaveable { mutableStateOf<PlayerSheet?>(null) }
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -293,7 +298,8 @@ fun PlayerScreen(nav: NavController, audiobookId: Int) {
         when {
             now != null && bigButton -> BigButtonBody(
                 now = now,
-                modifier = Modifier.fillMaxSize().padding(padding),
+                modifier = Modifier.fillMaxSize(),
+                insets = padding,
                 onPlay = ::play,
                 leaveLabel = BigButton.leaveLabel(leaveHint),
                 onTapLeave = { showLeaveHint(BigButton.Hint.KEEP_HOLDING) },
@@ -303,7 +309,8 @@ fun PlayerScreen(nav: NavController, audiobookId: Int) {
                 now = now,
                 prefs = prefs,
                 download = download,
-                modifier = Modifier.fillMaxSize().padding(padding),
+                modifier = Modifier.fillMaxSize(),
+                insets = padding,
                 onPlay = ::play,
                 onSheet = { sheet = it },
                 // Owner only: an audiobook with no book offers Match to a book.
@@ -361,6 +368,7 @@ private fun PlayerBody(
     prefs: ListeningPrefs,
     download: AudiobookDownloadState,
     modifier: Modifier,
+    insets: PaddingValues,
     onPlay: () -> Unit,
     onSheet: (PlayerSheet) -> Unit,
     /** Owner, an audiobook with no book: the "Not matched to a book" row's button. */
@@ -374,7 +382,8 @@ private fun PlayerBody(
     val position = dragging?.let { (book, value) -> if (book) value.toLong() else (timeline.chapterAt(now.positionMs)?.startMs ?: 0) + value.toLong() } ?: now.positionMs
     val (chapterElapsed, chapterLength) = timeline.chapterProgress(position)
 
-    PlayerColumn(modifier, cover = { Cover(summary.coverUrl, summary.title, corner = 12.dp) }) {
+    // What is playing, and what plays it: under each other, or apart on a foldable (PlayerPanes).
+    val about: @Composable () -> Unit = {
         // Two lines with an ellipsis; a tap shows the whole title.
         ClampedTitle(summary.title, lines = TitleClamp.PLAYER_LINES, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         LanguageBadge(summary.foreignLanguage)
@@ -397,7 +406,8 @@ private fun PlayerBody(
             )
         }
         now.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center) }
-
+    }
+    val controls: @Composable () -> Unit = {
         Column(Modifier.readableWidth(560.dp)) {
             // The chapter scrubber, captioned as TalkBack names it (a part when the book's sections are its parts).
             SliderCaption(PlayerSliders.sectionCaption(timeline.chaptersAreParts))
@@ -478,22 +488,77 @@ private fun PlayerBody(
             is AudiobookDownloadState.Failed -> Text(download.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             else -> if (now.local) Text("Playing from this device", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Spacer(Modifier.height(16.dp))
+    }
+    PlayerPanes(modifier, insets, cover = { Cover(summary.coverUrl, summary.title, corner = 12.dp) }, about, controls)
+}
+
+/**
+ * The player in its window ([insets]: what the bars take of it), by
+ * [PlayerFit.arrangement]: one column; on an unfolded phone, the [cover] and
+ * [about] on the left and the [controls] on the right, meeting at a fold
+ * down the middle; on one standing half-open, the same above and below the
+ * fold, with nothing across it.
+ */
+@Composable
+private fun PlayerPanes(modifier: Modifier, insets: PaddingValues, cover: @Composable () -> Unit, about: @Composable () -> Unit, controls: @Composable () -> Unit) {
+    val fold = LocalFold.current
+    val window = LocalWindowInfo.current.containerSize
+    val density = LocalDensity.current
+    val top = insets.calculateTopPadding()
+    val bottom = insets.calculateBottomPadding()
+    val rows = FoldPosture.rows(fold, window.height)
+    val arrangement = with(density) {
+        PlayerFit.arrangement(
+            window.width.toDp().value, window.height.toDp().value,
+            aboveFold = rows?.let { (it.before.toDp() - top).value }, belowFold = rows?.let { (it.after.toDp() - bottom).value },
+        )
+    }
+    when {
+        arrangement == PlayerFit.Arrangement.ABOVE_BELOW && rows != null -> Column(modifier) {
+            Row(
+                Modifier.fillMaxWidth().height(with(density) { rows.before.toDp() }).padding(top = top).padding(horizontal = 24.dp, vertical = PLAYER_EDGE),
+                horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // As tall as the room above the fold.
+                BoxWithConstraints { Box(Modifier.width(minOf(maxHeight * 2 / 3, maxWidth * 0.4f, 280.dp))) { cover() } }
+                Column(
+                    Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) { about() }
+            }
+            Spacer(Modifier.height(with(density) { rows.gap.toDp() }))
+            PlayerColumn(Modifier.weight(1f).fillMaxWidth().padding(bottom = bottom), cover = null, rows = controls)
+        }
+        arrangement == PlayerFit.Arrangement.BESIDE -> {
+            val columns = FoldPosture.columns(fold, window.width)
+            Row(modifier.padding(top = top, bottom = bottom), horizontalArrangement = Arrangement.Absolute.SpaceBetween) {
+                PlayerColumn(Modifier.width(with(density) { columns.before.toDp() }).fillMaxHeight(), cover, about)
+                PlayerColumn(Modifier.width(with(density) { columns.after.toDp() }).fillMaxHeight(), cover = null, rows = controls)
+            }
+        }
+        else -> PlayerColumn(modifier.padding(insets), cover) {
+            about()
+            controls()
+            Spacer(Modifier.height(16.dp))
+        }
     }
 }
 
 /**
  * The player's rows, centred under the [cover], scrolling when they are
- * taller than the screen. In portrait the cover makes room for the controls
- * first ([PlayerFit]); in landscape it keeps its size.
+ * taller than the room. Where that is taller than wide the cover makes room
+ * for the rows first ([PlayerFit]); in landscape it keeps its size. Without
+ * a cover (it is beside or above them) the rows stand in the middle.
  */
 @Composable
-private fun PlayerColumn(modifier: Modifier, cover: @Composable () -> Unit, rows: @Composable () -> Unit) {
+private fun PlayerColumn(modifier: Modifier, cover: (@Composable () -> Unit)?, rows: @Composable () -> Unit) {
     BoxWithConstraints(modifier) {
         val portrait = maxHeight > maxWidth
         val room = maxHeight - PLAYER_EDGE * 2
         Layout(
-            contents = listOf(cover, { Spacer(Modifier.height(4.dp)) }, rows),
+            contents = listOf(cover ?: {}, { Spacer(Modifier.height(4.dp)) }, rows),
             modifier = Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = PLAYER_EDGE),
         ) { (covers, spacers, others), constraints ->
             val width = constraints.maxWidth
@@ -502,7 +567,9 @@ private fun PlayerColumn(modifier: Modifier, cover: @Composable () -> Unit, rows
             val gap = 10.dp.roundToPx()
             // As before the fit: 72% of the width, 280 dp at most.
             val full = minOf((width * 0.72f).roundToInt(), 280.dp.roundToPx())
-            val fit = if (portrait) {
+            val fit = if (cover == null) {
+                PlayerFit.fit(room.roundToPx(), placed.sumOf { it.height }, placed.size, 0, minCover = 1, underCover = 0, gap, tightGap = 4.dp.roundToPx())
+            } else if (portrait) {
                 PlayerFit.fit(
                     room.roundToPx(), placed.sumOf { it.height }, placed.size, full,
                     minCover = 64.dp.roundToPx(), underCover = under.sumOf { it.height }, gap, tightGap = 4.dp.roundToPx(),
@@ -512,8 +579,10 @@ private fun PlayerColumn(modifier: Modifier, cover: @Composable () -> Unit, rows
             }
             val picture = if (fit.coverWidth > 0) covers.map { it.measure(Constraints.fixedWidth(fit.coverWidth)) } + under else emptyList()
             val all = picture + placed
-            layout(width, all.sumOf { it.height } + (all.size - 1).coerceAtLeast(0) * fit.gap) {
-                var y = 0
+            val tall = all.sumOf { it.height } + (all.size - 1).coerceAtLeast(0) * fit.gap
+            val height = if (cover == null) maxOf(tall, room.roundToPx()) else tall
+            layout(width, height) {
+                var y = (height - tall) / 2
                 all.forEach {
                     it.placeRelative((width - it.width) / 2, y)
                     y += it.height + fit.gap
@@ -593,7 +662,7 @@ private fun Modifier.pressesOnly(): Modifier = pointerInput(Unit) {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BigButtonBody(now: NowPlaying, modifier: Modifier, onPlay: () -> Unit, leaveLabel: String, onTapLeave: () -> Unit, onLeave: () -> Unit) {
+private fun BigButtonBody(now: NowPlaying, modifier: Modifier, insets: PaddingValues, onPlay: () -> Unit, leaveLabel: String, onTapLeave: () -> Unit, onLeave: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     val view = LocalView.current
     // The screen stays on while the mode shows (as the readers do), so the button is there without unlocking.
@@ -621,30 +690,29 @@ private fun BigButtonBody(now: NowPlaying, modifier: Modifier, onPlay: () -> Uni
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     onPlay()
                 }
-                .padding(horizontal = 24.dp)
-                .padding(top = 16.dp, bottom = 104.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                .padding(horizontal = 24.dp),
         ) {
-            if (now.buffering) {
-                CircularProgressIndicator(Modifier.size(120.dp), strokeWidth = 8.dp)
-            } else {
-                Icon(
-                    if (now.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(120.dp),
-                )
-            }
-            Text(state, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-            Text(BigButton.hint(now.playing), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(12.dp))
-            Text(now.detail.summary.title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            timeline.chapterAt(now.positionMs)?.let { chapter ->
-                Text(chapter.label, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            Text(BigButton.clock(chapterElapsed, chapterLength), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            now.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center) }
+            BigButtonRows(insets, state = {
+                if (now.buffering) {
+                    CircularProgressIndicator(Modifier.size(120.dp), strokeWidth = 8.dp)
+                } else {
+                    Icon(
+                        if (now.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(120.dp),
+                    )
+                }
+                Text(state, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+                Text(BigButton.hint(now.playing), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            }, book = {
+                Text(now.detail.summary.title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                timeline.chapterAt(now.positionMs)?.let { chapter ->
+                    Text(chapter.label, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Text(BigButton.clock(chapterElapsed, chapterLength), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                now.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center) }
+            })
         }
 
         // Looks like an OutlinedButton, but only a long press leaves: a tap only shows the hint (and does not reach the tap target).
@@ -652,7 +720,7 @@ private fun BigButtonBody(now: NowPlaying, modifier: Modifier, onPlay: () -> Uni
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 24.dp)
+                .padding(bottom = insets.calculateBottomPadding() + 24.dp)
                 .clip(shape)
                 .border(1.dp, MaterialTheme.colorScheme.outline, shape)
                 .combinedClickable(
@@ -672,6 +740,35 @@ private fun BigButtonBody(now: NowPlaying, modifier: Modifier, onPlay: () -> Uni
                 .padding(horizontal = 24.dp, vertical = 14.dp),
         ) {
             Text(leaveLabel, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+/** Big button mode's words, in the middle of the screen; on a phone standing half-open, [state] above the fold and [book] below it. */
+@Composable
+private fun BigButtonRows(insets: PaddingValues, state: @Composable () -> Unit, book: @Composable () -> Unit) {
+    val rows = FoldPosture.rows(LocalFold.current, LocalWindowInfo.current.containerSize.height)
+    val density = LocalDensity.current
+    val top = insets.calculateTopPadding() + 16.dp
+    // The leave control stands there.
+    val bottom = insets.calculateBottomPadding() + 104.dp
+    @Composable
+    fun Group(modifier: Modifier, content: @Composable () -> Unit) = Column(
+        modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+    ) { content() }
+    if (rows == null) {
+        Group(Modifier.fillMaxHeight().padding(top = top, bottom = bottom)) {
+            state()
+            Spacer(Modifier.height(12.dp))
+            book()
+        }
+    } else {
+        Column(Modifier.fillMaxHeight()) {
+            Group(Modifier.height(with(density) { rows.before.toDp() }).padding(top = top, bottom = 8.dp), state)
+            Spacer(Modifier.height(with(density) { rows.gap.toDp() }))
+            Group(Modifier.weight(1f).padding(top = 8.dp, bottom = bottom), book)
         }
     }
 }
@@ -825,7 +922,7 @@ private fun ChaptersSheet(now: NowPlaying, onDismiss: () -> Unit) {
 private fun BookmarksSheet(now: NowPlaying, snackbar: SnackbarHostState, onDismiss: () -> Unit) {
     val listening = LocalApp.current.listening
     val scope = rememberCoroutineScope()
-    var note by remember { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     NovarrBottomSheet(onDismissRequest = onDismiss) {
