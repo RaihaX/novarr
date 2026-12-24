@@ -11,6 +11,13 @@ such bullets is not emailed to readers. Google Play takes at most 500
 characters: when a section is longer, write a shorter text for Play in
 `play/release-notes/<versionCode>.txt`.
 
+## 1.47 (48)
+
+- New: Series by author. In the Books library's menu, see every author with their series and how many books of each you have. Type in the find field to jump to an author or a series.
+- New: author pages. Tap an author's name in that list, on a series or on a book to see their series in the library and the other series they have written, with covers, descriptions and each book marked as in the library or not.
+- Missing a book? Tap Request beside it on the author's page.
+- Owner: Add puts a missing book straight on the wanted list, and Add all does it for a whole series. Books added with Add all are searched for gradually, after everyone's single requests.
+
 ## 1.46 (47)
 
 - Fixed: the app could stay on its opening screen and never finish starting. If that happened to you, this version puts it right.

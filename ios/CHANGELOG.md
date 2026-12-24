@@ -3,6 +3,13 @@
 Newest first. Each section is `## <MARKETING_VERSION> (<CURRENT_PROJECT_VERSION>)`
 from `project.yml`, then a short list in plain English for readers.
 
+## 2.21 (23)
+
+- New: Series by author. From the Library's Books tab, see every author with their series and how many books of each you have. Type in the find field to jump to an author or a series.
+- New: author pages. Tap an author's name in that list, on a series or on a book to see their series in the library and the other series they have written, with covers, descriptions and each book marked as in the library or not.
+- Missing a book? Tap Request beside it on the author's page.
+- Owner: Add puts a missing book straight on the wanted list, and Add all does it for a whole series. Books added with Add all are searched for gradually, after everyone's single requests.
+
 ## 2.20 (22)
 
 - Ready for the foldable iPhone Duo. Comics fill the whole screen beside the Duo's side bar, and the next page no longer peeks in at the edge.

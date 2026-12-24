@@ -1,0 +1,4 @@
+New in 1.47:
+- Series by author: every author with their series and how many books of each you have, from the Books library's menu.
+- Author pages: tap an author's name to see their series in the library and the other series they have written, with covers and each book marked as in the library or not.
+- Missing a book? Tap Request beside it on the author's page.
