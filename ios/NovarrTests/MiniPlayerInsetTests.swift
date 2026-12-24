@@ -61,20 +61,11 @@ struct MiniPlayerInsetTests {
 
         app.listening.open(12, play: false)
         let bar = 65.0 // about: the cover's height decides it
-        let check = { @MainActor in
-            try await eventually("room for the bar") { (Self.screen(in: window)?.adjustedContentInset.bottom ?? 0) > without + bar - 5 }
-            // It stays so: the room is given once, not by the system and again by us.
-            try await Task.sleep(for: .milliseconds(900))
-            let list = try #require(Self.screen(in: window))
-            #expect(abs(list.adjustedContentInset.bottom - without - bar) < 5)
-        }
-        if !narrow, !pushed {
-            // On an iPhone this wide, iOS 26 and later put Home's search field
-            // at the foot of the screen, and the bar lies over it.
-            await withKnownIssue("The mini-player covers Home's search field", isIntermittent: true) { try await check() }
-        } else {
-            try await check()
-        }
+        try await eventually("room for the bar") { (Self.screen(in: window)?.adjustedContentInset.bottom ?? 0) > without + bar - 5 }
+        // It stays so: the room is given once, not by the system and again by us.
+        try await Task.sleep(for: .milliseconds(900))
+        let list = try #require(Self.screen(in: window))
+        #expect(abs(list.adjustedContentInset.bottom - without - bar) < 5)
 
         if !narrow, pushed {
             // The other layout and back, as a foldable iPhone is closed and

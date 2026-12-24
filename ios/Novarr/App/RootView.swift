@@ -352,6 +352,15 @@ extension EnvironmentValues {
     }
 }
 
+extension SearchFieldPlacement {
+    /// Where a section's search field is. In the sidebar layout on an iPhone
+    /// the system puts it at the foot of the screen, where the mini-player is:
+    /// there it goes under the title instead, as with the tab bar.
+    @MainActor static func section(wide: Bool) -> SearchFieldPlacement {
+        wide && UIDevice.current.userInterfaceIdiom == .phone ? .navigationBarDrawer(displayMode: .always) : .automatic
+    }
+}
+
 extension View {
     /// Room for the mini-player at the bottom while an audiobook is loaded.
     func miniPlayerInset() -> some View {

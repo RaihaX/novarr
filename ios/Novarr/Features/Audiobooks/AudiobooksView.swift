@@ -143,7 +143,7 @@ struct AudiobooksView: View {
         }
         .brandBackground()
         .navigationTitle("Listen")
-        .searchable(text: $model.search, prompt: "Search audiobooks")
+        .searchable(text: $model.search, placement: .section(wide: sizeClass == .regular), prompt: "Search audiobooks")
         .onChange(of: model.search) { _, _ in model.searchChanged(app: app) }
         .toolbar {
             if !model.selection.active {

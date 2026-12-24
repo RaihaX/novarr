@@ -10,6 +10,7 @@ from `project.yml`, then a short list in plain English for readers.
 - The comic page slider, the buttons at the end of an issue and the Library's tabs now fit beside the Duo's side bar, and the page number stays readable over a light page.
 - In Pages mode the first line of a page now starts below the title bar on every iPhone and iPad, so the controls no longer cover it. Page breaks may fall slightly differently than before.
 - When you connect to a server on a small screen, the address you type stays in view above the keyboard.
+- On iPad, a large iPhone on its side and an opened Duo, the mini player now stays in view on every screen, such as a series page or a folder, not just the first one of each section. On an iPhone in that layout, Home's and Listen's search field is now under the title, as in the Library.
 
 ## 2.19 (21)
 

@@ -66,7 +66,7 @@ struct HomeView: View {
         }
         .brandBackground()
         .navigationTitle("Home")
-        .searchable(text: $query, isPresented: $searchPresented, prompt: "Search books, manga, web novels, audiobooks")
+        .searchable(text: $query, isPresented: $searchPresented, placement: .section(wide: wide), prompt: "Search books, manga, web novels, audiobooks")
         .onChange(of: query) { _, text in model.search(text, app: app) }
         .onSubmit(of: .search) { if inChapters { model.chapterSearch.submit(query, app: app) } }
         .toolbar {
