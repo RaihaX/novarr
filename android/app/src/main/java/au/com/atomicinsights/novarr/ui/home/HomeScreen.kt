@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -356,7 +357,7 @@ fun HomeScreen(nav: NavController, statsCard: (@Composable () -> Unit)? = null) 
         if (listsOffered && model.library.loaded && allListIds.any { it !in model.library.novels }) model.refreshLibrary()
     }
     ReloadWhenServerAnswers(model.retry, model.fromCache, showingError = model.failure != null) { model.load() }
-    var newFolder by remember { mutableStateOf(false) }
+    var newFolder by rememberSaveable { mutableStateOf(false) }
     // The search's second scope, only on servers that search inside chapters (meta `search`).
     val chapterSearchOffered by app.chapterSearchOffered.collectAsStateWithLifecycle()
     val inChapters = chapterSearchOffered && model.inChapters
@@ -613,13 +614,16 @@ private fun CategoryShelf(section: HomeShelves.Section.Category, wide: Boolean, 
     val title = section.list.name
     Column(Modifier.readableWidth(1000.dp).padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionTitle(title, Modifier.weight(1f, fill = false))
-            Text(
-                "  ${section.count}",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f).clearAndSetSemantics { },
-            )
+            // The two together take what "See all" leaves, so it stands at the end however short the name.
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                SectionTitle(title, Modifier.weight(1f, fill = false))
+                Text(
+                    "  ${section.count}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clearAndSetSemantics { },
+                )
+            }
             TextButton(onClick = onSeeAll, modifier = Modifier.semantics { contentDescription = "See all ${seriesCount(section.count)} in $title" }) { Text("See all") }
         }
         if (section.novels.isEmpty()) {
