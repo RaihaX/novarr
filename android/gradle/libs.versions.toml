@@ -17,6 +17,7 @@ coil = "3.6.3"
 work = "2.12.0"
 media3 = "1.11.1"
 glance = "1.2.0"
+window = "1.5.1"
 junit = "4.13.2"
 
 [libraries]
@@ -44,6 +45,7 @@ media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", versi
 media3-session = { group = "androidx.media3", name = "media3-session", version.ref = "media3" }
 media3-datasource-okhttp = { group = "androidx.media3", name = "media3-datasource-okhttp", version.ref = "media3" }
 androidx-glance-appwidget = { group = "androidx.glance", name = "glance-appwidget", version.ref = "glance" }
+androidx-window = { group = "androidx.window", name = "window", version.ref = "window" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 [plugins]

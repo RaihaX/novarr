@@ -1,0 +1,6 @@
+New in 1.46:
+- Fixed: the app could stay on its opening screen and never finish starting.
+- Ready for foldable phones: fold or unfold mid-chapter and you stay where you were.
+- Comics show two pages on an unfolded phone, meeting at the fold.
+- The audiobook player fits an unfolded screen, and splits at the fold when half open on a table.
+- Open menus, filters and searches stay put when you fold or turn the phone.

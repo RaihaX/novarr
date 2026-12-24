@@ -47,6 +47,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,7 +86,7 @@ fun SeriesListsSheet(novelId: Int, novelName: String, onDismiss: () -> Unit) {
     val reachable by app.isReachable.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    var creating by remember { mutableStateOf(false) }
+    var creating by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { if (!loaded) app.lists.refresh() }
 
     fun report(message: String?) {
@@ -165,7 +166,7 @@ fun SeriesListsSheet(novelId: Int, novelName: String, onDismiss: () -> Unit) {
 @Composable
 internal fun NewListField(lists: List<ReadingList>, enabled: Boolean, label: String, onCreate: suspend (String) -> String?) {
     val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var sending by remember { mutableStateOf(false) }
     val problem = if (name.isBlank()) null else ReadingLists.nameProblem(name, lists)
@@ -208,7 +209,7 @@ internal fun NewListField(lists: List<ReadingList>, enabled: Boolean, label: Str
 internal fun RenameListDialog(list: ReadingList, lists: List<ReadingList>, onDone: () -> Unit) {
     val app = LocalApp.current
     val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf(list.name) }
+    var name by rememberSaveable { mutableStateOf(list.name) }
     var error by remember { mutableStateOf<String?>(null) }
     var sending by remember { mutableStateOf(false) }
     val problem = ReadingLists.nameProblem(name, lists, renaming = list.id)

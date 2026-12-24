@@ -77,6 +77,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -285,7 +286,7 @@ fun LibraryScreen(nav: NavController) {
     val reachable by app.isReachable.collectAsStateWithLifecycle()
     val wide = isWide()
     var overflow by remember { mutableStateOf(false) }
-    var filtersSheet by remember { mutableStateOf(false) }
+    var filtersSheet by rememberSaveable { mutableStateOf(false) }
     val listsOffered by app.listsOffered.collectAsStateWithLifecycle()
     val listsState by app.lists.state.collectAsStateWithLifecycle()
     val listsLoaded by app.lists.loaded.collectAsStateWithLifecycle()

@@ -136,6 +136,11 @@ import au.com.atomicinsights.novarr.ui.components.CenteredNote
 import au.com.atomicinsights.novarr.ui.components.CheckForChaptersControl
 import au.com.atomicinsights.novarr.ui.components.LocalApp
 import au.com.atomicinsights.novarr.ui.components.ReloadWhenServerAnswers
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import au.com.atomicinsights.novarr.domain.FoldPosture
+import au.com.atomicinsights.novarr.ui.components.LocalFold
 
 class MangaReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateHandle) :
     BaseReaderViewModel(app, route.novelId, route.chapterId, route.offerLatest, saved) {
@@ -165,6 +170,15 @@ class MangaReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateH
 
     /** Pages that turned out wide when their image loaded, where the server gave no size. */
     private val foundWide = mutableSetOf<Int>()
+
+    /** Width over height of the page images seen in this chapter, where the server gave no size. */
+    private val seenRatios = mutableMapOf<Int, Float>()
+
+    /** The vertical layout's top page and how far into it (ShownPage.share), kept through a change of layout. */
+    private var strip: Pair<Int, Float>? = null
+
+    /** The chapter whose layout has been created before in this reader. */
+    private var laidOutChapter: Int? = null
 
     override val itemCount: Int get() = pages?.pages?.size ?: 0
     override val shownChapterId: Int? get() = pages?.chapter?.id
@@ -214,6 +228,7 @@ class MangaReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateH
 
     /** The slider was let go at [page]. */
     fun jumpTo(page: Int) {
+        movedByHand()
         currentPage = page
         scrollRequest = ScrollRequest(page)
     }
@@ -232,10 +247,20 @@ class MangaReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateH
     fun imageLoaded(index: Int, width: Int, height: Int): Boolean =
         pages?.pages?.getOrNull(index)?.aspect == null && ComicSpreads.isWide(width, height) && foundWide.add(index)
 
+    fun sizeSeen(index: Int, width: Int, height: Int) {
+        if (width > 0 && height > 0) seenRatios[index] = width.toFloat() / height
+    }
+
+    /** Page [index]'s width over its height; null while nobody knows it. */
+    fun widthToHeight(index: Int): Float? = pages?.pages?.getOrNull(index)?.aspect?.let { 1f / it } ?: seenRatios[index]
+
     override suspend fun loadChapter(id: Int) {
         pages = null
+        seenRatios.clear()
         currentPage = 0
         place = 0
+        strip = null
+        laidOutChapter = null
         foundWide.clear()
         val session = app.active
         val cached = session?.store?.mangaChapter(id, novelId)
@@ -303,6 +328,16 @@ class MangaReaderViewModel(app: AppModel, route: ReaderRoute, saved: SavedStateH
     /** The page a layout being created starts on: the one asked for, or, on a re-created screen, the one it was on. */
     fun startPage(): Int = ShownPage.start(waitingRequest?.index, place, itemCount)
 
+    /** Where the vertical layout being created starts: [startPage], or, on a re-created screen, the same part of the page it was at. */
+    fun startStrip(): Pair<Int, Float> = strip?.takeIf { waitingRequest == null && it.first < itemCount } ?: (startPage() to 0f)
+
+    fun stripAt(page: Int, share: Float) {
+        if (!keepsPlace) strip = page to share
+    }
+
+    /** Whether chapter [id] has been on screen in this reader already (a re-created screen, not a new opening). */
+    fun laidOutBefore(id: Int): Boolean = (laidOutChapter == id).also { laidOutChapter = id }
+
     /** The page asked for and not gone to yet, if any (it counts as gone to from here on). */
     fun takeRequestedPage(): Int? =
         takeScrollRequest()?.let { ShownPage.start(it.index, currentPage, itemCount) }?.also {
@@ -341,9 +376,13 @@ fun MangaReaderScreen(nav: NavController, route: ReaderRoute) {
     val colors = if (eink) ReaderColors.Eink else ReaderTheme.BLACK.colors().copy(text = Color(0xFFE6E6E6))
     val settings by app.prefs.readerSettings.collectAsStateWithLifecycle(ReaderSettings())
     var chromeHidden by rememberSaveable { mutableStateOf(false) }
-    var showChapters by remember { mutableStateOf(false) }
+    var showChapters by rememberSaveable { mutableStateOf(false) }
+    val fold = LocalFold.current
+    val windowWidth = LocalWindowInfo.current.containerSize.width
     val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.let { it.width.toDp() to it.height.toDp() } }
-    val sideBySide = ComicSpreads.sideBySide(model.twoPages, window.first.value, window.second.value)
+    val sideBySide = ComicSpreads.sideBySide(model.twoPages, window.first.value, window.second.value, FoldPosture.dividesWidth(fold, windowWidth))
+    // Where the two pages meet: on the fold, and clear of it where it parts the screen.
+    val columns = FoldPosture.columns(fold, windowWidth)
     // Beside the page number where there is room (and little height to spare), else in a row of its own.
     val sliderInBar = window.first >= 600.dp
     // The page under the finger while the slider is dragged; the pages follow when it is let go.
@@ -352,6 +391,7 @@ fun MangaReaderScreen(nav: NavController, route: ReaderRoute) {
     // The Chapters button and the tappable title, unless the series has no other chapter to go to.
     val openChapters: (() -> Unit)? = if (model.offersChapterList) ({ showChapters = true }) else null
 
+    ReportWindow(model)
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { model.stopped() }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { model.started() }
     ReaderNoticeToast(model)
@@ -371,7 +411,7 @@ fun MangaReaderScreen(nav: NavController, route: ReaderRoute) {
                 } else if (model.mode.paged) {
                     // Laid out anew, at the same page, when the window starts or stops showing two.
                     key(sideBySide) {
-                        PagedChapter(pages, model, colors, sideBySide, onTap = { chromeHidden = !chromeHidden }, onOpen = { model.open(it.id) })
+                        PagedChapter(pages, model, colors, sideBySide, columns, onTap = { chromeHidden = !chromeHidden }, onOpen = { model.open(it.id) })
                     }
                 } else {
                     VerticalChapter(pages, model, colors, onTap = { chromeHidden = !chromeHidden }, onOpen = { model.open(it.id) })
@@ -596,13 +636,13 @@ private fun seriesLabel(mode: ReadingMode): String = when (mode) {
  * pager's pages are the spreads, then that last page.
  */
 @Composable
-private fun PagedChapter(pages: MangaPages, model: MangaReaderViewModel, colors: ReaderColors, sideBySide: Boolean, onTap: () -> Unit, onOpen: (ChapterRef) -> Unit) {
+private fun PagedChapter(pages: MangaPages, model: MangaReaderViewModel, colors: ReaderColors, sideBySide: Boolean, columns: FoldPosture.Split, onTap: () -> Unit, onOpen: (ChapterRef) -> Unit) {
     val count = pages.pages.size
     var layout by remember(pages.chapter.id) { mutableStateOf(model.spreads(sideBySide)) }
     val start = remember(pages.chapter.id) { layout.indexOf(model.startPage()) }
     // A chapter already being read (a rotated screen) starts where the model has it. The saved pager is
     // only for a reader the system closed: brought back later, it could be from before the last rotation.
-    val pager = if (remember(pages.chapter.id) { model.tracking }) {
+    val pager = if (remember(pages.chapter.id) { model.laidOutBefore(pages.chapter.id) }) {
         remember(pages.chapter.id) { PagerState(currentPage = start) { layout.spreads.size + 1 } }
     } else {
         rememberPagerState(initialPage = start) { layout.spreads.size + 1 }
@@ -633,7 +673,9 @@ private fun PagedChapter(pages: MangaPages, model: MangaReaderViewModel, colors:
     val scope = rememberCoroutineScope()
     val rightToLeft = model.mode.rightToLeft
     val eink = LocalEink.current
+    val density = LocalDensity.current
     fun turn(forward: Boolean) {
+        model.movedByHand()
         val target = pager.currentPage + if (forward) 1 else -1
         when {
             // E-ink: straight to the page, no slide.
@@ -644,6 +686,11 @@ private fun PagedChapter(pages: MangaPages, model: MangaReaderViewModel, colors:
     }
     // Forward is always the next page, whichever way the series reads.
     RegisterPageKeys(novelPaged = false) { forward -> turn(forward) }
+    // A swipe that stays on the same pages, the last ones on screen only since the layout changed: they count now.
+    LaunchedEffect(pages.chapter.id) {
+        snapshotFlow { pager.isScrollInProgress }.distinctUntilChanged().collect { scrolling -> if (!scrolling && model.tracking) model.pagesShown(shown()) }
+    }
+    val byHand = rememberByHand(model)
     val swipeThreshold = with(LocalDensity.current) { 48.dp.toPx() }
     HorizontalPager(
         state = pager,
@@ -653,6 +700,7 @@ private fun PagedChapter(pages: MangaPages, model: MangaReaderViewModel, colors:
         userScrollEnabled = !eink,
         modifier = Modifier
             .fillMaxSize()
+            .nestedScroll(byHand)
             .then(
                 if (eink) Modifier.pointerInput(rightToLeft) {
                     var dx = 0f
@@ -698,15 +746,15 @@ private fun PagedChapter(pages: MangaPages, model: MangaReaderViewModel, colors:
                     val page = spread.first
                     PageImage(model.model(pages.pages[page]), page, count, ContentScale.Fit, Modifier.fillMaxSize(), colors, onLoaded = { w, h -> imageLoaded(page, w, h) })
                 } else {
-                    // Half the window each from the start, whatever has loaded, and meeting in the middle.
+                    // Half the window each from the start, whatever has loaded, and meeting in the middle (on a foldable, at the fold).
                     // Absolute: the series decides the order, not the device's language.
-                    Row(Modifier.fillMaxSize().semantics { isTraversalGroup = true }, horizontalArrangement = Arrangement.Absolute.Left) {
+                    Row(Modifier.fillMaxSize().semantics { isTraversalGroup = true }, horizontalArrangement = Arrangement.Absolute.SpaceBetween) {
                         spread.leftToRight(rightToLeft).forEachIndexed { side, page ->
                             key(page) {
                                 PageImage(
                                     model.model(pages.pages[page]), page, count, ContentScale.Fit,
                                     // TalkBack reads the pages in reading order.
-                                    Modifier.weight(1f).fillMaxHeight().semantics {
+                                    Modifier.width(with(density) { (if (side == 0) columns.before else columns.after).toDp() }).fillMaxHeight().semantics {
                                         isTraversalGroup = true
                                         traversalIndex = (page - spread.first).toFloat()
                                     },
@@ -728,13 +776,20 @@ private fun PagedChapter(pages: MangaPages, model: MangaReaderViewModel, colors:
 @Composable
 private fun VerticalChapter(pages: MangaPages, model: MangaReaderViewModel, colors: ReaderColors, onTap: () -> Unit, onOpen: (ChapterRef) -> Unit) {
     val count = pages.pages.size
-    val list = rememberLazyListState(initialFirstVisibleItemIndex = remember(pages.chapter.id) { model.startPage() })
+    val startStrip = remember(pages.chapter.id) { model.startStrip() }
+    // Already being read: where the model has it. The saved scroll is in pixels, which mean another place at another width.
+    val list = if (remember(pages.chapter.id) { model.laidOutBefore(pages.chapter.id) }) {
+        remember(pages.chapter.id) { LazyListState(startStrip.first) }
+    } else {
+        rememberLazyListState(initialFirstVisibleItemIndex = startStrip.first)
+    }
     val zoom = remember(pages.chapter.id) { ZoomState(maxScale = 3f) }
     val eink = LocalEink.current
     // Page keys: a screen at a time, less a strip so the reader keeps their place; past the end, the next chapter.
     val keyScope = rememberCoroutineScope()
     val overlapPx = with(LocalDensity.current) { 48.dp.toPx() }.toInt()
     RegisterPageKeys(novelPaged = false) { forward ->
+        model.movedByHand()
         when {
             forward && !list.canScrollForward -> pages.next?.let(onOpen)
             !forward && !list.canScrollBackward -> Unit
@@ -751,7 +806,14 @@ private fun VerticalChapter(pages: MangaPages, model: MangaReaderViewModel, colo
         val last = info.visibleItemsInfo.firstOrNull { it.index == count - 1 }
         return ShownPage.vertical(list.firstVisibleItemIndex, last?.let { it.offset + it.size }, info.viewportEndOffset, count)
     }
+    var placed by remember(pages.chapter.id) { mutableStateOf(startStrip.second == 0f) }
     LaunchedEffect(pages.chapter.id, model.scrollRequest) {
+        if (!placed) {
+            // The same part of the page as before, now that its height is known.
+            val size = snapshotFlow { list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == startStrip.first }?.size }.filterNotNull().first()
+            list.scrollToItem(startStrip.first, ShownPage.offset(startStrip.second, size))
+            placed = true
+        }
         model.takeRequestedPage()?.let {
             list.scrollToItem(it)
             // Also when the list was there already, so nothing below notices a change.
@@ -765,11 +827,23 @@ private fun VerticalChapter(pages: MangaPages, model: MangaReaderViewModel, colo
         }
     }
     LaunchedEffect(pages.chapter.id) {
-        snapshotFlow { shownPage() }.filterNotNull().distinctUntilChanged().collect { model.pageShown(it) }
+        snapshotFlow { if (placed) shownPage() else null }.filterNotNull().distinctUntilChanged().collect { model.pageShown(it) }
     }
+    LaunchedEffect(pages.chapter.id) {
+        snapshotFlow {
+            if (!placed) return@snapshotFlow null
+            val first = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == list.firstVisibleItemIndex } ?: return@snapshotFlow null
+            first.index to ShownPage.share(list.firstVisibleItemScrollOffset, first.size)
+        }.filterNotNull().distinctUntilChanged().collect { (page, share) -> model.stripAt(page, share) }
+    }
+    // The end on screen only since the layout changed counts once the reader's own scroll settles there.
+    LaunchedEffect(pages.chapter.id) {
+        snapshotFlow { list.isScrollInProgress }.distinctUntilChanged().collect { scrolling -> if (!scrolling && placed && model.tracking) shownPage()?.let(model::pageShown) }
+    }
+    val byHand = rememberByHand(model)
     LazyColumn(
         state = list,
-        modifier = Modifier.fillMaxSize().zoomable(zoom, panY = false, doubleTap = !eink, onTap = { _, _ -> onTap() }),
+        modifier = Modifier.fillMaxSize().nestedScroll(byHand).zoomable(zoom, panY = false, doubleTap = !eink, onTap = { _, _ -> onTap() }),
         horizontalAlignment = Alignment.CenterHorizontally,
         // Page 1 starts below the reader's top bar; stable while system bars hide and show.
         contentPadding = WindowInsets.systemBarsIgnoringVisibility.asPaddingValues().let {
@@ -777,11 +851,14 @@ private fun VerticalChapter(pages: MangaPages, model: MangaReaderViewModel, colo
         },
     ) {
         itemsIndexed(pages.pages, key = { _, page -> page.page }) { index, page ->
-            val ratio = page.aspect?.let { 1f / it }
+            // Its height is known before its image is there: from the server, or from the image when it was here before
+            // (else a screen laid out anew would keep its place against pages of another height).
+            val ratio = model.widthToHeight(index)
             PageImage(
                 model.model(page), index, count, ContentScale.FillWidth,
                 Modifier.widthIn(max = 900.dp).fillMaxWidth().then(if (ratio != null) Modifier.aspectRatio(ratio) else Modifier.heightIn(min = 300.dp)),
                 colors,
+                onLoaded = { width, height -> model.sizeSeen(index, width, height) },
             )
         }
         item(key = "end") { EndOfChapter(pages, model, colors, onOpen) }

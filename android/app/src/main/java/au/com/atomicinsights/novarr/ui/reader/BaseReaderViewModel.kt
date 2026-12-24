@@ -134,7 +134,30 @@ abstract class BaseReaderViewModel(
     protected val waitingRequest: ScrollRequest? get() = scrollRequest?.takeIf { it.token != handledRequest }
 
     /** [waitingRequest], marked handled. */
-    fun takeScrollRequest(): ScrollRequest? = waitingRequest?.also { handledRequest = it.token }
+    fun takeScrollRequest(): ScrollRequest? = waitingRequest?.also {
+        handledRequest = it.token
+        tracker.placeCounts()
+    }
+
+    /** The window the chapter was last laid out in, in pixels. */
+    private var window: Pair<Int, Int>? = null
+
+    /**
+     * The window is [width] by [height]; the screen says so before anything
+     * in it reports a place. Another size than before (folded, unfolded,
+     * turned, split) is the same place in a new layout, whatever that puts
+     * on screen: it is no position, and it doesn't finish the chapter.
+     */
+    fun windowIs(width: Int, height: Int) {
+        val before = window
+        window = width to height
+        if (before == null || before == window || phase != ReaderPhase.Loaded) return
+        tracker.laidOutAnew()
+        if (lookingUp) saved[KEY_LOOKUP_MOVED] = false
+    }
+
+    /** Since the layout changed the reader hasn't moved: the place kept from before stands. */
+    val keepsPlace: Boolean get() = tracker.placeWaitsForMove
 
     /**
      * Position events are ignored until the screen has restored the saved
@@ -266,6 +289,8 @@ abstract class BaseReaderViewModel(
         latestOffer = null
         abandonCheck()
         endLookup()
+        // A layout that changed under the chapter being left is no matter for the next one.
+        tracker.movedByHand()
         leave()
         chapterId = id
         saved[KEY_CHAPTER] = id
@@ -288,7 +313,10 @@ abstract class BaseReaderViewModel(
     protected val inBackground: Boolean get() = stoppedAt != null
 
     /** Read-aloud is at item [index]. It knows its place without the screen, which may not have restored its own (or be off). */
-    protected fun spokenTo(index: Int) = whileTracking { moved(index) }
+    protected fun spokenTo(index: Int) = whileTracking {
+        tracker.placeCounts()
+        moved(index)
+    }
 
     /** Read-aloud reached the end of the chapter. */
     protected fun spokenToEnd() = whileTracking { if (hasContent) markFinished(finished = true) }
@@ -309,7 +337,7 @@ abstract class BaseReaderViewModel(
 
     /** The top visible item changed (paragraph or page index). */
     fun moved(index: Int) {
-        if (!tracking || itemCount == 0 || !hasContent || atEnd) return
+        if (!tracking || itemCount == 0 || !hasContent || atEnd || keepsPlace) return
         val progress = ProgressTracker.progressFor(index, itemCount)
         shownProgress = progress
         when (val decision = tracker.moved(progress)) {
@@ -361,11 +389,12 @@ abstract class BaseReaderViewModel(
 
     /**
      * The reader scrolled or turned a page themselves: from here on the end
-     * of a look-up's chapter counts (see the class comment). The screens call
+     * of a look-up's chapter counts (see the class comment), and what is on
+     * screen after a new layout ([windowIs]). The screens call
      * this for gestures, taps and keys only, never for a scroll of the app's own.
      */
     fun movedByHand() {
-        if (tracker.movedByHand()) saved[KEY_LOOKUP_MOVED] = true
+        if (tracker.movedByHand() && lookingUp) saved[KEY_LOOKUP_MOVED] = true
     }
 
     /**

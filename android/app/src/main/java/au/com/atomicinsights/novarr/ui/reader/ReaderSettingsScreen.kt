@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.TextDecrease
@@ -33,12 +34,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import kotlinx.coroutines.launch
@@ -138,6 +141,8 @@ private fun Label(text: String) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun <T> Segments(options: List<T>, selected: T, title: (T) -> String, groupLabel: String? = null, onSelect: (T) -> Unit) {
+    // Four on a narrow cover screen: no room for the tick, and a word that still doesn't fit is a size smaller.
+    val ticked = options.size < 4 || LocalConfiguration.current.screenWidthDp >= 360
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().then(if (groupLabel != null) Modifier.semantics { contentDescription = groupLabel } else Modifier)) {
         options.forEachIndexed { index, option ->
             SegmentedButton(
@@ -145,7 +150,10 @@ private fun <T> Segments(options: List<T>, selected: T, title: (T) -> String, gr
                 onClick = { onSelect(option) },
                 shape = SegmentedButtonDefaults.itemShape(index, options.size),
                 modifier = Modifier.heightIn(min = 48.dp),
-                label = { Text(title(option), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                icon = { if (ticked) SegmentedButtonDefaults.Icon(option == selected) },
+                label = {
+                    Text(title(option), maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = MaterialTheme.typography.labelLarge.fontSize, stepSize = 0.5.sp))
+                },
             )
         }
     }

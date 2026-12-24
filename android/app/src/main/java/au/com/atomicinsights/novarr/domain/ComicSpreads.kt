@@ -67,9 +67,13 @@ class ComicSpreads private constructor(private val count: Int, private val wide:
 
         fun paired(count: Int, wide: Set<Int>) = ComicSpreads(count.coerceAtLeast(0), wide, sideBySide = true)
 
-        /** Whether a window this size shows two pages: switched on, landscape, and at least [MIN_WIDTH_DP] wide. */
-        fun sideBySide(on: Boolean, widthDp: Float, heightDp: Float): Boolean =
-            on && widthDp > heightDp && widthDp >= MIN_WIDTH_DP
+        /**
+         * Whether a window this size shows two pages: switched on, at least
+         * [MIN_WIDTH_DP] wide, and landscape, or with a fold down its middle
+         * ([bookFold]: an unfolded phone is about square, but opens like a book).
+         */
+        fun sideBySide(on: Boolean, widthDp: Float, heightDp: Float, bookFold: Boolean = false): Boolean =
+            on && widthDp >= MIN_WIDTH_DP && (widthDp > heightDp || bookFold)
 
         /** A double-page scan; false while the size isn't known. */
         fun isWide(width: Int?, height: Int?): Boolean = width != null && height != null && height > 0 && width > height
