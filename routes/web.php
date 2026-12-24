@@ -204,12 +204,14 @@ Route::post('/books/review/{id}/decline', [\App\Http\Controllers\BookReviewContr
 
 // A BOOK series' page (App\Books\SeriesPage) and every series under its
 // authors (App\Books\SeriesIndex): every reader; the owner refreshes a
-// series from Hardcover (queued) and edits its description.
+// series from Hardcover (queued), edits its description and adds a missing
+// book to the wanted list.
 Route::get('/series', [\App\Http\Controllers\SeriesController::class, 'show'])->name('series.show');
 Route::get('/series/authors', [\App\Http\Controllers\SeriesController::class, 'authors'])->name('series.authors');
 Route::post('/series/refresh', [\App\Http\Controllers\SeriesController::class, 'refresh'])->name('series.refresh');
 Route::post('/series/description', [\App\Http\Controllers\SeriesController::class, 'description'])->name('series.description');
 Route::post('/series/entries', [\App\Http\Controllers\SeriesController::class, 'entries'])->name('series.entries');
+Route::post('/series/want', [\App\Http\Controllers\SeriesController::class, 'want'])->name('series.want');
 
 // Audiobooks (App\Audiobooks): every reader's shelf and player (its data and
 // saves through /api/v1/audiobooks…); the owner's inbox / matching page.

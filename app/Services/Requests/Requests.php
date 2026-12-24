@@ -338,6 +338,59 @@ class Requests
     }
 
     /**
+     * The owner's "Add" (a missing book on its series' page): the book goes
+     * straight on the wanted list. It is a pending book request of the
+     * owner's own, made by create() and so searched like any wanted book,
+     * with nothing to choose, rank or announce. A title with an open request
+     * that is not available yet, whoever made it, is wanted already: that
+     * request is answered (added: false), and the owner does not follow it.
+     * A $coverUrl that is not http(s) is left out.
+     *
+     * @return array{request: NovelRequest, added: bool}
+     *
+     * @throws RequestRefused 403 forbidden (not the owner), 422 invalid_title, 409 in_library, 503 busy
+     */
+    public function addWanted(User $owner, string $title, ?string $author = null, ?string $coverUrl = null): array
+    {
+        if (!$owner->isAdmin()) {
+            throw new RequestRefused(403, 'Only the owner can add a book straight to the wanted list.', 'forbidden');
+        }
+        $normalized = Discover::normalizeName($title);
+        $wanted = $normalized === '' ? null : static::openRequests($normalized, Novel::MEDIUM_BOOK)->orderBy('id')->get()
+            ->first(fn(NovelRequest $r) => $r->displayStatus() !== NovelRequest::STATUS_AVAILABLE);
+        if ($wanted !== null) {
+            return ['request' => $wanted, 'added' => false];
+        }
+
+        try {
+            $made = $this->create($owner, [
+                'medium' => Novel::MEDIUM_BOOK,
+                'title' => $title,
+                'author' => static::clean($author),
+                'cover_url' => preg_match('#^https?://#i', (string) $coverUrl) === 1 ? $coverUrl : null,
+                'description' => null,
+                'note' => null,
+                'link' => null,
+                'candidates' => [],
+            ]);
+        } catch (RequestRefused $e) {
+            // Added twice at the same moment: the first one's request.
+            $own = $e->errorCode === 'already_requested' ? NovelRequest::find((int) ($e->extra['request_id'] ?? 0)) : null;
+            if ($own === null) {
+                throw $e;
+            }
+
+            return ['request' => $own, 'added' => false];
+        }
+        if ($made['joined']) {
+            // A reader asked at the same moment, and create() joined theirs: the owner follows nothing here.
+            $this->leave($made['request'], $owner);
+        }
+
+        return ['request' => $made['request'], 'added' => !$made['joined']];
+    }
+
+    /**
      * A reader's "Ask for the audiobook" on a book's page (web and API,
      * DownloadController): an audiobook request for THAT library book —
      * title its name, author and cover its own — whose wanted row is bound

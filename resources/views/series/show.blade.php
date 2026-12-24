@@ -13,7 +13,10 @@
 {{-- One BOOK series (App\Http\Controllers\SeriesController, App\Books\SeriesPage):
      what the catalogue knows of it, then its reading order, a row per entry
      with the library's book and audiobooks side by side, a missing one muted
-     with a Request link to the Requests page's search, and each run of
+     with a Request link to the Requests page's search (for the owner: Add,
+     straight on the wanted list, with Search beside it for that search, or
+     "On the wanted list" once it has an open request: $wantedTitles; $canAdd
+     is off while requests are switched off), and each run of
      numbers no book holds (SeriesPage::gaps()) as one quiet gap row with a
      link to look for them. $reading is the Library's per-book index,
      $listening the reader's audiobook rows. --}}
@@ -200,6 +203,20 @@
                                         <span class="visually-hidden">: the audiobook of {{ $entry['title'] }}</span>
                                     </a>
                                 @endforeach
+                            </div>
+                        @elseif($canAdd && isset($wantedTitles[$wantedKey = \App\Services\Discover::normalizeName((string) $entry['title'])]))
+                            <span class="series-entry-wanted" data-wanted>{{ \App\Http\Controllers\SeriesController::wantedLabel($wantedTitles[$wantedKey]) }}</span>
+                        @elseif($canAdd)
+                            {{-- resources/js/series-want.js adds it without a page load. --}}
+                            <div class="series-entry-actions">
+                                <form method="POST" action="{{ route('series.want') }}" class="series-want" data-want>
+                                    @csrf
+                                    <input type="hidden" name="title" value="{{ $entry['title'] }}">
+                                    <input type="hidden" name="author" value="{{ $entryAuthor !== '' ? $entryAuthor : $seriesAuthor }}">
+                                    @if($entry['cover_url'])<input type="hidden" name="cover_url" value="{{ $entry['cover_url'] }}">@endif
+                                    <button type="submit" class="btn btn-primary btn-sm" data-want-add>Add<span class="visually-hidden">: {{ $entry['title'] }} to the wanted list</span></button>
+                                </form>
+                                <a href="{{ route('requests.index', ['medium' => 'book', 'q' => $entry['request_query']]) }}" class="btn btn-secondary btn-sm series-request" data-request>Search<span class="visually-hidden">: {{ $entry['title'] }}</span></a>
                             </div>
                         @else
                             <a href="{{ route('requests.index', ['medium' => 'book', 'q' => $entry['request_query']]) }}" class="btn btn-secondary btn-sm series-request" data-request>Request<span class="visually-hidden">: {{ $entry['title'] }}</span></a>

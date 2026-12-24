@@ -9,9 +9,16 @@ use App\Books\SeriesIndex;
 use App\Books\SeriesList;
 use App\Books\SeriesPage;
 use App\BookSeriesInfo;
+use App\Downloads\DownloadProfile;
+use App\Downloads\Downloads;
+use App\Novel;
+use App\NovelRequest;
 use App\Services\CatalogueLinks;
+use App\Services\Requests\RequestRefused;
+use App\Services\Requests\Requests;
 use App\Support\CurrentReader;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 
 /**
  * The series page of a BOOK series (/series?name=, every reader): what the
@@ -26,7 +33,8 @@ use Illuminate\Http\Request;
  * description (kept by later refreshes; emptied, the next refresh fills it)
  * and gives it a book list (App\Books\SeriesList: for a series no catalogue
  * lists; kept by later refreshes; emptied, the next refresh takes
- * Hardcover's).
+ * Hardcover's). The owner's "Add" on a missing book puts it straight on the
+ * wanted list (Requests::addWanted()), with no request to review.
  */
 class SeriesController extends Controller
 {
@@ -51,6 +59,9 @@ class SeriesController extends Controller
             'reading' => NovelController::libraryReading()['reading'],
             'listening' => $progress->forMany(app(CurrentReader::class)->id(), $audiobookIds),
             'hardcover' => Hardcover::enabled(),
+            // The owner's missing rows: Add (while requests are on), and which of them have an open request already.
+            'canAdd' => Gate::allows('admin') && (bool) config('novarr.requests.enabled', true),
+            'wantedTitles' => Gate::allows('admin') ? $this->wantedTitles() : [],
             // Without a Hardcover page of its own (the "From Hardcover" line links that): a search there.
             'catalogueLinks' => $series['url'] ? [] : CatalogueLinks::forSeries($series['name'], $series['author'] ?? null, $series['info'] ?? null),
         ]);
@@ -153,6 +164,76 @@ class SeriesController extends Controller
 
         return redirect()->route('series.show', ['name' => $info->name])
             ->with('success', 'Book list saved: ' . number_format($count) . ' ' . ($count === 1 ? 'book' : 'books') . '.');
+    }
+
+    /**
+     * The owner's "Add" on a missing book: straight on the wanted list
+     * (Requests::addWanted()). JSON for the page script (series-want.js):
+     * {state: added | already, message, label, request_id}, a refusal as
+     * {message, code, ...}; otherwise back to the page with a word. A 404
+     * while requests are switched off (novarr.requests.enabled), as the
+     * Requests page is.
+     */
+    public function want(Request $request, Requests $requests)
+    {
+        abort_unless(config('novarr.requests.enabled', true), 404);
+        $data = $request->validate([
+            'title' => 'required|string|max:255',
+            'author' => 'nullable|string|max:255',
+            'cover_url' => 'nullable|string|max:2000',
+        ]);
+
+        try {
+            $made = $requests->addWanted(app(CurrentReader::class)->user(), $data['title'], $data['author'] ?? null, $data['cover_url'] ?? null);
+        } catch (RequestRefused $refused) {
+            return $request->expectsJson() ? $refused->toResponse() : back()->with('error', $refused->getMessage());
+        }
+
+        $wanted = $made['request']->isWanted();
+        $message = "“{$data['title']}” " . match (true) {
+            !$made['added'] && !$wanted => 'has an upload waiting for review already.',
+            !$made['added'] => 'is already on the wanted list.',
+            !Downloads::enabled() => 'is on the wanted list. Downloads are not set up, so it waits on the Requests page.',
+            !DownloadProfile::autoSearch() => 'is on the wanted list. Automatic searching is off, so it waits for Search now on the Downloads page.',
+            default => 'is on the wanted list: the search has started.',
+        };
+
+        return $request->expectsJson()
+            ? response()->json(['state' => $made['added'] ? 'added' : 'already', 'message' => $message, 'label' => static::wantedLabel($wanted), 'request_id' => (int) $made['request']->id])
+            : back()->with('success', $message);
+    }
+
+    /** What a missing row says in place of Add once its title has an open request: wanted, or an upload under review. */
+    public static function wantedLabel(bool $wanted): string
+    {
+        return $wanted ? 'On the wanted list' : 'Waiting for review';
+    }
+
+    /**
+     * The normalised titles (Discover::normalizeName()) of every open book
+     * request that is not available yet, as keys: true for a wanted book
+     * (looked for), false for an upload waiting for review. Nothing while
+     * requests are switched off.
+     *
+     * @return array<array-key, bool>
+     */
+    private function wantedTitles(): array
+    {
+        if (!config('novarr.requests.enabled', true)) {
+            return [];
+        }
+        $titles = [];
+        $open = NovelRequest::where('medium', Novel::MEDIUM_BOOK)
+            ->whereIn('status', NovelRequest::OPEN_STATUSES)
+            // Available: approved with available_at (NovelRequest::displayStatus()).
+            ->where(fn($q) => $q->where('status', '!=', NovelRequest::STATUS_APPROVED)->orWhereNull('available_at'))
+            ->get(['id', 'medium', 'normalized_title', 'upload_meta']);
+        foreach ($open as $request) {
+            $key = (string) $request->normalized_title;
+            $titles[$key] = ($titles[$key] ?? false) || $request->isWanted();
+        }
+
+        return $titles;
     }
 
     /** The posted series' row (made when the library has the series but no row yet); 404 otherwise. */

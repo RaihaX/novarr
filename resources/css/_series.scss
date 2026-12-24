@@ -339,6 +339,25 @@
 
 .series-request { margin-top: $s-1; }
 
+// The owner's missing row: Add (a form) and Search side by side, wrapping
+// when they must; "On the wanted list" once it is there.
+.series-entry-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $s-2;
+    margin-top: $s-1;
+
+    .series-request { margin-top: 0; }
+}
+
+.series-want { display: inline-flex; }
+
+.series-entry-wanted {
+    font-size: $fs-caption;
+    font-style: italic;
+    color: $text-muted;
+}
+
 @media (max-width: 575.98px) {
     .series-entry {
         grid-template-columns: 1.75rem 44px minmax(0, 1fr);
