@@ -248,6 +248,13 @@ answer at all is retried once on the other server address when the router
 switches to it. So is one whose answer is not Novarr's (req.expect_json and
 Api.foreignAnswer: a captive portal on the home address) when two addresses
 are configured. Never more than one retry. req.no_reprobe: see Api:base.
+req.no_resend: a request that got no answer is not sent again (the server
+may have done what it asks and only the answer was lost); the router is
+still told, so the next request goes to the other address. Nor is one
+answered by something else with a 5xx (a proxy's or tunnel's 502 / 504
+page can come while the server is still working). Any other answer that is
+not Novarr's (a captive portal's page) never reached the server, and is
+retried all the same.
 Returns res, transport error, the base used.
 ]]
 function Api:exchange(suffix, req)
@@ -255,7 +262,7 @@ function Api:exchange(suffix, req)
     local function send(b)
         local r = {}
         for k, v in pairs(req) do
-            if k ~= "expect_json" and k ~= "no_reprobe" then r[k] = v end
+            if k ~= "expect_json" and k ~= "no_reprobe" and k ~= "no_resend" then r[k] = v end
         end
         r.url = b .. suffix
         return self.transport(r)
@@ -269,7 +276,8 @@ function Api:exchange(suffix, req)
     end
     if (not res or why ~= terr) and self.router then
         local other = self.router:failed(base, why)
-        if other and other ~= base then
+        local may_have_worked = req.no_resend and (not res or (tonumber(res.status) or 0) >= 500)
+        if other and other ~= base and not may_have_worked then
             self.log("Novarr API: retrying " .. suffix .. " on " .. other)
             base = other
             res, terr = send(base)
@@ -282,7 +290,9 @@ end
 Performs a request. opts: method ("GET"), body (Lua table, sent as JSON),
 etag (sends If-None-Match), headers (extra request headers), quiet_auth
 (a 401/403 does not call auth.on_unauthenticated/on_forbidden: Unlink;
-quiet_forbidden: only the 403 one), no_reprobe (see Api:base). Returns
+quiet_forbidden: only the 403 one), no_reprobe (see Api:base), no_resend
+(a write that must not go out twice: see Api:exchange), block_timeout and
+total_timeout (seconds; the defaults are BLOCK_TIMEOUT, TOTAL_TIMEOUT). Returns
     data (decoded JSON or nil on 304), info {status, etag, body, not_modified}
 or nil, err.
 ]]
@@ -322,7 +332,7 @@ function Api:request(path, opts)
     end
     local res, terr = self:exchange("/api/v1/" .. path, { method = method, headers = headers, body = body,
         block_timeout = opts.block_timeout, total_timeout = opts.total_timeout,
-        expect_json = true, no_reprobe = opts.no_reprobe })
+        expect_json = true, no_reprobe = opts.no_reprobe, no_resend = opts.no_resend })
     if not res then
         self.log("Novarr API: " .. method .. " " .. path .. " failed: " .. tostring(terr))
         return nil, err("offline", nil, terr)
@@ -861,9 +871,14 @@ end
 
 -- ---------------------------------------------------------------- series by author (1.17.0)
 
---- Every book series of the library under its authors: {authors = [{key, name, initial, series}], totals, author, filtered}.
-function Api:seriesAuthors()
-    return self:request("series/authors")
+-- "Add all" adds up to 200 books in one request: over a slow link or on a
+-- busy server the default 10 s without data can pass while it still works.
+Api.ADD_ALL_BLOCK_TIMEOUT = 60
+Api.ADD_ALL_TOTAL_TIMEOUT = 120
+
+--- Every book series of the library under its authors: {authors = [{key, name, initial, series}], totals, author, filtered}. etag: as for novels.
+function Api:seriesAuthors(etag)
+    return self:request("series/authors", { etag = etag })
 end
 
 --[[--
@@ -879,21 +894,24 @@ end
 The owner's Add (POST wanted {title, author?, cover_url?}): {state =
 added|already, message, label, request_id} or nil, err (forbidden for a
 reader, not_found while requests are off, invalid 409 when in the library).
+Never sent twice.
 ]]
 function Api:wantedAdd(title, author, cover_url)
     local body = { title = title }
     if author and author ~= "" then body.author = author end
     if cover_url and cover_url ~= "" then body.cover_url = cover_url end
-    return self:request("wanted", { method = "POST", body = body })
+    return self:request("wanted", { method = "POST", body = body, no_resend = true })
 end
 
 --[[--
 The owner's "Add all" of a Hardcover series on an author's page (POST
-wanted/series): {added, already, refused, message, last_search_at} or nil, err.
+wanted/series): {added, already, refused, message, last_search_at} or nil,
+err (offline: no answer in time, some may have been added). Never sent twice.
 ]]
 function Api:wantedAddSeries(author, hardcover_id)
     return self:request("wanted/series", { method = "POST",
-        body = { author = author, hardcover_id = tonumber(hardcover_id) } })
+        body = { author = author, hardcover_id = tonumber(hardcover_id) }, no_resend = true,
+        block_timeout = Api.ADD_ALL_BLOCK_TIMEOUT, total_timeout = Api.ADD_ALL_TOTAL_TIMEOUT })
 end
 
 -- ---------------------------------------------------------------- feeds

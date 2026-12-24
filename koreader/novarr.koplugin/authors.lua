@@ -50,6 +50,31 @@ local function booksText(n)
     return int(n) == 1 and _("1 book") or fill(_("%1 books"), digits(n))
 end
 
+-- ---------------------------------------------------------------- nobody
+
+-- Author fields that name nobody, as App\Books\AuthorNames::UNKNOWN has them
+-- (tests/Unit/KindleNobodyAuthorsTest.php reads this line and holds the two together).
+Authors.NOBODY = { "unknown", "unknown author", "various", "various authors", "anonymous", "anon", "n a", "na", "none" }
+
+local is_nobody = {}
+for _i, name in ipairs(Authors.NOBODY) do is_nobody[name] = true end
+
+--[[--
+Whether an author field names nobody ("Various", "N/A", "Anonymous
+(editor)", nothing at all): the server has no page for it. Bracketed parts,
+capitals and punctuation aside. A name with a letter outside ASCII is
+somebody ("Лев Толстой", "村上春樹": the server reads such names letter by
+letter, and none on the list has one); at worst that offers a page the
+server then says it has not.
+]]
+function Authors.isNobody(name)
+    if type(name) ~= "string" then return true end
+    local bare = name:gsub("[%(%[][^%)%]]*[%)%]]", " ")
+    if bare:find("[\128-\255]") then return false end
+    local plain = bare:lower():gsub("[^a-z0-9]+", " "):gsub("^ ", ""):gsub(" $", "")
+    return plain == "" or is_nobody[plain] == true
+end
+
 -- ---------------------------------------------------------------- the authors
 
 --- What was typed in the find box, trimmed ("" for nothing).
@@ -108,6 +133,28 @@ function Authors.byName(data, name)
 end
 
 -- ---------------------------------------------------------------- an author's page
+
+--[[--
+What an author's screen shows, top to bottom. has_data: the page was read;
+failed: the last read got no page (offline, a server error); missing: the
+server answered that it has no page for them (404), which connecting cannot
+change; kept: the saved authors list knows them. Returns {
+    missing  "Novarr has no page for this author."
+    offline  the "saved data" row
+    connect  the row that connects and reads the page
+    body     "page" | "kept" (their library series of the saved list) |
+             "unloaded" | "loading" | nil (nothing more to show)
+}
+]]
+function Authors.pageState(has_data, failed, missing, kept)
+    if missing then return { missing = true, body = kept and "kept" or nil } end
+    if has_data then return { offline = failed and true or nil, body = "page" } end
+    return {
+        offline = failed and kept and true or nil,
+        connect = failed and true or nil,
+        body = kept and "kept" or failed and "unloaded" or "loading",
+    }
+end
 
 --- How much of a library series is held: "3 of 9", or "3 books", and " · 1 by this author" when co-written.
 function Authors.seriesLine(s)
@@ -265,6 +312,23 @@ not do; without one, only that they are searched one after another.
 function Authors.addAllQuestion(series, note)
     local how = type(note) == "string" and note ~= "" and note or _("They are searched one after another.")
     return fill(_("Add %1 of “%2” to the wanted list?"), booksText(series.to_add), series.name or "") .. " " .. how
+end
+
+--[[--
+What a failed Add says. words: the usual text for the error e. "Add all"
+(add_all) that got no answer (offline), or a server error in its place (a
+gateway's page while the server was still working), may still have added
+books, so it does not claim nothing happened; reread: the author's page was
+read again since, so the screen shows what is on the wanted list now.
+]]
+function Authors.addFailedText(e, add_all, reread, words)
+    local kind = type(e) == "table" and e.kind or nil
+    if not (add_all and (kind == "offline" or kind == "server")) then return words end
+    local what = kind == "offline" and _("Novarr didn't answer in time.") or _("Novarr answered with an error.")
+    if reread then
+        return what .. " " .. _("Some of the books may have been added: the list shows what is on the wanted list now.")
+    end
+    return what .. " " .. _("Some of the books may have been added: open this author again to see what was added.")
 end
 
 --- The author a missing book is asked for under: its first one, else the page's.

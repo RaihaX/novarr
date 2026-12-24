@@ -196,3 +196,41 @@ T.it("requestQuery: the title and the book's first author, else the page's", fun
     T.eq(A.requestQuery({ title = "Dune", authors = {} }, "Frank Herbert"), "Dune Frank Herbert")
     T.eq(A.requestQuery({ title = "Dune" }, nil), "Dune")
 end)
+
+T.it("isNobody: the names the server reads as nobody", function()
+    for _i, name in ipairs({ "Various", " VARIOUS AUTHORS ", "N/A", "n.a.", "Anonymous (editor)", "[Unknown]", "Unknown [ed.] Author",
+            "", "  ", "(editor)" }) do
+        T.eq(A.isNobody(name), true, name)
+    end
+    T.eq(A.isNobody(nil), true)
+    T.eq(A.isNobody(7), true)
+    for _i, name in ipairs(A.NOBODY) do T.eq(A.isNobody(name), true, name) end
+    -- A name in another script is somebody: the server reads it letter by letter.
+    for _i, name in ipairs({ "Anna Various", "Unknown Soldier", "Frank Herbert", "Nona", "Émile Zola", "Лев Толстой", "村上春樹", "Ñ Na" }) do
+        T.eq(A.isNobody(name), false, name)
+    end
+end)
+
+T.it("pageState: no page for this author (404) is not being offline", function()
+    T.eq(A.pageState(false, nil, true, true), { missing = true, body = "kept" }, "no offline row, no Connect")
+    T.eq(A.pageState(false, nil, true, false), { missing = true })
+    T.eq(A.pageState(true, nil, true, false), { missing = true }, "a page read before it went")
+    T.eq(A.pageState(false, true, nil, true), { offline = true, connect = true, body = "kept" })
+    T.eq(A.pageState(false, true, nil, false), { connect = true, body = "unloaded" })
+    T.eq(A.pageState(true, true, nil, false), { offline = true, body = "page" })
+    T.eq(A.pageState(true, nil, nil, true), { body = "page" }, "read")
+    T.eq(A.pageState(false, nil, nil, true), { body = "kept" }, "being read")
+    T.eq(A.pageState(false, nil, nil, false), { body = "loading" })
+end)
+
+T.it("addFailedText: Add all without an answer may have added some; else the usual words", function()
+    T.eq(A.addFailedText({ kind = "offline" }, true, true, "words"),
+        "Novarr didn't answer in time. Some of the books may have been added: the list shows what is on the wanted list now.")
+    T.eq(A.addFailedText({ kind = "offline" }, true, false, "words"),
+        "Novarr didn't answer in time. Some of the books may have been added: open this author again to see what was added.")
+    T.eq(A.addFailedText({ kind = "server", status = 504 }, true, true, "words"),
+        "Novarr answered with an error. Some of the books may have been added: the list shows what is on the wanted list now.")
+    T.eq(A.addFailedText({ kind = "offline" }, nil, true, "words"), "words", "one book")
+    T.eq(A.addFailedText({ kind = "forbidden" }, true, true, "words"), "words")
+    T.eq(A.addFailedText(nil, true, true, "words"), "words")
+end)

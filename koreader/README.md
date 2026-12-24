@@ -115,7 +115,8 @@ of actions (*latest chapter* since 1.15.0; *sync now* works in the file browser 
   1.13.0, with a server that has them: *Want to read* and *Favourite* (✓ when on; tap
   to switch) and *Add to list…* (your own reading lists, ✓ on those that hold it; *New
   list…* makes one). Since 1.17.0 a book also has *More by …*, which opens its
-  author's page (see [Series by author](#series-by-author)).
+  author's page (see [Series by author](#series-by-author)); not when its author is
+  nobody (*Various*, *Unknown*, *Anonymous*…).
 - **Continue** opens the same chapter on every device (the Kindle, the phone apps and
   the website; since 1.10.1): the chapter you read last if you have not finished it
   (or are only part-way into it again), otherwise the first unread chapter after it.
@@ -195,9 +196,12 @@ On a missing book:
   the author first*: the owner confirms the author on the website. A book already asked
   for says *On the wanted list* or *Waiting for review*; one the library holds only
   inside a set of the series says *In a set you have*, and Add all leaves it out.
+  When Novarr doesn't answer an Add all in time, some of the books may have been added
+  all the same: the message says so, and the list is read again to show which.
 
 An author's page needs a connection. Without one it shows their series in the library
-from the saved list, with a row to connect. The Kindle shows these pages as plain text:
+from the saved list, with a row to connect. When Novarr answers that it has no page for
+an author, the screen says so instead, above the series it has saved. The Kindle shows these pages as plain text:
 no covers or descriptions, no grid or table view, and not the owner's **Hardcover
 author** tools (choosing another author there, refreshing or hiding the list). Those are
 on the website.

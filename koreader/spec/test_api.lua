@@ -751,3 +751,87 @@ T.it("wanted: Add all sends the author and the Hardcover series", function()
     local none, e = api:wantedAddSeries("Frank Herbert", 77)
     T.eq({ none, e.kind }, { nil, "offline" })
 end)
+
+T.it("seriesAuthors: sends If-None-Match and reports 304; no ETag, no header", function()
+    local transport, log = fake({ { status = 304, headers = { etag = '"abc"' }, body = "" }, json(200, { authors = {} }) })
+    local api = Api.new({ base_url = "http://h", transport = transport })
+    local data, e, info = api:seriesAuthors('"abc"')
+    T.eq({ data, e }, {})
+    T.truthy(info.not_modified)
+    T.eq(log[1].headers["If-None-Match"], '"abc"')
+    data, e, info = api:seriesAuthors()
+    T.truthy(data)
+    T.eq(log[2].headers["If-None-Match"], nil)
+    T.eq(info.etag, nil, "an older server")
+end)
+
+-- A two-address router that switches to the second address when told of a failure.
+local function twoAddresses()
+    local r = { active = "http://home", failures = {} }
+    function r:base() return self.active end
+    function r:hasTwo() return true end
+    function r:failed(base)
+        table.insert(self.failures, base)
+        self.active = "http://away"
+        return self.active
+    end
+    return r
+end
+
+T.it("no_resend: a POST without an answer goes out once, and the router is told", function()
+    local transport, log = fake({ "offline", default = json(200, { ok = true }) })
+    local router = twoAddresses()
+    local api = Api.new({ router = router, transport = transport })
+    local data, e = api:request("x", { method = "POST", body = { a = 1 }, no_resend = true })
+    T.eq({ data, e.kind }, { nil, "offline" })
+    T.eq(#log, 1)
+    T.eq(log[1].no_resend, nil, "not the transport's business")
+    T.eq(router.failures, { "http://home" })
+    T.truthy(api:request("x"))
+    T.eq(log[2].url, "http://away/api/v1/x", "the next request goes to the other address")
+end)
+
+T.it("without no_resend a POST without an answer is sent again on the other address", function()
+    local transport, log = fake({ "offline", default = json(200, { ok = true }) })
+    local router = twoAddresses()
+    local api = Api.new({ router = router, transport = transport })
+    T.truthy(api:request("x", { method = "POST", body = { a = 1 } }))
+    T.eq({ #log, log[1].url, log[2].url }, { 2, "http://home/api/v1/x", "http://away/api/v1/x" })
+    T.eq(router.failures, { "http://home" })
+end)
+
+T.it("no_resend: a captive portal's page is still retried on the other address", function()
+    local transport, log = fake({ { status = 200, headers = {}, body = "<html>Hotel login</html>" }, json(200, { ok = true }) })
+    local api = Api.new({ router = twoAddresses(), transport = transport })
+    T.truthy(api:request("x", { method = "POST", body = { a = 1 }, no_resend = true }))
+    T.eq(#log, 2)
+end)
+
+T.it("no_resend: a gateway's error page is not: the server may still be working", function()
+    local transport, log = fake({ { status = 504, headers = {}, body = "<html>Gateway Time-out</html>" }, json(200, { ok = true }) })
+    local router = twoAddresses()
+    local api = Api.new({ router = router, transport = transport })
+    local data, e = api:request("x", { method = "POST", body = { a = 1 }, no_resend = true })
+    T.eq({ data, e.kind, e.status }, { nil, "server", 504 })
+    T.eq(#log, 1)
+    T.eq(router.failures, { "http://home" }, "the router is told all the same")
+    -- Without the option it is sent again, as before.
+    local transport2, log2 = fake({ { status = 504, headers = {}, body = "<html>Gateway Time-out</html>" }, json(200, { ok = true }) })
+    T.truthy(Api.new({ router = twoAddresses(), transport = transport2 }):request("x", { method = "POST", body = { a = 1 } }))
+    T.eq(#log2, 2)
+end)
+
+T.it("wanted: an Add and Add all are never sent twice; Add all waits longer", function()
+    local transport, log = fake({ default = "offline" })
+    local router = twoAddresses()
+    local api = Api.new({ router = router, transport = transport })
+    local _d, e = api:wantedAddSeries("Frank Herbert", 77)
+    T.eq({ #log, e.kind }, { 1, "offline" })
+    T.eq({ log[1].block_timeout, log[1].total_timeout }, { 60, 120 })
+    T.eq(#router.failures, 1)
+    router.active = "http://home"
+    _d, e = api:wantedAdd("Dune")
+    T.eq({ #log, e.kind }, { 2, "offline" })
+    T.eq({ log[2].block_timeout, log[2].total_timeout }, {}, "the usual time-outs")
+    T.eq(#router.failures, 2)
+end)

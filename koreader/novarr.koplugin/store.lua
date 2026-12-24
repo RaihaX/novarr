@@ -186,12 +186,13 @@ or nil. A corrupt body is treated as missing.
 Cached responses kept decoded in memory (1.15.1): the library list (with
 books, manga and comics it is thousands of entries, hundreds of KB) and
 Home are read by many lookups (the open novel's name, cover, medium, "is it
-a book"), and decoding the file each time made a Kindle crawl. The memory
+a book"), and decoding the file each time made a Kindle crawl. 1.17.0: also
+the authors list (hundreds of KB), read on every rebuild of its screens. The memory
 copy is the file's: dropped when the entry is written or the cache cleared,
 its fetch time kept in step on a 304 (touchCache). Callers must not change
 what they get back.
 ]]
-Store.MEMO_KEYS = { novels = true, home = true }
+Store.MEMO_KEYS = { novels = true, home = true, series_authors = true }
 
 function Store:getCache(key)
     local memo = self.memo and self.memo[key]

@@ -212,3 +212,50 @@ T.it("booksOfSeries (1.17.0): the books of a series by its name, in series order
     T.eq(C.booksOfSeries(nil, "Dune"), {})
     T.eq(C.booksOfSeries({ { id = 1, medium = "manga", series = "Dune" } }, "Dune"), {}, "books only")
 end)
+
+T.it("series key: runs of white space inside a name count as one space", function()
+    local lib = {
+        { id = 1, name = "One", medium = "book", series = " Star  Force", series_index = 1 },
+        { id = 2, name = "Two", medium = "book", series = "star force", series_index = 2 },
+        { id = 3, name = "Three", medium = "book", series = "Star\tForce", series_index = 3 },
+        { id = 4, name = "Four", medium = "book", series = "Star\r\nForce", series_index = 4 },
+        { id = 5, name = "Five", medium = "book", series = "Starforce", series_index = 5 },
+    }
+    T.eq(ids(C.booksOfSeries(lib, "Star Force")), { 1, 2, 3, 4 })
+    local groups = C.groupSeries(lib)
+    T.eq({ #groups, groups[1].name, groups[1].count }, { 2, "Star  Force", 4 }, "named as the first book writes it")
+end)
+
+-- A fresh collections.lua with this loader for ffi/utf8proc (the real one, if any, set aside).
+local function collectionsWith(loader)
+    local name = "ffi/utf8proc"
+    local loaded, preload, own = package.loaded[name], package.preload[name], package.loaded["novarr.collections"]
+    package.loaded[name], package.preload[name], package.loaded["novarr.collections"] = nil, loader, nil
+    local ok, fresh = pcall(require, "novarr.collections")
+    package.loaded[name], package.preload[name], package.loaded["novarr.collections"] = loaded, preload, own
+    if not ok then error(fresh) end
+    return fresh
+end
+
+T.it("series key: Unicode capitals with KOReader's utf8proc, ASCII ones without it", function()
+    local lib = {
+        { id = 1, name = "One", medium = "book", series = "ÆON", series_index = 1 },
+        { id = 2, name = "Two", medium = "book", series = "æon", series_index = 2 },
+    }
+    local with = collectionsWith(function()
+        return { lowercase = function(text) return (text:gsub("Æ", "æ"):lower()) end }
+    end)
+    T.eq(ids(with.booksOfSeries(lib, "Æon")), { 1, 2 })
+    T.eq(#with.groupSeries(lib), 1)
+    -- Not there, without the function, failing, or answering something else: two series, no error.
+    for i, loader in ipairs({
+        function() error("no utf8proc") end,
+        function() return {} end,
+        function() return { lowercase = function() error("broken") end } end,
+        function() return { lowercase = function() return nil end } end,
+    }) do
+        local without = collectionsWith(loader)
+        T.eq(ids(without.booksOfSeries(lib, "ÆON")), { 1 }, "case " .. i)
+        T.eq(#without.groupSeries(lib), 2, "case " .. i)
+    end
+end)
