@@ -446,6 +446,136 @@ class SeriesByAuthorTest extends TestCase
         $index->assertRedirect($page->headers->get('Location'));
     }
 
+    // --- The apps' API (GET /api/v1/series/authors) ---------------------------
+
+    public function test_the_api_lists_the_authors_as_the_page_does(): void
+    {
+        $this->book('Tide', 'Sea', 1, 'Ada Wren');
+        $this->book('Ebb', 'Sea', 2, 'Ada Wren, Bo Lark');
+        $this->row('Sea', 'Ada Wren', ['Tide', 'Ebb', 'Flow']);
+        $this->book('Ember', 'Fire', 1, 'Bo Lark');
+        $this->book('Lost', 'Orphans', 1, null);
+
+        $json = $this->getJson('/api/v1/series/authors')->assertOk()->json();
+
+        $this->assertSame(['authors', 'totals', 'author', 'filtered'], array_keys($json));
+        $this->assertSame(['authors' => 2, 'series' => 3], $json['totals']);
+        $this->assertNull($json['author']);
+        $this->assertFalse($json['filtered']);
+        $this->assertSame([
+            ['key' => 'ada wren', 'name' => 'Ada Wren', 'initial' => 'A', 'series' => [
+                ['key' => 'sea', 'name' => 'Sea', 'held' => 2, 'listed' => 3, 'known' => true, 'works' => 2, 'theirs' => 2],
+            ]],
+            ['key' => 'bo lark', 'name' => 'Bo Lark', 'initial' => 'B', 'series' => [
+                ['key' => 'fire', 'name' => 'Fire', 'held' => 1, 'listed' => 1, 'known' => false, 'works' => 1, 'theirs' => 1],
+                ['key' => 'sea', 'name' => 'Sea', 'held' => 2, 'listed' => 3, 'known' => true, 'works' => 2, 'theirs' => 1],
+            ]],
+            ['key' => '', 'name' => 'Unknown author', 'initial' => '#', 'series' => [
+                ['key' => 'orphans', 'name' => 'Orphans', 'held' => 1, 'listed' => 1, 'known' => false, 'works' => 1, 'theirs' => 1],
+            ]],
+        ], $json['authors']);
+        // The same people and series, in the same order, as the page's own builder.
+        $index = SeriesIndex::byAuthor();
+        $this->assertSame(array_column($index['authors'], 'key'), array_column($json['authors'], 'key'));
+        foreach ($index['authors'] as $i => $author) {
+            $this->assertSame(
+                array_map(fn(array $s) => array_intersect_key($s, array_flip(['key', 'name', 'held', 'listed', 'known', 'works', 'theirs'])), $author['series']),
+                $json['authors'][$i]['series']
+            );
+        }
+    }
+
+    public function test_the_api_gives_one_authors_series(): void
+    {
+        $this->book('One', 'Federal Witch', 1, 'Michael Anderle, Ts Paul');
+        $this->book('The Two Towers', 'The Lord of the Rings', 2, 'John Ronald Reuel Tolkien');
+        $this->book('Three', 'Orphans', 1, null);
+        $names = fn(array $json) => array_column($json['authors'], 'name');
+
+        $json = $this->getJson('/api/v1/series/authors?' . http_build_query(['author' => ' TS PAUL ']))->assertOk()->json();
+        $this->assertSame(['Ts Paul'], $names($json));
+        $this->assertSame('TS PAUL', $json['author']);
+        $this->assertTrue($json['filtered']);
+        // The library's totals, not one author's.
+        $this->assertSame(['authors' => 3, 'series' => 3], $json['totals']);
+
+        // Each person of a field naming several; the catalogue's spelling of a name.
+        $this->assertSame(['Michael Anderle', 'Ts Paul'], $names($this->getJson('/api/v1/series/authors?' . http_build_query(['author' => 'Michael Anderle, Ts Paul']))->json()));
+        $this->assertSame(['John Ronald Reuel Tolkien'], $names($this->getJson('/api/v1/series/authors?' . http_build_query(['author' => 'J.R.R. Tolkien']))->json()));
+
+        // A name nobody in the library has: everybody, and it says so.
+        foreach (['Nobody Here', 'Unknown author'] as $asked) {
+            $json = $this->getJson('/api/v1/series/authors?' . http_build_query(['author' => $asked]))->assertOk()->json();
+            $this->assertSame($asked, $json['author']);
+            $this->assertFalse($json['filtered']);
+            $this->assertCount(4, $json['authors']);
+        }
+        // Not a name: read as not asked.
+        foreach ([['author' => ['x']], ['author' => '  '], ['author' => str_repeat('a', 256)]] as $query) {
+            $json = $this->getJson('/api/v1/series/authors?' . http_build_query($query))->assertOk()->json();
+            $this->assertNull($json['author']);
+            $this->assertFalse($json['filtered']);
+            $this->assertCount(4, $json['authors']);
+        }
+    }
+
+    public function test_the_api_answers_a_conditional_get_with_304_until_the_list_changes(): void
+    {
+        $this->book('Tide', 'Sea', 1, 'Ada Wren');
+        $first = $this->getJson('/api/v1/series/authors')->assertOk();
+        $etag = $first->headers->get('ETag');
+        $this->assertNotEmpty($etag);
+
+        $this->getJson('/api/v1/series/authors', ['If-None-Match' => $etag])->assertStatus(304);
+
+        // Another book in another series: the list is another one, and it is sent.
+        $this->book('Granite', 'Mountain', 1, 'Ada Wren');
+        \App\Books\SeriesIndex::forget();
+        $this->getJson('/api/v1/series/authors', ['If-None-Match' => $etag])->assertOk()->assertJsonPath('authors.0.name', 'Ada Wren');
+    }
+
+    public function test_the_api_of_an_empty_library(): void
+    {
+        $this->book('Alone', null, null, 'Ada Wren');
+
+        $this->getJson('/api/v1/series/authors')->assertOk()
+            ->assertExactJson(['authors' => [], 'totals' => ['authors' => 0, 'series' => 0], 'author' => null, 'filtered' => false]);
+    }
+
+    public function test_a_reader_calls_the_api_and_a_visitor_does_not(): void
+    {
+        $this->book('One', 'Federal Witch', 1, 'Ts Paul');
+        $reader = $this->makeReader();
+        $this->enableSignIn();
+
+        $this->asNobody()->getJson('/api/v1/series/authors')->assertUnauthorized();
+        $this->asToken($this->tokenFor($reader))->getJson('/api/v1/series/authors')->assertOk()
+            ->assertJsonPath('authors.0.name', 'Ts Paul')->assertJsonPath('authors.0.series.0.name', 'Federal Witch');
+    }
+
+    public function test_the_apis_statements_do_not_grow_with_the_library(): void
+    {
+        $measure = function (): array {
+            SeriesIndex::forget();
+            AudiobookLibrary::forgetNovelMap();
+            $cold = $this->statements(fn() => $this->getJson('/api/v1/series/authors')->assertOk());
+
+            return [$cold, $this->statements(fn() => $this->getJson('/api/v1/series/authors?author=Author%202')->assertOk()->assertJsonPath('filtered', true))];
+        };
+
+        // The settings are read once, by the first request of all.
+        $this->getJson('/api/v1/series/authors')->assertOk();
+        $this->manySeries(1, 3);
+        $few = $measure();
+        $this->manySeries(4, 40);
+        $many = $measure();
+
+        $this->assertSame(4, $many[1], 'warm: three for the works, one for the rows, as the page');
+        $this->getJson('/api/v1/series/authors')->assertJsonPath('totals', ['authors' => 41, 'series' => 40]);
+        $this->assertSame($few, $many);
+        $this->assertLessThanOrEqual($many[0], $many[1]);
+    }
+
     // --- Statements and the stored figures -----------------------------------
 
     /** Series $from to $to, each with a list, two books, an audiobook of one and one with a book outside any series. */

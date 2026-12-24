@@ -9,6 +9,7 @@ import au.com.atomicinsights.novarr.api.AudiobookDetail
 import au.com.atomicinsights.novarr.api.AudiobookSummary
 import au.com.atomicinsights.novarr.api.AudiobooksPage
 import au.com.atomicinsights.novarr.api.AuthUser
+import au.com.atomicinsights.novarr.api.AuthorCatalogueAnswer
 import au.com.atomicinsights.novarr.api.BookSeriesDetail
 import au.com.atomicinsights.novarr.api.BrowsePage
 import au.com.atomicinsights.novarr.api.ChapterContent
@@ -21,6 +22,7 @@ import au.com.atomicinsights.novarr.api.NovelDetail
 import au.com.atomicinsights.novarr.api.NovelSummary
 import au.com.atomicinsights.novarr.api.ReadingList
 import au.com.atomicinsights.novarr.api.ReadingStats
+import au.com.atomicinsights.novarr.api.SeriesByAuthorAnswer
 import au.com.atomicinsights.novarr.api.ServerUrl
 import au.com.atomicinsights.novarr.api.WantToReadEnvelope
 import au.com.atomicinsights.novarr.domain.BookSeries
@@ -89,6 +91,15 @@ class OfflineStore(val root: File) {
                 BookSeriesDetail.serializer(),
             )
 
+            /** "Series by author" as last fetched. */
+            val seriesByAuthor = Key("series-by-author/_all.json", SeriesByAuthorAnswer.serializer())
+
+            /** An author's page as last fetched, by the author asked for (compared as series names are). */
+            fun authorCatalogue(author: String) = Key(
+                "author-catalogue/${Integer.toHexString(BookSeries.key(author).orEmpty().hashCode())}.json",
+                AuthorCatalogueAnswer.serializer(),
+            )
+
             /** An audiobook as last fetched (its part URLs may have expired: local files or a fresh fetch play). */
             fun audiobook(id: Int) = Key("audiobooks/$id/detail.json", AudiobookDetail.serializer())
         }
@@ -155,6 +166,12 @@ class OfflineStore(val root: File) {
     suspend fun <T> save(value: T, key: Key<T>) = io { writeQuietly(File(root, key.path), key.serializer, value) }
 
     suspend fun <T> load(key: Key<T>): T? = io { read(File(root, key.path), key.serializer) }
+
+    /** Forgets a saved response: what it shows is gone from the server. */
+    suspend fun remove(key: Key<*>) = io {
+        File(root, key.path).delete()
+        Unit
+    }
 
     /** When [key] was last saved (epoch ms); null when it never was. */
     suspend fun savedAt(key: Key<*>): Long? = io { File(root, key.path).lastModified().takeIf { it > 0 } }

@@ -7,12 +7,14 @@ its EPUB is the original file (1.13.0: never rebuilt).
 1.13.0: Want to read, Favourite and "Add to list…" (when the server has
 lists); a series with an audiobook says so (it plays in the Novarr app,
 not here); a manga (read as CBZ) has no highlights and no EPUB.
+1.17.0: a book's "More by <author>" opens the author's page (ui_authors.lua).
 ]]
 
 local UIManager = require("ui/uimanager")
 local _ = require("gettext")
 local T = require("ffi/util").template
 
+local Authors = require("novarr.authors")
 local Checks = require("novarr.checks")
 local Model = require("novarr.model")
 local Stats = require("novarr.stats")
@@ -98,6 +100,17 @@ function Novel:items()
     end
     self:addCollectionRows(items, novel)
     local book = s:isBook(self.novel_id)
+    if book and s:feature("series_authors") then
+        local detail = s:cached("novel_" .. self.novel_id)
+        local author = (detail and detail.novel or novel).author
+        -- "Various", "Unknown"…: nobody, so no page.
+        if not Authors.isNobody(author) then
+            table.insert(items, {
+                text = T(_("More by %1"), author),
+                callback = function() require("novarr.ui_authors").showAuthor(s, author) end,
+            })
+        end
+    end
     -- A book is complete: it never gets new chapters, so no check.
     if not book then
         local check_text, check_kind = Checks.text(self.novel_id)

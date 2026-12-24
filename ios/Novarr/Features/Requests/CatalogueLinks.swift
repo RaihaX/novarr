@@ -27,7 +27,8 @@ enum CatalogueLinks {
         return Array(usable.prefix(maxLinks))
     }
 
-    private static func webURL(_ raw: String) -> URL? {
+    /// `raw` when it can be opened in a browser: an absolute http(s) address with a host.
+    static func webURL(_ raw: String) -> URL? {
         guard let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
               let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
               let host = url.host(), !host.isEmpty else { return nil }

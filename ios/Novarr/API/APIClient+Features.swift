@@ -401,6 +401,40 @@ extension APIClient {
         return try decode(BookSeriesEnvelope.self, from: data).series
     }
 
+    /// Every book series under its authors (`GET /series/authors`). 404 (thrown) from a server before it.
+    func seriesByAuthor() async throws -> SeriesAuthors {
+        try await call("GET", "series/authors", fresh: true, as: SeriesAuthors.self)
+    }
+
+    /// An author's page: `author` as a book's or a series' page gives it,
+    /// maybe several people (the answer is the first one's and names the
+    /// others). 404 `unknown_author` when the library has nothing by them,
+    /// 404 without that code from a server before the route.
+    func authorCatalogue(author: String) async throws -> AuthorCatalogueAnswer {
+        let name = author.trimmingCharacters(in: .whitespacesAndNewlines)
+        var request = makeRequest("GET", "authors/catalogue", query: [URLQueryItem(name: "author", value: name)], fresh: true)
+        Self.encodePlus(&request)
+        return try decode(AuthorCatalogueAnswer.self, from: try await perform(detailed: request))
+    }
+
+    /// The owner: a book straight onto the wanted list. Refused with 409
+    /// `in_library`, 422 `invalid_title`, 503 `busy`, 404 `requests_disabled`.
+    func addWanted(title: String, author: String?, coverURL: URL?) async throws -> WantedAnswer {
+        var body: [String: JSONValue] = ["title": .string(title)]
+        if let author { body["author"] = .string(author) }
+        if let coverURL { body["cover_url"] = .string(coverURL.absoluteString) }
+        return try await call("POST", "wanted", json: .object(body), as: WantedAnswer.self)
+    }
+
+    /// The owner: the missing books of a series on `author`'s page (its own
+    /// name for them) onto the wanted list. Refused with 404 `unknown_series`
+    /// or `unknown_author`, 422 `too_many`. Long timeout: it adds them one by one.
+    func addWantedSeries(author: String, hardcoverID: Int) async throws -> WantedSeriesAnswer {
+        try await call("POST", "wanted/series",
+                       json: .object(["author": .string(author), "hardcover_id": .int(hardcoverID)]),
+                       timeout: 60, as: WantedSeriesAnswer.self)
+    }
+
     /// Started and not finished, newest progress first (up to 12).
     func continueListening() async throws -> [AudiobookSummary] {
         try await call("GET", "audiobooks/continue", fresh: true, as: AudiobooksEnvelope.self).audiobooks

@@ -1,6 +1,8 @@
 package au.com.atomicinsights.novarr.ui.novel
 
 import au.com.atomicinsights.novarr.ui.components.CatalogueLinksLine
+import au.com.atomicinsights.novarr.ui.series.AuthorLine
+import au.com.atomicinsights.novarr.ui.series.authorOpener
 import au.com.atomicinsights.novarr.ui.components.LanguageBadge
 import au.com.atomicinsights.novarr.ui.theme.LocalEink
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -260,6 +262,9 @@ fun NovelScreen(nav: NavController, novelId: Int) {
         if (searching && model.summary != null) list.scrollToItem(span.firstItem - 1)
     }
 
+    // A book's author leads to their page (the other media have none).
+    val onAuthor = authorOpener(nav)
+
     fun open(chapterId: Int, offerLatest: Boolean = true) =
         nav.navigate(ReaderRoute(novelId, chapterId, manga = model.isPaged, offerLatest = offerLatest))
 
@@ -409,7 +414,7 @@ fun NovelScreen(nav: NavController, novelId: Int) {
                         item(key = "header") {
                             Column(Modifier.readableWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                 if (model.fromCache && model.loaded) OfflinePill(modifier = Modifier.align(Alignment.CenterHorizontally))
-                                NovelHeader(summary, model.detail, wide)
+                                NovelHeader(summary, model.detail, wide, onAuthor = onAuthor.takeIf { summary.isBook })
                                 ProgressBlock(summary)
                                 PrimaryButton(
                                     summary,
@@ -753,7 +758,7 @@ private fun EmptyNote(text: String) {
 }
 
 @Composable
-private fun NovelHeader(summary: NovelSummary, detail: NovelDetail?, wide: Boolean) {
+private fun NovelHeader(summary: NovelSummary, detail: NovelDetail?, wide: Boolean, onAuthor: ((String) -> Unit)?) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(top = 8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -765,7 +770,7 @@ private fun NovelHeader(summary: NovelSummary, detail: NovelDetail?, wide: Boole
                     lines = TitleClamp.SERIES_LINES,
                     style = if (wide) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineSmall,
                 )
-                summary.authorOrNull?.let { Text(it, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                summary.authorOrNull?.let { AuthorLine(it, onAuthor) }
                 // Wraps rather than clips when the badges and the origin caption don't fit (narrow screens, large text).
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     StateBadge(summary.state, summary.stateLabel)

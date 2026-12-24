@@ -172,9 +172,13 @@ function Library:items()
     return items
 end
 
---- A book series (1.13.0): its books in series order (#1, #2…); tap reads, hold opens the book.
-function Library.showSeries(session, entry)
+--[[--
+A book series (1.13.0): its books in series order (#1, #2…); tap reads, hold
+opens the book. opts.page (1.17.0): a tap opens the book's page too.
+]]
+function Library.showSeries(session, entry, opts)
     require("novarr.ui_lists").showNovels(session, entry.name, entry.books, {
+        page = opts and opts.page,
         right = function(book)
             local count = Model.readCountText(book, session:readDelta(book.id))
             local n = Collections.seriesNumber(book)

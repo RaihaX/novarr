@@ -8,6 +8,7 @@ when the server offers it (Session:feature, from its meta):
     My requests           requests
     Notifications         requests
     My stats              stats                  (ui_feeds.lua)
+    Series by author      series_authors, the library holds books (ui_authors.lua, 1.17.0)
     Manga                 the library holds manga (ui_library.lua)
     Comics                the library holds comics, server has comics + CBZ (1.14.0)
     Downloads             always (also on Home)
@@ -46,6 +47,7 @@ function More.show(session, home)
         my_requests = _("My requests"),
         notifications = More.hasNews(session) and (_("Notifications") .. " •") or _("Notifications"),
         stats = _("My stats"),
+        series_authors = _("Series by author"),
         manga = _("Manga"),
         comic = _("Comics"),
     }
@@ -62,11 +64,13 @@ function More.show(session, home)
             require("novarr.ui_feeds").showNotifications(session)
         end,
         stats = function() require("novarr.ui_feeds").showStats(session) end,
+        series_authors = function() require("novarr.ui_authors").show(session) end,
         manga = function() require("novarr.ui_library").show(session, "manga") end,
         comic = function() require("novarr.ui_library").show(session, "comic") end,
     }
     local buttons = {}
-    for _i, id in ipairs(Collections.moreEntries(function(name) return session:feature(name) end, has_manga, has_comics)) do
+    for _i, id in ipairs(Collections.moreEntries(function(name) return session:feature(name) end, has_manga, has_comics,
+            counts.book > 0)) do
         table.insert(buttons, { text = names[id], callback = actions[id] })
     end
     table.insert(buttons, { text = _("Downloads"), callback = function() require("novarr.ui_downloads").show(session) end })

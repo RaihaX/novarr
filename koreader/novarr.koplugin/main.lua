@@ -18,12 +18,12 @@ local _ = require("gettext")
 -- package.path). They load lazily, on first use.
 local plugin_dir = (debug.getinfo(1, "S").source or ""):match("^@(.*)/[^/]*$") or "."
 local MODULES = {
-    "address", "api", "auth", "autopilot", "chapterdoc", "checks", "checkstate", "collections", "covers", "discover",
+    "address", "api", "auth", "authors", "autopilot", "chapterdoc", "checks", "checkstate", "collections", "covers", "discover",
     "epub", "epubflow", "feeds", "groups", "highlights", "http_client", "json", "manga", "model", "queue", "reading",
     "menuorder", "readinginfo", "requests", "searchstate", "session",
     "position", "quickmenu", "stats", "store", "sync", "ui_highlights", "ui_quickmenu", "wifitime",
     "ui_caughtup", "ui_chapters", "ui_common", "ui_coverlist", "ui_discover", "ui_downloads", "ui_feeds", "ui_home",
-    "ui_library", "ui_lists", "ui_more", "ui_requests",
+    "ui_authors", "ui_library", "ui_lists", "ui_more", "ui_requests",
     "ui_auth", "ui_novel", "ui_progress", "ui_settings", "ui_shelf", "ui_update", "updater", "wifi", "wifipolicy",
 }
 for _i, name in ipairs(MODULES) do

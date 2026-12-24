@@ -41,6 +41,18 @@ class AuthorNames
     /** Author fields that name nobody. */
     private const UNKNOWN = ['unknown', 'unknown author', 'various', 'various authors', 'anonymous', 'anon', 'n a', 'na', 'none'];
 
+    /**
+     * UNKNOWN, for what must agree with it: the Kindle plugin leaves out
+     * "More by …" for these names itself (its Authors.NOBODY, held to this
+     * list by tests/Unit/KindleNobodyAuthorsTest.php).
+     *
+     * @return list<string>
+     */
+    public static function unknownNames(): array
+    {
+        return self::UNKNOWN;
+    }
+
     /** Name suffixes that are not the surname. */
     private const SUFFIXES = ['jr', 'sr', 'ii', 'iii', 'iv', 'phd', 'md'];
 

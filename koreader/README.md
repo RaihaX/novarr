@@ -114,7 +114,9 @@ of actions (*latest chapter* since 1.15.0; *sync now* works in the file browser 
   downloads*, *Mark all as read*, *Download as EPUB* and *About this novel*. Since
   1.13.0, with a server that has them: *Want to read* and *Favourite* (✓ when on; tap
   to switch) and *Add to list…* (your own reading lists, ✓ on those that hold it; *New
-  list…* makes one).
+  list…* makes one). Since 1.17.0 a book also has *More by …*, which opens its
+  author's page (see [Series by author](#series-by-author)); not when its author is
+  nobody (*Various*, *Unknown*, *Anonymous*…).
 - **Continue** opens the same chapter on every device (the Kindle, the phone apps and
   the website; since 1.10.1): the chapter you read last if you have not finished it
   (or are only part-way into it again), otherwise the first unread chapter after it.
@@ -156,10 +158,53 @@ opens these, each only when your Novarr server offers it:
   **Open**; each piece of news is shown once.
 - **My stats** (with a server that keeps reading stats): today, this week, all time,
   your streak and top series, as plain text.
+- **Series by author** (since 1.17.0; when your library has books): see below.
 - **Manga**, **Comics** (since 1.14.0; each when your library has some) and **Downloads**.
 
 Opening these screens never asks to turn Wi-Fi on (they show what was saved);
 changing a list, requesting or cancelling does, like Sync.
+
+### Series by author
+
+Since 1.17.0, with a Novarr server that offers it and a library with books, **More →
+Series by author** lists the authors of your book series, each with how many series
+the library has of theirs. **Find an author or a series…** narrows the list to what you
+type (capitals don't matter, accents do), **Show all** brings it back. *Unknown author*,
+at the end, holds the series whose books name nobody. The list is kept for reading
+without Wi-Fi.
+
+Tap an author for their page (also **More by …** on a book's page):
+
+- **In the library**: their series, each with how much of it the library has ("3 of 9",
+  or "3 books" when nothing tells how long the series is, and "1 by this author" when
+  they wrote only some of it). Tap one for its books in order, and a book for its page.
+- **More on Hardcover**: the other series Hardcover lists for them, those the library has only a part of included, "6 of 14" when the
+  library has some of the books, "14 books" when it has none. The ones hardly anyone on
+  Hardcover has are behind one row at the end. Tap a series for its books, each *In the
+  library* (tap to open its page) or *Missing*. An author Novarr has not looked up yet
+  says so: open the page again in a minute.
+
+On a missing book:
+
+- **A reader** can request it: a tap searches for it like *Request a book*, and you pick
+  the result to ask for.
+- **The owner** can *Add to the wanted list* or *Search for an edition…*. **Add all
+  missing**, at the top of a series, puts every missing book of it on the wanted list
+  after asking; the question says what it costs in the server's own words (how often
+  they are searched, and how many of the day's searches they can use). When Hardcover's
+  author was picked by name alone, the page says so and the row reads *Add all: confirm
+  the author first*: the owner confirms the author on the website. A book already asked
+  for says *On the wanted list* or *Waiting for review*; one the library holds only
+  inside a set of the series says *In a set you have*, and Add all leaves it out.
+  When Novarr doesn't answer an Add all in time, some of the books may have been added
+  all the same: the message says so, and the list is read again to show which.
+
+An author's page needs a connection. Without one it shows their series in the library
+from the saved list, with a row to connect. When Novarr answers that it has no page for
+an author, the screen says so instead, above the series it has saved. The Kindle shows these pages as plain text:
+no covers or descriptions, no grid or table view, and not the owner's **Hardcover
+author** tools (choosing another author there, refreshing or hiding the list). Those are
+on the website.
 
 ### Reading
 

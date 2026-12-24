@@ -61,6 +61,88 @@ class ApiClientTest {
     }
 
     @Test
+    fun seriesByAuthorAsksForTheWholeList() = runTest {
+        // The server still sends `author` and `filtered`, which nothing here reads.
+        val server = FakeServer { 200 to """{"authors":[{"key":"ada wren","name":"Ada Wren","series":[]}],"author":null,"filtered":false}""" }
+        val answer = ApiClient("http://host", server.client, device, token = "t").seriesByAuthor()
+        assertEquals("http://host/api/v1/series/authors", server.requests.single().url.toString())
+        assertEquals("Ada Wren", answer.authors.single().name)
+    }
+
+    @Test
+    fun seriesByAuthorFromAnOlderServerIsA404() = runTest {
+        val server = FakeServer { 404 to """{"message":"Not found."}""" }
+        val error = runCatching { ApiClient("http://host", server.client, device, token = "t").seriesByAuthor() }.exceptionOrNull()
+        assertEquals(404, (error as ApiError.Http).status)
+    }
+
+    @Test
+    fun anAuthorsPageAsksForTheWholeField() = runTest {
+        val server = FakeServer { 200 to """{"author":{"name":"Ada Wren","key":"ada wren"},"also":["Bo Lark"]}""" }
+        val answer = ApiClient("http://host", server.client, device, token = "t").authorCatalogue(" Ada Wren, Bo Lark ")
+        val request = server.requests.single()
+        assertEquals("GET", request.method)
+        assertEquals("/api/v1/authors/catalogue", request.url.encodedPath)
+        assertEquals("Ada Wren, Bo Lark", request.url.queryParameter("author"))
+        assertEquals("Ada Wren", answer.author?.name)
+        assertEquals(listOf("Bo Lark"), answer.also)
+    }
+
+    @Test
+    fun anUnknownAuthorAndAnOlderServerAreToldApart() = runTest {
+        val server = FakeServer { 404 to """{"message":"The library has no book or audiobook by that author.","code":"unknown_author"}""" }
+        val client = ApiClient("http://host", server.client, device, token = "t")
+        val unknown = runCatching { client.authorCatalogue("Cy Finch") }.exceptionOrNull() as ApiError.Http
+        assertEquals("unknown_author", unknown.code)
+        assertEquals("The library has no book or audiobook by that author.", unknown.serverMessage)
+        server.respond = { 404 to """{"message":"Not found."}""" }
+        val older = runCatching { client.authorCatalogue("Cy Finch") }.exceptionOrNull() as ApiError.Http
+        assertEquals(404, older.status)
+        assertNull(older.code)
+    }
+
+    @Test
+    fun addPutsABookOnTheWantedList() = runTest {
+        val server = FakeServer { 200 to """{"state":"added","message":"Undertow is on the wanted list.","label":"On the wanted list","request_id":7}""" }
+        val client = ApiClient("http://host", server.client, device, token = "t")
+        val answer = client.addWanted("Undertow", "Ada Wren", "https://covers.example/undertow.jpg")
+        client.addWanted("Undertow", null, null)
+        assertEquals("On the wanted list", answer.label)
+        assertEquals("Undertow is on the wanted list.", answer.message)
+        assertEquals(7, answer.requestId)
+        assertEquals(listOf("POST /api/v1/wanted", "POST /api/v1/wanted"), server.requests.map { "${it.method} ${it.url.encodedPath}" })
+        assertEquals("""{"title":"Undertow","author":"Ada Wren","cover_url":"https://covers.example/undertow.jpg"}""", server.bodies[0])
+        assertEquals("""{"title":"Undertow"}""", server.bodies[1])
+    }
+
+    @Test
+    fun aRefusedAddKeepsItsMessageAndCode() = runTest {
+        val server = FakeServer { 409 to """{"message":"Undertow is in the library.","code":"in_library","novel_id":12}""" }
+        val error = runCatching { ApiClient("http://host", server.client, device, token = "t").addWanted("Undertow", "Ada Wren", null) }.exceptionOrNull() as ApiError.Http
+        assertEquals(409, error.status)
+        assertEquals("in_library", error.code)
+        assertEquals("Undertow is in the library.", error.serverMessage)
+    }
+
+    @Test
+    fun addAllNamesTheAuthorAndTheSeries() = runTest {
+        val server = FakeServer { 200 to """{"added":2,"already":1,"refused":[{"title":"Ebb","message":"No.","code":"in_library"}],"message":"2 books added.","last_search_at":null}""" }
+        val client = ApiClient("http://host", server.client, device, token = "t")
+        val answer = client.addWantedSeries("Ada Wren", 92)
+        assertEquals("POST /api/v1/wanted/series", server.requests.single().let { "${it.method} ${it.url.encodedPath}" })
+        assertEquals("""{"author":"Ada Wren","hardcover_id":92}""", server.bodies.single())
+        assertEquals(2, answer.added)
+        assertEquals(1, answer.already)
+        assertEquals("Ebb", answer.refused.single().title)
+        assertEquals("2 books added.", answer.message)
+
+        server.respond = { 422 to """{"message":"That is too many at once.","code":"too_many"}""" }
+        val error = runCatching { client.addWantedSeries("Ada Wren", 92) }.exceptionOrNull() as ApiError.Http
+        assertEquals("too_many", error.code)
+        assertEquals("That is too many at once.", error.serverMessage)
+    }
+
+    @Test
     fun noTokenMeansNoAuthorizationHeader() = runTest {
         val server = FakeServer { 200 to """{"novels":[]}""" }
         ApiClient("http://host", server.client, device, token = "").novels()

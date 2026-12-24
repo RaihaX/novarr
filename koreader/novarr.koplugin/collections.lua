@@ -71,9 +71,29 @@ end
 
 -- ---------------------------------------------------------------- series (books)
 
+-- KOReader's Unicode lower-casing, when it is there: Utf8Proc.lowercase(str,
+-- normalize), checked against KOReader v2026.07 (it loads only inside
+-- KOReader's own environment). normalize defaults to true, which is NFKC
+-- case folding ("Straße" -> "strasse", "…" -> "...", full-width letters to
+-- plain ones): not the server's key, which only lower-cases (mb_strtolower).
+-- false is the plain lower-casing that agrees with it. Guarded here and in
+-- lowerCase: any failure falls back to ASCII.
+local has_utf8proc, utf8proc = pcall(require, "ffi/utf8proc")
+
+local function lowerCase(text)
+    -- Plain ASCII needs no more than string.lower (most names, and this runs for every book).
+    if has_utf8proc and type(utf8proc) == "table" and text:find("[\128-\255]") then
+        local ok, res = pcall(utf8proc.lowercase, text, false)
+        if ok and type(res) == "string" then return res end
+    end
+    return text:lower()
+end
+
+-- A series' key, as the server's (App\BookSeriesInfo::keyOf()): trimmed,
+-- inner white space collapsed to one space, lower case.
 local function seriesKey(name)
     if type(name) ~= "string" then return nil end
-    local k = name:gsub("^%s+", ""):gsub("%s+$", ""):lower()
+    local k = lowerCase((name:gsub("^%s+", ""):gsub("%s+$", ""):gsub("%s+", " ")))
     if k == "" then return nil end
     return k
 end
@@ -130,6 +150,16 @@ function Collections.seriesOrder(books)
         return (a.name or ""):lower() < (b.name or ""):lower()
     end)
     return out
+end
+
+--- The library's books of a series (by its name, capitals and extra spaces aside), in series order (1.17.0).
+function Collections.booksOfSeries(novels, name)
+    local key = seriesKey(name)
+    local out = {}
+    for _i, b in ipairs(key and Collections.byMedium(novels, "book") or {}) do
+        if seriesKey(b.series) == key then table.insert(out, b) end
+    end
+    return Collections.seriesOrder(out)
 end
 
 --- "#2" / "#1.5" for a book's place in its series (nil without one).
@@ -276,9 +306,10 @@ end
 --[[--
 Home's More menu (ui_more.lua), as ids in order: features(name) -> bool
 (Session:feature); has_manga: the library holds manga; has_comics
-(1.14.0): the library holds comics the server can send (Library > Comics).
+(1.14.0): the library holds comics the server can send (Library > Comics);
+has_books (1.17.0): the library holds books (Series by author).
 ]]
-function Collections.moreEntries(features, has_manga, has_comics)
+function Collections.moreEntries(features, has_manga, has_comics, has_books)
     local out = {}
     if features("lists") or features("favourites") then table.insert(out, "lists") end
     table.insert(out, "new_chapters")
@@ -288,6 +319,7 @@ function Collections.moreEntries(features, has_manga, has_comics)
         table.insert(out, "notifications")
     end
     if features("stats") then table.insert(out, "stats") end
+    if has_books and features("series_authors") then table.insert(out, "series_authors") end
     if has_manga then table.insert(out, "manga") end
     if has_comics then table.insert(out, "comic") end
     return out

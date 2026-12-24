@@ -23,10 +23,7 @@ struct BookSeriesView: View {
                 header(detail)
                     .padding(.bottom, 16)
                 if model.unreachable {
-                    Label("Couldn't reach your server: showing what this device has.", systemImage: "icloud.slash")
-                        .font(.ui(.footnote))
-                        .foregroundStyle(.secondary)
-                        .padding(.bottom, 12)
+                    BookSeriesOfflineNote().padding(.bottom, 12)
                 }
                 if detail.entries.isEmpty {
                     if model.loading {
@@ -60,9 +57,7 @@ struct BookSeriesView: View {
         VStack(alignment: .leading, spacing: 8) {
             ClampedTitle(title: detail.name, lines: 3,
                          font: .literata(sizeClass == .regular ? .largeTitle : .title2, .semibold))
-            if let author = detail.author {
-                Text(author).font(.ui(.headline)).foregroundStyle(.secondary)
-            }
+            if let author = detail.author { AuthorLine(author: author) }
             let inLibrary = detail.inLibraryCount
             let facts = [detail.factsLine, inLibrary > 0 ? "\(inLibrary) in your library" : nil].compactMap { $0 }
             if !facts.isEmpty {
@@ -88,6 +83,50 @@ struct BookSeriesView: View {
             CatalogueLinksLine(detail.catalogueLinks)
         }
         .padding(.top, 8)
+    }
+}
+
+/// The author under a title: a link to their page while the server offers it
+/// (several people, "Ada Wren, Bo Lark", go whole: the server tells them
+/// apart), else plain text.
+struct AuthorLine: View {
+    @Environment(AppModel.self) private var app
+    let author: String
+    /// Opens the page where a navigation link can't be used (in a List it
+    /// would take the whole row); nil: a navigation link.
+    var open: ((AuthorRoute) -> Void)? = nil
+
+    var body: some View {
+        if !app.seriesAuthorsOffered {
+            Text(author).font(.ui(.headline)).foregroundStyle(.secondary)
+        } else if let open {
+            Button { open(AuthorRoute(author: author)) } label: { link }
+                // Borderless: in a List row it takes only its own taps.
+                .buttonStyle(.borderless)
+                .accessibilityHint("Opens the author's page")
+        } else {
+            NavigationLink(value: AuthorRoute(author: author)) { link }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens the author's page")
+        }
+    }
+
+    private var link: some View {
+        Text(author)
+            .font(.ui(.headline))
+            .foregroundStyle(Color.brandAccent)
+            .multilineTextAlignment(.leading)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+    }
+}
+
+/// The quiet line over a saved copy when the server can't be reached.
+struct BookSeriesOfflineNote: View {
+    var body: some View {
+        Label("Couldn't reach your server: showing what this device has.", systemImage: "icloud.slash")
+            .font(.ui(.footnote))
+            .foregroundStyle(.secondary)
     }
 }
 

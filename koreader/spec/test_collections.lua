@@ -194,3 +194,85 @@ T.it("moreEntries (1.14.0): Comics after Manga, only when the library holds read
     T.eq(C.moreEntries(features({}), true, false), { "new_chapters", "manga" })
     T.eq(C.moreEntries(features({}), true), { "new_chapters", "manga" }, "1.13.0 callers: no comics")
 end)
+
+T.it("moreEntries (1.17.0): Series by author before Manga, only with books and a server that has it", function()
+    local function features(on) return function(name) return on[name] == true end end
+    local on = features({ series_authors = true })
+    T.eq(C.moreEntries(on, true, true, true), { "new_chapters", "series_authors", "manga", "comic" })
+    T.eq(C.moreEntries(on, false, false, false), { "new_chapters" }, "no books held")
+    T.eq(C.moreEntries(on, false, false), { "new_chapters" }, "not said: none")
+    T.eq(C.moreEntries(features({}), false, false, true), { "new_chapters" }, "an older server")
+end)
+
+T.it("booksOfSeries (1.17.0): the books of a series by its name, in series order", function()
+    T.eq(ids(C.booksOfSeries(LIB, " DUNE ")), { 2, 6, 5 })
+    T.eq(ids(C.booksOfSeries(LIB, "Solo")), { 8 })
+    T.eq(C.booksOfSeries(LIB, "Nope"), {})
+    T.eq(C.booksOfSeries(LIB, ""), {}, "no name: not the books without a series")
+    T.eq(C.booksOfSeries(nil, "Dune"), {})
+    T.eq(C.booksOfSeries({ { id = 1, medium = "manga", series = "Dune" } }, "Dune"), {}, "books only")
+end)
+
+T.it("series key: runs of white space inside a name count as one space", function()
+    local lib = {
+        { id = 1, name = "One", medium = "book", series = " Star  Force", series_index = 1 },
+        { id = 2, name = "Two", medium = "book", series = "star force", series_index = 2 },
+        { id = 3, name = "Three", medium = "book", series = "Star\tForce", series_index = 3 },
+        { id = 4, name = "Four", medium = "book", series = "Star\r\nForce", series_index = 4 },
+        { id = 5, name = "Five", medium = "book", series = "Starforce", series_index = 5 },
+    }
+    T.eq(ids(C.booksOfSeries(lib, "Star Force")), { 1, 2, 3, 4 })
+    local groups = C.groupSeries(lib)
+    T.eq({ #groups, groups[1].name, groups[1].count }, { 2, "Star  Force", 4 }, "named as the first book writes it")
+end)
+
+-- A fresh collections.lua with this loader for ffi/utf8proc (the real one, if any, set aside).
+local function collectionsWith(loader)
+    local name = "ffi/utf8proc"
+    local loaded, preload, own = package.loaded[name], package.preload[name], package.loaded["novarr.collections"]
+    package.loaded[name], package.preload[name], package.loaded["novarr.collections"] = nil, loader, nil
+    local ok, fresh = pcall(require, "novarr.collections")
+    package.loaded[name], package.preload[name], package.loaded["novarr.collections"] = loaded, preload, own
+    if not ok then error(fresh) end
+    return fresh
+end
+
+T.it("series key: Unicode capitals with KOReader's utf8proc, ASCII ones without it", function()
+    local lib = {
+        { id = 1, name = "One", medium = "book", series = "ÆON", series_index = 1 },
+        { id = 2, name = "Two", medium = "book", series = "æon", series_index = 2 },
+    }
+    -- The real function's second argument: true (its default) folds as NFKC does ("ß" to "ss"), which
+    -- the server's key does not; the plugin must ask for plain lower-casing with false.
+    local asked = {}
+    local with = collectionsWith(function()
+        return { lowercase = function(text, normalize)
+            table.insert(asked, normalize == nil and "default" or normalize)
+            text = text:gsub("Æ", "æ"):lower()
+            if normalize ~= false then text = text:gsub("ß", "ss") end
+            return text
+        end }
+    end)
+    T.eq(ids(with.booksOfSeries(lib, "Æon")), { 1, 2 })
+    T.eq(#with.groupSeries(lib), 1)
+    T.truthy(#asked > 0, "utf8proc was asked")
+    for _i, normalize in ipairs(asked) do T.eq(normalize, false, "plain lower-casing, never the default") end
+    -- "Straße" stays apart from "Strasse", as on the server.
+    local streets = {
+        { id = 3, name = "Three", medium = "book", series = "STRAßE", series_index = 1 },
+        { id = 4, name = "Four", medium = "book", series = "Strasse", series_index = 1 },
+    }
+    T.eq(ids(with.booksOfSeries(streets, "straße")), { 3 })
+    T.eq(#with.groupSeries(streets), 2)
+    -- Not there, without the function, failing, or answering something else: two series, no error.
+    for i, loader in ipairs({
+        function() error("no utf8proc") end,
+        function() return {} end,
+        function() return { lowercase = function() error("broken") end } end,
+        function() return { lowercase = function() return nil end } end,
+    }) do
+        local without = collectionsWith(loader)
+        T.eq(ids(without.booksOfSeries(lib, "ÆON")), { 1 }, "case " .. i)
+        T.eq(#without.groupSeries(lib), 2, "case " .. i)
+    end
+end)

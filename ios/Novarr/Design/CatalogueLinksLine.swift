@@ -50,9 +50,9 @@ struct CatalogueLinksLine: View {
 
 /// Lays its views out left to right, going to a new line when the next one
 /// does not fit; one wider than the whole line wraps within itself.
-private struct WrappingLine: Layout {
+struct WrappingLine: Layout {
     var spacing: CGFloat
-    var alignment: HorizontalAlignment
+    var alignment: HorizontalAlignment = .leading
 
     private struct Row {
         var items: [(index: Int, size: CGSize)] = []

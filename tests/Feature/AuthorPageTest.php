@@ -907,6 +907,7 @@ class AuthorPageTest extends TestCase
         ];
         $expected = fn(bool $isOwner) => [
             'author' => ['name' => 'Ada Wren', 'key' => 'ada wren'],
+            'also' => [],
             'catalogue' => [
                 'state' => 'found', 'name' => 'Ada Wren', 'url' => 'https://hardcover.app/authors/the-author',
                 'checked_at' => now()->toIso8601String(), 'linked_by_owner' => false, 'uncertain' => false,
@@ -940,6 +941,22 @@ class AuthorPageTest extends TestCase
         $this->asToken($this->tokenFor($this->makeReader()))->getJson($url)->assertOk()->assertExactJson($expected(false));
         $this->getJson('/api/v1/authors/catalogue?author=Nobody+Here')->assertNotFound()->assertJsonPath('code', 'unknown_author');
         $this->getJson('/api/v1/authors/catalogue')->assertStatus(422);
+    }
+
+    public function test_the_api_names_the_other_people_of_a_field(): void
+    {
+        $this->book('Tide', 'Sea', 1);
+        Novel::create([
+            'name' => 'Ember', 'author' => 'Bo Lark, Ada Wren, Cy Dune', 'status' => 1, 'group_id' => 1, 'medium' => Novel::MEDIUM_BOOK,
+            'translator_url' => 'book://library/' . sha1('Ember'), 'series' => 'Fire', 'series_index' => 1, 'series_source' => 'calibre',
+        ]);
+        $page = fn(string $author) => $this->getJson('/api/v1/authors/catalogue?' . http_build_query(['author' => $author]))->assertOk()->json();
+
+        // In the field's order, the first being the page; somebody the library has nothing of is nobody.
+        $json = $page('bo lark, Nobody Here, ADA WREN, Cy Dune');
+        $this->assertSame('Bo Lark', $json['author']['name']);
+        $this->assertSame(['Ada Wren', 'Cy Dune'], $json['also']);
+        $this->assertSame([], $page('Ada Wren')['also']);
     }
 
     public function test_the_api_queues_an_authors_first_look_up(): void

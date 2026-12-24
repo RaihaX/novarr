@@ -302,7 +302,8 @@ end
 --[[--
 What the server offers (1.13.0, Api.features of its meta, kept per
 server): lists, want_to_read, favourites, requests, updates, stats,
-manga_cbz, comics (1.14.0), audiobooks. Unknown (an older server, meta
+manga_cbz, comics (1.14.0), audiobooks, series_authors and
+author_catalogue (1.17.0). Unknown (an older server, meta
 not asked yet): false.
 ]]
 function Session:feature(name)

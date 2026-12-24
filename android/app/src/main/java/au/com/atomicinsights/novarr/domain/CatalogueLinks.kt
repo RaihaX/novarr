@@ -19,6 +19,9 @@ object CatalogueLinks {
     fun shown(links: List<CatalogueLink>): List<CatalogueLink> =
         links.filter { it.label.isNotBlank() && isWebAddress(it.url) }.take(MAX_CATALOGUE_LINKS)
 
+    /** [url] when it can be opened in a browser: an absolute http(s) address. */
+    fun webAddress(url: String?): String? = url?.takeIf(::isWebAddress)
+
     /** The pattern refuses what the parser would repair ("https:x", "https:///x"); the parser, a host that isn't one. */
     private fun isWebAddress(url: String): Boolean = WEB_ADDRESS.containsMatchIn(url) && url.toHttpUrlOrNull() != null
 

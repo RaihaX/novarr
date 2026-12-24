@@ -32,6 +32,9 @@ final class AppModel {
     nonisolated static let authRequiredDefaultsKey = "serverAuthRequired"
     /// `[server storage key: username]`, to prefill the sign-in form.
     nonisolated static let lastUsernameDefaultsKey = "lastUsername"
+    /// `[server storage key: Bool]`: whether the server last said it has the
+    /// Series by author list, so an offline launch still leads to its saved copy.
+    nonisolated static let seriesAuthorsDefaultsKey = "serverSeriesAuthors"
 
     private(set) var serverURL: URL?
     private(set) var client: APIClient?
@@ -146,6 +149,24 @@ final class AppModel {
 
     // MARK: Server
 
+    /// The server has the Series by author list and the authors' pages (meta
+    /// `series_authors`; as last known until meta answers). Without it nothing leads there.
+    var seriesAuthorsOffered: Bool {
+        if let serverMeta { return serverMeta.seriesAuthors }
+        guard let serverURL else { return false }
+        return savedSeriesAuthors[ServerURL.storageKey(for: serverURL)] == true
+    }
+
+    private var savedSeriesAuthors: [String: Bool] {
+        (defaults.dictionary(forKey: Self.seriesAuthorsDefaultsKey) as? [String: Bool]) ?? [:]
+    }
+
+    private func noteSeriesAuthors(_ offered: Bool, for url: URL) {
+        var saved = savedSeriesAuthors
+        saved[ServerURL.storageKey(for: url)] = offered
+        defaults.set(saved, forKey: Self.seriesAuthorsDefaultsKey)
+    }
+
     /// Saves a server that `APIClient.meta()` already verified.
     func connect(to url: URL, meta: ServerMeta) {
         defaults.set(url.absoluteString, forKey: Self.serverDefaultsKey)
@@ -155,6 +176,7 @@ final class AppModel {
         configure(url)
         serverMeta = meta
         noteAnswered()
+        noteSeriesAuthors(meta.seriesAuthors, for: url)
         listening.audiobooksOffered(meta.audiobooks)
         // What it offers, for the notifications' background refresh.
         NotificationHub.shared.noteMeta(meta, for: url)
@@ -252,6 +274,7 @@ final class AppModel {
     /// off → back to today's behaviour.
     func apply(_ meta: ServerMeta, for url: URL) {
         serverMeta = meta
+        noteSeriesAuthors(meta.seriesAuthors, for: url)
         listening.audiobooksOffered(meta.audiobooks)
         // What it offers, for the notifications' background refresh.
         NotificationHub.shared.noteMeta(meta, for: url)
@@ -530,6 +553,11 @@ final class AppModel {
 
     func cached<Value: Codable & Sendable>(_ type: Value.Type, _ key: OfflineStore.Key) async -> Value? {
         await store?.load(type, as: key)
+    }
+
+    /// Forgets a saved answer: what it was about is gone.
+    func removeCached(_ key: OfflineStore.Key) async {
+        await store?.remove(key)
     }
 
     // MARK: Writes

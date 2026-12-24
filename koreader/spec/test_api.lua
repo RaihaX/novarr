@@ -549,9 +549,11 @@ T.it("features: each from meta, false on an older server", function()
     local f = Api.features({ app = "novarr", lists = true, favourites = true, requests = true, updates = true,
         manga_cbz = true, audiobooks = true })
     T.eq(f, { lists = true, want_to_read = true, favourites = true, requests = true, updates = true,
-        stats = false, manga_cbz = true, comics = false, audiobooks = true })
+        stats = false, manga_cbz = true, comics = false, audiobooks = true, series_authors = false,
+        author_catalogue = false })
     T.eq(Api.features({ app = "novarr" }), { lists = false, want_to_read = false, favourites = false,
-        requests = false, updates = false, stats = false, manga_cbz = false, comics = false, audiobooks = false })
+        requests = false, updates = false, stats = false, manga_cbz = false, comics = false, audiobooks = false,
+        series_authors = false, author_catalogue = false })
     T.eq(Api.features(nil).lists, false)
     T.eq(Api.features({ requests = "yes" }).requests, false, "only a real true")
     T.eq(Api.features({ stats = true }).stats, true)
@@ -698,4 +700,138 @@ T.it("manga: chapter pages GET; the CBZ path carries width and grey only when gi
     T.eq(Api.cbzPath(5, 1236, true), "/api/v1/chapters/5/cbz?max_width=1236&gray=1")
     T.eq(Api.cbzPath(5, 1072.6, false), "/api/v1/chapters/5/cbz?max_width=1072")
     T.eq(Api.cbzPath(5), "/api/v1/chapters/5/cbz")
+end)
+
+-- ---------------------------------------------------------------- 1.17.0: series by author
+
+T.it("features (1.17.0): series_authors and author_catalogue, only a real true", function()
+    local f = Api.features({ app = "novarr", series_authors = true, author_catalogue = true })
+    T.eq({ f.series_authors, f.author_catalogue }, { true, true })
+    f = Api.features({ app = "novarr", series_authors = true, author_catalogue = false })
+    T.eq({ f.series_authors, f.author_catalogue }, { true, false }, "Hardcover is not set up")
+    f = Api.features({ series_authors = "yes" })
+    T.eq({ f.series_authors, f.author_catalogue }, { false, false })
+end)
+
+T.it("series by author: GET series/authors, and an author's page with the name encoded", function()
+    local transport, log = fake({ json(200, { authors = {} }), json(200, { author = { name = "B. V. Larson" } }),
+        { status = 404, headers = {}, body = Json.encode({ message = "None.", code = "unknown_author" }) } })
+    local api = Api.new({ base_url = "http://h", transport = transport })
+    T.truthy(api:seriesAuthors())
+    T.eq({ log[1].method, log[1].url }, { "GET", "http://h/api/v1/series/authors" })
+    T.eq(api:authorCatalogue("B. V. Larson & é").author.name, "B. V. Larson")
+    T.eq({ log[2].method, log[2].url }, { "GET", "http://h/api/v1/authors/catalogue?author=B.%20V.%20Larson%20%26%20%C3%A9" })
+    local none, e = api:authorCatalogue("Nobody")
+    T.eq(none, nil)
+    T.eq(e.kind, "not_found")
+end)
+
+T.it("wanted: the owner's Add sends only what there is; refusals keep the server's words", function()
+    local transport, log = fake({ json(200, { state = "added", message = "Added.", request_id = 4 }),
+        json(200, { state = "already" }), json(403, { message = "Only the owner." }),
+        json(409, { message = "In the library already.", code = "in_library" }) })
+    local api = Api.new({ base_url = "http://h", transport = transport })
+    T.eq(api:wantedAdd("Dune", "Frank Herbert", "http://c/1.jpg").message, "Added.")
+    T.eq({ log[1].method, log[1].url }, { "POST", "http://h/api/v1/wanted" })
+    T.eq(Json.decode(log[1].body), { title = "Dune", author = "Frank Herbert", cover_url = "http://c/1.jpg" })
+    api:wantedAdd("Dune", "", nil)
+    T.eq(Json.decode(log[2].body), { title = "Dune" })
+    local none, e = api:wantedAdd("Dune")
+    T.eq({ none, e.kind, e.message }, { nil, "forbidden", "Only the owner." })
+    none, e = api:wantedAdd("Dune")
+    T.eq({ e.kind, e.status, e.message }, { "invalid", 409, "In the library already." })
+end)
+
+T.it("wanted: Add all sends the author and the Hardcover series", function()
+    local transport, log = fake({ json(200, { added = 2, already = 0, refused = {}, message = "Added 2 books." }), "offline" })
+    local api = Api.new({ base_url = "http://h", transport = transport })
+    T.eq(api:wantedAddSeries("Frank Herbert", 77).added, 2)
+    T.eq({ log[1].method, log[1].url }, { "POST", "http://h/api/v1/wanted/series" })
+    T.eq(Json.decode(log[1].body), { author = "Frank Herbert", hardcover_id = 77 })
+    local none, e = api:wantedAddSeries("Frank Herbert", 77)
+    T.eq({ none, e.kind }, { nil, "offline" })
+end)
+
+T.it("seriesAuthors: sends If-None-Match and reports 304; no ETag, no header", function()
+    local transport, log = fake({ { status = 304, headers = { etag = '"abc"' }, body = "" }, json(200, { authors = {} }) })
+    local api = Api.new({ base_url = "http://h", transport = transport })
+    local data, e, info = api:seriesAuthors('"abc"')
+    T.eq({ data, e }, {})
+    T.truthy(info.not_modified)
+    T.eq(log[1].headers["If-None-Match"], '"abc"')
+    data, e, info = api:seriesAuthors()
+    T.truthy(data)
+    T.eq(log[2].headers["If-None-Match"], nil)
+    T.eq(info.etag, nil, "an older server")
+end)
+
+-- A two-address router that switches to the second address when told of a failure.
+local function twoAddresses()
+    local r = { active = "http://home", failures = {} }
+    function r:base() return self.active end
+    function r:hasTwo() return true end
+    function r:failed(base)
+        table.insert(self.failures, base)
+        self.active = "http://away"
+        return self.active
+    end
+    return r
+end
+
+T.it("no_resend: a POST without an answer goes out once, and the router is told", function()
+    local transport, log = fake({ "offline", default = json(200, { ok = true }) })
+    local router = twoAddresses()
+    local api = Api.new({ router = router, transport = transport })
+    local data, e = api:request("x", { method = "POST", body = { a = 1 }, no_resend = true })
+    T.eq({ data, e.kind }, { nil, "offline" })
+    T.eq(#log, 1)
+    T.eq(log[1].no_resend, nil, "not the transport's business")
+    T.eq(router.failures, { "http://home" })
+    T.truthy(api:request("x"))
+    T.eq(log[2].url, "http://away/api/v1/x", "the next request goes to the other address")
+end)
+
+T.it("without no_resend a POST without an answer is sent again on the other address", function()
+    local transport, log = fake({ "offline", default = json(200, { ok = true }) })
+    local router = twoAddresses()
+    local api = Api.new({ router = router, transport = transport })
+    T.truthy(api:request("x", { method = "POST", body = { a = 1 } }))
+    T.eq({ #log, log[1].url, log[2].url }, { 2, "http://home/api/v1/x", "http://away/api/v1/x" })
+    T.eq(router.failures, { "http://home" })
+end)
+
+T.it("no_resend: a captive portal's page is still retried on the other address", function()
+    local transport, log = fake({ { status = 200, headers = {}, body = "<html>Hotel login</html>" }, json(200, { ok = true }) })
+    local api = Api.new({ router = twoAddresses(), transport = transport })
+    T.truthy(api:request("x", { method = "POST", body = { a = 1 }, no_resend = true }))
+    T.eq(#log, 2)
+end)
+
+T.it("no_resend: a gateway's error page is not: the server may still be working", function()
+    local transport, log = fake({ { status = 504, headers = {}, body = "<html>Gateway Time-out</html>" }, json(200, { ok = true }) })
+    local router = twoAddresses()
+    local api = Api.new({ router = router, transport = transport })
+    local data, e = api:request("x", { method = "POST", body = { a = 1 }, no_resend = true })
+    T.eq({ data, e.kind, e.status }, { nil, "server", 504 })
+    T.eq(#log, 1)
+    T.eq(router.failures, { "http://home" }, "the router is told all the same")
+    -- Without the option it is sent again, as before.
+    local transport2, log2 = fake({ { status = 504, headers = {}, body = "<html>Gateway Time-out</html>" }, json(200, { ok = true }) })
+    T.truthy(Api.new({ router = twoAddresses(), transport = transport2 }):request("x", { method = "POST", body = { a = 1 } }))
+    T.eq(#log2, 2)
+end)
+
+T.it("wanted: an Add and Add all are never sent twice; Add all waits longer", function()
+    local transport, log = fake({ default = "offline" })
+    local router = twoAddresses()
+    local api = Api.new({ router = router, transport = transport })
+    local _d, e = api:wantedAddSeries("Frank Herbert", 77)
+    T.eq({ #log, e.kind }, { 1, "offline" })
+    T.eq({ log[1].block_timeout, log[1].total_timeout }, { 60, 120 })
+    T.eq(#router.failures, 1)
+    router.active = "http://home"
+    _d, e = api:wantedAdd("Dune")
+    T.eq({ #log, e.kind }, { 2, "offline" })
+    T.eq({ log[2].block_timeout, log[2].total_timeout }, {}, "the usual time-outs")
+    T.eq(#router.failures, 2)
 end)

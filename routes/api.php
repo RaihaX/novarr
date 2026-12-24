@@ -178,6 +178,9 @@ Route::prefix('v1')
         Route::get('/series', [ApiV1\SeriesController::class, 'show'])->name('series');
         // An author's page: the library's series of theirs, and Hardcover's that it lacks (App\Books\AuthorPage).
         Route::get('/authors/catalogue', [ApiV1\AuthorCatalogueController::class, 'show'])->name('authors.catalogue');
+        // Every book series under its authors (App\Books\SeriesIndex, as the web's "Series by author"). A long
+        // list the Kindle and the apps read on every open: a conditional GET (304 while nothing changed).
+        Route::get('/series/authors', [ApiV1\SeriesController::class, 'authors'])->middleware($conditionalGet)->name('series.authors');
 
         // Readers upload audiobooks, chunked and resumable (App\Audiobooks\AudiobookUploads):
         // create (limits checked) → PUT each chunk (idempotent) → complete → the owner decides.
