@@ -11,6 +11,7 @@ struct MangaReaderView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
     @Environment(ScreenStack.self) private var stack: ScreenStack?
+    @Environment(\.sidebarShown) private var sidebarShown
     @State private var model: MangaReaderModel
     @State private var chromeHidden = false
     @State private var showChapters = false
@@ -20,6 +21,8 @@ struct MangaReaderView: View {
     @State private var readerWidth: CGFloat = 0
     /// What an iPad's sidebar covers of the reader: pages stay beside it.
     @State private var sidebar = EdgeInsets()
+    /// What the bars and the sidebar take at the sides. Pages go under the bars; the end page's buttons don't.
+    @State private var sides = EdgeInsets()
     @AppStorage(ReaderKeys.keepScreenOn) private var keepScreenOn = true
     @AppStorage(ReaderKeys.twoPages) private var twoPages = true
 
@@ -40,7 +43,12 @@ struct MangaReaderView: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { readerWidth = $0 }
-        .onGeometryChange(for: EdgeInsets.self) { ComicSpreads.sidebar($0.safeAreaInsets) } action: { sidebar = $0 }
+        .onGeometryChange(for: EdgeInsets.self) { [sidebarShown] in
+            ComicSpreads.sidebar($0.safeAreaInsets, showing: sidebarShown)
+        } action: { sidebar = $0 }
+        .onGeometryChange(for: EdgeInsets.self) {
+            EdgeInsets(top: 0, leading: $0.safeAreaInsets.leading, bottom: 0, trailing: $0.safeAreaInsets.trailing)
+        } action: { sides = $0 }
         .environment(\.colorScheme, .dark)
         .hidesMiniPlayer()
         // Pages read on black: the window (bars, status bar) goes dark with them.
@@ -142,10 +150,16 @@ struct MangaReaderView: View {
                     let sideBySide = ComicSpreads.sideBySide(on: twoPages, size: geo.size)
                     PagedManga(pages: pages, model: model, sideBySide: sideBySide, size: geo.size,
                                keysActive: !showChapters, onToggleChrome: { chromeHidden.toggle() },
-                               onTurn: { chromeHidden = true }, endPage: { endOfChapter(pages) })
+                               onTurn: { chromeHidden = true }) {
+                        endOfChapter(pages)
+                            .padding(.leading, max(sides.leading - sidebar.leading, 0))
+                            .padding(.trailing, max(sides.trailing - sidebar.trailing, 0))
+                    }
                         // Laid out anew, at the same page, when it starts or stops showing two.
                         .id(sideBySide)
                 }
+                // The page beside this one never shows next to it.
+                .clipped()
                 .padding(sidebar)
                 .ignoresSafeArea()
             } else {
@@ -377,7 +391,13 @@ struct MangaReaderView: View {
                 HStack(spacing: 16) {
                     if sliderInBar, PageSlider.isOffered(count: model.pageCount) {
                         // The arrows and the page number keep their own room.
-                        pageSlider.frame(width: readerWidth - 340)
+                        if #available(iOS 27, *) {
+                            // Narrower where the bar is: half a foldable iPhone's screen when half open.
+                            pageSlider.frame(minWidth: 100, idealWidth: readerWidth - 340, maxWidth: readerWidth - 340)
+                        } else {
+                            // Before iOS 27 the bar gives a slider that may shrink its least width, and none is half a screen.
+                            pageSlider.frame(width: readerWidth - 340)
+                        }
                     }
                     pageNumber
                 }
@@ -402,6 +422,11 @@ struct MangaReaderView: View {
         .lineLimit(1)
         .fixedSize()
         .foregroundStyle(Color(white: 0.85))
+        // With the slider in the bar there is no black row behind it: since iOS 26
+        // the bar is see-through there, and a light page hid the number.
+        .padding(.horizontal, sliderInBar ? 10 : 0)
+        .padding(.vertical, sliderInBar ? 3 : 0)
+        .background(Color.black.opacity(sliderInBar ? 0.85 : 0), in: Capsule())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Page \(min(model.currentPage, model.pageCount - 1) + 1) of \(model.pageCount), \(model.mode.title)")
     }

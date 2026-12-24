@@ -5,6 +5,7 @@ struct ReaderView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
     @Environment(ScreenStack.self) private var stack: ScreenStack?
+    @Environment(\.sidebarShown) private var sidebarShown
     @State private var model: ReaderModel
     private let route: ReaderRoute
     /// Set once the chapter turned out to be manga: the manga reader takes over.
@@ -17,6 +18,8 @@ struct ReaderView: View {
     @State private var readerWidth: CGFloat = 0
     /// What a sidebar covers of the reader: pages are laid out beside it.
     @State private var sidebar = EdgeInsets()
+    /// Where the title bar ends: the page's text starts below it.
+    @State private var titleBar = TitleBarEdge()
     /// The read-aloud bar's height: the page's text ends above it.
     @State private var readAloudHeight = ReadAloudBar.height
 
@@ -86,7 +89,27 @@ struct ReaderView: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { readerWidth = $0 }
-        .onGeometryChange(for: EdgeInsets.self) { ComicSpreads.sidebar($0.safeAreaInsets) } action: { sidebar = $0 }
+        .onGeometryChange(for: EdgeInsets.self) { [sidebarShown] in
+            ComicSpreads.sidebar($0.safeAreaInsets, showing: sidebarShown)
+        } action: { sidebar = $0 }
+        .onGeometryChange(for: TitleBarEdge.Reading?.self) { [sidebarShown, loaded = model.content != nil] in
+            // The bar is short until the chapter's title and buttons are in it.
+            guard loaded else { return nil }
+            // With its insets the size stays the same as the bars come and go.
+            let insets = $0.safeAreaInsets
+            let covered = ComicSpreads.sidebar(insets, showing: sidebarShown)
+            let place = TitleBarEdge.Place(width: ($0.size.width + insets.leading + insets.trailing).rounded(),
+                                           height: ($0.size.height + insets.top + insets.bottom).rounded(),
+                                           sidebar: covered.leading + covered.trailing)
+            return TitleBarEdge.Reading(place: place, edge: insets.top)
+        } action: { reading in
+            if let reading { titleBar.saw(reading) }
+        }
+        .task(id: titleBar.pending) {
+            guard let reading = titleBar.pending else { return }
+            try? await Task.sleep(for: TitleBarEdge.settling)
+            if !Task.isCancelled { titleBar.settle(reading) }
+        }
         .modifier(ThemeScheme(scheme: theme.colorScheme))
         // The window follows a themed reader (light or dark) while it is
         // shown, so the navigation title, bar buttons and status bar stay
@@ -208,6 +231,7 @@ struct ReaderView: View {
                     keysActive: !showSettings && !showChapters && !showReadAloud && highlightRequest == nil,
                     bottomRoom: isReadingAloud ? readAloudHeight : 0,
                     sidebar: sidebar,
+                    titleBar: titleBar,
                     controlsShown: !chromeHidden,
                     onToggleChrome: { chromeHidden.toggle() },
                     onTurn: { chromeHidden = true },

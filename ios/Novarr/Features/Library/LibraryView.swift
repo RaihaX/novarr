@@ -415,6 +415,9 @@ struct TabStrip: View {
                 .padding(.top, 4)
             }
             .scrollClipDisabled()
+            // Through the page's margin (24 points at most) but no further: not
+            // under the clock and buttons a foldable iPhone keeps on one side.
+            .mask { Rectangle().padding(.horizontal, -24) }
             .onAppear { proxy.scrollTo(selected, anchor: .center) }
             .onChange(of: selected) { _, id in withAnimation { proxy.scrollTo(id, anchor: .center) } }
         }

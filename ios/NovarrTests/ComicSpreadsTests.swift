@@ -145,10 +145,21 @@ struct ComicSpreadsTests {
 
     @Test func pagesStayBesideASidebarButGoUnderTheNotch() {
         // A Max iPhone on its side, with and without the sidebar over it.
-        let beside = ComicSpreads.sidebar(EdgeInsets(top: 0, leading: 382, bottom: 21, trailing: 62))
+        let beside = ComicSpreads.sidebar(EdgeInsets(top: 0, leading: 382, bottom: 21, trailing: 62), showing: true)
         #expect(beside == EdgeInsets(top: 0, leading: 382, bottom: 0, trailing: 0))
-        #expect(ComicSpreads.sidebar(EdgeInsets(top: 0, leading: 62, bottom: 21, trailing: 62)) == EdgeInsets())
-        #expect(ComicSpreads.sidebar(EdgeInsets()) == EdgeInsets())
+        let notches = EdgeInsets(top: 0, leading: 62, bottom: 21, trailing: 62)
+        #expect(ComicSpreads.sidebar(notches, showing: false) == EdgeInsets())
+        #expect(ComicSpreads.sidebar(notches, showing: true) == EdgeInsets())
+        #expect(ComicSpreads.sidebar(EdgeInsets(), showing: true) == EdgeInsets())
+    }
+
+    /// The foldable iPhone's bar is on one side only: it is no sidebar.
+    @Test func pagesGoUnderABarOnOneSide() {
+        let bar = EdgeInsets(top: 0, leading: 0, bottom: 21, trailing: 84)
+        #expect(ComicSpreads.sidebar(bar, showing: false) == EdgeInsets())
+        // With the sidebar out as well, only that is kept clear.
+        let both = EdgeInsets(top: 0, leading: 320, bottom: 21, trailing: 84)
+        #expect(ComicSpreads.sidebar(both, showing: true) == EdgeInsets(top: 0, leading: 320, bottom: 0, trailing: 0))
     }
 
     /// iOS (seen on 26.0) sends the last value again right after the finger lifts.
@@ -267,7 +278,8 @@ struct ComicReaderScreenTests {
     }
 
     /// Chapter 5: 12 pages, page 5 of them wide.
-    private func open(mode: String, sized: Bool = true, progress: Int? = nil, size: CGSize, sidebar: Bool = false) async throws -> Screen {
+    private func open(mode: String, sized: Bool = true, progress: Int? = nil, size: CGSize, sidebar: Bool = false,
+                      wholeApp: Bool = false) async throws -> Screen {
         let tall = try imageFile(CGSize(width: 80, height: 120)), wide = try imageFile(CGSize(width: 160, height: 120))
         let pages = (1...12).map { page in
             let dimensions = sized ? #", "width": \#(page == 5 ? 160 : 80), "height": 120"# : ""
@@ -290,13 +302,21 @@ struct ComicReaderScreenTests {
                            refreshMetaOnLaunch: false)
         let window = UIWindow(windowScene: try await windowScene())
         window.frame = CGRect(origin: .zero, size: size)
-        let reader = NavigationStack { MangaReaderView(route: ReaderRoute(novelId: 2, chapterId: 5, manga: true)) }
-        if sidebar {
+        let route = ReaderRoute(novelId: 2, chapterId: 5, manga: true)
+        let reader = NavigationStack { MangaReaderView(route: route) }
+        if wholeApp {
+            window.traitOverrides.horizontalSizeClass = .regular
+            window.traitOverrides.userInterfaceIdiom = .pad
+            let stacks = ScreenStacks()
+            stacks.stack(.home, session: app.sessionID).path.append(route)
+            window.rootViewController = UIHostingController(
+                rootView: RootView(stacks: stacks).environment(app).environment(app.listening))
+        } else if sidebar {
             window.traitOverrides.horizontalSizeClass = .regular
             window.traitOverrides.userInterfaceIdiom = .pad
             window.rootViewController = UIHostingController(rootView: NavigationSplitView(columnVisibility: .constant(.all)) {
                 List { Text("Home") }
-            } detail: { reader }.navigationSplitViewStyle(.balanced).environment(app))
+            } detail: { reader.environment(\.sidebarShown, true) }.navigationSplitViewStyle(.balanced).environment(app))
         } else {
             window.rootViewController = UIHostingController(rootView: reader.environment(app))
         }
@@ -375,6 +395,31 @@ struct ComicReaderScreenTests {
         let start = strip.contentOffset.x
         screen.press(UIKeyCommand.inputRightArrow)
         try await eventually("the next pages") { abs(strip.contentOffset.x - start + 1_180 - sidebar) < 1 && besideTheSidebar() }
+    }
+
+    /// In the app itself: the reader, a screen pushed in the sidebar's detail
+    /// column, is told when the sidebar comes out and when it goes.
+    @Test func theAppTellsTheReaderAboutItsSidebar() async throws {
+        let screen = try await open(mode: "ltr", progress: 45, size: Self.landscape, wholeApp: true)
+        defer { screen.close() }
+        func split(in controller: UIViewController?) -> UISplitViewController? {
+            guard let controller else { return nil }
+            if let split = controller as? UISplitViewController { return split }
+            return controller.children.lazy.compactMap { split(in: $0) }.first
+        }
+        try await eventually("the split view") { split(in: screen.window.rootViewController) != nil && screen.strip != nil }
+        let columns = try #require(split(in: screen.window.rootViewController))
+        for _ in 0..<2 {
+            columns.show(.primary)
+            try await eventually("pages meeting in the middle of what the sidebar leaves") {
+                let sidebar = screen.strip?.safeAreaInsets.left ?? 0
+                return sidebar > 250 && screen.drawn.contains { abs($0.minX - (sidebar + 1_180) / 2) < 1 }
+            }
+            columns.hide(.primary)
+            try await eventually("pages meeting in the middle of the window") {
+                screen.drawn.contains { abs($0.minX - 590) < 1 }
+            }
+        }
     }
 
     @Test func aSavedPlaceOpensThePairWithItWithoutMovingIt() async throws {

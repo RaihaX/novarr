@@ -138,6 +138,8 @@ struct PagedChapterView<Header: View, Footer: View>: View {
     var bottomRoom: CGFloat = 0
     /// Covered by a sidebar on one side: the text, and the taps, keep to the rest.
     var sidebar = EdgeInsets()
+    /// Where the title bar ends; the pages are laid out once that is settled.
+    var titleBar = TitleBarEdge.none
     /// The bars are up: the bottom one's buttons lie where the line at the foot is.
     var controlsShown = false
     var onToggleChrome: () -> Void
@@ -157,7 +159,7 @@ struct PagedChapterView<Header: View, Footer: View>: View {
         GeometryReader { geo in
             let insets = Self.windowInsets
             // Clear of the navigation bar and toolbar, so the chrome never covers a line.
-            let topPad = insets.top + 48
+            let topPad = TitleBarEdge.topRoom(usual: insets.top + 48, edge: titleBar.edge)
             let bottomPad = insets.bottom + 54 + bottomRoom
             let left = max(insets.left, sidebar.leading)
             let right = max(insets.right, sidebar.trailing)
@@ -215,7 +217,9 @@ struct PagedChapterView<Header: View, Footer: View>: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .task(id: spec) { await paginate(spec) }
+            .task(id: titleBar.isSettled ? spec : nil) {
+                if titleBar.isSettled { await paginate(spec) }
+            }
         }
         .ignoresSafeArea()
         .background(HardwareKeys(active: keysActive) { perform($0.pageAction) })
