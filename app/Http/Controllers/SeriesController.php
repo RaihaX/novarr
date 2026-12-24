@@ -3,18 +3,22 @@
 namespace App\Http\Controllers;
 
 use App\Audiobooks\ListeningProgress;
+use App\BookAuthorCatalogue;
+use App\Books\AuthorCatalogue;
+use App\Books\AuthorNames;
+use App\Books\AuthorPage;
+use App\Books\AuthorWorks;
 use App\Books\Hardcover;
 use App\Books\SeriesCatalogue;
 use App\Books\SeriesIndex;
 use App\Books\SeriesList;
 use App\Books\SeriesPage;
 use App\BookSeriesInfo;
-use App\Novel;
-use App\NovelRequest;
 use App\Services\CatalogueLinks;
 use App\Services\Requests\OwnerAdd;
 use App\Services\Requests\RequestRefused;
 use App\Support\CurrentReader;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 
@@ -25,7 +29,10 @@ use Illuminate\Support\Facades\Gate;
  * (App\Books\SeriesPage, the builder GET /api/v1/series uses too).
  *
  * And every series of the library under its authors (/series/authors, every
- * reader; App\Books\SeriesIndex), or one author's (?author=).
+ * reader; App\Books\SeriesIndex), or one author's page (?author=,
+ * App\Books\AuthorPage): the library's series of theirs and those Hardcover
+ * lists that it lacks. There the owner says which Hardcover author it is,
+ * asks again, hides Hardcover's list, or adds a series' missing books.
  *
  * The owner also refreshes it from Hardcover (queued), edits its
  * description (kept by later refreshes; emptied, the next refresh fills it)
@@ -59,7 +66,7 @@ class SeriesController extends Controller
             'hardcover' => Hardcover::enabled(),
             // The owner's missing rows: Add (while requests are on), and which of them have an open request already.
             'canAdd' => Gate::allows('admin') && (bool) config('novarr.requests.enabled', true),
-            'wantedTitles' => Gate::allows('admin') ? $this->wantedTitles() : [],
+            'wantedTitles' => Gate::allows('admin') ? OwnerAdd::openTitles() : [],
             // Without a Hardcover page of its own (the "From Hardcover" line links that): a search there.
             'catalogueLinks' => $series['url'] ? [] : CatalogueLinks::forSeries($series['name'], $series['author'] ?? null, $series['info'] ?? null),
         ]);
@@ -67,7 +74,7 @@ class SeriesController extends Controller
 
     /**
      * Every series by author. ?author= (a name as a book or the series page
-     * writes it) shows that author's heading only, or each one's of a field
+     * writes it) shows that author's page, or each one's in turn of a field
      * naming several; a name nobody in the library has shows every author,
      * with a word about it.
      */
@@ -77,18 +84,110 @@ class SeriesController extends Controller
         $author = is_string($author) && mb_check_encoding($author, 'UTF-8') ? trim($author) : '';
         $author = $author !== '' && mb_strlen($author) <= 255 ? $author : null;
 
+        $owner = Gate::allows('admin');
+        $pages = $author === null ? [] : array_values(array_filter(array_map(
+            fn(string $key) => AuthorPage::build($key, $owner),
+            AuthorPage::keysFor($author),
+        )));
+        if ($pages !== []) {
+            foreach ($pages as $page) {
+                // First visit before Hardcover was asked: queued, never asked here.
+                AuthorCatalogue::queueFirstLookup($page['name']);
+            }
+
+            return view('series.author', [
+                'pages' => $pages,
+                'author' => $author,
+                'canAdd' => $owner && (bool) config('novarr.requests.enabled', true),
+            ]);
+        }
+
         $index = SeriesIndex::byAuthor();
-        $matching = $author !== null ? SeriesIndex::authorsMatching($index['authors'], $author) : [];
 
         return view('series.authors', [
-            'authors' => $matching !== [] ? $matching : $index['authors'],
+            'authors' => $index['authors'],
             // "Unknown author" is a heading, not an author.
             'totalAuthors' => count(array_filter($index['authors'], fn(array $a) => $a['key'] !== '')),
             'totalSeries' => $index['series'],
             'author' => $author,
-            'filtered' => $matching !== [],
-            'notFound' => $author !== null && $matching === [],
+            'notFound' => $author !== null,
         ]);
+    }
+
+    /** The owner: this is the author's page on Hardcover (its address). The list is fetched in the background. */
+    public function linkAuthor(Request $request, AuthorCatalogue $catalogue)
+    {
+        $data = $request->validate(['address' => 'required|string|max:500']);
+        $row = $this->authorRow($request);
+        $linked = $catalogue->linkBySlug($row, trim($data['address']));
+        if ($linked !== true) {
+            return $this->toAuthor($row)->with('error', $linked === null
+                ? 'Hardcover could not be asked. Try again later.'
+                : "That is not an author's page on Hardcover.");
+        }
+        // Held apart from a refresh, and from another address, of the last minute: this author's list is not fetched yet.
+        AuthorCatalogue::queueRefresh($row->name, 60, 'link:' . sha1((string) $row->hardcover_slug));
+
+        return $this->toAuthor($row)->with('success', "Linked to " . ($row->hardcover_name ?: $row->name) . " on Hardcover: the list is being fetched, reload in a minute.");
+    }
+
+    /** The owner: which Hardcover author it is, is worked out again. */
+    public function unlinkAuthor(Request $request, AuthorCatalogue $catalogue)
+    {
+        $row = $this->authorRow($request);
+        $catalogue->unlink($row);
+        AuthorCatalogue::queueRefresh($row->name, 60, 'unlink');
+
+        return $this->toAuthor($row)->with('success', 'Back to automatic: the author is being looked up again.');
+    }
+
+    /** The owner: ask Hardcover again about the author (queued). */
+    public function refreshAuthor(Request $request)
+    {
+        $row = $this->authorRow($request);
+        if (!AuthorCatalogue::enabled()) {
+            return $this->toAuthor($row)->with('error', Hardcover::enabled()
+                ? "Hardcover's lists of authors' series are switched off (NOVARR_BOOKS_AUTHOR_CATALOGUE)."
+                : 'Hardcover is not set up (NOVARR_HARDCOVER_TOKEN).');
+        }
+        $queued = AuthorCatalogue::queueRefresh($row->name);
+
+        return $this->toAuthor($row)
+            ->with('success', $queued ? "“{$row->name}” is being refreshed from Hardcover: reload in a minute." : "“{$row->name}” is already being refreshed.");
+    }
+
+    /** The owner: Hardcover's list of the author off the page, or back on it. */
+    public function hideAuthor(Request $request)
+    {
+        $row = $this->authorRow($request);
+        $hide = $row->hidden_by_owner_at === null;
+        $row->forceFill(['hidden_by_owner_at' => $hide ? now() : null])->save();
+
+        return $this->toAuthor($row)
+            ->with('success', $hide ? "Hardcover's list is hidden for {$row->name}." : "Hardcover's list is shown again for {$row->name}.");
+    }
+
+    /**
+     * The owner's "Add all" on a Hardcover series of an author's page: its
+     * missing books on the wanted list, searched one after another
+     * (OwnerAdd::allOf()). Which books is worked out here, never posted.
+     */
+    public function wantAll(Request $request, OwnerAdd $add)
+    {
+        abort_unless(config('novarr.requests.enabled', true), 404);
+        $data = $request->validate(['author' => 'required|string|max:255', 'hardcover_id' => 'required|integer']);
+        $page = AuthorPage::build(AuthorNames::listingKey($data['author']), true);
+        $card = $page !== null ? AuthorPage::card($page, (int) $data['hardcover_id']) : null;
+        abort_if($card === null, 404);
+
+        $back = redirect()->route('series.authors', ['author' => $page['name']]);
+        try {
+            $made = $add->allOf(app(CurrentReader::class)->user(), $card, $page['name']);
+        } catch (RequestRefused $refused) {
+            return $back->with('error', $refused->getMessage());
+        }
+
+        return $back->with($made['added'] === 0 && $made['refused'] !== [] ? 'error' : 'success', $made['message']);
     }
 
     /** The owner: ask Hardcover again (queued), back to the page with a word. */
@@ -190,33 +289,6 @@ class SeriesController extends Controller
         return $request->expectsJson() ? response()->json($made) : back()->with('success', $made['message']);
     }
 
-    /**
-     * The normalised titles (Discover::normalizeName()) of every open book
-     * request that is not available yet, as keys: true for a wanted book
-     * (looked for), false for an upload waiting for review. Nothing while
-     * requests are switched off.
-     *
-     * @return array<array-key, bool>
-     */
-    private function wantedTitles(): array
-    {
-        if (!config('novarr.requests.enabled', true)) {
-            return [];
-        }
-        $titles = [];
-        $open = NovelRequest::where('medium', Novel::MEDIUM_BOOK)
-            ->whereIn('status', NovelRequest::OPEN_STATUSES)
-            // Available: approved with available_at (NovelRequest::displayStatus()).
-            ->where(fn($q) => $q->where('status', '!=', NovelRequest::STATUS_APPROVED)->orWhereNull('available_at'))
-            ->get(['id', 'medium', 'normalized_title', 'upload_meta']);
-        foreach ($open as $request) {
-            $key = (string) $request->normalized_title;
-            $titles[$key] = ($titles[$key] ?? false) || $request->isWanted();
-        }
-
-        return $titles;
-    }
-
     /** The posted series' row (made when the library has the series but no row yet); 404 otherwise. */
     private function info(Request $request): BookSeriesInfo
     {
@@ -231,5 +303,25 @@ class SeriesController extends Controller
         }
 
         return $info;
+    }
+
+    /** The posted author's row (made when the library has the author but no row yet); 404 without such an author. */
+    private function authorRow(Request $request): BookAuthorCatalogue
+    {
+        $name = $request->validate(['author' => 'required|string|max:255'])['author'];
+        abort_if(AuthorWorks::of($name) === null, 404);
+        $row = BookAuthorCatalogue::forAuthor($name);
+        if ($row === null) {
+            AuthorCatalogue::sync();
+            $row = BookAuthorCatalogue::forAuthor($name);
+            abort_if($row === null, 404);
+        }
+
+        return $row;
+    }
+
+    private function toAuthor(BookAuthorCatalogue $row): RedirectResponse
+    {
+        return redirect()->route('series.authors', ['author' => $row->name]);
     }
 }

@@ -486,6 +486,173 @@
 
 .series-author-theirs { color: $text-muted; }
 
+// ===========================================================================
+// An author's page (/series/authors?author=, resources/views/series/
+// author.blade.php): the library's series as cards, then the ones only
+// Hardcover lists, with their books. Theme tokens only.
+// ===========================================================================
+.series-author-page {
+    display: flex;
+    flex-direction: column;
+    gap: $s-5;
+    min-width: 0;
+
+    // A co-author's page under the first one's.
+    & + & {
+        margin-top: $s-5;
+        padding-top: $s-7;
+        border-top: $hairline solid $border;
+    }
+}
+
+.series-author-catalogue {
+    max-width: 72ch;
+
+    > :first-child { margin-top: 0; }
+}
+
+.series-author-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $s-2;
+    margin-top: $s-4;
+}
+
+.series-cards {
+    display: grid;
+    // min(): one column narrower than a card's width never scrolls sideways.
+    grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
+    align-items: start;
+    gap: $s-4;
+}
+
+// The cover beside the text; the books and "Add all" across both.
+.series-card {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    align-items: start;
+    gap: $s-3 $s-4;
+    min-width: 0;
+    padding: $s-4;
+    border: $hairline solid $border;
+    border-radius: $radius;
+    background: $surface;
+
+    &[hidden] { display: none; }
+}
+
+.series-card-cover {
+    width: 64px;
+    aspect-ratio: 2 / 3;
+
+    .cover { width: 100%; }
+}
+
+.series-card-body {
+    display: flex;
+    flex-direction: column;
+    gap: $s-1;
+    min-width: 0;
+}
+
+.series-card-title {
+    margin: 0;
+    font-size: $fs-card-title;
+    font-weight: $fw-card-title;
+    overflow-wrap: anywhere;
+
+    a { color: $text; }
+    a:hover { color: $link-hover; }
+}
+
+.series-card-line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 $s-2;
+    margin: 0;
+    font-size: $fs-caption;
+    color: $text-muted;
+
+    // After, not before: a line that wraps never starts with the dot. inline-block: a link's underline
+    // does not run under it.
+    > *:not(:last-child)::after { content: "·"; display: inline-block; margin-left: $s-2; }
+
+    a { color: $text-muted; text-decoration: underline; }
+    a:hover { color: $link-hover; }
+}
+
+.series-card-description {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+    margin: 0;
+    font-size: $fs-caption;
+    line-height: 1.5;
+    color: $text;
+    overflow-wrap: anywhere;
+}
+
+.series-card-books,
+.series-card-all { grid-column: 1 / -1; }
+
+.series-card-books > summary,
+.series-author-minor > summary {
+    min-height: 32px;
+    padding: $s-1 0;
+    font-size: $fs-caption;
+    color: $text-muted;
+    cursor: pointer;
+
+    &:hover { color: $link-hover; }
+}
+
+.series-author-minor[open] > summary { margin-bottom: $s-3; }
+
+.series-card-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+// Number, title, state on one line; the state goes under the title when they do not fit.
+.series-card-book {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $s-1 $s-2;
+    padding: $s-1 0;
+    border-top: $hairline solid $border;
+    font-size: $fs-caption;
+
+    &[hidden] { display: none; }
+
+    .series-entry-actions,
+    .series-request { margin-top: 0; }
+
+    .series-entry-actions { gap: $s-1; }
+}
+
+.series-card-number {
+    flex: 0 0 1.75rem;
+    color: $text-muted;
+    text-align: right;
+}
+
+.series-card-name {
+    flex: 1 1 7rem;
+    min-width: 0;
+    color: $text;
+    overflow-wrap: anywhere;
+
+    a { color: $text; }
+    a:hover { color: $link-hover; }
+}
+
+.series-card-year,
+.series-card-state { color: $text-muted; }
+
 // ---- Books table: a series row ----------------------------------------------
 .table-novels .lib-series-row .novel-name { font-weight: 600; }
 

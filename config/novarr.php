@@ -162,6 +162,10 @@ return [
         'hardcover_interval_ms' => (int) env('NOVARR_HARDCOVER_INTERVAL_MS', 1000),
         // Books asked of Hardcover for a series per `books:series --hardcover` run.
         'hardcover_series_limit' => (int) env('NOVARR_HARDCOVER_SERIES_LIMIT', 150),
+        // The series Hardcover lists for each of the library's authors, owned
+        // or not (App\Books\AuthorCatalogue, `books:author-catalogue`,
+        // nightly). Needs the token; false = never asked.
+        'author_catalogue' => (bool) env('NOVARR_BOOKS_AUTHOR_CATALOGUE', true),
         // Apple Books' store searched (iTunes Search API country code).
         'itunes_country' => (string) env('NOVARR_ITUNES_COUNTRY', 'us'),
         // Hardcover, Apple Books, Audible and Audnexus: seconds per request,

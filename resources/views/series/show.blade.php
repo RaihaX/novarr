@@ -204,22 +204,14 @@
                                     </a>
                                 @endforeach
                             </div>
-                        @elseif($canAdd && isset($wantedTitles[$wantedKey = \App\Services\Discover::normalizeName((string) $entry['title'])]))
-                            <span class="series-entry-wanted" data-wanted>{{ \App\Services\Requests\OwnerAdd::label($wantedTitles[$wantedKey]) }}</span>
-                        @elseif($canAdd)
-                            {{-- resources/js/series-want.js adds it without a page load. --}}
-                            <div class="series-entry-actions">
-                                <form method="POST" action="{{ route('series.want') }}" class="series-want" data-want>
-                                    @csrf
-                                    <input type="hidden" name="title" value="{{ $entry['title'] }}">
-                                    <input type="hidden" name="author" value="{{ $entryAuthor !== '' ? $entryAuthor : $seriesAuthor }}">
-                                    @if($entry['cover_url'])<input type="hidden" name="cover_url" value="{{ $entry['cover_url'] }}">@endif
-                                    <button type="submit" class="btn btn-primary btn-sm" data-want-add>Add<span class="visually-hidden">: {{ $entry['title'] }} to the wanted list</span></button>
-                                </form>
-                                <a href="{{ route('requests.index', ['medium' => 'book', 'q' => $entry['request_query']]) }}" class="btn btn-secondary btn-sm series-request" data-request>Search<span class="visually-hidden">: {{ $entry['title'] }}</span></a>
-                            </div>
                         @else
-                            <a href="{{ route('requests.index', ['medium' => 'book', 'q' => $entry['request_query']]) }}" class="btn btn-secondary btn-sm series-request" data-request>Request<span class="visually-hidden">: {{ $entry['title'] }}</span></a>
+                            @include('series._missing_actions', [
+                                'title' => $entry['title'],
+                                'author' => $entryAuthor !== '' ? $entryAuthor : $seriesAuthor,
+                                'coverUrl' => $entry['cover_url'],
+                                'requestQuery' => $entry['request_query'],
+                                'wanted' => $wantedTitles[\App\Services\Discover::normalizeName((string) $entry['title'])] ?? null,
+                            ])
                         @endif
                     </div>
                 </li>

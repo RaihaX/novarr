@@ -212,6 +212,13 @@ Route::post('/series/refresh', [\App\Http\Controllers\SeriesController::class, '
 Route::post('/series/description', [\App\Http\Controllers\SeriesController::class, 'description'])->name('series.description');
 Route::post('/series/entries', [\App\Http\Controllers\SeriesController::class, 'entries'])->name('series.entries');
 Route::post('/series/want', [\App\Http\Controllers\SeriesController::class, 'want'])->name('series.want');
+// An author's page (/series/authors?author=, App\Books\AuthorPage): the owner's
+// "Hardcover author" tools, and a series' missing books onto the wanted list.
+Route::post('/series/authors/link', [\App\Http\Controllers\SeriesController::class, 'linkAuthor'])->name('series.authors.link');
+Route::post('/series/authors/unlink', [\App\Http\Controllers\SeriesController::class, 'unlinkAuthor'])->name('series.authors.unlink');
+Route::post('/series/authors/refresh', [\App\Http\Controllers\SeriesController::class, 'refreshAuthor'])->name('series.authors.refresh');
+Route::post('/series/authors/hide', [\App\Http\Controllers\SeriesController::class, 'hideAuthor'])->name('series.authors.hide');
+Route::post('/series/want-all', [\App\Http\Controllers\SeriesController::class, 'wantAll'])->name('series.want_all');
 
 // Audiobooks (App\Audiobooks): every reader's shelf and player (its data and
 // saves through /api/v1/audiobooks…); the owner's inbox / matching page.

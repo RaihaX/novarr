@@ -2,8 +2,11 @@
 
 namespace App\Services\Requests;
 
+use App\Books\AuthorPage;
 use App\Downloads\DownloadProfile;
 use App\Downloads\Downloads;
+use App\Novel;
+use App\NovelRequest;
 use App\User;
 
 /**
@@ -65,6 +68,56 @@ class OwnerAdd
             'message' => static::manyMessage($made, $what),
             'last_search_at' => $made['last_search_at']?->toIso8601String(),
         ];
+    }
+
+    /**
+     * "Add all" of a Hardcover series on an author's page: the books of its
+     * card still to add (AuthorPage::toAdd()), spaced out like many().
+     *
+     * @param  array  $card  a `more` or `minor` card of AuthorPage::build($key, true)
+     * @return array  many()'s
+     *
+     * @throws RequestRefused 403 forbidden, 422 too_many
+     */
+    public function allOf(User $owner, array $card, string $authorName): array
+    {
+        $books = AuthorPage::toAdd($card, $authorName);
+        if ($books === []) {
+            return [
+                'added' => 0, 'already' => 0, 'refused' => [],
+                'message' => "Every book of “{$card['name']}” is in the library or on the wanted list already.",
+                'last_search_at' => null,
+            ];
+        }
+
+        return $this->many($owner, $books, $card['name']);
+    }
+
+    /**
+     * The normalised titles (Discover::normalizeName()) of every open book
+     * request that is not available yet, as keys: true for a wanted book
+     * (looked for), false for an upload waiting for review. Nothing while
+     * requests are switched off.
+     *
+     * @return array<array-key, bool>
+     */
+    public static function openTitles(): array
+    {
+        if (!config('novarr.requests.enabled', true)) {
+            return [];
+        }
+        $titles = [];
+        $open = NovelRequest::where('medium', Novel::MEDIUM_BOOK)
+            ->whereIn('status', NovelRequest::OPEN_STATUSES)
+            // Available: approved with available_at (NovelRequest::displayStatus()).
+            ->where(fn($q) => $q->where('status', '!=', NovelRequest::STATUS_APPROVED)->orWhereNull('available_at'))
+            ->get(['id', 'medium', 'normalized_title', 'upload_meta']);
+        foreach ($open as $request) {
+            $key = (string) $request->normalized_title;
+            $titles[$key] = ($titles[$key] ?? false) || $request->isWanted();
+        }
+
+        return $titles;
     }
 
     /** What a missing row says in place of Add once its title has an open request: wanted, or an upload under review. */

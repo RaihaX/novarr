@@ -225,6 +225,8 @@ final class RouteAccess
         'series.show',
         'series.authors',
         'api.v1.series',
+        // An author's page for the apps (App\Books\AuthorPage)
+        'api.v1.authors.catalogue',
         // Asking for a book's audiobook (App\Downloads\WantedList; the owner is told)
         'novels.audiobook_ask',
         // Uploading an audiobook for the owner to approve (App\Audiobooks\AudiobookUploads):
@@ -264,11 +266,13 @@ final class RouteAccess
         'mail_preview.index', 'mail_preview.show',
         'api.v1.discover', 'api.v1.discover.browse', 'api.v1.discover.searches.store', 'api.v1.discover.searches.show',
         'api.v1.novels.store',
-        'api.v1.requests.approve', 'api.v1.requests.decline', 'api.v1.requests.rerank', 'api.v1.requests.release_date', 'api.v1.wanted.store',
+        'api.v1.requests.approve', 'api.v1.requests.decline', 'api.v1.requests.rerank', 'api.v1.requests.release_date', 'api.v1.wanted.store', 'api.v1.wanted.series',
         'books.review', 'books.review.search', 'books.review.approve', 'books.review.decline', 'books.review.upload', 'books.review.use_existing', 'downloads.seed_forever',
         'books.calibre', 'books.calibre.import', 'books.calibre.cover',
         // A book series: refresh from Hardcover, the description, the owner's book list, a missing book on the wanted list
         'series.refresh', 'series.description', 'series.entries', 'series.want',
+        // An author's page: which Hardcover author it is, refresh, hide Hardcover's list, a series' missing books on the wanted list
+        'series.authors.link', 'series.authors.unlink', 'series.authors.refresh', 'series.authors.hide', 'series.want_all',
         // Audiobooks: the inbox, matching, "Scan now", removing one (a duplicate copy)
         'audiobooks.manage', 'audiobooks.manage.scan', 'audiobooks.manage.retry', 'audiobooks.manage.discard', 'audiobooks.manage.match', 'audiobooks.manage.ask_ebook', 'audiobooks.manage.lookup', 'audiobooks.manage.request_ready', 'audiobooks.manage.language', 'audiobooks.manage.remove',
         'comics.manage', 'comics.manage.scan', 'comics.manage.retry', 'comics.manage.discard', 'comics.lookup',

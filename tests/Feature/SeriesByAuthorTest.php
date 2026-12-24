@@ -98,6 +98,20 @@ class SeriesByAuthorTest extends TestCase
         return array_combine($m[1], array_map(fn(string $s) => $this->text($s), $m[0]));
     }
 
+    /** The authors whose page ?author= opens: key => the page's text. */
+    private function authorPages(string $author): array
+    {
+        $html = $this->get(route('series.authors', ['author' => $author]))->assertOk()->assertViewIs('series.author')->getContent();
+        preg_match_all('/<section class="series-author-page" data-author-page="([^"]+)"/', $html, $m, PREG_OFFSET_CAPTURE);
+        $pages = [];
+        foreach ($m[1] as $i => [$key]) {
+            $from = $m[0][$i][1];
+            $pages[$key] = $this->text(substr($html, $from, ($m[0][$i + 1][1] ?? strlen($html)) - $from));
+        }
+
+        return $pages;
+    }
+
     private function statements(callable $do): int
     {
         DB::flushQueryLog();
@@ -323,8 +337,11 @@ class SeriesByAuthorTest extends TestCase
         $this->book('One', 'Federal Witch', 1, 'Michael Anderle, Ts Paul');
         $this->book('Two', 'Elsewhere', 1, 'Bo Lark');
 
-        $this->assertSame(['author-ts-paul'], array_keys($this->sections(['author' => 'TS PAUL'])));
-        $this->assertSame(['author-michael-anderle', 'author-ts-paul'], array_keys($this->sections(['author' => 'Michael Anderle, Ts Paul'])));
+        $pages = $this->authorPages('TS PAUL');
+        $this->assertSame(['ts paul'], array_keys($pages));
+        $this->assertStringContainsString('Federal Witch', $pages['ts paul']);
+        $this->assertStringNotContainsString('Elsewhere', $pages['ts paul']);
+        $this->assertSame(['michael anderle', 'ts paul'], array_keys($this->authorPages('Michael Anderle, Ts Paul')));
         $html = $this->get(route('series.authors', ['author' => 'ts paul']))->assertOk()->getContent();
         $this->assertStringContainsString('id="seriesAuthorsAll"', $html);
         $this->assertStringContainsString('<span>Ts Paul</span>', $html);
@@ -341,7 +358,7 @@ class SeriesByAuthorTest extends TestCase
 
         foreach (['Nobody <Here>', 'Unknown author', 'Various'] as $asked) {
             $this->get(route('series.authors', ['author' => $asked]))->assertOk()
-                ->assertViewHas('notFound', true)->assertViewHas('filtered', false)
+                ->assertViewIs('series.authors')->assertViewHas('notFound', true)
                 ->assertSee("No series by “{$asked}” in your library.")
                 ->assertSee('id="author-ts-paul"', false)->assertSee('id="author-unknown"', false);
         }
@@ -357,7 +374,7 @@ class SeriesByAuthorTest extends TestCase
         $this->book('Two', 'Elsewhere', 1, 'Bo Lark');
         $this->book('Three', 'Orphans', 1, null);
 
-        $this->assertSame(['author-john-ronald-reuel-tolkien'], array_keys($this->sections(['author' => 'J.R.R. Tolkien'])));
+        $this->assertSame(['john ronald reuel tolkien'], array_keys($this->authorPages('J.R.R. Tolkien')));
     }
 
     public function test_the_links_to_it(): void

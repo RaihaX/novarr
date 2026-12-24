@@ -3,24 +3,18 @@
 @section('title', 'Series by author')
 
 @section('breadcrumb')
-    @include('partials.breadcrumb', ['trail' => $filtered
-        ? [
-            ['Books', route('novels.index', ['medium' => 'book'])],
-            ['Series by author', route('series.authors')],
-            [count($authors) === 1 ? $authors[0]['name'] : $author],
-        ]
-        : [
-            ['Books', route('novels.index', ['medium' => 'book'])],
-            ['Series by author'],
-        ]])
+    @include('partials.breadcrumb', ['trail' => [
+        ['Books', route('novels.index', ['medium' => 'book'])],
+        ['Series by author'],
+    ]])
 @endsection
 
 {{-- Every BOOK series under its authors (SeriesController::authors(),
      App\Books\SeriesIndex): a heading per author, a row per series with how
      much of it the library has, by the series page's own figures. A
-     co-written series is under each of its authors. $filtered: only the
-     headings ?author= leads to; $notFound: it leads to none, so all of them
-     are shown. The find box and the letter bar are the whole list's. --}}
+     co-written series is under each of its authors, whose name opens the
+     author's page (series.author). $notFound: ?author= names nobody the
+     library has, so everybody is shown, with a word about it. --}}
 @section('content')
 @php
     // The letter bar: each initial that has authors, to its first heading. A to Z, then #.
@@ -35,15 +29,9 @@
         <div class="page-head-titles">
             <span class="page-head-kicker">Books</span>
             <h1 class="page-title mb-0" id="seriesAuthorsTitle">Series by author</h1>
-            {{-- The whole library's totals: left out beside one author's series, where they would read as theirs. --}}
-            @unless($filtered)
             <p class="page-head-sub mb-0"><span id="seriesAuthorsTotals"><span class="mono-num">{{ number_format($totalSeries) }}</span> series · <span class="mono-num">{{ number_format($totalAuthors) }}</span> {{ $totalAuthors === 1 ? 'author' : 'authors' }}</span></p>
-            @endunless
         </div>
         <div class="page-head-actions">
-            @if($filtered)
-                <a href="{{ route('series.authors') }}" class="btn btn-secondary" id="seriesAuthorsAll">All authors</a>
-            @endif
             <a href="{{ route('novels.index', ['medium' => 'book']) }}" class="btn btn-secondary">All books</a>
         </div>
     </header>
@@ -54,19 +42,17 @@
         @if($notFound)
             <p class="series-authors-note" id="seriesAuthorsNotFound" role="status">No series by “{{ $author }}” in your library.</p>
         @endif
-        @unless($filtered)
-            {{-- Needs the page script, which shows it. --}}
-            <div class="series-authors-find" id="seriesAuthorsFindBox" hidden>
-                <input type="search" id="seriesAuthorsFind" class="form-control" placeholder="Find an author or a series…" aria-label="Find an author or a series" autocomplete="off">
-                <p id="seriesAuthorsFound" class="visually-hidden" aria-live="polite"></p>
-            </div>
-            <nav class="series-authors-letters" id="seriesAuthorsLetters" aria-label="Jump to a letter">
-                @foreach($letters as $letter => $anchor)
-                    <a href="#{{ $anchor }}">{{ $letter }}</a>
-                @endforeach
-            </nav>
-            <p class="series-authors-note" id="seriesAuthorsNone" hidden>Nothing matches.</p>
-        @endunless
+        {{-- Needs the page script, which shows it. --}}
+        <div class="series-authors-find" id="seriesAuthorsFindBox" hidden>
+            <input type="search" id="seriesAuthorsFind" class="form-control" placeholder="Find an author or a series…" aria-label="Find an author or a series" autocomplete="off">
+            <p id="seriesAuthorsFound" class="visually-hidden" aria-live="polite"></p>
+        </div>
+        <nav class="series-authors-letters" id="seriesAuthorsLetters" aria-label="Jump to a letter">
+            @foreach($letters as $letter => $anchor)
+                <a href="#{{ $anchor }}">{{ $letter }}</a>
+            @endforeach
+        </nav>
+        <p class="series-authors-note" id="seriesAuthorsNone" hidden>Nothing matches.</p>
 
         <div class="series-authors-list" id="seriesAuthorsList">
             @foreach($authors as $a)

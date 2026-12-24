@@ -1,4 +1,4 @@
-// The series page's Add button (owner): <form data-want> puts a missing book
+// The Add button of a series' and an author's page (owner): <form data-want> puts a missing book
 // on the wanted list without a page load. Without JS, or when the network
 // fails, the form posts normally and the page comes back with the message.
 import { showToast } from './toast';
@@ -8,7 +8,7 @@ const FAILED = 'Could not add it. Try again.';
 // Not a data attribute: Turbo's page cache would copy it without the listener.
 const bound = new WeakSet();
 
-/** What the server renders for a book that has an open request already (series/show.blade.php). */
+/** What the server renders for a book that has an open request already (series/_missing_actions.blade.php). */
 function wantedLabel(text) {
     const span = document.createElement('span');
     span.className = 'series-entry-wanted';
