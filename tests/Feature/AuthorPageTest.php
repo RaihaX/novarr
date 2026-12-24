@@ -365,6 +365,98 @@ class AuthorPageTest extends TestCase
         $this->assertStringNotContainsString('Quiet Fields', $theirs);
     }
 
+    /** Hardcover's "Remembrance of Earth's Past" as the page stores it: the author as Hardcover spells him, book 4 by another. */
+    private function threeBody(): array
+    {
+        $series = $this->series(9, "Remembrance of Earth's Past", ['The Three-Body Problem', 'The Dark Forest', "Death's End", 'The Redemption of Time'], [], 'Cixin Liu');
+        $series['entries'][3]['authors'] = ['Baoshu'];
+
+        return $series;
+    }
+
+    public function test_a_book_is_held_when_hardcover_spells_the_pages_author_another_way(): void
+    {
+        // The library's spelling, each book with its translator; Hardcover's is "Cixin Liu" alone.
+        $this->book('The Three-Body Problem', null, null, 'Liu Cixin, Ken Liu');
+        $dark = $this->book('The Dark Forest', null, null, 'Liu Cixin, Joel Martinsen');
+        $this->book("Death's End", null, null, 'Liu Cixin, Ken Liu');
+        $this->catalogue([$this->threeBody()], 'Liu Cixin', ['hardcover_name' => 'Cixin Liu']);
+
+        $card = AuthorPage::build('liu cixin', true)['more'][0];
+        $this->assertSame([true, true, true, false], array_column($card['entries'], 'in_library'));
+        $this->assertSame($dark->id, $card['entries'][1]['novel_id']);
+        $this->assertSame(['held' => 3, 'missing' => 1, 'to_add' => 1], array_intersect_key($card, ['held' => 1, 'missing' => 1, 'to_add' => 1]));
+        // Add all offers the one book that is missing, under its own author.
+        $this->assertSame([['title' => 'The Redemption of Time', 'author' => 'Baoshu', 'cover_url' => null]], AuthorPage::toAdd($card, 'Liu Cixin'));
+    }
+
+    public function test_the_librarys_series_is_hardcovers_when_only_the_authors_spelling_differs(): void
+    {
+        $this->book('The Three-Body Problem', 'Three-Body', 1, 'Liu Cixin, Ken Liu');
+        $this->book('The Dark Forest', 'Three-Body', 2, 'Liu Cixin, Joel Martinsen');
+        $this->book("Death's End", 'Three-Body', 3, 'Liu Cixin, Ken Liu');
+        $series = $this->threeBody();
+        array_pop($series['entries']);
+        $this->catalogue([$series], 'Liu Cixin', ['hardcover_name' => 'Cixin Liu']);
+
+        // Linked by its books (the library has every one), so no card of its own is left.
+        $page = AuthorPage::build('liu cixin', true);
+        $this->assertSame(['library' => ['Three-Body'], 'more' => [], 'minor' => []], $this->names('liu cixin'));
+        $this->assertSame("Remembrance of Earth's Past", $page['library'][0]['hardcover_name']);
+    }
+
+    public function test_an_author_the_owner_linked_under_another_name_keeps_their_books(): void
+    {
+        // A pen name: the library's name and Hardcover's share nothing.
+        $this->book('Tide');
+        $this->book('Foam');
+        $series = $this->series(1, 'Sea', ['Tide', 'Foam', 'Salt'], [], 'Zed Quill');
+        // Somebody else's book of a title the library has by the page's author is not theirs.
+        $series['entries'][] = ['position' => 4.0, 'title' => 'Tide', 'authors' => ['Mo Reed'], 'year' => 2015, 'cover_url' => null,
+            'hardcover_book_id' => 104, 'hardcover_slug' => 'book-1-4'];
+        $this->catalogue([$series], 'Ada Wren', ['hardcover_name' => 'Zed Quill', 'linked_by_owner_at' => now()]);
+
+        $card = AuthorPage::build('ada wren', true)['more'][0];
+        $this->assertSame([true, true, false, false], array_column($card['entries'], 'in_library'));
+        $this->assertSame(2, $card['to_add']);
+    }
+
+    public function test_a_book_wanted_under_either_spelling_of_the_pages_author_is_on_the_wanted_list(): void
+    {
+        $this->book('The Three-Body Problem', null, null, 'Liu Cixin, Ken Liu');
+        $series = $this->threeBody();
+        $series['entries'][3]['authors'] = ['Cixin Liu'];
+        $this->catalogue([$series], 'Liu Cixin', ['hardcover_name' => 'Cixin Liu']);
+        $this->openRequest('The Dark Forest', ['author' => 'Liu Cixin']);
+        $this->openRequest("Death's End", ['author' => 'Cixin Liu']);
+        // Another person's book of that title is another book.
+        $this->openRequest('The Redemption of Time', ['author' => 'Mo Reed']);
+
+        $card = AuthorPage::build('liu cixin', true)['more'][0];
+        $this->assertSame([null, true, true, null], array_column($card['entries'], 'wanted'));
+        $this->assertSame(1, $card['to_add']);
+    }
+
+    public function test_adding_a_held_book_under_hardcovers_spelling_of_its_author_is_refused(): void
+    {
+        // What an Add of "The Dark Forest" sends: Hardcover's spelling, which contradicts the library's.
+        $owner = $this->owner();
+        $this->book('The Dark Forest', null, null, 'Liu Cixin, Joel Martinsen');
+        $add = fn(string $title, string $author) => $this->actingAs($owner)->postJson(route('series.want'), ['title' => $title, 'author' => $author]);
+
+        // The author's row says the two names are one person: the book is the library's.
+        $this->catalogue([$this->threeBody()], 'Liu Cixin', ['hardcover_name' => 'Cixin Liu']);
+        $add('The Dark Forest', 'Cixin Liu')->assertStatus(409)->assertJsonPath('code', 'in_library');
+        $this->assertSame(0, NovelRequest::count());
+
+        // Another person's book of that title can still be asked for, and so can a book of his the library lacks.
+        $add('The Dark Forest', 'Mo Reed')->assertOk()->assertJsonPath('state', 'added');
+        $add('The Wandering Earth', 'Cixin Liu')->assertOk()->assertJsonPath('state', 'added');
+        // Asked for again under the library's spelling, it is the same request.
+        $add('The Wandering Earth', 'Liu Cixin')->assertOk()->assertJsonPath('state', 'already');
+        $this->assertSame(2, NovelRequest::count());
+    }
+
     public function test_a_series_holding_the_librarys_among_many_others_keeps_its_card(): void
     {
         $this->book('Tide', 'Sea', 1);
