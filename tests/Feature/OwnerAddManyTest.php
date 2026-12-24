@@ -47,6 +47,9 @@ class OwnerAddManyTest extends TestCase
             'novarr.prowlarr.api_key' => 'secret-key',
             'novarr.downloads.auto_search' => true,
             'novarr.downloads.add_many_spacing_minutes' => 30,
+            // A share of the day that lets one every 30 minutes through (WantedList::addManySpacing()).
+            'novarr.downloads.searches_per_day' => 60,
+            'novarr.downloads.add_many_share' => 1,
         ]);
     }
 

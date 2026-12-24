@@ -206,10 +206,11 @@ class Hardcover
      * series_names, books) for a name, or null when Hardcover could not be
      * asked. An answer without results is no answer here (null), unlike
      * searchSeries(): "no such author" is stored for a month.
+     * $cacheSeconds: as query()'s (0: always asked).
      *
      * @return ?list<array>
      */
-    public function searchAuthors(string $query, int $perPage = 8): ?array
+    public function searchAuthors(string $query, int $perPage = 8, ?int $cacheSeconds = null): ?array
     {
         $query = trim($query);
         if ($query === '' || !static::enabled()) {
@@ -218,6 +219,7 @@ class Hardcover
         $data = $this->query(
             'query ($q: String!, $n: Int!) { search(query: $q, query_type: "Author", per_page: $n, page: 1) { results } }',
             ['q' => mb_substr($query, 0, 200), 'n' => max(1, min(25, $perPage))],
+            $cacheSeconds,
         );
         $results = $data['search']['results'] ?? null;
         // `results` is Typesense's answer (a JSON scalar: an object, or a string of one).

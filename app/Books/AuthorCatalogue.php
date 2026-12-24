@@ -7,6 +7,7 @@ use App\BookSeriesInfo;
 use App\Jobs\RunNovelCommand;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -17,12 +18,13 @@ use Illuminate\Support\Facades\Log;
  *               (AuthorWorks); rows of authors the library no longer has
  *               go, unless the owner linked or hid them
  *   refresh()   asks Hardcover for one author: which of its author records
- *               they are (pick(), unless the owner chose: linkBySlug()),
- *               then their series, cleaned (clean())
+ *               they are (pick(), unless the owner chose: linkBySlug(),
+ *               confirm()), then their series, cleaned (clean())
  *
  * `books:author-catalogue` runs both nightly (oldest checked first); an
  * author never checked can have one look-up queued (queueFirstLookup()).
- * Hardcover failing never breaks anything: the row is left as it was.
+ * Hardcover failing never breaks anything: the row is left as it was. Its
+ * answers are never cached (NO_CACHE): what is worth keeping is the row.
  */
 class AuthorCatalogue
 {
@@ -34,6 +36,15 @@ class AuthorCatalogue
 
     /** Calls for one author's series at most. */
     public const MAX_PAGES = 8;
+
+    /** Hardcover's raw answers are not kept: a refresh gets today's, and the nightly run does not fill the cache. */
+    private const NO_CACHE = 0;
+
+    /** First look-ups queued an hour at most, over all authors; the nightly run asks about the rest. */
+    public const FIRST_LOOKUPS_AN_HOUR = 30;
+
+    /** What a run's list of rows holds: not the series (long), which refresh() reads one row at a time. */
+    private const LISTED = ['id', 'key', 'name', 'checked_at'];
 
     /** Author search hits read. */
     public const HITS = 8;
@@ -124,8 +135,30 @@ class AuthorCatalogue
     }
 
     /**
+     * The row of one author, made when the library has the author but no row
+     * yet; null for an author of neither. No other row is touched (sync()
+     * is the nightly run's).
+     */
+    public static function rowFor(string $name): ?BookAuthorCatalogue
+    {
+        $row = BookAuthorCatalogue::forAuthor($name);
+        $author = $row === null ? AuthorWorks::of($name) : null;
+        if ($author === null) {
+            return $row;
+        }
+        // Ignoring: another run may have made it just now.
+        BookAuthorCatalogue::query()->insertOrIgnore([
+            'key' => BookAuthorCatalogue::keyOf($author['name']), 'name' => mb_substr($author['name'], 0, 255),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        return BookAuthorCatalogue::forAuthor($author['name']);
+    }
+
+    /**
      * Rows due a check: never checked, then checked more than
      * SeriesCatalogue::STALE_DAYS ago, oldest first; never one the owner hid.
+     * Only their LISTED columns.
      *
      * @return \Illuminate\Database\Eloquent\Collection<int, BookAuthorCatalogue>
      */
@@ -134,18 +167,18 @@ class AuthorCatalogue
         return static::inOrder()
             ->where(fn($q) => $q->whereNull('checked_at')->orWhere('checked_at', '<', now()->subDays(SeriesCatalogue::STALE_DAYS)))
             ->limit(max(0, $limit))
-            ->get();
+            ->get(self::LISTED);
     }
 
     /**
      * Every row but the hidden ones, in due()'s order
-     * (`books:author-catalogue --all`).
+     * (`books:author-catalogue --all`). Only their LISTED columns.
      *
      * @return \Illuminate\Database\Eloquent\Collection<int, BookAuthorCatalogue>
      */
     public static function all()
     {
-        return static::inOrder()->get();
+        return static::inOrder()->get(self::LISTED);
     }
 
     private static function inOrder()
@@ -167,17 +200,22 @@ class AuthorCatalogue
      * Which of the author search's hits are the library's author:
      *   - a candidate is a hit that names one person, this one
      *     (isCandidate());
-     *   - the main record is the candidate with evidence (one of the
-     *     library's series or titles is among its own), then the most
-     *     books, then the library's very name, then the lower id;
-     *   - the other candidates of the main record's name (listingKey) with
-     *     at least one book are duplicates of the same person and are taken
-     *     too, MAX_IDS in all.
+     *   - the best candidate is the one with evidence (one of the library's
+     *     series or titles is among its own), then the library's very name
+     *     (without evidence, a bigger "John Smith" is a stranger to "J.
+     *     Smith"), then the most books, then the lower id;
+     *   - the other candidates with at least one book and the best one's name
+     *     (listingKey), or that name but for middle names
+     *     (sameButForMiddleNames()), are the same person and are taken too,
+     *     MAX_IDS in all: those with the most books, and always the best one;
+     *   - the main record, whose name and slug are shown, is the one of them
+     *     with the most books.
+     * Without evidence on any record taken the pick is a guess by name.
      * Pure.
      *
      * @param  list<array>  $hits  Hardcover::searchAuthors()'s documents
      * @param  array{series?: list<string>, titles?: list<string>}  $evidence  the library's series names and book titles of this author
-     * @return array{ids: list<int>, name: string, slug: ?string}  ids: the main record's first; [] for none
+     * @return array{ids: list<int>, name: string, slug: ?string, evidence: bool}  ids: the main record's first; [] for none
      */
     public static function pick(array $hits, string $name, array $evidence = []): array
     {
@@ -190,28 +228,72 @@ class AuthorCatalogue
             }
             $theirKey = AuthorNames::listingKey(AuthorNames::listed((string) $hit['name'])[0]);
             $books = (int) ($hit['books_count'] ?? 0);
+            $found = static::hasEvidence($hit, $evidence);
             $candidates[(int) $id] ??= [
                 'id' => (int) $id,
                 'hit' => $hit,
                 'key' => $theirKey,
                 'books' => $books,
-                'rank' => [static::hasEvidence($hit, $evidence) ? 1 : 0, $books, $theirKey === $key ? 1 : 0, -(int) $id],
+                'evidence' => $found,
+                'rank' => [$found ? 1 : 0, $theirKey === $key ? 1 : 0, $books, -(int) $id],
             ];
         }
         if ($candidates === []) {
-            return ['ids' => [], 'name' => '', 'slug' => null];
+            return ['ids' => [], 'name' => '', 'slug' => null, 'evidence' => false];
         }
         usort($candidates, fn(array $a, array $b) => $b['rank'] <=> $a['rank']);
 
-        $main = array_shift($candidates);
-        $duplicates = array_filter($candidates, fn(array $c) => $c['key'] === $main['key'] && $c['books'] > 0);
-        $slug = trim((string) ($main['hit']['slug'] ?? ''));
+        $best = array_shift($candidates);
+        $same = array_filter($candidates, fn(array $c) => $c['books'] > 0
+            && ($c['key'] === $best['key'] || static::sameButForMiddleNames($c['key'], $best['key'])));
+        // Most books first (a stable sort: ties stay in the order above).
+        $mostBooks = fn(array $a, array $b) => $b['books'] <=> $a['books'];
+        usort($same, $mostBooks);
+        $taken = [$best, ...array_slice($same, 0, self::MAX_IDS - 1)];
+        usort($taken, $mostBooks);
+        $slug = trim((string) ($taken[0]['hit']['slug'] ?? ''));
 
         return [
-            'ids' => array_slice([$main['id'], ...array_column($duplicates, 'id')], 0, self::MAX_IDS),
-            'name' => static::squash((string) $main['hit']['name']),
+            'ids' => array_column($taken, 'id'),
+            'name' => static::squash((string) $taken[0]['hit']['name']),
             'slug' => $slug !== '' ? mb_substr($slug, 0, 255) : null,
+            'evidence' => in_array(true, array_column($taken, 'evidence'), true),
         ];
+    }
+
+    /**
+     * Whether two names are the same but for middle names or initials: the
+     * same first word and the same last one of two or more
+     * (AuthorNames::listingKey()'s words). "Christopher Nuttall" and
+     * "Christopher G. Nuttall" are; "J. Smith" and "John Smith" are not, nor
+     * is a one-word name anybody. Middle names that both give must agree,
+     * one for one, in full or as an initial: "Ada Marie Wren" is "Ada M.
+     * Wren" and never "Ada Lee Wren". Pure.
+     */
+    public static function sameButForMiddleNames(string $a, string $b): bool
+    {
+        $a = explode(' ', AuthorNames::listingKey($a));
+        $b = explode(' ', AuthorNames::listingKey($b));
+        if (count($a) < 2 || count($b) < 2 || $a[0] !== $b[0] || end($a) !== end($b)) {
+            return false;
+        }
+        $mine = array_slice($a, 1, -1);
+        $theirs = array_slice($b, 1, -1);
+        if ($mine === [] || $theirs === []) {
+            return true;
+        }
+        if (count($mine) !== count($theirs)) {
+            return false;
+        }
+        foreach ($mine as $i => $word) {
+            $other = $theirs[$i];
+            $initial = (mb_strlen($word) === 1 && str_starts_with($other, $word)) || (mb_strlen($other) === 1 && str_starts_with($word, $other));
+            if ($word !== $other && !$initial) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -274,7 +356,9 @@ class AuthorCatalogue
      * with at least one series kept; false: Hardcover knows no such author,
      * or no series of theirs (stored as such, checked_at set); null:
      * Hardcover could not be asked: the row stays as it was, but for when
-     * it was last tried (tried_at: due()'s order).
+     * it was last tried (tried_at: due()'s order). Null too when the owner
+     * linked, confirmed or unlinked the author while Hardcover was being
+     * asked: this answer is about the old link, so none of it is stored.
      *
      * One call for the author (none when the owner chose the record), one
      * per PAGE series.
@@ -289,8 +373,9 @@ class AuthorCatalogue
             $row->refresh();
             $row->forceFill(['tried_at' => now()])->save();
             $works = AuthorWorks::of((string) $row->name) ?? ['units' => [], 'series' => []];
+            $link = static::linkOf($row);
             $author = $row->linked_by_owner_at !== null
-                ? ['ids' => array_map('intval', (array) $row->hardcover_ids), 'name' => $row->hardcover_name, 'slug' => $row->hardcover_slug]
+                ? ['ids' => array_map('intval', (array) $row->hardcover_ids), 'name' => $row->hardcover_name, 'slug' => $row->hardcover_slug, 'evidence' => true]
                 : $this->find((string) $row->name, $works);
             if ($author === null) {
                 return null;
@@ -302,13 +387,17 @@ class AuthorCatalogue
             $linked = $raw === [] ? [] : BookSeriesInfo::whereNotNull('hardcover_id')->pluck('hardcover_id')->all();
             $series = static::clean($raw, SeriesWorks::matchable($works['units']), $linked);
             $found = $author['ids'] !== [];
-            $row->forceFill([
+            $stored = static::storeUnlessRelinked($row, $link, [
                 'hardcover_ids' => $found ? $author['ids'] : null,
                 'hardcover_name' => $found ? $author['name'] : null,
                 'hardcover_slug' => $found ? $author['slug'] : null,
+                'uncertain' => $found && !$author['evidence'],
                 'series' => $series,
                 'checked_at' => now(),
-            ])->save();
+            ]);
+            if (!$stored) {
+                return null;
+            }
         } catch (\Throwable $e) {
             Log::warning("Author catalogue for \"{$row->name}\" failed: " . $e->getMessage());
 
@@ -319,14 +408,47 @@ class AuthorCatalogue
     }
 
     /**
+     * The owner's say on who the author is, as stored: when they said so and
+     * which records; null without one.
+     *
+     * @return ?array{at: string, ids: list<int>}
+     */
+    private static function linkOf(BookAuthorCatalogue $row): ?array
+    {
+        return $row->linked_by_owner_at === null ? null : [
+            'at' => $row->linked_by_owner_at->toDateTimeString(),
+            'ids' => array_map('intval', (array) $row->hardcover_ids),
+        ];
+    }
+
+    /**
+     * Save $values, unless the owner's link is no longer $link (linkOf()) or
+     * the row is gone: compared and saved with the row locked, so nothing
+     * the owner does falls in between. False: nothing saved.
+     */
+    private static function storeUnlessRelinked(BookAuthorCatalogue $row, ?array $link, array $values): bool
+    {
+        return DB::transaction(function () use ($row, $link, $values) {
+            $now = BookAuthorCatalogue::query()->lockForUpdate()->find($row->id);
+            if ($now === null || static::linkOf($now) !== $link) {
+                return false;
+            }
+            $now->forceFill($values)->save();
+            $row->setRawAttributes($now->getAttributes(), true);
+
+            return true;
+        });
+    }
+
+    /**
      * The author's records on Hardcover (pick()); null when it could not be
      * asked.
      *
-     * @return ?array{ids: list<int>, name: string, slug: ?string}
+     * @return ?array{ids: list<int>, name: string, slug: ?string, evidence: bool}
      */
     private function find(string $name, array $works): ?array
     {
-        $hits = $this->hardcover->searchAuthors($name, self::HITS);
+        $hits = $this->hardcover->searchAuthors($name, self::HITS, self::NO_CACHE);
         if ($hits === null) {
             return null;
         }
@@ -348,7 +470,7 @@ class AuthorCatalogue
     {
         $series = [];
         for ($page = 0; $page < self::MAX_PAGES; $page++) {
-            $data = $this->hardcover->query(self::QUERY_SERIES, ['ids' => $ids, 'limit' => self::PAGE, 'offset' => $page * self::PAGE]);
+            $data = $this->hardcover->query(self::QUERY_SERIES, ['ids' => $ids, 'limit' => self::PAGE, 'offset' => $page * self::PAGE], self::NO_CACHE);
             $rows = $data['series'] ?? null;
             if (!is_array($rows)) {
                 return null;
@@ -603,7 +725,7 @@ class AuthorCatalogue
         if ($slug === null) {
             return false;
         }
-        $authors = $this->hardcover->query(self::QUERY_BY_SLUG, ['slug' => $slug])['authors'] ?? null;
+        $authors = $this->hardcover->query(self::QUERY_BY_SLUG, ['slug' => $slug], self::NO_CACHE)['authors'] ?? null;
         if (!is_array($authors)) {
             return null;
         }
@@ -611,14 +733,32 @@ class AuthorCatalogue
         if ($author === null) {
             return false;
         }
+        // As it is now: a look-up may have stored its own pick while Hardcover was asked, and what is saved is what differs.
+        $row->refresh();
         $row->forceFill([
             'hardcover_ids' => [(int) $author['id']],
             'hardcover_name' => static::squash((string) ($author['name'] ?? '')) ?: null,
             'hardcover_slug' => mb_substr((string) ($author['slug'] ?? $slug), 0, 255),
             'linked_by_owner_at' => now(),
+            'uncertain' => false,
             'checked_at' => null,
             'tried_at' => null,
         ])->save();
+
+        return true;
+    }
+
+    /**
+     * The owner says the author picked is the right one: theirs from now on,
+     * as if linked, with the list as it is (Hardcover is not asked). False,
+     * and nothing changed, when no author was picked.
+     */
+    public function confirm(BookAuthorCatalogue $row): bool
+    {
+        if (!$row->isKnown()) {
+            return false;
+        }
+        $row->forceFill(['linked_by_owner_at' => now(), 'uncertain' => false])->save();
 
         return true;
     }
@@ -628,7 +768,7 @@ class AuthorCatalogue
     {
         $row->forceFill([
             'linked_by_owner_at' => null, 'hardcover_ids' => null, 'hardcover_name' => null, 'hardcover_slug' => null,
-            'series' => null, 'checked_at' => null, 'tried_at' => null,
+            'uncertain' => false, 'series' => null, 'checked_at' => null, 'tried_at' => null,
         ])->save();
     }
 
@@ -649,8 +789,10 @@ class AuthorCatalogue
 
     /**
      * Queue the first look-up of an author never checked (no row yet, or
-     * checked_at null) and not hidden by the owner: never in a page's request. Once per author an hour,
-     * whatever the number of readers. False when nothing was queued.
+     * checked_at null) and not hidden by the owner: never in a page's
+     * request. Once per author an hour, whatever the number of readers, and
+     * FIRST_LOOKUPS_AN_HOUR over all authors (each hour of the clock). False
+     * when nothing was queued.
      */
     public static function queueFirstLookup(string $name): bool
     {
@@ -660,13 +802,20 @@ class AuthorCatalogue
             if (!static::enabled() || $row?->checked_at !== null || $row?->hidden_by_owner_at !== null) {
                 return false;
             }
+            // The hour is in the key: a counter that outlived its hour could not hold up the next one.
+            $counter = 'author_catalogue_first_lookups:' . now()->format('YmdH');
+            Cache::add($counter, 0, 3600);
+            $queued = Cache::increment($counter) <= self::FIRST_LOOKUPS_AN_HOUR && static::queueRefresh($name, 3600, 'first');
+            if (!$queued) {
+                Cache::decrement($counter);   // it took no place
+            }
+
+            return $queued;
         } catch (\Throwable $e) {
             Log::warning("Queueing the author catalogue of \"{$name}\" failed: " . $e->getMessage());
 
             return false;
         }
-
-        return static::queueRefresh($name, 3600, 'first');
     }
 
     /**
