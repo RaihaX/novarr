@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -146,7 +147,7 @@ fun FolderScreen(nav: NavController, listId: Int) {
     val list = listsState.lists.firstOrNull { it.id == listId }
     val wide = isWide()
     var menu by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf(false) }
+    var renaming by rememberSaveable { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         model.load(fetch = false)
@@ -281,7 +282,7 @@ fun NewFolderDialog(onDone: () -> Unit) {
     val app = LocalApp.current
     val scope = rememberCoroutineScope()
     val lists = app.lists.state.collectAsStateWithLifecycle().value.lists
-    var name by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var sending by remember { mutableStateOf(false) }
     val problem = if (name.isBlank()) null else ReadingLists.nameProblem(name, lists)
