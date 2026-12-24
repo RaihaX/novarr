@@ -59,3 +59,55 @@ object BookSeriesEntryList : LossyListSerializer<BookSeriesEntry>(BookSeriesEntr
 object NovelSummaryOrNull : OrNullSerializer<NovelSummary>(NovelSummary.serializer())
 object IntOrNull : OrNullSerializer<Int>(Int.serializer())
 object BooleanOrNull : OrNullSerializer<Boolean>(Boolean.serializer())
+
+// Every book series under its authors: `GET /series/authors`.
+
+/**
+ * `GET /series/authors[?author=…]`: 200; 404 from a server before the route.
+ * The authors come in the order to show them, each with their series in
+ * order; a co-written series is under each of its authors.
+ */
+@Serializable
+data class SeriesByAuthorAnswer(
+    @Serializable(with = SeriesAuthorList::class) val authors: List<SeriesAuthor> = emptyList(),
+    /** The whole library's, whichever author was asked for; null when the answer has none. */
+    @Serializable(with = SeriesByAuthorTotalsOrNull::class) val totals: SeriesByAuthorTotals? = null,
+    /** The author asked for; null when none was. */
+    @Serializable(with = LooseString::class) val author: String? = null,
+    /** [authors] holds only the headings of the [author] asked for; false when that name has none (then it is everybody). */
+    @Serializable(with = LooseFlag::class) val filtered: Boolean = false,
+)
+
+@Serializable
+data class SeriesByAuthorTotals(
+    @Serializable(with = IntOrNull::class) val authors: Int? = null,
+    @Serializable(with = IntOrNull::class) val series: Int? = null,
+)
+
+/** One author's heading; [key] is empty for "Unknown author" (always last). */
+@Serializable
+data class SeriesAuthor(
+    @Serializable(with = LooseString::class) val key: String? = null,
+    @Serializable(with = LooseString::class) val name: String? = null,
+    @Serializable(with = LooseString::class) val initial: String? = null,
+    @Serializable(with = AuthorSeriesList::class) val series: List<AuthorSeries> = emptyList(),
+)
+
+/** One series under an author. */
+@Serializable
+data class AuthorSeries(
+    @Serializable(with = LooseString::class) val key: String? = null,
+    @Serializable(with = LooseString::class) val name: String? = null,
+    /** How many of its books the library has, of how many [listed]. */
+    @Serializable(with = IntOrNull::class) val held: Int? = null,
+    @Serializable(with = IntOrNull::class) val listed: Int? = null,
+    /** Whether [listed] means something: without a list of the series, only [held] does. */
+    @Serializable(with = LooseFlag::class) val known: Boolean = false,
+    /** The library's works of the series, and how many of them are by this author. */
+    @Serializable(with = IntOrNull::class) val works: Int? = null,
+    @Serializable(with = IntOrNull::class) val theirs: Int? = null,
+)
+
+object SeriesAuthorList : LossyListSerializer<SeriesAuthor>(SeriesAuthor.serializer())
+object AuthorSeriesList : LossyListSerializer<AuthorSeries>(AuthorSeries.serializer())
+object SeriesByAuthorTotalsOrNull : OrNullSerializer<SeriesByAuthorTotals>(SeriesByAuthorTotals.serializer())

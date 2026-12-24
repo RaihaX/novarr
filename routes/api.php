@@ -172,6 +172,8 @@ Route::prefix('v1')
         // A BOOK series: what the catalogue knows and its reading order, with the
         // library's books and audiobooks (App\Books\SeriesPage, as the web page).
         Route::get('/series', [ApiV1\SeriesController::class, 'show'])->name('series');
+        // Every book series under its authors (App\Books\SeriesIndex, as the web's "Series by author").
+        Route::get('/series/authors', [ApiV1\SeriesController::class, 'authors'])->name('series.authors');
 
         // Readers upload audiobooks, chunked and resumable (App\Audiobooks\AudiobookUploads):
         // create (limits checked) → PUT each chunk (idempotent) → complete → the owner decides.

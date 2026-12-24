@@ -77,6 +77,7 @@ struct LibraryView: View {
                             Label("Highlights", systemImage: "highlighter")
                         }
                     }
+                    if onBooks { ToolbarItem(placement: .topBarLeading) { seriesByAuthorLink } }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             sortPicker
@@ -97,6 +98,7 @@ struct LibraryView: View {
                             NavigationLink(value: HighlightsRoute(novelId: nil, novelName: nil)) {
                                 Label("Highlights", systemImage: "highlighter")
                             }
+                            if onBooks { seriesByAuthorLink }
                             if listsOffered {
                                 NavigationLink(value: CategoriesRoute()) {
                                     Label("Manage categories", systemImage: "tag")
@@ -124,6 +126,15 @@ struct LibraryView: View {
         // The remembered category was deleted elsewhere: back to All.
         .onChange(of: app.lists.lists) {
             if app.lists.loaded, listsOffered, model.tab(app.lists.lists) == nil { model.select(.all) }
+        }
+    }
+
+    private var onBooks: Bool { model.shelf(comics: comics) == .books }
+
+    /// Books only: every book series under its authors.
+    private var seriesByAuthorLink: some View {
+        NavigationLink(value: SeriesByAuthorRoute()) {
+            Label(SeriesByAuthor.title, systemImage: "list.bullet.indent")
         }
     }
 

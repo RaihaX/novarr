@@ -75,6 +75,7 @@ import au.com.atomicinsights.novarr.ui.reader.TextReaderScreen
 import au.com.atomicinsights.novarr.ui.components.RequestsIcon
 import au.com.atomicinsights.novarr.ui.requests.RequestsScreen
 import au.com.atomicinsights.novarr.ui.series.BookSeriesScreen
+import au.com.atomicinsights.novarr.ui.series.SeriesByAuthorScreen
 import au.com.atomicinsights.novarr.ui.settings.DownloadsScreen
 import au.com.atomicinsights.novarr.ui.settings.SettingsScreen
 import au.com.atomicinsights.novarr.ui.settings.SettingsSectionScreen
@@ -126,6 +127,9 @@ import au.com.atomicinsights.novarr.ui.theme.LocalEink
 
 /** A book series' page (Skyward, Mistborn …), by its [name]: not a library series ([NovelRoute]). */
 @Serializable data class BookSeriesRoute(val name: String)
+
+/** Every book series under its authors, or only those of [author] (as a series' page names them, maybe several). */
+@Serializable data class SeriesByAuthorRoute(val author: String? = null)
 @Serializable data object ReaderSettingsRoute
 @Serializable data object ChangeServerRoute
 
@@ -425,6 +429,7 @@ private fun NovarrNavHost(nav: NavHostController) {
         composable<AudiobookMatchRoute> { AudiobookMatchScreen(nav, it.toRoute()) }
         composable<RequestsRoute> { RequestsScreen(nav, it.toRoute()) }
         composable<BookSeriesRoute> { BookSeriesScreen(nav, it.toRoute<BookSeriesRoute>().name) }
+        composable<SeriesByAuthorRoute> { SeriesByAuthorScreen(nav, it.toRoute<SeriesByAuthorRoute>().author) }
         composable<ReaderSettingsRoute> { ReaderSettingsScreen(nav) }
         composable<ChangeServerRoute> { ConnectScreen(initialSetup = false, onDone = { nav.popBackStack() }) }
     }

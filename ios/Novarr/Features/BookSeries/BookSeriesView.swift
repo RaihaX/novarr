@@ -23,10 +23,7 @@ struct BookSeriesView: View {
                 header(detail)
                     .padding(.bottom, 16)
                 if model.unreachable {
-                    Label("Couldn't reach your server: showing what this device has.", systemImage: "icloud.slash")
-                        .font(.ui(.footnote))
-                        .foregroundStyle(.secondary)
-                        .padding(.bottom, 12)
+                    BookSeriesOfflineNote().padding(.bottom, 12)
                 }
                 if detail.entries.isEmpty {
                     if model.loading {
@@ -61,7 +58,15 @@ struct BookSeriesView: View {
             ClampedTitle(title: detail.name, lines: 3,
                          font: .literata(sizeClass == .regular ? .largeTitle : .title2, .semibold))
             if let author = detail.author {
-                Text(author).font(.ui(.headline)).foregroundStyle(.secondary)
+                NavigationLink(value: SeriesByAuthorRoute(author: author)) {
+                    Text(author)
+                        .font(.ui(.headline))
+                        .foregroundStyle(Color.brandAccent)
+                        .multilineTextAlignment(.leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens the author's series")
             }
             let inLibrary = detail.inLibraryCount
             let facts = [detail.factsLine, inLibrary > 0 ? "\(inLibrary) in your library" : nil].compactMap { $0 }
@@ -88,6 +93,15 @@ struct BookSeriesView: View {
             CatalogueLinksLine(detail.catalogueLinks)
         }
         .padding(.top, 8)
+    }
+}
+
+/// The quiet line over a saved copy when the server can't be reached.
+struct BookSeriesOfflineNote: View {
+    var body: some View {
+        Label("Couldn't reach your server: showing what this device has.", systemImage: "icloud.slash")
+            .font(.ui(.footnote))
+            .foregroundStyle(.secondary)
     }
 }
 

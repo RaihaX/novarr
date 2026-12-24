@@ -124,3 +124,125 @@ struct BookSeriesEntry: Codable, Hashable, Sendable {
     /// The cover to show: the entry's own, else its book's or audiobook's.
     var cover: URL? { coverUrl ?? novel?.coverUrl ?? audiobooks.first?.coverUrl }
 }
+
+// MARK: Series by author
+
+/// `GET /series/authors`: every book series of the library under its authors,
+/// in the order to show them. A co-written series is under each of its authors.
+struct SeriesAuthors: Codable, Hashable, Sendable {
+    var authors: [SeriesAuthor]
+    /// The whole library's, whatever was asked.
+    var totals: SeriesTotals
+    /// The name asked, nil when none was.
+    var author: String?
+    /// `authors` holds only the asked name's headings (false: everybody).
+    var filtered: Bool
+
+    enum CodingKeys: String, CodingKey { case authors, totals, author, filtered }
+
+    init(authors: [SeriesAuthor], totals: SeriesTotals? = nil, author: String? = nil, filtered: Bool = false) {
+        self.authors = authors
+        self.totals = totals ?? SeriesTotals(counting: authors)
+        self.author = author
+        self.filtered = filtered
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        authors = c.lossyArray(SeriesAuthor.self, .authors)
+        let counted = SeriesTotals(counting: authors)
+        let sent = try? c.nestedContainer(keyedBy: SeriesTotals.CodingKeys.self, forKey: .totals)
+        totals = SeriesTotals(authors: sent?.lenientInt(.authors) ?? counted.authors,
+                              series: sent?.lenientInt(.series) ?? counted.series)
+        author = BookSeriesDetail.text(c.lenientString(.author))
+        filtered = c.lenientBool(.filtered) ?? false
+    }
+}
+
+struct SeriesTotals: Codable, Hashable, Sendable {
+    var authors: Int
+    var series: Int
+
+    enum CodingKeys: String, CodingKey { case authors, series }
+
+    init(authors: Int, series: Int) {
+        self.authors = authors
+        self.series = series
+    }
+
+    /// Counted from the list, for an answer without totals: each series once, "Unknown author" not an author.
+    init(counting list: [SeriesAuthor]) {
+        authors = list.filter { !$0.key.isEmpty }.count
+        series = Set(list.flatMap { (author: SeriesAuthor) -> [String] in author.series.map(\.key) }).count
+    }
+}
+
+/// One author's heading and series. Key "" is "Unknown author".
+struct SeriesAuthor: Codable, Hashable, Sendable {
+    var key: String
+    var name: String
+    /// The letter it is under: A to Z, or "#".
+    var initial: String
+    var series: [AuthorSeries]
+
+    enum CodingKeys: String, CodingKey { case key, name, initial, series }
+
+    init(key: String, name: String, initial: String = "#", series: [AuthorSeries]) {
+        self.key = key
+        self.name = name
+        self.initial = initial
+        self.series = series
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let sentName = BookSeriesDetail.text(c.lenientString(.name))
+        key = c.lenientString(.key) ?? sentName?.lowercased() ?? ""
+        name = sentName ?? (key.isEmpty ? "Unknown author" : key)
+        initial = BookSeriesDetail.text(c.lenientString(.initial)) ?? "#"
+        series = c.lossyArray(AuthorSeries.self, .series)
+    }
+}
+
+/// One series under an author. Without a name it is refused (dropped from
+/// its author's list): there is nothing to show or open.
+struct AuthorSeries: Codable, Hashable, Sendable {
+    var key: String
+    var name: String
+    /// How many of its books the library has, of how many `listed`.
+    var held: Int
+    var listed: Int
+    /// `listed` means something (a catalogue's list, or gaps in the numbers).
+    var known: Bool
+    /// The library's works of it, and how many of them are this author's.
+    var works: Int
+    var theirs: Int
+
+    enum CodingKeys: String, CodingKey { case key, name, held, listed, known, works, theirs }
+
+    init(key: String, name: String, held: Int, listed: Int, known: Bool, works: Int, theirs: Int) {
+        self.key = key
+        self.name = name
+        self.held = held
+        self.listed = listed
+        self.known = known
+        self.works = works
+        self.theirs = theirs
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        guard let sentName = BookSeriesDetail.text(c.lenientString(.name)) else {
+            throw DecodingError.dataCorruptedError(forKey: .name, in: c, debugDescription: "a series without a name")
+        }
+        name = sentName
+        key = BookSeriesDetail.text(c.lenientString(.key)) ?? sentName.lowercased()
+        held = c.lenientInt(.held) ?? 0
+        let sentListed = c.lenientInt(.listed)
+        listed = sentListed ?? held
+        // "3 of 3" would be a guess without the 9.
+        known = sentListed != nil && c.lenientBool(.known) ?? false
+        works = c.lenientInt(.works) ?? held
+        theirs = c.lenientInt(.theirs) ?? works
+    }
+}

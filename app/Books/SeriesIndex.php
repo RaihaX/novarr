@@ -174,6 +174,18 @@ final class SeriesIndex
         return array_values($named);
     }
 
+    /**
+     * The author a request asks for (?author= of the page and of the API):
+     * trimmed; null when it is not a name (not a string, empty, not UTF-8,
+     * over 255 characters), which reads as not asked. Pure.
+     */
+    public static function asked(mixed $author): ?string
+    {
+        $author = is_string($author) && mb_check_encoding($author, 'UTF-8') ? trim($author) : '';
+
+        return $author !== '' && mb_strlen($author) <= 255 ? $author : null;
+    }
+
     /** Drop the stored lines (they are worked out again at the next call). */
     public static function forget(): void
     {
