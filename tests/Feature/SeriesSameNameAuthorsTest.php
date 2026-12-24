@@ -169,7 +169,7 @@ class SeriesSameNameAuthorsTest extends TestCase
 
         // The page: Aer-Ki Jyr's books and author, the one of his the library lacks, none of Larson's.
         $html = $this->get(route('series.show', ['name' => 'Star Force']))->assertOk()->getContent();
-        $this->assertStringContainsString('<p class="series-author mb-0">Aer-ki Jyr</p>', $html);
+        $this->assertMatchesRegularExpression('~<p class="series-author mb-0" id="seriesAuthor"><a [^>]+>Aer-ki Jyr</a></p>~', $html);
         $this->assertStringContainsString('<span id="seriesHeld"><span class="mono-num">4</span> of <span class="mono-num">5</span> in your library</span>', $html);
         $this->assertStringContainsString('Colonization', $html);
         foreach (['Larson', 'Swarm', 'Extinction', 'Rebellion', 'Demon Star'] as $his) {
@@ -178,7 +178,7 @@ class SeriesSameNameAuthorsTest extends TestCase
 
         // Larson's own page has his list, with the library's one book in it.
         $html = $this->get(route('series.show', ['name' => 'Starforce']))->assertOk()->getContent();
-        $this->assertStringContainsString('<p class="series-author mb-0">B.V. Larson</p>', $html);
+        $this->assertMatchesRegularExpression('~<p class="series-author mb-0" id="seriesAuthor"><a [^>]+>B\.V\. Larson</a></p>~', $html);
         // One of twelve: his four listed books and the numbers between them (4 to 11) that nothing holds.
         $this->assertStringContainsString('<span id="seriesHeld"><span class="mono-num">1</span> of <span class="mono-num">12</span> in your library</span>', $html);
         $this->assertSame([4, 1], [substr_count($html, 'data-entry'), substr_count($html, 'class="series-entry is-owned"')]);
@@ -232,7 +232,7 @@ class SeriesSameNameAuthorsTest extends TestCase
         $this->fakeHardcover([self::jyrs(), self::larsons()]);
 
         $html = $this->get(route('series.show', ['name' => 'Star Force']))->assertOk()->getContent();
-        $this->assertStringContainsString('<p class="series-author mb-0">Aer-Ki Jyr</p>', $html);
+        $this->assertMatchesRegularExpression('~<p class="series-author mb-0" id="seriesAuthor"><a [^>]+>Aer-Ki Jyr</a></p>~', $html);
         $this->assertSame(4, substr_count($html, 'data-entry'));
         $this->assertSame(0, substr_count($html, 'class="series-entry is-missing"'));
         foreach (['Larson', 'Swarm', 'Extinction', 'Kyle Riggs', 'hardcover.app/series/star-force"'] as $his) {
@@ -277,7 +277,7 @@ class SeriesSameNameAuthorsTest extends TestCase
 
         // The library's books alone, and nothing is asked again before the series is due.
         $html = $this->get(route('series.show', ['name' => 'Star Force']))->assertOk()->getContent();
-        $this->assertStringContainsString('<p class="series-author mb-0">Aer-Ki Jyr</p>', $html);
+        $this->assertMatchesRegularExpression('~<p class="series-author mb-0" id="seriesAuthor"><a [^>]+>Aer-Ki Jyr</a></p>~', $html);
         $this->assertSame(4, substr_count($html, 'data-entry'));
         $this->assertStringNotContainsString('Swarm', $html);
         $this->assertStringNotContainsString('id="seriesNotChecked"', $html);
@@ -327,6 +327,6 @@ class SeriesSameNameAuthorsTest extends TestCase
         $this->assertFalse(app(SeriesCatalogue::class)->refresh($row));
         $this->assertSame([self::JYR, 'Aer-ki Jyr'], [(int) $row->fresh()->hardcover_id, $row->fresh()->author]);
         $html = $this->get(route('series.show', ['name' => 'Star Force']))->assertOk()->getContent();
-        $this->assertStringContainsString('<p class="series-author mb-0">Aer-ki Jyr</p>', $html);
+        $this->assertMatchesRegularExpression('~<p class="series-author mb-0" id="seriesAuthor"><a [^>]+>Aer-ki Jyr</a></p>~', $html);
     }
 }

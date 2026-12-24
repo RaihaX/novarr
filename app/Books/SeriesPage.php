@@ -102,7 +102,22 @@ final class SeriesPage
         if ($works['books']->isEmpty() && $works['audiobooks']->isEmpty()) {
             return null;
         }
-        $info = BookSeriesInfo::where('key', $key)->first();
+
+        return static::assemble($key, $works, BookSeriesInfo::where('key', $key)->first());
+    }
+
+    /**
+     * build() from works and a row already loaded. $light (the series index,
+     * SeriesIndex): no cover addresses (the rows carry no cover) and no
+     * works brought in by the catalogue's list (withListedWorks():
+     * statements per series; the nightly job files those works under the
+     * series, so the difference lasts until its next run).
+     *
+     * @param  array{books: \Illuminate\Support\Collection, audiobooks: \Illuminate\Support\Collection}  $works  SeriesWorks::load()'s
+     * @return array  build()'s
+     */
+    public static function assemble(string $key, array $works, ?BookSeriesInfo $info, bool $light = false): array
+    {
         // A catalogue series none of the library's works is by (another author's of the same name, stored
         // before a name stopped being enough) is not shown: the row is read as never asked, here only, so
         // the page lists the library's own books and its first-visit refresh (queueFirstRefresh()) puts
@@ -111,13 +126,13 @@ final class SeriesPage
             $info = (clone $info)->forceFill(SeriesCatalogue::unlinkedValues($info) + ['checked_at' => null]);
         }
         // The owner's list (SeriesList) brings no work in: the nightly job adopts by Hardcover's only.
-        if ($info !== null && is_array($info->entries) && $info->entries !== [] && !$info->hasOwnersList()) {
+        if (!$light && $info !== null && is_array($info->entries) && $info->entries !== [] && !$info->hasOwnersList()) {
             $works = static::withListedWorks($works, (string) $info->name, $info->entries);
         }
         $units = SeriesWorks::units($works['books'], $works['audiobooks']);
         // The name: the table's (the books' most common spelling), else the works' own.
         $shown = $info?->name ?? static::fallbackName($works);
-        $entries = static::entries(is_array($info?->entries) ? $info->entries : [], $units, (string) $shown);
+        $entries = static::entries(is_array($info?->entries) ? $info->entries : [], $units, (string) $shown, !$light);
 
         return [
             'key' => $key,
@@ -250,9 +265,10 @@ final class SeriesPage
      * @param  list<array>  $catalogue  BookSeriesInfo::entries
      * @param  list<array>  $units  SeriesWorks::units()
      * @param  ?string  $series  the series' name: titles are matched without it (plainTitle())
+     * @param  bool  $covers  false: the library's covers are not looked up (cover_url is the catalogue's)
      * @return list<array>
      */
-    public static function entries(array $catalogue, array $units, ?string $series = null): array
+    public static function entries(array $catalogue, array $units, ?string $series = null, bool $covers = true): array
     {
         $catalogue = array_values(array_filter($catalogue, fn($e) => is_array($e) && trim((string) ($e['title'] ?? '')) !== ''));
         [$assigned, $left, $librarysNumbers] = static::assign($catalogue, $units, $series);
@@ -276,13 +292,14 @@ final class SeriesPage
                 is_string($c['cover_url'] ?? null) ? $c['cover_url'] : null,
                 $works,
                 true,
+                $covers,
             );
         }
         foreach ($left as $u) {
             $unit = $units[$u];
             $first = $unit['audiobooks'][0] ?? null;
             $title = $unit['novel'] !== null ? (string) $unit['novel']->name : $first->displayTitle();
-            $entries[] = static::entry($unit['series_index'], $title, $unit['authors'], $first?->year ? (int) $first->year : null, null, [$unit], false);
+            $entries[] = static::entry($unit['series_index'], $title, $unit['authors'], $first?->year ? (int) $first->year : null, null, [$unit], false, $covers);
         }
 
         // Series order (SeriesCard::compare's): unnumbered first, then the number, then the title. Stable.
@@ -827,8 +844,8 @@ final class SeriesPage
         return true;
     }
 
-    /** One page row. */
-    private static function entry(?float $position, string $title, array $authors, ?int $year, ?string $catalogueCover, array $units, bool $catalogue): array
+    /** One page row. Without $covers the library's works are never asked for theirs. */
+    private static function entry(?float $position, string $title, array $authors, ?int $year, ?string $catalogueCover, array $units, bool $catalogue, bool $covers = true): array
     {
         $novel = null;
         $audiobooks = [];
@@ -842,9 +859,12 @@ final class SeriesPage
         $inLibrary = $novel !== null || $audiobooks !== [];
         $author = $authors[0] ?? null;
         // The library's own cover (the book's, else an audiobook's), else the catalogue's.
-        $own = $novel?->coverUrl('md');
-        foreach ($audiobooks as $a) {
-            $own ??= $a->coverUrl('md');
+        $own = null;
+        if ($covers) {
+            $own = $novel?->coverUrl('md');
+            foreach ($audiobooks as $a) {
+                $own ??= $a->coverUrl('md');
+            }
         }
 
         return [
@@ -881,7 +901,7 @@ final class SeriesPage
     }
 
     /** No row yet: the name its books use most, else its audiobooks. */
-    private static function fallbackName(array $works): string
+    public static function fallbackName(array $works): string
     {
         $books = [];
         foreach ($works['books'] as $book) {

@@ -5,7 +5,7 @@
 @section('breadcrumb')
     @include('partials.breadcrumb', ['trail' => [
         ['Books', route('novels.index', ['medium' => 'book'])],
-        ['Series', route('novels.index', ['medium' => 'book'])],
+        ['Series', route('series.authors')],
         [$series['name']],
     ]])
 @endsection
@@ -27,6 +27,8 @@
     $longDescription = mb_strlen($description) > 420 || substr_count($description, "\n") > 3;
     $blank = ['read' => 0, 'new' => 0, 'total' => 0, 'percent' => 0, 'finished' => false];
     $seriesAuthor = (string) ($series['author'] ?? '');
+    // Each person of the author line, a link to their series; none ("Various") is plain text.
+    $seriesPeople = \App\Books\AuthorNames::listed($seriesAuthor);
     // The book list is the owner's (App\Books\SeriesList), kept by refreshes.
     $ownersList = $series['info']?->entries_edited_at !== null;
     $fromHardcover = $series['source'] === \App\BookSeriesInfo::SOURCE_HARDCOVER && $series['url'];
@@ -44,7 +46,7 @@
             <span class="page-head-kicker">Book series</span>
             <h1 class="page-title mb-0" id="seriesTitle">{{ $series['name'] }}</h1>
             @if($seriesAuthor !== '')
-                <p class="series-author mb-0">{{ $seriesAuthor }}</p>
+                <p class="series-author mb-0" id="seriesAuthor">@forelse($seriesPeople as $person)@if(!$loop->first), @endif<a href="{{ route('series.authors', ['author' => $person]) }}" title="Every series by {{ $person }} in your library">{{ $person }}</a>@empty{{ $seriesAuthor }}@endforelse</p>
             @endif
             <p class="page-head-sub mb-0 series-facts" id="seriesFacts">
                 {{-- The catalogue's own "N books" counts its main books only: beside this line it read as a contradiction. --}}

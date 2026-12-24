@@ -111,6 +111,10 @@
 .series-author {
     font-size: $fs-body;
     color: $text;
+
+    // Each person: a link to their series (/series/authors?author=), in the link colour so it reads as one.
+    a { color: $link; }
+    a:hover { color: $link-hover; text-decoration: underline; }
 }
 
 .series-facts {
@@ -202,7 +206,8 @@
     gap: $s-4;
     padding: $s-4 $s-5;
 
-    & + & { border-top: $hairline solid $border; }
+    // A rule above every row: the first one's is the heading's, whichever rows the find box hides.
+    border-top: $hairline solid $border;
 
     &.is-missing {
         .series-entry-cover { opacity: 0.55; filter: grayscale(0.6); }
@@ -343,6 +348,124 @@
 
     .series-entry-cover { width: 44px; }
 }
+
+// ===========================================================================
+// Series by author (/series/authors, resources/views/series/authors.blade.php):
+// a find box and a letter bar, then a heading per author with their series as
+// rows (name, how many of it the library has). Theme tokens only.
+// ===========================================================================
+.series-authors {
+    display: flex;
+    flex-direction: column;
+    gap: $s-5;
+
+    .page-head { margin-bottom: 0; }
+}
+
+.series-authors-find .form-control { max-width: 28rem; }
+
+.series-authors-note {
+    margin: 0;
+    font-size: $fs-body;
+    color: $text-muted;
+}
+
+.series-authors-letters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $s-1;
+
+    // Hidden while the find box is in use.
+    &[hidden] { display: none; }
+
+    a {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 32px;
+        min-height: 32px;
+        border: $hairline solid $border;
+        border-radius: $radius;
+        font-size: $fs-caption;
+        color: $text;
+        transition: border-color $transition, color $transition;
+
+        &:hover { border-color: $btn-secondary-border; color: $link-hover; }
+    }
+}
+
+.series-authors-list {
+    display: flex;
+    flex-direction: column;
+    gap: $s-6;
+}
+
+// A jump lands with the heading clear of the sticky top bar.
+.series-author-group { scroll-margin-top: calc(#{$navbar-height} + #{$s-5} + env(safe-area-inset-top)); }
+
+.series-author-name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: $s-1 $s-3;
+    margin: 0;
+    padding-bottom: $s-2;
+    font-size: $fs-section-header;
+    overflow-wrap: anywhere;
+
+    a { color: $text; }
+    a:hover { color: $link-hover; }
+}
+
+.series-author-count {
+    font-size: $fs-caption;
+    font-weight: 400;
+    color: $text-muted;
+}
+
+.series-author-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+// The name left, the count right; on a narrow phone the count wraps under it.
+.series-author-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0 $s-4;
+    min-height: 32px;
+    padding: $s-1 0;
+
+    // The find box hides rows with the hidden attribute, which display: flex would undo.
+    &[hidden] { display: none; }
+
+    // A rule above every row: the first one's is the heading's, whichever rows the find box hides.
+    border-top: $hairline solid $border;
+
+    &.is-complete .series-author-line { color: $success; }
+}
+
+.series-author-series {
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+    min-height: 32px;
+    font-size: $fs-body;
+    color: $text;
+    overflow-wrap: anywhere;
+
+    &:hover { color: $link-hover; }
+}
+
+.series-author-line {
+    font-size: $fs-caption;
+    color: $text-muted;
+}
+
+.series-author-theirs { color: $text-muted; }
 
 // ---- Books table: a series row ----------------------------------------------
 .table-novels .lib-series-row .novel-name { font-weight: 600; }

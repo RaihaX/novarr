@@ -16,14 +16,17 @@ use Illuminate\Support\Collection;
  * the series' books' audiobooks), and the same as "units": one per book
  * with its audiobooks, one per audiobook the library has without its book
  * in the series. The series page (SeriesPage) and the catalogue's reading
- * order (SeriesCatalogue) both read the series through here.
+ * order (SeriesCatalogue) both read the series through here; the list of
+ * every series by author (SeriesIndex) reads them all at once
+ * (everySeries()): the same works per series, in light rows.
  *
- * Statements: one light pass over the books with a series (narrowed in SQL
+ * Statements of load(): one light pass over the books with a series (narrowed in SQL
  * by a LIKE on the key's words, then compared by key in PHP), three for the
  * books' rows (Presenter::loadNovels(): novels, covers, tags), one for the
  * audiobooks, and two for the books and covers of those whose book is not
  * one of the series' (none when every one is). A fixed number, whatever the
- * size of the series.
+ * size of the series. everySeries(): three, whatever the size of the
+ * library.
  */
 final class SeriesWorks
 {
@@ -62,6 +65,66 @@ final class SeriesWorks
             ->values();
 
         return ['books' => $books, 'audiobooks' => $audiobooks];
+    }
+
+    /** What everySeries() reads of a book: enough for its order, titles, authors and number. */
+    private const LIGHT_BOOK = ['id', 'name', 'author', 'series', 'series_index', 'alternative_titles', 'medium'];
+
+    /**
+     * The works of EVERY series, light (no covers, tags or files), in three
+     * statements: the books with a series, the audiobooks, and the books of
+     * the audiobooks whose book is not one of the first (skipped when there
+     * is none). Every audiobook has its `novel` loaded (possibly null), so
+     * effectiveSeries(), displayAuthor() and displayTitle() load nothing.
+     *
+     * @return array<string, array{books: Collection<int, Novel>, audiobooks: Collection<int, Audiobook>}>
+     *   by series key (BookSeriesInfo::keyOf(); PHP makes "1632" an int); the same works load($key) gives for each key
+     */
+    public static function everySeries(): array
+    {
+        $books = Novel::books()->whereNotNull('series')->where('series', '!=', '')->get(self::LIGHT_BOOK)->keyBy('id');
+        $audiobooks = Audiobook::query()->listeningOrder()
+            ->get(['id', 'novel_id', 'title', 'original_title', 'author', 'series', 'series_index', 'year']);
+        $otherIds = $audiobooks->pluck('novel_id')->filter(fn($id) => $id !== null && !isset($books[(int) $id]))->unique()->values()->all();
+        // Soft-deleted books are not found, so read as none, as the relation does.
+        $others = $otherIds === [] ? collect() : Novel::query()->whereIntegerInRaw('id', $otherIds)->get(self::LIGHT_BOOK)->keyBy('id');
+
+        $byKey = [];
+        foreach ($books as $book) {
+            $key = BookSeriesInfo::keyOf($book->series);
+            if ($key !== '') {
+                $byKey[$key]['books'][] = $book;
+            }
+        }
+        foreach ($audiobooks as $a) {
+            $novelId = (int) $a->novel_id;
+            $a->setRelation('novel', $books[$novelId] ?? $others[$novelId] ?? null);
+            $key = BookSeriesInfo::keyOf($a->effectiveSeries()['series']);
+            if ($key === '') {
+                continue;
+            }
+            // In the series only through a book that is not one of the library's Books (moved to Web
+            // Novels, say): load() finds such an audiobook by its own series alone, and so does this,
+            // or the list would link to a page that does not exist.
+            $through = $others[$novelId] ?? null;
+            if ($through !== null && trim((string) $through->series) !== '' && !static::nets($key, (string) $a->series)) {
+                continue;
+            }
+            $byKey[$key]['audiobooks'][] = $a;
+        }
+
+        return array_map(fn(array $works) => [
+            'books' => collect($works['books'] ?? [])->sort([SeriesCard::class, 'compare'])->keyBy('id'),
+            'audiobooks' => collect($works['audiobooks'] ?? []),
+        ], $byKey);
+    }
+
+    /** Whether a series name is one load($key)'s LIKE (likePattern()) finds. Pure. */
+    private static function nets(string $key, string $name): bool
+    {
+        $pattern = strtr(preg_quote(static::likePattern($key), '/'), ['%' => '.*', '_' => '.']);
+
+        return preg_match('/^' . $pattern . '$/isu', $name) === 1;
     }
 
     /**
