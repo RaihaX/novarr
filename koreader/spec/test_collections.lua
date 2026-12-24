@@ -242,11 +242,28 @@ T.it("series key: Unicode capitals with KOReader's utf8proc, ASCII ones without 
         { id = 1, name = "One", medium = "book", series = "ÆON", series_index = 1 },
         { id = 2, name = "Two", medium = "book", series = "æon", series_index = 2 },
     }
+    -- The real function's second argument: true (its default) folds as NFKC does ("ß" to "ss"), which
+    -- the server's key does not; the plugin must ask for plain lower-casing with false.
+    local asked = {}
     local with = collectionsWith(function()
-        return { lowercase = function(text) return (text:gsub("Æ", "æ"):lower()) end }
+        return { lowercase = function(text, normalize)
+            table.insert(asked, normalize == nil and "default" or normalize)
+            text = text:gsub("Æ", "æ"):lower()
+            if normalize ~= false then text = text:gsub("ß", "ss") end
+            return text
+        end }
     end)
     T.eq(ids(with.booksOfSeries(lib, "Æon")), { 1, 2 })
     T.eq(#with.groupSeries(lib), 1)
+    T.truthy(#asked > 0, "utf8proc was asked")
+    for _i, normalize in ipairs(asked) do T.eq(normalize, false, "plain lower-casing, never the default") end
+    -- "Straße" stays apart from "Strasse", as on the server.
+    local streets = {
+        { id = 3, name = "Three", medium = "book", series = "STRAßE", series_index = 1 },
+        { id = 4, name = "Four", medium = "book", series = "Strasse", series_index = 1 },
+    }
+    T.eq(ids(with.booksOfSeries(streets, "straße")), { 3 })
+    T.eq(#with.groupSeries(streets), 2)
     -- Not there, without the function, failing, or answering something else: two series, no error.
     for i, loader in ipairs({
         function() error("no utf8proc") end,
