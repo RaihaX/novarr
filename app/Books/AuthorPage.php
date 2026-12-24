@@ -7,6 +7,7 @@ use App\BookSeriesInfo;
 use App\Novel;
 use App\Services\Discover;
 use App\Services\Requests\OwnerAdd;
+use Illuminate\Database\Eloquent\Collection;
 
 /**
  * One author's page (/series/authors?author=, and
@@ -32,7 +33,7 @@ use App\Services\Requests\OwnerAdd;
  *
  * A fixed number of statements, whatever the number of series and books:
  * the works and the series lines (AuthorWorks, SeriesIndex), the author's
- * row, the series' rows, the series' books and the covers' (two), and the
+ * row, the series' rows, the series' books and the covers', and the
  * open requests (the owner only).
  */
 final class AuthorPage
@@ -210,18 +211,21 @@ final class AuthorPage
 
     /**
      * Each series' first book by its number (one without a number only when
-     * none has one), with its cover loaded.
+     * none has one), with its cover loaded, for the cover alone: only the
+     * columns read here are on it. Two statements, whatever the number of
+     * series. The grid of "Series by author" uses it too.
      *
      * @param  list<string>  $keys
      * @return array<array-key, Novel>  by series key
      */
-    private static function firstBooks(array $keys): array
+    public static function firstBooks(array $keys): array
     {
+        $wanted = array_flip($keys);
         $first = [];
-        $books = Novel::books()->whereNotNull('series')->where('series', '!=', '')->get(['id', 'name', 'series', 'series_index']);
+        $books = Novel::books()->whereNotNull('series')->where('series', '!=', '')->get(['id', 'name', 'author', 'series', 'series_index']);
         foreach ($books as $book) {
             $key = BookSeriesInfo::keyOf($book->series);
-            if (!in_array($key, $keys, true)) {
+            if (!isset($wanted[$key])) {
                 continue;
             }
             $held = $first[$key] ?? null;
@@ -231,12 +235,9 @@ final class AuthorPage
                 $first[$key] = $book;
             }
         }
-        if ($first === []) {
-            return [];
-        }
-        $covers = Novel::with('file')->whereIntegerInRaw('id', array_map(fn(Novel $n) => (int) $n->id, array_values($first)))->get()->keyBy('id');
+        (new Collection(array_values($first)))->load('file');
 
-        return array_filter(array_map(fn(Novel $n) => $covers->get((int) $n->id), $first));
+        return $first;
     }
 
     /**

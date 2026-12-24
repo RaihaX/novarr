@@ -174,6 +174,54 @@ final class SeriesIndex
         return array_values($named);
     }
 
+    /** The columns rows() sorts by. */
+    public const SORTS = ['author', 'series', 'held', 'total'];
+
+    /**
+     * byAuthor()['authors'] as the page's table shows them: a row per author
+     * and series. Ties, in either direction, are by author, then series, both
+     * in the page's own order. Last whatever the direction: "Unknown author"
+     * when sorted by author, and the series whose total is not known when
+     * sorted by total. Pure.
+     *
+     * @param  list<array>  $authors
+     * @param  string  $sort  one of SORTS
+     * @param  string  $dir  asc or desc
+     * @return list<array{author: array{key: string, name: string, anchor: string}, series: array}>
+     *   series: as in byAuthor()
+     */
+    public static function rows(array $authors, string $sort, string $dir): array
+    {
+        $rows = [];
+        foreach (array_values($authors) as $a => $author) {
+            foreach (array_values($author['series']) as $s => $series) {
+                $rows[] = [
+                    'at' => [$a, $s],
+                    'folded' => $sort === 'series' ? static::natural($series['name']) : '',
+                    'author' => ['key' => $author['key'], 'name' => $author['name'], 'anchor' => $author['anchor']],
+                    'series' => $series,
+                ];
+            }
+        }
+
+        $last = fn(array $row) => match ($sort) {
+            'author' => $row['author']['key'] === '',
+            'total' => !$row['series']['known'],
+            default => false,
+        };
+        $compare = fn(array $x, array $y) => match ($sort) {
+            'series' => strnatcasecmp($x['folded'], $y['folded']),
+            'held' => $x['series']['held'] <=> $y['series']['held'],
+            // Two unknown totals are equal: what is listed then is only what is held.
+            'total' => $x['series']['known'] && $y['series']['known'] ? $x['series']['listed'] <=> $y['series']['listed'] : 0,
+            default => $x['at'][0] <=> $y['at'][0],
+        };
+        $sign = $dir === 'desc' ? -1 : 1;
+        usort($rows, fn(array $x, array $y) => ($last($x) <=> $last($y)) ?: $sign * $compare($x, $y) ?: $x['at'] <=> $y['at']);
+
+        return array_map(fn(array $row) => ['author' => $row['author'], 'series' => $row['series']], $rows);
+    }
+
     /** Drop the stored lines (they are worked out again at the next call). */
     public static function forget(): void
     {
@@ -320,12 +368,18 @@ final class SeriesIndex
         return (string) array_key_first($spellings);
     }
 
-    /** Rows in the natural order of their names, accents and case aside. */
-    private static function byName(array $rows): array
+    /** A name as strnatcasecmp() is to compare it, accents aside. */
+    private static function natural(string $name): string
     {
         // PHP's natural order skips spaces, which would put "Anna Bee" before "Ann Zed": a space is a
         // character before every letter here.
-        $folded = array_map(fn(array $row) => str_replace(' ', "\x01", Str::ascii($row['name'])), $rows);
+        return str_replace(' ', "\x01", Str::ascii($name));
+    }
+
+    /** Rows in the natural order of their names, accents and case aside. */
+    private static function byName(array $rows): array
+    {
+        $folded = array_map(fn(array $row) => static::natural($row['name']), $rows);
         $order = array_keys($rows);
         usort($order, fn(int $x, int $y) => strnatcasecmp($folded[$x], $folded[$y])
             ?: strcmp($rows[$x]['name'], $rows[$y]['name'])

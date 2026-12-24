@@ -29,7 +29,7 @@ use Illuminate\Support\Facades\Gate;
  * (App\Books\SeriesPage, the builder GET /api/v1/series uses too).
  *
  * And every series of the library under its authors (/series/authors, every
- * reader; App\Books\SeriesIndex), or one author's page (?author=,
+ * reader; App\Books\SeriesIndex), as a table or a grid of authors, or one author's page (?author=,
  * App\Books\AuthorPage): the library's series of theirs and those Hardcover
  * lists that it lacks. There the owner says which Hardcover author it is,
  * asks again, hides Hardcover's list, or adds a series' missing books.
@@ -102,10 +102,27 @@ class SeriesController extends Controller
             ]);
         }
 
+        // Explicit ?view= wins, otherwise the last choice of this page (its own: not the Books library's).
+        $view = $request->query('view');
+        if (!in_array($view, ['grid', 'table'], true)) {
+            $view = session('series_authors_view', 'table');
+        }
+        session(['series_authors_view' => $view]);
+
+        $sort = $request->query('sort');
+        $sort = in_array($sort, SeriesIndex::SORTS, true) ? $sort : 'author';
+        $dir = $request->query('dir') === 'desc' ? 'desc' : 'asc';
+
         $index = SeriesIndex::byAuthor();
 
         return view('series.authors', [
             'authors' => $index['authors'],
+            'view' => $view,
+            'sort' => $sort,
+            'dir' => $dir,
+            'rows' => $view === 'table' ? SeriesIndex::rows($index['authors'], $sort, $dir) : [],
+            // A card's cover: the first book of the author's first series, all read at once.
+            'covers' => $view === 'grid' ? AuthorPage::firstBooks(array_values(array_unique(array_map(fn(array $a) => $a['series'][0]['key'], $index['authors'])))) : [],
             // "Unknown author" is a heading, not an author.
             'totalAuthors' => count(array_filter($index['authors'], fn(array $a) => $a['key'] !== '')),
             'totalSeries' => $index['series'],
