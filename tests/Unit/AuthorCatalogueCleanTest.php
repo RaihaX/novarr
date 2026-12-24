@@ -139,17 +139,98 @@ class AuthorCatalogueCleanTest extends TestCase
     {
         $by = fn(int $id, string $name, int $from, int $readers) => self::series($id, $name, self::books($from, $from + 1, ['users_count' => $readers]));
         $kept = AuthorCatalogue::clean([
-            $by(1, 'Minor', 1, 9), $by(2, 'Zephyr', 3, 10), $by(3, 'Aster', 5, 10), $by(4, 'Famous', 7, 4000), $by(5, 'Barely', 9, 0),
+            $by(1, 'Minor', 1, 39), $by(2, 'Zephyr', 3, 40), $by(3, 'Aster', 5, 40), $by(4, 'Famous', 7, 4000), $by(5, 'Barely', 9, 0),
         ], []);
 
-        // 10 readers × 400 is not less than 4,000; 9 × 400 is.
+        // 40 readers × 100 is not less than 4,000; 39 × 100 is.
         $this->assertSame([4, 3, 2, 1, 5], array_column($kept, 'hardcover_id'));
         $this->assertSame([false, false, false, true, true], array_column($kept, 'minor'));
-        $this->assertSame([4000, 10, 10, 9, 0], array_column($kept, 'readers'));
+        $this->assertSame([4000, 40, 40, 39, 0], array_column($kept, 'readers'));
     }
 
     public function test_nobodys_readers_make_nothing_minor(): void
     {
         $this->assertFalse(AuthorCatalogue::clean([self::series(1, 'New', self::books(1, 2, ['users_count' => 0]))], [])[0]['minor']);
+    }
+
+    // --- Hardcover's real answers (run on 2026-12-24, rows trimmed, nothing else changed) ---
+
+    /** @return list<array> the `series` of a saved answer to AuthorCatalogue::QUERY_SERIES */
+    private static function answer(string $file): array
+    {
+        return json_decode((string) file_get_contents(base_path('tests/fixtures/hardcover/' . $file)), true)['data']['series'];
+    }
+
+    public function test_aer_ki_jyrs_real_series_are_kept_with_tidy_titles(): void
+    {
+        $kept = array_column(AuthorCatalogue::clean(self::answer('author-series-aer-ki-jyr.json'), []), null, 'name');
+
+        // Hardcover keeps the Origin novellas as three series, each with a part of them: none is another's copy.
+        $names = array_keys($kept);
+        sort($names);
+        $this->assertSame([
+            'Star Force', 'Star Force: Phase 1 - The Origin Series', 'Star Force: Phase 1, The Origin Series', 'Star Force: Phase 2',
+            'Star Force: Phase 3, Gauntlet Wars', 'Starship Fleet Commander', 'Wayward Trilogy',
+        ], $names);
+        $this->assertSame(['Wayward Trilogy'], array_keys(array_filter(array_column($kept, 'minor', 'name'))));
+
+        // "Star Force: Earth Evacuation:" and "Star Force: Uriti Tamer: (SF53)", as Hardcover has them.
+        $titles = array_column($kept['Star Force: Phase 2']['entries'], 'title', 'position');
+        $this->assertSame('Star Force: Earth Evacuation', $titles[1]);
+        $this->assertSame('Star Force: Uriti Tamer (SF53)', $titles[28]);
+        $this->assertSame("Star Force: Mak'to'ran", $titles[3]);
+        $this->assertSame("Star Force: Mak'to'ran", $titles[6]);
+        foreach ($kept as $series) {
+            foreach ($series['entries'] as $entry) {
+                $this->assertDoesNotMatchRegularExpression('/:\s*$|:\s*\(/', $entry['title']);
+            }
+        }
+        // One entry per place though Hardcover has two records of "The Admiral" and of "Ice Queen".
+        $positions = array_column($kept['Star Force: Phase 2']['entries'], 'position');
+        $this->assertSame($positions, array_values(array_unique($positions)));
+
+        // Without the library, no box set is listed (SeriesCatalogue's rule); the singles are.
+        $origin = $kept['Star Force: Phase 1 - The Origin Series']['entries'];
+        $this->assertSame([], array_filter(array_column($origin, 'compilation')));
+        $this->assertContains('Star Force: Trailblazer', array_column($origin, 'title'));
+    }
+
+    public function test_a_box_set_the_library_may_have_is_stored_as_one(): void
+    {
+        // SeriesWorks::sameWork() is lenient about what follows a colon, so the sets are kept for AuthorPage to judge strictly.
+        $units = [['titles' => ['Star Force: Origin Series Box Set (1-4)'], 'authors' => ['Aer-Ki Jyr'], 'series_index' => 1.0]];
+        $kept = array_column(AuthorCatalogue::clean(self::answer('author-series-aer-ki-jyr.json'), $units), null, 'name');
+
+        $entries = $kept['Star Force: Phase 1 - The Origin Series']['entries'];
+        $sets = array_column(array_filter($entries, fn(array $e) => !empty($e['compilation'])), 'title');
+        $this->assertContains('Star Force: Origin Series 1-4', $sets);
+        $this->assertContains('Star Force: Origin Series 41-44', $sets);
+        foreach ($entries as $entry) {
+            $this->assertSame(str_contains($entry['title'], 'Origin Series') || str_contains($entry['title'], 'Box Set'), !empty($entry['compilation']), $entry['title']);
+        }
+        // Not marked by Hardcover, but it says what it is.
+        $unmarked = array_column($kept['Star Force: Phase 1, The Origin Series']['entries'], null, 'title');
+        $this->assertTrue($unmarked['Star Force: Origin Series Box Set']['compilation'] ?? false);
+    }
+
+    public function test_b_v_larsons_real_series_lose_their_copies_and_fold_the_translations_away(): void
+    {
+        $raw = self::answer('author-series-b-v-larson.json');
+        $kept = AuthorCatalogue::clean($raw, []);
+        $names = array_column($kept, 'name');
+
+        $this->assertCount(17, $raw);
+        // "Imperium series" is "Imperium Series" again; the two one-book "Haven Series #n" have no place for their book.
+        $this->assertSame([], array_values(array_intersect($names, ['Imperium series', 'Haven Series #1', 'Haven Series #3'])));
+        $this->assertContains('Imperium Series', $names);
+        $this->assertContains('Imperium: Mech', $names);
+        // The Polish lists name no translator; hardly anyone has them (1 and 2 readers to 255).
+        $minor = array_keys(array_filter(array_column($kept, 'minor', 'name')));
+        sort($minor);
+        $this->assertSame(['Haven', 'Legion Niesmiertelnych', 'Legion Nieśmiertelnych'], $minor);
+        $this->assertSame(['Undying Mercenaries', 'Star Force', 'Lost Colonies Trilogy'], array_slice($names, 0, 3));
+        // An edition of a book (canonical_id) is not a second entry.
+        $mercenaries = array_column($kept, null, 'name')['Undying Mercenaries'];
+        $this->assertSame(['Blood World'], array_values(preg_grep('/^Blood World/', array_column($mercenaries['entries'], 'title'))));
     }
 }

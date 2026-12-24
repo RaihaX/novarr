@@ -128,7 +128,7 @@
 
             @if($page['more'] !== [])
                 <section id="authorMoreSeries{{ $n }}" aria-labelledby="authorMoreTitle{{ $n }}">
-                    <h2 class="series-order-title" id="authorMoreTitle{{ $n }}">Not in the library</h2>
+                    <h2 class="series-order-title" id="authorMoreTitle{{ $n }}">More on Hardcover</h2>
                     <div class="series-cards">
                         @foreach($page['more'] as $card)
                             @include('series._catalogue_card', ['authorName' => $page['name']])

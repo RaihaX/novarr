@@ -160,4 +160,76 @@ class CatalogueMatchTest extends TestCase
 
         $this->assertNotNull($match->find(['title' => 'Tide'])['novel']);
     }
+
+    // --- From Hardcover's real lists (tests/fixtures/hardcover/author-series-aer-ki-jyr.json) ---
+
+    /** @return \Closure(string): ?int  the id of the library's work a title is */
+    private function ids(array $titles, array $series, array $theirs = []): \Closure
+    {
+        $units = array_map(fn(string $title, int $i) => [
+            'novel' => (object) ['id' => $i + 1], 'audiobooks' => [], 'titles' => [$title], 'authors' => ['Ada Wren'], 'series_index' => null,
+        ], $titles, array_keys($titles));
+        $match = new CatalogueMatch($units, $series, $theirs);
+
+        return fn(string $title) => $match->find(['title' => $title, 'authors' => ['Ada Wren']])['novel']->id ?? null;
+    }
+
+    public function test_a_series_named_after_a_later_colon_is_no_part_of_the_title(): void
+    {
+        $id = $this->ids([
+            'Star Force: Wayward Trilogy (Evasion)', 'Star Force: Wayward Trilogy (Persistent Ravage)', 'Blood World', 'Star Force: Earth Evacuation',
+        ], ['Star Force', 'Wayward Trilogy', 'Undying Mercenaries']);
+
+        $this->assertSame(1, $id('Star Force: Evasion: Wayward Trilogy 2'));
+        $this->assertSame(2, $id('Star Force: Persistent Ravage: Wayward Trilogy 3'));
+        $this->assertSame(3, $id('Blood World: Undying Mercenaries, Book 8'));
+        // A colon left hanging, as Hardcover's record has it.
+        $this->assertSame(4, $id('Star Force: Earth Evacuation:'));
+        // Nothing but series' names is no title.
+        $this->assertNull($id('Star Force: Wayward Trilogy 2'));
+        $this->assertNull($id('Star Force: Lost Destiny: Wayward Trilogy 1'));
+    }
+
+    public function test_a_collection_is_its_range_and_its_name_whatever_it_calls_itself(): void
+    {
+        $id = $this->ids([
+            'Star Force: Origin Series Box Set (1-4)', 'Star Force: Origin Series Box Set (13-16)', 'Star Force: Origin', 'Dune Omnibus: Books 1–3',
+        ], ['Star Force']);
+
+        $this->assertSame(1, $id('Star Force: Origin Series 1-4'));
+        $this->assertSame(1, $id('Star Force: Origin Series Box Set #1-4'));
+        $this->assertSame(2, $id('Star Force: Origin Box Set #13-16'));
+        $this->assertSame(4, $id('Dune 1-3'));
+        // Another range is another set; a set is not the book of that name, nor the book a set.
+        $this->assertNull($id('Star Force: Origin Series 5-8'));
+        $this->assertNull($id('Star Force: Origin Series 1-8'));
+        $this->assertNull($id('Star Force: Origin Series'));
+        $this->assertSame(3, $id('Star Force: Origin'));
+        $this->assertNull($id('Star Force: Other Series 1-4'));
+        $this->assertNull($id('Dune 4-6'));
+    }
+
+    public function test_the_nth_entry_of_a_title_is_the_part_the_library_numbers_n(): void
+    {
+        $titles = ["Star Force: Mak'to'ran (1)", "Star Force: Mak'to'ran (2)", "Star Force: Mak'to'ran (3)", 'Star Force: The Admiral (1)', 'Second Only (2)', 'Dune', 'Dune (2)'];
+        $units = array_map(fn(string $title, int $i) => [
+            'novel' => (object) ['id' => $i + 1], 'audiobooks' => [], 'titles' => [$title], 'authors' => ['Ada Wren'], 'series_index' => null,
+        ], $titles, array_keys($titles));
+        $match = new CatalogueMatch($units, ['Star Force']);
+        $entry = fn(string $title, array $authors = ['Ada Wren']) => ['title' => $title, 'authors' => $authors];
+        $ids = fn(array $entries) => array_map(fn(?array $unit) => $unit['novel']->id ?? null, $match->findAll($entries));
+
+        // Hardcover lists the one title once per part: four of them, the library has three.
+        $this->assertSame([1, 2, 3, null, 4], $ids([
+            $entry("Star Force: Mak'to'ran"), $entry("Star Force: Mak'to'ran"), $entry("Star Force: Mak'to'ran"), $entry("Star Force: Mak'to'ran"),
+            $entry('Star Force: The Admiral'),
+        ]));
+        // Each list counts from its own first; the series in front or not.
+        $this->assertSame([1, 4, 2], $ids([$entry("Mak'to'ran"), $entry('The Admiral'), $entry("Mak'to'ran")]));
+        // The library's part 2 alone is not the first entry of that title; a title of its own is found as ever.
+        $this->assertSame([null, 5, 6, 6], $ids([$entry('Second Only'), $entry('Second Only'), $entry('Dune'), $entry('Dune')]));
+        // Never somebody else's, and never by one entry alone.
+        $this->assertSame([null], $ids([$entry("Star Force: Mak'to'ran", ['Somebody Else'])]));
+        $this->assertNull($match->find($entry("Star Force: Mak'to'ran")));
+    }
 }
