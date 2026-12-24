@@ -280,11 +280,12 @@ class BookAuthorCatalogueTest extends TestCase
 
     public function test_the_librarys_series_and_titles_are_the_evidence_and_its_linked_series_is_kept(): void
     {
-        $this->book('Sky One', 'Ada Wren', 'Long Sky');
+        $this->book('Sky One', 'A. Wren', 'Long Sky');
         BookSeriesInfo::create(['key' => 'long sky', 'name' => 'Long Sky', 'hardcover_id' => 9]);
         $copy = ['id' => 9, 'name' => 'Long Sky (copy)'] + self::series(1, 'Long Sky');
-        $this->fakeHardcover([self::hit(11), ['books' => ['Sky One']] + self::hit(12, 'Ada M. Wren', 1)], [self::series(1, 'Long Sky'), $copy]);
-        $row = $this->row('Ada Wren');
+        $this->fakeHardcover([self::hit(11), ['books' => ['Sky One']] + self::hit(12, 'Alan Wren', 1)], [self::series(1, 'Long Sky'), $copy]);
+        AuthorWorks::forget();
+        $row = $this->row('A. Wren');
 
         $this->assertTrue($this->refresh($row));
         $this->assertSame([12], $row->fresh()->hardcover_ids);
@@ -362,6 +363,182 @@ class BookAuthorCatalogueTest extends TestCase
         $row = $row->fresh();
         $this->assertSame([[77], 'A. Wren', 'a-wren'], [$row->hardcover_ids, $row->hardcover_name, $row->hardcover_slug]);
         $this->assertNotNull($row->linked_by_owner_at);
+    }
+
+    // --- Uncertain picks ----------------------------------------------------------
+
+    public function test_a_pick_without_evidence_is_stored_as_uncertain(): void
+    {
+        $this->book('Sky One', 'Ada Wren', 'Long Sky');
+        $row = $this->row('Ada Wren');
+        $this->assertFalse($row->fresh()->uncertain);
+
+        $this->fakeHardcover([self::hit(11)], [self::series(1, 'Long Sky')]);
+        $this->assertTrue($this->refresh($row));
+        $this->assertTrue($row->fresh()->uncertain);
+
+        $this->fakeHardcover([['books' => ['Sky One']] + self::hit(11)], [self::series(1, 'Long Sky')]);
+        $this->assertTrue($this->refresh($row));
+        $this->assertFalse($row->fresh()->uncertain);
+    }
+
+    public function test_an_author_not_found_or_linked_by_the_owner_is_never_uncertain(): void
+    {
+        $row = $this->row('Ada Wren', ['uncertain' => true]);
+        $this->fakeHardcover([self::hit(13, 'Bo Finch')]);
+        $this->assertFalse($this->refresh($row));
+        $this->assertFalse($row->fresh()->uncertain);
+
+        $row->forceFill(['uncertain' => true])->save();
+        $this->fakeHardcover(series: [self::series(1, 'Long Sky')], authors: [['id' => 55, 'name' => 'Ada Wren', 'slug' => 'ada-wren-2']]);
+        $this->assertTrue(app(AuthorCatalogue::class)->linkBySlug($row, 'ada-wren-2'));
+        $this->assertFalse($row->fresh()->uncertain, 'from the link on');
+        $row->forceFill(['uncertain' => true])->save();
+        $this->assertTrue($this->refresh($row));
+        $this->assertFalse($row->fresh()->uncertain);
+    }
+
+    public function test_the_owner_confirms_an_uncertain_pick(): void
+    {
+        $kept = ['hardcover_ids' => [11, 12], 'hardcover_name' => 'Ada Wren', 'hardcover_slug' => 'ada-wren', 'series' => [['name' => 'Long Sky']]];
+        $row = $this->row('Ada Wren', $kept + ['uncertain' => true, 'checked_at' => now()->subDay()]);
+
+        $this->assertTrue(app(AuthorCatalogue::class)->confirm($row));
+
+        $row = $row->fresh();
+        $this->assertFalse($row->uncertain);
+        $this->assertTrue($row->linked_by_owner_at->equalTo(now()));
+        $this->assertSame($kept, $row->only(array_keys($kept)));
+        $this->assertTrue($row->checked_at->equalTo(now()->subDay()));
+        Http::assertNothingSent();
+
+        // Theirs from now on: asked of the same records, without a search.
+        $this->fakeHardcover(500, [self::series(1, 'Long Sky')]);
+        $this->assertTrue($this->refresh($row));
+        $this->assertSame([11, 12], $this->seriesAsked()[0]['ids']);
+
+        app(AuthorCatalogue::class)->unlink($row->forceFill(['uncertain' => true]));
+        $this->assertFalse($row->fresh()->uncertain);
+    }
+
+    public function test_there_is_nothing_to_confirm_without_a_pick(): void
+    {
+        $row = $this->row('Ada Wren', ['uncertain' => true]);
+
+        $this->assertFalse(app(AuthorCatalogue::class)->confirm($row));
+        $this->assertNull($row->fresh()->linked_by_owner_at);
+        $this->assertTrue($row->fresh()->uncertain);
+    }
+
+    // --- The owner acts while Hardcover is being asked ------------------------------
+
+    /**
+     * What is stored after a refresh during which $owner(row) happened
+     * (right before Hardcover answers with the series), and its answer.
+     *
+     * @return array{0: ?bool, 1: BookAuthorCatalogue}
+     */
+    private function refreshWhile(BookAuthorCatalogue $row, callable $owner): array
+    {
+        $this->fakeHardcover([self::hit(11)], function () use ($row, $owner) {
+            $owner(BookAuthorCatalogue::findOrFail($row->id));
+
+            return ['series' => [self::series(1, 'New')]];
+        });
+
+        return [$this->refresh($row), $row->fresh()];
+    }
+
+    public function test_a_refresh_never_overwrites_a_link_made_meanwhile(): void
+    {
+        $theirs = ['hardcover_ids' => [77], 'hardcover_name' => 'A. Wren', 'hardcover_slug' => 'a-wren'];
+        $row = $this->row('Ada Wren', ['hardcover_ids' => [4], 'hardcover_name' => 'Old', 'hardcover_slug' => 'old', 'series' => [['name' => 'Old']], 'checked_at' => now()->subDays(40)]);
+
+        [$answer, $after] = $this->refreshWhile($row, fn(BookAuthorCatalogue $r) => $r->forceFill($theirs + ['linked_by_owner_at' => now(), 'checked_at' => null])->save());
+
+        $this->assertSame($theirs, $after->only(array_keys($theirs)));
+        $this->assertNotNull($after->linked_by_owner_at);
+        $this->assertSame([['name' => 'Old']], $after->series);
+        $this->assertNull($after->checked_at);
+        $this->assertNull($answer);
+
+        // Another author linked over a link, in the very same second.
+        [$answer, $after] = $this->refreshWhile($after, fn(BookAuthorCatalogue $r) => $r->forceFill(['hardcover_ids' => [88], 'hardcover_name' => 'Ada', 'hardcover_slug' => 'ada'])->save());
+        $this->assertNull($answer);
+        $this->assertSame([[88], 'Ada', 'ada', [['name' => 'Old']]], [$after->hardcover_ids, $after->hardcover_name, $after->hardcover_slug, $after->series]);
+    }
+
+    public function test_a_refresh_never_restores_a_link_the_owner_took_back_meanwhile(): void
+    {
+        $row = $this->row('Ada Wren', ['linked_by_owner_at' => now()->subDay(), 'hardcover_ids' => [77], 'hardcover_name' => 'A. Wren', 'hardcover_slug' => 'a-wren', 'series' => [['name' => 'Old']]]);
+
+        [$answer, $after] = $this->refreshWhile($row, fn(BookAuthorCatalogue $r) => app(AuthorCatalogue::class)->unlink($r));
+
+        foreach (['linked_by_owner_at', 'hardcover_ids', 'hardcover_name', 'hardcover_slug', 'series', 'checked_at'] as $field) {
+            $this->assertNull($after->{$field}, $field);
+        }
+        $this->assertNull($answer);
+    }
+
+    public function test_a_refresh_never_overwrites_a_pick_the_owner_confirmed_meanwhile(): void
+    {
+        $row = $this->row('Ada Wren', ['hardcover_ids' => [4], 'series' => [['name' => 'Old']], 'uncertain' => true]);
+
+        [$answer, $after] = $this->refreshWhile($row, fn(BookAuthorCatalogue $r) => app(AuthorCatalogue::class)->confirm($r));
+
+        $this->assertNull($answer);
+        $this->assertSame([[4], [['name' => 'Old']], false], [$after->hardcover_ids, $after->series, $after->uncertain]);
+        $this->assertNotNull($after->linked_by_owner_at);
+    }
+
+    public function test_a_list_hidden_meanwhile_is_still_stored(): void
+    {
+        [$answer, $after] = $this->refreshWhile($this->row('Ada Wren'), fn(BookAuthorCatalogue $r) => $r->forceFill(['hidden_by_owner_at' => now()])->save());
+
+        $this->assertTrue($answer);
+        $this->assertSame([11], $after->hardcover_ids);
+        $this->assertNotNull($after->hidden_by_owner_at);
+    }
+
+    // --- No day-old answers -----------------------------------------------------------
+
+    public function test_a_second_refresh_gets_hardcovers_new_answer(): void
+    {
+        $asked = 0;
+        $this->fakeHardcover([self::hit(11)], function () use (&$asked) {
+            $asked++;
+
+            return ['series' => [self::series($asked, "Answer {$asked}")]];
+        });
+        $row = $this->row('Ada Wren');
+
+        $this->assertTrue($this->refresh($row));
+        $this->assertSame(['Answer 1'], array_column($row->fresh()->series, 'name'));
+        $this->assertTrue($this->refresh($row));
+        $this->assertSame(['Answer 2'], array_column($row->fresh()->series, 'name'));
+        $this->assertCount(2, $this->seriesAsked());
+        Http::assertSentCount(4);   // the author search twice as well
+    }
+
+    public function test_an_address_is_looked_up_afresh_each_time(): void
+    {
+        $this->fakeHardcover();
+        $row = $this->row('Ada Wren');
+        $this->assertFalse(app(AuthorCatalogue::class)->linkBySlug($row, 'ada-wren'));
+        $this->assertFalse(app(AuthorCatalogue::class)->linkBySlug($row, 'ada-wren'));
+        Http::assertSentCount(2);
+    }
+
+    public function test_the_author_search_is_cached_unless_told_otherwise(): void
+    {
+        $this->fakeHardcover([self::hit(11)]);
+        $hardcover = app(Hardcover::class);
+        $hardcover->searchAuthors('Ada Wren', 8, 0);
+        $hardcover->searchAuthors('Ada Wren', 8, 0);
+        Http::assertSentCount(2);
+        $hardcover->searchAuthors('Ada Wren');
+        $hardcover->searchAuthors('Ada Wren');
+        Http::assertSentCount(3);
     }
 
     public function test_nothing_is_asked_when_switched_off(): void
@@ -460,6 +637,37 @@ class BookAuthorCatalogueTest extends TestCase
         $this->artisan('books:author-catalogue', ['--all' => true, '--limit' => 1])->assertSuccessful()->expectsOutputToContain('Hardcover: 2 author(s) asked');
     }
 
+    public function test_one_authors_run_leaves_the_other_rows_alone(): void
+    {
+        $this->book('One', 'Ada Wren');
+        $this->book('Two', 'Bo Finch');
+        $gone = $this->row('Gone Author');
+        $this->fakeHardcover([self::hit(11)], [self::series(1, 'Long Sky')]);
+
+        // The first look-up of an author without a row makes that one, and no other.
+        foreach (['made', 'there already'] as $when) {
+            $this->artisan('books:author-catalogue', ['--author' => 'ADA WREN'])->assertSuccessful()->expectsOutputToContain('1 author(s) asked, 1 found');
+            $this->assertSame(['Gone Author', 'Ada Wren'], BookAuthorCatalogue::orderBy('id')->pluck('name')->all(), $when);
+        }
+        $this->assertNull($gone->fresh()->tried_at);
+    }
+
+    public function test_the_runs_list_is_read_without_the_series(): void
+    {
+        $this->row('Ada Wren', ['linked_by_owner_at' => now(), 'hardcover_ids' => [77], 'hardcover_name' => 'A. Wren', 'hardcover_slug' => 'a-wren', 'series' => [['name' => 'Old']]]);
+        foreach ([AuthorCatalogue::due(5), AuthorCatalogue::all()] as $rows) {
+            $this->assertSame(['Ada Wren'], $rows->pluck('name')->all());
+            $this->assertArrayNotHasKey('series', $rows[0]->getAttributes());
+        }
+
+        // refresh() reads the rest of such a row itself.
+        $this->fakeHardcover(500, [self::series(1, 'New')]);
+        $this->assertTrue($this->refresh($rows[0]));
+        $this->assertSame([77], $this->seriesAsked()[0]['ids']);
+        $row = BookAuthorCatalogue::forAuthor('Ada Wren');
+        $this->assertSame([[77], 'A. Wren', 'a-wren', ['New']], [$row->hardcover_ids, $row->hardcover_name, $row->hardcover_slug, array_column($row->series, 'name')]);
+    }
+
     public function test_a_dry_run_asks_and_changes_nothing(): void
     {
         $this->row('Stored Author');
@@ -546,6 +754,22 @@ class BookAuthorCatalogueTest extends TestCase
         $this->assertTrue(AuthorCatalogue::queueRefresh('B. V. Larson'));
         $this->travel(1)->hours();
         $this->assertTrue(AuthorCatalogue::queueFirstLookup('B. V. Larson'));
+    }
+
+    public function test_thirty_first_lookups_an_hour_over_all_authors(): void
+    {
+        Bus::fake();
+        $this->assertSame(30, AuthorCatalogue::FIRST_LOOKUPS_AN_HOUR);
+        for ($i = 1; $i <= 30; $i++) {
+            $this->assertTrue(AuthorCatalogue::queueFirstLookup("Author Number{$i}"), "author {$i}");
+            $this->assertFalse(AuthorCatalogue::queueFirstLookup("Author Number{$i}"), 'a repeat takes no place');
+        }
+        $this->assertFalse(AuthorCatalogue::queueFirstLookup('Author Number31'));
+        Bus::assertDispatchedTimes(RunNovelCommand::class, 30);
+        $this->assertTrue(AuthorCatalogue::queueRefresh('Author Number31'), 'the owner\'s own has no such limit');
+
+        $this->travel(1)->hours();
+        $this->assertTrue(AuthorCatalogue::queueFirstLookup('Author Number31'), 'a new hour');
     }
 
     public function test_no_first_lookup_of_a_checked_author_of_nobody_or_when_off(): void

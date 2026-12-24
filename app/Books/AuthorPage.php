@@ -5,7 +5,6 @@ namespace App\Books;
 use App\BookAuthorCatalogue;
 use App\BookSeriesInfo;
 use App\Novel;
-use App\Services\Discover;
 use App\Services\Requests\OwnerAdd;
 
 /**
@@ -35,10 +34,19 @@ use App\Services\Requests\OwnerAdd;
  * A box set (`compilation`) and a book without a place in the series are
  * listed only when the library has them: a set's books are listed one by
  * one, and neither is asked for unseen.
+ * A book the library lacks by itself but holds in a set of that series
+ * (CatalogueMatch::setHolding(): "Dungeon Life Omnibus (1-3)" for books 1
+ * to 3) stays not in the library, and says so (`in_set`): "Add all" leaves
+ * it out, and the owner can still add the single book.
  * Hardcover keeps one real series as several records (Aer-ki Jyr's hundred
  * Origin novellas are three series, each with a part of them, box sets
  * among them): each links to the library's series by the rules above, so
  * only what the library lacks a good part of keeps a card.
+ *
+ * An author Hardcover's search gave by the name alone, with none of the
+ * library's series or titles among the record's own (`uncertain`), may be
+ * a stranger of that name: the page says so, and "Add all" waits until the
+ * owner confirms the author or links the right one (addAllRefusal()).
  *
  * A fixed number of statements, whatever the number of series and books:
  * the works and the series lines (AuthorWorks, SeriesIndex), the author's
@@ -52,16 +60,17 @@ final class AuthorPage
      * @param  bool  $forOwner  fill the entries' `wanted`
      * @return ?array{
      *     key: string, name: string,
-     *     catalogue: array{state: 'off'|'looking'|'none'|'hidden'|'found', name: ?string, url: ?string, checked_at: ?\Illuminate\Support\Carbon, linked_by_owner: bool},
+     *     catalogue: array{state: 'off'|'looking'|'none'|'hidden'|'found', name: ?string, url: ?string, checked_at: ?\Illuminate\Support\Carbon, linked_by_owner: bool, uncertain: bool},
      *     library: list<array>, more: list<array>, minor: list<array>
      * }
      *   null when the library has no work of theirs.
      *   library: SeriesIndex's line (key, name, held, listed, known, works, theirs) and in_library true,
      *   description, completed, novel (?Novel, for the cover), hardcover_name (?string, when it differs);
      *   more / minor: in_library false, hardcover_id, name, url, description, books_count, completed, years
-     *   (?[from, to]), cover_url, held, missing, to_add (the missing ones with no open request, as far as
-     *   $forOwner tells), entries: the stored ones and in_library, novel_id,
-     *   request_query, wanted (null: no open request; true: wanted; false: an upload waiting for review)
+     *   (?[from, to]), cover_url, held, missing, in_sets (the missing ones the library holds in a set),
+     *   to_add (the missing ones in no set and with no open request, as far as $forOwner tells),
+     *   entries: the stored ones and in_library, novel_id, in_set (?[novel_id, title]: the library's set that
+     *   holds it), request_query, wanted (null: no open request; true: wanted; false: an upload waiting for review)
      */
     public static function build(string $key, bool $forOwner = false): ?array
     {
@@ -79,7 +88,7 @@ final class AuthorPage
             $listed = $row->seriesList();
             $titles = array_merge([], ...array_map(fn(array $s) => array_column($s['entries'], 'title'), $listed));
             $match = new CatalogueMatch($author['units'], [...$author['series'], ...array_column($listed, 'name')], $titles);
-            $wanted = $forOwner ? OwnerAdd::openTitles() : [];
+            $wanted = $forOwner ? OwnerAdd::open() : [];
             $cards = [];
             foreach ($listed as $series) {
                 $units = $match->findAll($series['entries']);
@@ -91,10 +100,12 @@ final class AuthorPage
                 }
                 $units = array_values(array_intersect_key($units, $listed));
                 $series['entries'] = array_values($listed);
+                $sets = array_map(fn(array $entry, ?array $unit) => $unit !== null ? null
+                    : $match->setHolding((string) $series['name'], $entry['position'] ?? null), $series['entries'], $units);
                 $cards[] = [
                     'units' => $units,
                     'minor' => (bool) ($series['minor'] ?? false),
-                    'card' => static::catalogueCard($series, $units, $wanted, $name),
+                    'card' => static::catalogueCard($series, $units, $sets, $wanted, $name),
                 ];
             }
             $library = static::link($library, $cards);
@@ -163,7 +174,7 @@ final class AuthorPage
     {
         $books = [];
         foreach ($card['entries'] as $entry) {
-            if (!$entry['in_library'] && $entry['wanted'] === null) {
+            if (!$entry['in_library'] && $entry['in_set'] === null && $entry['wanted'] === null) {
                 $books[] = [
                     'title' => $entry['title'],
                     'author' => $entry['authors'][0] ?? $authorName,
@@ -173,6 +184,14 @@ final class AuthorPage
         }
 
         return $books;
+    }
+
+    /** Why "Add all" is not offered on this page, or null when it is. Pure. */
+    public static function addAllRefusal(array $page): ?string
+    {
+        return $page['catalogue']['uncertain']
+            ? 'Hardcover\'s author was picked by name alone. Confirm it is the right author on the author\'s page of the website, then add the books.'
+            : null;
     }
 
     /** What the page says of the author's row. */
@@ -192,6 +211,8 @@ final class AuthorPage
             'url' => $row?->hardcoverUrl(),
             'checked_at' => $row?->checked_at,
             'linked_by_owner' => $row?->linked_by_owner_at !== null,
+            // Picked by the name alone (AuthorCatalogue::pick()): no "Add all" until the owner says it is the author.
+            'uncertain' => $state === 'found' && (bool) $row->uncertain,
         ];
     }
 
@@ -260,18 +281,22 @@ final class AuthorPage
     /**
      * @param  array  $series  a stored one (BookAuthorCatalogue::seriesList())
      * @param  list<?array>  $units  its entries' library works, in their order
-     * @param  array<array-key, bool>  $wanted  OwnerAdd::openTitles()
+     * @param  list<?array>  $sets  the library's set that holds an entry the library lacks by itself, in their order
+     * @param  array<array-key, list<array{author: ?string, wanted: bool}>>  $wanted  OwnerAdd::open()
      */
-    private static function catalogueCard(array $series, array $units, array $wanted, string $authorName): array
+    private static function catalogueCard(array $series, array $units, array $sets, array $wanted, string $authorName): array
     {
         $entries = [];
         foreach ($series['entries'] as $i => $entry) {
             $unit = $units[$i];
+            $set = ($sets[$i]['novel'] ?? null) !== null ? $sets[$i] : null;
             $entries[] = array_diff_key($entry, ['compilation' => true]) + [
                 'in_library' => $unit !== null,
                 'novel_id' => $unit !== null && $unit['novel'] !== null ? (int) $unit['novel']->id : null,
+                'in_set' => $set === null ? null : ['novel_id' => (int) $set['novel']->id, 'title' => (string) ($set['novel']->name ?? $set['titles'][0] ?? '')],
                 'request_query' => $unit !== null ? null : trim($entry['title'] . ' ' . ($entry['authors'][0] ?? $authorName)),
-                'wanted' => $unit !== null ? null : ($wanted[Discover::normalizeName($entry['title'])] ?? null),
+                // Another author's open request for the same title is another book.
+                'wanted' => $unit !== null ? null : OwnerAdd::openFor($wanted, (string) $entry['title'], $entry['authors'] ?: [$authorName]),
             ];
         }
         $years = array_filter(array_column($entries, 'year'), fn($year) => $year !== null);
@@ -290,7 +315,8 @@ final class AuthorPage
             'cover_url' => array_values(array_filter(array_column($entries, 'cover_url')))[0] ?? null,
             'held' => $held,
             'missing' => count($entries) - $held,
-            'to_add' => count(array_filter($entries, fn(array $e) => !$e['in_library'] && $e['wanted'] === null)),
+            'in_sets' => count(array_filter($entries, fn(array $e) => $e['in_set'] !== null)),
+            'to_add' => count(array_filter($entries, fn(array $e) => !$e['in_library'] && $e['in_set'] === null && $e['wanted'] === null)),
             'entries' => $entries,
         ];
     }

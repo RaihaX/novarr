@@ -232,4 +232,90 @@ class CatalogueMatchTest extends TestCase
         $this->assertSame([null], $ids([$entry("Star Force: Mak'to'ran", ['Somebody Else'])]));
         $this->assertNull($match->find($entry("Star Force: Mak'to'ran")));
     }
+
+    // --- From the review of 2026-12-24 ---------------------------------------
+
+    public static function strangers(): array
+    {
+        return [
+            'a book number after another series' => ['Lightbringer: Book 2', 'Galactic Empire: Book 2'],
+            'a bare number' => ['Dungeon Life: 2', 'Other Series: 2'],
+            'a volume' => ['Foo Saga: Volume 1', 'Bar Saga: Volume 1'],
+            'a description' => ['Foo Saga: A LitRPG Adventure', 'Bar Saga: A LitRPG Adventure'],
+            'a bare set' => ['Undying Mercenaries: Box Set 1-3', 'Star Force: Box Set 1-3'],
+            'a part in a note' => ['Foo Saga (Book 2)', 'Bar Saga (Book 2)'],
+            'a part after a second colon' => ['Star Force: Foo Saga: Book 2', 'Star Force: Bar Saga: Book 2'],
+        ];
+    }
+
+    #[DataProvider('strangers')]
+    public function test_what_follows_a_series_name_is_a_title_only_when_it_names_a_work(string $ours, string $theirs): void
+    {
+        $series = ['Lightbringer', 'Galactic Empire', 'Dungeon Life', 'Other Series', 'Foo Saga', 'Bar Saga', 'Undying Mercenaries', 'Star Force'];
+        $id = $this->ids([$ours], $series, [$theirs]);
+
+        $this->assertNull($id($theirs));
+        // The book itself is found as ever.
+        $this->assertSame(1, $id($ours));
+    }
+
+    public function test_a_series_and_a_number_are_that_book_however_written(): void
+    {
+        $id = $this->ids(['Dungeon Life: Volume 1', 'Dungeon Life 2', 'Lone Star, Book 3', 'Dune: Part 1'], ['Dungeon Life']);
+
+        $this->assertSame(1, $id('Dungeon Life 1'));
+        $this->assertSame(1, $id('Dungeon Life, Book 1'));
+        $this->assertSame(1, $id('Dungeon Life: Vol. 1'));
+        $this->assertSame(2, $id('Dungeon Life: Volume 2'));
+        $this->assertSame(2, $id('Dungeon Life (Book 2)'));
+        $this->assertSame(3, $id('Lone Star 3'));
+        // Another number is another book; another series is another series; a part is no book's number.
+        $this->assertNull($id('Dungeon Life 3'));
+        $this->assertNull($id('Dungeon Life: Volume 11'));
+        $this->assertNull($id('Dungeon Death 1'));
+        $this->assertNull($id('Dune 1'));
+        $this->assertNull($id('Dungeon Life'));
+    }
+
+    public function test_a_subtitle_or_a_note_that_makes_another_work_stays_in_the_title(): void
+    {
+        $id = $this->ids(['Dune: The Graphic Novel', 'Tide (Manga)', 'Ember: Abridged', 'Harbour: A Novel of the Sea'], []);
+
+        $this->assertNull($id('Dune'));
+        $this->assertNull($id('Tide'));
+        $this->assertNull($id('Ember'));
+        $this->assertSame(1, $id('Dune: The Graphic Novel'));
+        $this->assertSame(2, $id('Tide (Manga)'));
+        // A plain subtitle is still only a subtitle.
+        $this->assertSame(4, $id('Harbour'));
+
+        // And the other way: the book is not its graphic novel.
+        $id = $this->ids(['Dune', 'Tide'], []);
+        $this->assertNull($id('Dune: The Graphic Novel'));
+        $this->assertNull($id('Tide [Dramatized Adaptation]'));
+        $this->assertSame(1, $id('Dune (Deluxe Edition)'));
+    }
+
+    public function test_a_set_of_the_library_holds_the_books_at_its_numbers(): void
+    {
+        $unit = fn(string $title, int $id, ?string $series = null) => [
+            'novel' => (object) ['id' => $id, 'series' => $series], 'audiobooks' => [], 'titles' => [$title], 'authors' => ['Ada Wren'], 'series_index' => null,
+        ];
+        $match = new CatalogueMatch([
+            $unit('Dungeon Life Omnibus (1-3)', 1),
+            $unit('The Collected Voyages: Books 4–6', 2, 'Sea Roads'),
+            $unit('Dungeon Life 9', 3),
+        ], ['Dungeon Life', 'Sea Roads']);
+        $set = fn(string $series, mixed $position) => $match->setHolding($series, $position)['novel']->id ?? null;
+
+        $this->assertSame([1, 1, 1], [$set('Dungeon Life', 1.0), $set('Dungeon Life', 2), $set('The Dungeon Life Series', 3.0)]);
+        // Filed under the series, whatever the set is called.
+        $this->assertSame(2, $set('Sea Roads', 5.0));
+        // Outside the range, between two books, without a place, another series.
+        $this->assertNull($set('Dungeon Life', 4.0));
+        $this->assertNull($set('Dungeon Life', 2.5));
+        $this->assertNull($set('Dungeon Life', null));
+        $this->assertNull($set('Dungeon Death', 2.0));
+        $this->assertNull($set('Sea Roads', 2.0));
+    }
 }
