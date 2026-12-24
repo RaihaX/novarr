@@ -192,7 +192,8 @@ end
 
 --[[--
 A screen of series given directly (a book series from the Library).
-title, novels: in order; opts.lines(novel) -> right-hand text.
+title, novels: in order; opts.right(novel) -> right-hand text; opts.page
+(1.17.0): a tap opens the series' page instead of reading.
 ]]
 function Lists.showNovels(session, title, novels, opts)
     opts = opts or {}
@@ -206,7 +207,9 @@ function Lists.showNovels(session, title, novels, opts)
                 mandatory = right,
                 cover = self.cover_list and { url = novel.cover_url, name = novel.name, author = novel.author,
                     info = right, badge = 0 } or nil,
-                callback = function() session:openNovel(novel.id) end,
+                callback = function()
+                    if opts.page then session:showNovel(novel.id) else session:openNovel(novel.id) end
+                end,
                 hold_callback = function() session:showNovel(novel.id) end,
             })
         end

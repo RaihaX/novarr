@@ -741,7 +741,9 @@ with lists), favourites, requests (search / request / notifications),
 updates (GET updates), stats (GET stats; may also be found by trying it,
 see Session), manga_cbz (GET chapters/{id}/cbz: manga readable here),
 comics (1.14.0: the server has the "comic" medium; read through the same
-CBZ endpoint, so only with manga_cbz).
+CBZ endpoint, so only with manga_cbz), series_authors (1.17.0: GET
+series/authors and authors/catalogue), author_catalogue (1.17.0: that page
+also lists the series Hardcover has and the library lacks).
 ]]
 function Api.features(meta)
     local m = type(meta) == "table" and meta or {}
@@ -756,6 +758,8 @@ function Api.features(meta)
         manga_cbz = m.manga_cbz == true,
         comics = m.comics == true,
         audiobooks = m.audiobooks == true,
+        series_authors = m.series_authors == true,
+        author_catalogue = m.author_catalogue == true,
     }
 end
 
@@ -853,6 +857,43 @@ end
 --- Cancels an own pending request or leaves a joined one (DELETE, 204).
 function Api:requestCancel(id)
     return self:request(string.format("requests/%d", id), { method = "DELETE" })
+end
+
+-- ---------------------------------------------------------------- series by author (1.17.0)
+
+--- Every book series of the library under its authors: {authors = [{key, name, initial, series}], totals, author, filtered}.
+function Api:seriesAuthors()
+    return self:request("series/authors")
+end
+
+--[[--
+An author's page: {author, catalogue = {state}, can_add,
+add_all_spacing_minutes, library, more, minor} (shapes: authors.lua) or
+nil, err (not_found: the library has no book by them).
+]]
+function Api:authorCatalogue(name)
+    return self:request("authors/catalogue?" .. Api.query({ { "author", name } }))
+end
+
+--[[--
+The owner's Add (POST wanted {title, author?, cover_url?}): {state =
+added|already, message, label, request_id} or nil, err (forbidden for a
+reader, not_found while requests are off, invalid 409 when in the library).
+]]
+function Api:wantedAdd(title, author, cover_url)
+    local body = { title = title }
+    if author and author ~= "" then body.author = author end
+    if cover_url and cover_url ~= "" then body.cover_url = cover_url end
+    return self:request("wanted", { method = "POST", body = body })
+end
+
+--[[--
+The owner's "Add all" of a Hardcover series on an author's page (POST
+wanted/series): {added, already, refused, message, last_search_at} or nil, err.
+]]
+function Api:wantedAddSeries(author, hardcover_id)
+    return self:request("wanted/series", { method = "POST",
+        body = { author = author, hardcover_id = tonumber(hardcover_id) } })
 end
 
 -- ---------------------------------------------------------------- feeds

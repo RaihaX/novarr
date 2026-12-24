@@ -194,3 +194,21 @@ T.it("moreEntries (1.14.0): Comics after Manga, only when the library holds read
     T.eq(C.moreEntries(features({}), true, false), { "new_chapters", "manga" })
     T.eq(C.moreEntries(features({}), true), { "new_chapters", "manga" }, "1.13.0 callers: no comics")
 end)
+
+T.it("moreEntries (1.17.0): Series by author before Manga, only with books and a server that has it", function()
+    local function features(on) return function(name) return on[name] == true end end
+    local on = features({ series_authors = true })
+    T.eq(C.moreEntries(on, true, true, true), { "new_chapters", "series_authors", "manga", "comic" })
+    T.eq(C.moreEntries(on, false, false, false), { "new_chapters" }, "no books held")
+    T.eq(C.moreEntries(on, false, false), { "new_chapters" }, "not said: none")
+    T.eq(C.moreEntries(features({}), false, false, true), { "new_chapters" }, "an older server")
+end)
+
+T.it("booksOfSeries (1.17.0): the books of a series by its name, in series order", function()
+    T.eq(ids(C.booksOfSeries(LIB, " DUNE ")), { 2, 6, 5 })
+    T.eq(ids(C.booksOfSeries(LIB, "Solo")), { 8 })
+    T.eq(C.booksOfSeries(LIB, "Nope"), {})
+    T.eq(C.booksOfSeries(LIB, ""), {}, "no name: not the books without a series")
+    T.eq(C.booksOfSeries(nil, "Dune"), {})
+    T.eq(C.booksOfSeries({ { id = 1, medium = "manga", series = "Dune" } }, "Dune"), {}, "books only")
+end)

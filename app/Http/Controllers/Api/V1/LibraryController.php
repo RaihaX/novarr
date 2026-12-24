@@ -79,6 +79,12 @@ class LibraryController extends Controller
             // The built-in "Favourites" list (GET /api/v1/favourites, PUT / DELETE
             // /api/v1/novels/{id}/favourite, `favourite` on novel summaries) is offered.
             'favourites' => true,
+            // GET /api/v1/series/authors (book series under their authors) and
+            // GET /api/v1/authors/catalogue (an author's page) are offered.
+            'series_authors' => true,
+            // That page also lists the series Hardcover has for an author and the
+            // library lacks (false: Hardcover is not set up, or switched off).
+            'author_catalogue' => \App\Books\AuthorCatalogue::enabled(),
         ]);
     }
 

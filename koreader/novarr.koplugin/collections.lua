@@ -132,6 +132,16 @@ function Collections.seriesOrder(books)
     return out
 end
 
+--- The library's books of a series (by its name, capitals and outer spaces aside), in series order (1.17.0).
+function Collections.booksOfSeries(novels, name)
+    local key = seriesKey(name)
+    local out = {}
+    for _i, b in ipairs(key and Collections.byMedium(novels, "book") or {}) do
+        if seriesKey(b.series) == key then table.insert(out, b) end
+    end
+    return Collections.seriesOrder(out)
+end
+
 --- "#2" / "#1.5" for a book's place in its series (nil without one).
 function Collections.seriesNumber(book)
     local i = type(book) == "table" and tonumber(book.series_index) or nil
@@ -276,9 +286,10 @@ end
 --[[--
 Home's More menu (ui_more.lua), as ids in order: features(name) -> bool
 (Session:feature); has_manga: the library holds manga; has_comics
-(1.14.0): the library holds comics the server can send (Library > Comics).
+(1.14.0): the library holds comics the server can send (Library > Comics);
+has_books (1.17.0): the library holds books (Series by author).
 ]]
-function Collections.moreEntries(features, has_manga, has_comics)
+function Collections.moreEntries(features, has_manga, has_comics, has_books)
     local out = {}
     if features("lists") or features("favourites") then table.insert(out, "lists") end
     table.insert(out, "new_chapters")
@@ -288,6 +299,7 @@ function Collections.moreEntries(features, has_manga, has_comics)
         table.insert(out, "notifications")
     end
     if features("stats") then table.insert(out, "stats") end
+    if has_books and features("series_authors") then table.insert(out, "series_authors") end
     if has_manga then table.insert(out, "manga") end
     if has_comics then table.insert(out, "comic") end
     return out

@@ -306,11 +306,13 @@ class FavouritesTest extends TestCase
         $this->assertSame($count(2), $count(6));
     }
 
-    public function test_meta_offers_favourites_last_and_home_is_unchanged(): void
+    public function test_meta_offers_favourites_and_home_is_unchanged(): void
     {
         $meta = $this->getJson('/api/v1/meta')->assertOk()->json();
         $this->assertTrue($meta['favourites']);
-        $this->assertSame('favourites', array_key_last($meta));
+        // Added last in its day: only what came later follows it (older clients ignore what they do not know).
+        $keys = array_keys($meta);
+        $this->assertSame(['series_authors', 'author_catalogue'], array_slice($keys, array_search('favourites', $keys, true) + 1));
 
         $novel = $this->novel();
         $this->putJson("/api/v1/novels/{$novel->id}/favourite")->assertOk();

@@ -99,12 +99,25 @@ class ApiV1Test extends TestCase
         $this->fail("Novel {$id} not in the list");
     }
 
+    public function test_meta_advertises_series_by_author_and_whether_hardcover_fills_an_authors_page(): void
+    {
+        config(['novarr.books.hardcover_token' => '', 'novarr.books.author_catalogue' => true]);
+        $this->getJson('/api/v1/meta')->assertOk()->assertJsonPath('series_authors', true)->assertJsonPath('author_catalogue', false);
+
+        config(['novarr.books.hardcover_token' => 'test-token']);
+        $this->getJson('/api/v1/meta')->assertJsonPath('series_authors', true)->assertJsonPath('author_catalogue', true);
+
+        // Switched off by the owner: the page still exists, with the library's series only.
+        config(['novarr.books.author_catalogue' => false]);
+        $this->getJson('/api/v1/meta')->assertJsonPath('series_authors', true)->assertJsonPath('author_catalogue', false);
+    }
+
     public function test_meta_identifies_the_server(): void
     {
         $json = $this->getJson('/api/v1/meta')->assertOk()->json();
 
         // `auth`: added by sign-in (auth contract); off by default. `requests`: reader requests offered.
-        $this->assertSame(['android', 'android_app', 'api_version', 'app', 'audiobooks', 'auth', 'book_uploads', 'books', 'comics', 'favourites', 'instance', 'lists', 'manga_cbz', 'requests', 'search', 'server_version', 'updates'], $this->sorted(array_keys($json)));
+        $this->assertSame(['android', 'android_app', 'api_version', 'app', 'audiobooks', 'auth', 'author_catalogue', 'book_uploads', 'books', 'comics', 'favourites', 'instance', 'lists', 'manga_cbz', 'requests', 'search', 'series_authors', 'server_version', 'updates'], $this->sorted(array_keys($json)));
         $this->assertTrue($json['requests']);
         // No APK published in tests; the instance id is stable and not the key.
         $this->assertNull($json['android']);
