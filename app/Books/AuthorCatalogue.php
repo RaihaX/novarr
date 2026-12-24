@@ -385,8 +385,9 @@ class AuthorCatalogue
                 return null;
             }
             $linked = $raw === [] ? [] : BookSeriesInfo::whereNotNull('hardcover_id')->pluck('hardcover_id')->all();
-            $series = static::clean($raw, SeriesWorks::matchable($works['units']), $linked);
             $found = $author['ids'] !== [];
+            // The library's works are that Hardcover author's, however the two spell the name.
+            $series = static::clean($raw, static::unitsUnder(SeriesWorks::matchable($works['units']), $found ? $author['name'] : null), $linked);
             $stored = static::storeUnlessRelinked($row, $link, [
                 'hardcover_ids' => $found ? $author['ids'] : null,
                 'hardcover_name' => $found ? $author['name'] : null,
@@ -482,6 +483,80 @@ class AuthorCatalogue
         }
 
         return $series;
+    }
+
+    // ------------------------------------------------------------------
+    // the author's two names: the library's and Hardcover's
+    // ------------------------------------------------------------------
+
+    /**
+     * An author's works of the library, as the works of their Hardcover
+     * record too. Hardcover may spell the person another way ("Cixin Liu"
+     * for the library's "Liu Cixin") or know them under another name
+     * altogether (a pen name the owner linked), and a book is only taken
+     * for one of the library's when the authors agree: without this every
+     * held book of such an author reads as missing. The row says who the
+     * Hardcover author is, so each work that names an author names that
+     * one too. A book by somebody else (the fourth of "Remembrance of
+     * Earth's Past" is Baoshu's) still agrees with none of them. Pure.
+     *
+     * @param  list<array>  $units  SeriesWorks::units(), or matchable()
+     */
+    public static function unitsUnder(array $units, ?string $hardcoverName): array
+    {
+        $name = trim((string) $hardcoverName);
+        if ($name === '') {
+            return $units;
+        }
+
+        return array_map(function (array $unit) use ($name) {
+            $authors = array_values(array_map('strval', (array) ($unit['authors'] ?? [])));
+            if ($authors !== [] && !in_array($name, $authors, true)) {
+                $unit['authors'] = [...$authors, $name];
+            }
+
+            return $unit;
+        }, $units);
+    }
+
+    /** Whether one of a Hardcover book's authors is the author's Hardcover record (by its name: the stored books carry no ids). Pure. */
+    public static function isUnder(array $entryAuthors, ?string $hardcoverName): bool
+    {
+        $name = trim((string) $hardcoverName);
+        if ($name === '' || AuthorNames::people($name) === []) {
+            return false;
+        }
+        foreach ($entryAuthors as $author) {
+            if (AuthorNames::people((string) $author) !== [] && AuthorNames::compatible($name, (string) $author)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The other name of each author Hardcover knows under another one than
+     * the library: [listing key of either name => the other name]. What a
+     * book asked for under Hardcover's spelling is checked against the
+     * library with (App\Services\Requests\Requests). One query.
+     *
+     * @return array<string, list<string>>
+     */
+    public static function otherNames(): array
+    {
+        $names = [];
+        $rows = BookAuthorCatalogue::whereNotNull('hardcover_name')->whereNotNull('hardcover_ids')->get(['key', 'name', 'hardcover_name']);
+        foreach ($rows as $row) {
+            $theirs = BookAuthorCatalogue::keyOf((string) $row->hardcover_name);
+            if ($theirs === '' || $theirs === (string) $row->key) {
+                continue;
+            }
+            $names[(string) $row->key][] = (string) $row->hardcover_name;
+            $names[$theirs][] = (string) $row->name;
+        }
+
+        return $names;
     }
 
     // ------------------------------------------------------------------
@@ -619,6 +694,11 @@ class AuthorCatalogue
      * each compared with those already kept, so a series only goes for one
      * it is itself the same as.
      *
+     * A series of a kept one's name that shares nothing with it is another
+     * record of that series (Hardcover has "Liu Cixin Graphic Novels" twice,
+     * of six books and of one): its books join the kept one's (merged()),
+     * so the page has one card of the name.
+     *
      * @param  list<array{raw: array, series: array}>  $rows
      * @return list<array>  the kept series
      */
@@ -636,10 +716,43 @@ class AuthorCatalogue
                     continue 2;
                 }
             }
+            foreach ($kept as $i => $other) {
+                if ($print['key'] !== '' && $print['key'] === $other['print']['key']) {
+                    $kept[$i] = [
+                        'print' => ['key' => $print['key'], 'works' => $other['print']['works'] + $print['works'], 'titles' => $other['print']['titles'] + $print['titles']],
+                        'series' => static::merged($other['series'], $row['series']),
+                    ];
+
+                    continue 2;
+                }
+            }
             $kept[] = ['print' => $print, 'series' => $row['series']];
         }
 
         return array_column($kept, 'series');
+    }
+
+    /**
+     * A series with another record of it folded in: its own name, address
+     * and description, the other's books after its own at each place (the
+     * two number their books apart, so a place can hold one of each), the
+     * books of both counted and the readers of the more read one.
+     */
+    private static function merged(array $series, array $other): array
+    {
+        $entries = [...$series['entries'], ...$other['entries']];
+        $order = array_keys($entries);
+        $place = fn(int $i) => is_numeric($entries[$i]['position'] ?? null) ? (float) $entries[$i]['position'] : INF;
+        usort($order, fn(int $a, int $b) => [$place($a), $a] <=> [$place($b), $b]);
+        $count = fn(array $s) => $s['books_count'] ?? count($s['entries']);
+
+        return array_replace($series, [
+            'description' => $series['description'] ?? $other['description'],
+            'books_count' => $count($series) + $count($other),
+            'completed' => $series['completed'] ?? $other['completed'],
+            'readers' => max($series['readers'], $other['readers']),
+            'entries' => array_map(fn(int $i) => $entries[$i], $order),
+        ]);
     }
 
     /**
