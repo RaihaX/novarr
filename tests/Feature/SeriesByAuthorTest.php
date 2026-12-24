@@ -519,6 +519,21 @@ class SeriesByAuthorTest extends TestCase
         }
     }
 
+    public function test_the_api_answers_a_conditional_get_with_304_until_the_list_changes(): void
+    {
+        $this->book('Tide', 'Sea', 1, 'Ada Wren');
+        $first = $this->getJson('/api/v1/series/authors')->assertOk();
+        $etag = $first->headers->get('ETag');
+        $this->assertNotEmpty($etag);
+
+        $this->getJson('/api/v1/series/authors', ['If-None-Match' => $etag])->assertStatus(304);
+
+        // Another book in another series: the list is another one, and it is sent.
+        $this->book('Granite', 'Mountain', 1, 'Ada Wren');
+        \App\Books\SeriesIndex::forget();
+        $this->getJson('/api/v1/series/authors', ['If-None-Match' => $etag])->assertOk()->assertJsonPath('authors.0.name', 'Ada Wren');
+    }
+
     public function test_the_api_of_an_empty_library(): void
     {
         $this->book('Alone', null, null, 'Ada Wren');

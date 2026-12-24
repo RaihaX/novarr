@@ -71,9 +71,25 @@ end
 
 -- ---------------------------------------------------------------- series (books)
 
+-- KOReader's Unicode lower-casing, when it is there. Its API could not be
+-- checked where this was written (no KOReader), hence the guards here and in
+-- lowerCase: any failure falls back to ASCII.
+local has_utf8proc, utf8proc = pcall(require, "ffi/utf8proc")
+
+local function lowerCase(text)
+    -- Plain ASCII needs no more than string.lower (most names, and this runs for every book).
+    if has_utf8proc and type(utf8proc) == "table" and text:find("[\128-\255]") then
+        local ok, res = pcall(utf8proc.lowercase, text)
+        if ok and type(res) == "string" then return res end
+    end
+    return text:lower()
+end
+
+-- A series' key, as the server's (App\BookSeriesInfo::keyOf()): trimmed,
+-- inner white space collapsed to one space, lower case.
 local function seriesKey(name)
     if type(name) ~= "string" then return nil end
-    local k = name:gsub("^%s+", ""):gsub("%s+$", ""):lower()
+    local k = lowerCase((name:gsub("^%s+", ""):gsub("%s+$", ""):gsub("%s+", " ")))
     if k == "" then return nil end
     return k
 end
@@ -132,7 +148,7 @@ function Collections.seriesOrder(books)
     return out
 end
 
---- The library's books of a series (by its name, capitals and outer spaces aside), in series order (1.17.0).
+--- The library's books of a series (by its name, capitals and extra spaces aside), in series order (1.17.0).
 function Collections.booksOfSeries(novels, name)
     local key = seriesKey(name)
     local out = {}

@@ -122,21 +122,26 @@ end
 
 --[[--
 Sends an Add (call(api) -> data, e), reads the author's page again and
-shows the server's words. not_found: what a 404 means here (nil: the usual).
+shows the server's words. After a failure too: the server may have added
+something before it failed or stopped answering. opts: not_found (what a 404
+means here, nil: the usual), add_all (Authors.addFailedText).
 ]]
-function Entries:send(call, not_found)
+function Entries:send(call, opts)
+    opts = opts or {}
     local s = self.session
     s:whenConnected(function()
         local closer = UI.loading(_("Adding to the wanted list…"))
         local data, e = call(s.api)
         closer()
-        if not data then
-            UI.info(not_found and e and e.kind == "not_found" and not_found or s:errorText(e))
-            return
+        local words
+        if data then
+            words = data.message or _("Added to the wanted list.")
+        else
+            words = opts.not_found and e and e.kind == "not_found" and opts.not_found or s:errorText(e)
         end
-        self.author:fetch({ quiet = true })
+        local reread = self.author:fetch({ quiet = true })
         self:rebuild()
-        UI.info(data.message or _("Added to the wanted list."))
+        UI.info(data and words or Authors.addFailedText(e, opts.add_all, reread, words))
     end, function()
         UI.info(_("No network connection: nothing can be added now."))
     end)
@@ -145,7 +150,7 @@ end
 function Entries:add(entry)
     self:send(function(api)
         return api:wantedAdd(entry.title, Authors.entryAuthor(entry, self.author:name()), entry.cover_url)
-    end, _("This Novarr server doesn't take requests (they may be turned off)."))
+    end, { not_found = _("This Novarr server doesn't take requests (they may be turned off).") })
 end
 
 function Entries:askAddAll()
@@ -154,7 +159,8 @@ function Entries:askAddAll()
         text = Authors.addAllQuestion(series, self.author.data.add_all_note),
         ok_text = _("Add all"),
         ok = function()
-            self:send(function(api) return api:wantedAddSeries(self.author:name(), series.hardcover_id) end)
+            self:send(function(api) return api:wantedAddSeries(self.author:name(), series.hardcover_id) end,
+                { add_all = true })
         end,
     })
 end
@@ -194,27 +200,33 @@ end
 function Author:items()
     local s = self.session
     local function choose(row) self:choose(row) end
-    if self.data then
-        local items = toItems(Authors.page(self.data), choose)
-        if self.failed then table.insert(items, 1, UI.offlineRow(self.fetched_at)) end
-        return items
+    -- Without the page (not read yet, or there is none): what the saved authors list knows of them.
+    local kept, fetched_at
+    if self.missing or not self.data then
+        local list
+        list, fetched_at = s:cached("series_authors")
+        kept = Authors.byName(list, self.asked)
+    else
+        fetched_at = self.fetched_at
     end
-    -- Not read (yet): what the saved authors list knows of them.
+    local show = Authors.pageState(self.data ~= nil, self.failed, self.missing, kept ~= nil)
     local items = {}
-    local list, fetched_at = s:cached("series_authors")
-    local kept = Authors.byName(list, self.asked)
-    if self.failed then
-        if kept then table.insert(items, UI.offlineRow(fetched_at)) end
+    if show.missing then table.insert(items, noteRow(_("Novarr has no page for this author."))) end
+    if show.offline then table.insert(items, UI.offlineRow(fetched_at)) end
+    if show.connect then
         table.insert(items, { text = _("Connect to see everything by this author…"), callback = function()
             s:whenConnected(function() self:fetch() end, function()
                 UI.info(_("No network connection."))
             end)
         end })
     end
-    if kept then
-        for _i, item in ipairs(toItems(Authors.page({ library = kept.series }), choose)) do table.insert(items, item) end
-    else
-        table.insert(items, noteRow(self.failed and _("This author's page hasn't been loaded: connect to load it.") or _("Loading…")))
+    if show.body == "page" or show.body == "kept" then
+        local page = show.body == "page" and self.data or { library = kept.series }
+        for _i, item in ipairs(toItems(Authors.page(page), choose)) do table.insert(items, item) end
+    elseif show.body == "unloaded" then
+        table.insert(items, noteRow(_("This author's page hasn't been loaded: connect to load it.")))
+    elseif show.body == "loading" then
+        table.insert(items, noteRow(_("Loading…")))
     end
     return items
 end
@@ -234,21 +246,27 @@ function Author:choose(row)
     end
 end
 
---- Reads the page (already connected). opts.quiet: a failure keeps what is shown and says nothing.
+--[[--
+Reads the page (already connected); returns whether it was read. opts.quiet:
+a failure says nothing. A 404 is an answer, not a failed connection: the
+server has no page for this author.
+]]
 function Author:fetch(opts)
     local s = self.session
     local closer = UI.loading(_("Loading…"))
     local data, e = s.api:authorCatalogue(self:name())
     closer()
     if data then
-        self.data, self.failed, self.fetched_at = data, nil, Session.nowMs()
+        self.data, self.failed, self.missing, self.fetched_at = data, nil, nil, Session.nowMs()
     else
-        self.failed = true
+        local not_found = e ~= nil and e.kind == "not_found"
+        self.missing, self.failed = not_found or nil, not not_found or nil
         if not (opts and opts.quiet) then
-            UI.info(e and e.kind == "not_found" and _("Novarr has no books by this author.") or s:errorText(e))
+            UI.info(not_found and _("Novarr has no books by this author.") or s:errorText(e))
         end
     end
     self:rebuild()
+    return data ~= nil
 end
 
 --- Opens an author's page. name: as a book or the authors list writes it.
@@ -326,7 +344,7 @@ function List:refresh()
     local s = self.session
     s:whenOnline(function()
         local closer = UI.loading(_("Loading…"))
-        local _d, e = s:fetchInto("series_authors", function() return s.api:seriesAuthors() end, false)
+        local _d, e = s:fetchInto("series_authors", function(etag) return s.api:seriesAuthors(etag) end, true)
         closer()
         if e and e.kind ~= "offline" then UI.info(s:errorText(e)) end
         self:rebuild()

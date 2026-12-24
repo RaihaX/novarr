@@ -14,6 +14,7 @@ local UIManager = require("ui/uimanager")
 local _ = require("gettext")
 local T = require("ffi/util").template
 
+local Authors = require("novarr.authors")
 local Checks = require("novarr.checks")
 local Model = require("novarr.model")
 local Stats = require("novarr.stats")
@@ -102,7 +103,8 @@ function Novel:items()
     if book and s:feature("series_authors") then
         local detail = s:cached("novel_" .. self.novel_id)
         local author = (detail and detail.novel or novel).author
-        if type(author) == "string" and author ~= "" then
+        -- "Various", "Unknown"…: nobody, so no page.
+        if not Authors.isNobody(author) then
             table.insert(items, {
                 text = T(_("More by %1"), author),
                 callback = function() require("novarr.ui_authors").showAuthor(s, author) end,
