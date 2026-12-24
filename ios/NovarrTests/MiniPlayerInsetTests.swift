@@ -14,8 +14,8 @@ struct MiniPlayerInsetTests {
     """#
 
     /// `tab`: Home, Library, Listen or Settings by its place in the tab bar;
-    /// nil: the iPad sidebar's Home. `pushed`: on top of Home, Requests.
-    @Test(arguments: [(0, false), (0, true), (1, false), (2, false), (3, false), (nil, false)] as [(Int?, Bool)])
+    /// nil: the sidebar layout's Home. `pushed`: on top of Home, Requests.
+    @Test(arguments: [(0, false), (0, true), (1, false), (2, false), (3, false), (nil, false), (nil, true)] as [(Int?, Bool)])
     func theListsEndClearsTheBar(tab: Int?, pushed: Bool) async throws {
         let scene = try await windowScene()
         let (base, session) = StubURLProtocol.register { request, _ in
@@ -34,8 +34,8 @@ struct MiniPlayerInsetTests {
         await app.refreshMeta()
 
         let stacks = ScreenStacks()
-        if pushed { stacks.stack(.home, session: app.sessionID).path.append(RequestsRoute()) }
         let narrow = tab != nil
+        if pushed { stacks.stack(.home, session: app.sessionID).path.append(RequestsRoute()) }
         let window = UIWindow(windowScene: scene)
         window.frame = narrow ? CGRect(x: 0, y: 0, width: 440, height: 956) : CGRect(x: 0, y: 0, width: 1200, height: 900)
         let host = UIHostingController(rootView: RootView(stacks: stacks).environment(app).environment(app.listening))
@@ -67,8 +67,86 @@ struct MiniPlayerInsetTests {
         let list = try #require(Self.screen(in: window))
         #expect(abs(list.adjustedContentInset.bottom - without - bar) < 5)
 
+        if !narrow, pushed {
+            // The other layout and back, as a foldable iPhone is closed and
+            // opened: still once.
+            for width in [UIUserInterfaceSizeClass.compact, .regular] {
+                host.traitOverrides.horizontalSizeClass = width
+                try await Task.sleep(for: .milliseconds(1500))
+                try await eventually("the screen again") { Self.titles(host).contains(title) }
+                let room = try #require(Self.room(host))
+                #expect(abs(room - bar) < 5)
+            }
+        }
+
         app.listening.close()
         try await eventually("no room without a bar") { abs((Self.screen(in: window)?.adjustedContentInset.bottom ?? 0) - without) < 0.6 }
+    }
+
+    /// The sidebar layout with plain lists: the room is there on the first
+    /// screen (once), on one pushed on it and on the first again; and the bar
+    /// makes no room without an audiobook.
+    @Test func everyScreenBesideTheSidebarHasTheRoom() async throws {
+        let (base, session) = StubURLProtocol.register { _, _ in (200, Data(Self.detail.utf8)) }
+        let id = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: "novarr-tests-\(id)"))
+        defaults.set(base.absoluteString, forKey: AppModel.serverDefaultsKey)
+        let app = AppModel(defaults: defaults, credentials: CredentialStore(secure: InMemorySecureStore()), session: session,
+                           storageBase: FileManager.default.temporaryDirectory.appending(path: "novarr-tests-\(id)"),
+                           refreshMetaOnLaunch: false)
+        let window = UIWindow(windowScene: try await windowScene())
+        window.frame = CGRect(x: 0, y: 0, width: 1200, height: 900)
+        let stack = ScreenStack()
+        let host = UIHostingController(rootView: PlainSidebar(stack: stack).environment(app))
+        host.traitOverrides.horizontalSizeClass = .regular
+        window.rootViewController = host
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        func room() -> CGFloat { Self.screen(in: window)?.adjustedContentInset.bottom ?? 0 }
+        try await eventually("the first screen") { Self.titles(host).contains("First") }
+        try await Task.sleep(for: .milliseconds(700))
+        let without = room()
+
+        app.listening.open(12, play: false)
+        try await eventually("room on the first screen") { room() > without + 60 }
+        try await Task.sleep(for: .milliseconds(900))
+        #expect(abs(room() - without - 65) < 5)
+
+        stack.path.append(1)
+        try await eventually("the pushed screen") { Self.titles(host).contains("Pushed") }
+        try await Task.sleep(for: .milliseconds(900))
+        #expect(abs(room() - without - 65) < 5)
+
+        stack.path = NavigationPath()
+        try await eventually("the first screen again") { Self.titles(host).contains("First") }
+        try await Task.sleep(for: .milliseconds(900))
+        #expect(abs(room() - without - 65) < 5)
+
+        app.listening.close()
+        try await eventually("no room without a bar") { abs(room() - without) < 0.6 }
+    }
+
+    private struct PlainSidebar: View {
+        @Bindable var stack: ScreenStack
+
+        var body: some View {
+            NavigationSplitView {
+                List { Text("Section") }.navigationTitle("Sections")
+            } detail: {
+                NavigationStack(path: $stack.path) {
+                    List(0..<60, id: \.self) { Text("Row \($0)") }
+                        .navigationTitle("First")
+                        .navigationDestination(for: Int.self) { _ in
+                            List(0..<60, id: \.self) { Text("Row \($0)") }.navigationTitle("Pushed")
+                        }
+                }
+            }
+            .navigationSplitViewStyle(.balanced)
+            .sidebarMiniPlayerInset()
+        }
     }
 
     @Test func onlyWhatIsMissingIsAdded() {
@@ -114,6 +192,37 @@ struct MiniPlayerInsetTests {
         try await eventually("the bar to go again") { app.listening.readerScreens == 1 }
         window.rootViewController = UIViewController()
         try await eventually("the bar after leaving") { app.listening.readerScreens == 0 }
+    }
+
+    /// Beside the sidebar, in the layouts of iOS 26 and on (the column goes on
+    /// under the sidebar) and before (it starts beside it).
+    @Test func theBarKeepsToTheDetailColumn() {
+        func span(_ minX: CGFloat, _ maxX: CGFloat, safe: (CGFloat, CGFloat) = (0, 0), bar: CGFloat = 1200) -> MiniPlayerRoom.Span {
+            MiniPlayerRoom.span(barWidth: bar, minX: minX, maxX: maxX, safeLeft: safe.0, safeRight: safe.1)
+        }
+        #expect(span(0, 1200, safe: (320, 0)) == .init(left: 320))
+        #expect(span(320, 1200) == .init(left: 320))
+        // The sidebar on the right (right-to-left languages).
+        #expect(span(0, 1200, safe: (0, 320)) == .init(right: 320))
+        // No sidebar: the whole bar, and no more than that beside a camera,
+        // where the bar starts 59 in from the window's edge already.
+        #expect(span(0, 1200) == .init())
+        #expect(span(-59, 897, safe: (59, 59), bar: 838) == .init())
+        // Nothing sensible yet (no size): the whole bar.
+        #expect(span(0, 0) == .init())
+    }
+
+    /// What the stack on screen was given.
+    private static func room(_ controller: UIViewController) -> CGFloat? {
+        var found: [CGFloat] = []
+        func look(_ controller: UIViewController) {
+            if let stack = controller as? UINavigationController, stack.viewIfLoaded?.window != nil {
+                found.append(stack.additionalSafeAreaInsets.bottom)
+            }
+            controller.children.forEach(look)
+        }
+        look(controller)
+        return found.max()
     }
 
     private static func tabs(_ controller: UIViewController) -> UITabBarController? {

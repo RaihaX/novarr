@@ -104,6 +104,8 @@ struct NovelAudiobookActions: View {
 /// The mini-player shown at the bottom of every tab while an audiobook is
 /// loaded (not over a full player or a reader): tap for the full player, play / pause, close (when paused).
 struct MiniPlayerBar: View {
+    /// Where its background goes on to the edge of the window.
+    var bleeds: Edge.Set = .all
     @Environment(AppModel.self) private var app
     @State private var presented: PlayerRoute?
 
@@ -115,7 +117,7 @@ struct MiniPlayerBar: View {
                                               playerScreens: listening.playerScreens,
                                               readerScreens: listening.readerScreens),
                let now = listening.nowPlaying {
-                MiniPlayerContent(now: now, listening: listening) { presented = PlayerRoute(id: now.id) }
+                MiniPlayerContent(now: now, listening: listening, bleeds: bleeds) { presented = PlayerRoute(id: now.id) }
             }
         }
         // The widget or a Shortcuts action opens something else: out of its way.
@@ -135,6 +137,7 @@ struct MiniPlayerBar: View {
 private struct MiniPlayerContent: View {
     let now: NowPlaying
     let listening: ListeningModel
+    let bleeds: Edge.Set
     let open: () -> Void
 
     var body: some View {
@@ -197,6 +200,6 @@ private struct MiniPlayerContent: View {
             .padding(.vertical, 6)
             Divider()
         }
-        .background(.bar)
+        .background(.bar, ignoresSafeAreaEdges: bleeds)
     }
 }
