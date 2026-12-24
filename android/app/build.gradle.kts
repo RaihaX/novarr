@@ -116,6 +116,7 @@ dependencies {
     implementation(libs.media3.session)
     implementation(libs.media3.datasource.okhttp)
     implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.window)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)

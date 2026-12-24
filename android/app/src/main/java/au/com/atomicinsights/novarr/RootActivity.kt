@@ -21,6 +21,7 @@ import au.com.atomicinsights.novarr.ui.Root
 import au.com.atomicinsights.novarr.ui.reader.PageKeyFrame
 import au.com.atomicinsights.novarr.ui.reader.PageKeys
 import au.com.atomicinsights.novarr.ui.components.LocalApp
+import au.com.atomicinsights.novarr.ui.components.ProvideFold
 import au.com.atomicinsights.novarr.ui.theme.LocalEink
 import au.com.atomicinsights.novarr.ui.theme.NovarrTheme
 import au.com.atomicinsights.novarr.ui.theme.StartLook
@@ -47,7 +48,7 @@ class RootActivity : ComponentActivity() {
             LaunchedEffect(appearance, eink) { StartLook.keepForSplash(this@RootActivity, appearance, eink) }
             CompositionLocalProvider(LocalEink provides eink) {
                 NovarrTheme(dark = appearance.isDark(isSystemInDarkTheme()), eink = eink) {
-                    CompositionLocalProvider(LocalApp provides app) { Root() }
+                    CompositionLocalProvider(LocalApp provides app) { ProvideFold(this@RootActivity) { Root() } }
                 }
             }
         }
