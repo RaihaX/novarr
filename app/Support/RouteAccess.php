@@ -221,8 +221,9 @@ final class RouteAccess
         'api.v1.audiobooks.progress',
         'api.v1.audiobooks.bookmarks.store',
         'api.v1.audiobooks.bookmarks.destroy',
-        // A book series' page and its API (App\Books\SeriesPage)
+        // A book series' page and its API (App\Books\SeriesPage), and every series by author (App\Books\SeriesIndex)
         'series.show',
+        'series.authors',
         'api.v1.series',
         // Asking for a book's audiobook (App\Downloads\WantedList; the owner is told)
         'novels.audiobook_ask',

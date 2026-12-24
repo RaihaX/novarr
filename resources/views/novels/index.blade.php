@@ -104,6 +104,7 @@
                     <a href="{{ route('books.calibre') }}" class="btn btn-secondary">Import from Calibre</a>
                 @endif
             @endcan
+            <a href="{{ route('series.authors') }}" class="btn btn-secondary" id="seriesByAuthorLink">Series by author</a>
             {{-- Every audiobook (books' and standalone ones); the owner's inbox / matching page. --}}
             <a href="{{ route('audiobooks.index') }}" class="btn btn-secondary" id="audiobooksLink"><x-icon name="headphones" :size="14" /> Audiobooks</a>
             @can('admin')

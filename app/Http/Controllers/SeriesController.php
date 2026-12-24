@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Audiobooks\ListeningProgress;
 use App\Books\Hardcover;
 use App\Books\SeriesCatalogue;
+use App\Books\SeriesIndex;
 use App\Books\SeriesList;
 use App\Books\SeriesPage;
 use App\BookSeriesInfo;
@@ -17,6 +18,9 @@ use Illuminate\Http\Request;
  * catalogue knows of it, and its reading order with the library's books
  * and audiobooks side by side and the missing ones to request
  * (App\Books\SeriesPage, the builder GET /api/v1/series uses too).
+ *
+ * And every series of the library under its authors (/series/authors, every
+ * reader; App\Books\SeriesIndex), or one author's (?author=).
  *
  * The owner also refreshes it from Hardcover (queued), edits its
  * description (kept by later refreshes; emptied, the next refresh fills it)
@@ -49,6 +53,32 @@ class SeriesController extends Controller
             'hardcover' => Hardcover::enabled(),
             // Without a Hardcover page of its own (the "From Hardcover" line links that): a search there.
             'catalogueLinks' => $series['url'] ? [] : CatalogueLinks::forSeries($series['name'], $series['author'] ?? null, $series['info'] ?? null),
+        ]);
+    }
+
+    /**
+     * Every series by author. ?author= (a name as a book or the series page
+     * writes it) shows that author's heading only, or each one's of a field
+     * naming several; a name nobody in the library has shows every author,
+     * with a word about it.
+     */
+    public function authors(Request $request)
+    {
+        $author = $request->query('author');
+        $author = is_string($author) && mb_check_encoding($author, 'UTF-8') ? trim($author) : '';
+        $author = $author !== '' && mb_strlen($author) <= 255 ? $author : null;
+
+        $index = SeriesIndex::byAuthor();
+        $matching = $author !== null ? SeriesIndex::authorsMatching($index['authors'], $author) : [];
+
+        return view('series.authors', [
+            'authors' => $matching !== [] ? $matching : $index['authors'],
+            // "Unknown author" is a heading, not an author.
+            'totalAuthors' => count(array_filter($index['authors'], fn(array $a) => $a['key'] !== '')),
+            'totalSeries' => $index['series'],
+            'author' => $author,
+            'filtered' => $matching !== [],
+            'notFound' => $author !== null && $matching === [],
         ]);
     }
 

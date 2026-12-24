@@ -323,7 +323,7 @@ class BookSeriesPageTest extends TestCase
         // Finished reading Skyward? No chapters: "Not started".
 
         $html = $this->get(route('series.show', ['name' => 'Skyward']))->assertOk()->getContent();
-        $this->assertStringContainsString('<p class="series-author mb-0">Brandon Sanderson</p>', $html);
+        $this->assertMatchesRegularExpression('~<p class="series-author mb-0" id="seriesAuthor"><a [^>]+>Brandon Sanderson</a></p>~', $html);
         // One basis: the rows shown. The catalogue's "4 books" (its main books) is not beside it.
         $this->assertStringNotContainsString('<span class="mono-num">4</span> books', $html);
         $this->assertStringContainsString('<span title="Publication status: complete">Complete</span>', $html);

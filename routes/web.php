@@ -202,9 +202,11 @@ Route::post('/books/review/{id}/use-existing', [\App\Http\Controllers\BookReview
 Route::post('/books/review/{id}/upload', [\App\Http\Controllers\BookReviewController::class, 'upload'])->whereNumber('id')->name('books.review.upload');
 Route::post('/books/review/{id}/decline', [\App\Http\Controllers\BookReviewController::class, 'decline'])->whereNumber('id')->name('books.review.decline');
 
-// A BOOK series' page (App\Books\SeriesPage): every reader; the owner
-// refreshes it from Hardcover (queued) and edits its description.
+// A BOOK series' page (App\Books\SeriesPage) and every series under its
+// authors (App\Books\SeriesIndex): every reader; the owner refreshes a
+// series from Hardcover (queued) and edits its description.
 Route::get('/series', [\App\Http\Controllers\SeriesController::class, 'show'])->name('series.show');
+Route::get('/series/authors', [\App\Http\Controllers\SeriesController::class, 'authors'])->name('series.authors');
 Route::post('/series/refresh', [\App\Http\Controllers\SeriesController::class, 'refresh'])->name('series.refresh');
 Route::post('/series/description', [\App\Http\Controllers\SeriesController::class, 'description'])->name('series.description');
 Route::post('/series/entries', [\App\Http\Controllers\SeriesController::class, 'entries'])->name('series.entries');

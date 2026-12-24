@@ -23,6 +23,18 @@ use Illuminate\Support\Str;
  * start of the other ("J. R. R." ~ "JRR" ~ "John"; "Rob" ~ "Robert";
  * "John" ≠ "Jane"). So "J. R. R. Tolkien", "JRR Tolkien" and "Tolkien,
  * J.R.R." agree; "Stephen King" and "Stephen Fry" do not.
+ *
+ * listed($field) and listingKey($person) are for LISTING authors under
+ * headings (App\Books\SeriesIndex), where every reading at once would make
+ * people who do not exist: listed() gives one reading, each person as
+ * written, and listingKey() what two spellings of one person share (case,
+ * accents, dots and spaces of initials, a "Jr" left out; nothing fuzzy:
+ * "John Smith" and "J. Smith" are two). A comma separates two people there,
+ * because the Calibre import joins a book's authors with ", " ("Michael
+ * Anderle, Ts Paul"), except where a group of exactly two parts can only be
+ * "Surname, Given": one word, then one word or initials ("King, Stephen",
+ * "Tolkien, J.R.R."). A part that is only a suffix ("King, Jr.") belongs to
+ * the name before it.
  */
 class AuthorNames
 {
@@ -81,6 +93,97 @@ class AuthorNames
         }
 
         return array_values(array_filter($people));
+    }
+
+    /**
+     * The people an author field names, each as written, one string per
+     * person (the class comment's comma rule), in the field's order, each
+     * once. [] when it names nobody.
+     *
+     * @return list<string>
+     */
+    public static function listed(?string $field): array
+    {
+        $field = trim(html_entity_decode((string) $field, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        $field = trim(preg_replace('/[(\[][^)\]]*[)\]]/u', ' ', $field) ?? '');
+        if ($field === '' || in_array(self::plain($field), self::UNKNOWN, true)) {
+            return [];
+        }
+
+        $people = [];
+        foreach (preg_split('/\s*(?:[;&\/]|\band\b)\s*/iu', $field) ?: [] as $group) {
+            $parts = [];
+            foreach (explode(',', $group) as $part) {
+                $part = trim(preg_replace('/\s+/u', ' ', $part) ?? '');
+                if (self::listingKey($part) === '') {
+                    continue;
+                }
+                $words = self::words($part);
+                if ($words !== [] && array_diff($words, self::SUFFIXES) === []) {
+                    // "Jr." is no person: it ends the name before it.
+                    if ($parts !== []) {
+                        $parts[count($parts) - 1] .= ' ' . $part;
+                    }
+                    continue;
+                }
+                $parts[] = $part;
+            }
+            $given = count($parts) === 2 ? self::words($parts[1]) : [];
+            if (count($parts) === 2 && !str_contains($parts[0], ' ')
+                && (!str_contains($parts[1], ' ') || ($given !== [] && max(array_map('strlen', $given)) === 1))) {
+                $parts = [$parts[1] . ' ' . $parts[0]];
+            }
+            foreach ($parts as $person) {
+                $key = self::listingKey($person);
+                if ($key !== '' && !in_array(self::plain($person), self::UNKNOWN, true)) {
+                    $people[$key] ??= $person;
+                }
+            }
+        }
+
+        return array_values($people);
+    }
+
+    /**
+     * The key two spellings of one person share: "B.V. Larson", "B. V.
+     * Larson" and "BV Larson" are "bv larson". '' when the name has no words.
+     *
+     * The words are the name's own, lower case and ASCII, with every run of
+     * one-letter words joined. words() is not used: it reads two or three
+     * capitals as initials, so "AER-KI JYR" (a title page in capitals) would
+     * not be "Aer-Ki Jyr". A name no Latin letters can be read from (Chinese,
+     * Japanese) is its own key, lower case, so it keeps a heading of its own.
+     */
+    public static function listingKey(string $person): string
+    {
+        $words = [];
+        foreach (preg_split('/[\s.\-]+/u', Str::ascii($person)) ?: [] as $word) {
+            $word = preg_replace('/[^a-z0-9]+/', '', strtolower($word)) ?? '';
+            if ($word !== '') {
+                $words[] = $word;
+            }
+        }
+        if ($words === []) {
+            $own = trim(preg_replace('/\s+/u', ' ', $person) ?? $person);
+
+            return preg_match('/[\p{L}\p{N}]/u', $own) === 1 ? mb_substr(mb_strtolower($own), 0, 255) : '';
+        }
+        while (count($words) > 1 && in_array(end($words), self::SUFFIXES, true)) {
+            array_pop($words);
+        }
+        $out = [];
+        $initials = false;
+        foreach ($words as $word) {
+            $initial = strlen($word) === 1;
+            if ($initial && $initials) {
+                $out[count($out) - 1] .= $word;
+            } else {
+                $out[] = $word;
+            }
+            $initials = $initial;
+        }
+
+        return implode(' ', $out);
     }
 
     /** @param  array{given: list<string>, surname: string}  $a */
