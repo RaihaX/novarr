@@ -89,13 +89,40 @@ class SeriesByAuthorTest extends TestCase
         return trim(preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($html))));
     }
 
-    /** The headings of the page: anchor => the section's text. */
-    private function sections(array $query = []): array
+    /** The table's rows, in order: [author, series cell, in library, total]. */
+    private function rows(array $query = []): array
     {
         $html = $this->get(route('series.authors', $query))->assertOk()->getContent();
-        preg_match_all('/<section class="series-author-group" id="([^"]+)".*?<\/section>/s', $html, $m);
+        preg_match('/<tbody>(.*?)<\/tbody>/s', $html, $body);
+        preg_match_all('/<tr\b.*?<\/tr>/s', $body[1], $rows);
 
-        return array_combine($m[1], array_map(fn(string $s) => $this->text($s), $m[0]));
+        return array_map(function (string $row) {
+            preg_match_all('/<td\b.*?<\/td>/s', $row, $cells);
+
+            return array_map(fn(string $cell) => $this->text($cell), $cells[0]);
+        }, $rows[0]);
+    }
+
+    /** The anchors of the table, in order: one per author, on their first row. */
+    private function anchors(): array
+    {
+        preg_match_all('/<tr class="[^"]*" id="([^"]+)"/', $this->get(route('series.authors'))->assertOk()->getContent(), $m);
+
+        return $m[1];
+    }
+
+    /** The authors whose page ?author= opens: key => the page's text. */
+    private function authorPages(string $author): array
+    {
+        $html = $this->get(route('series.authors', ['author' => $author]))->assertOk()->assertViewIs('series.author')->getContent();
+        preg_match_all('/<section class="series-author-page" data-author-page="([^"]+)"/', $html, $m, PREG_OFFSET_CAPTURE);
+        $pages = [];
+        foreach ($m[1] as $i => [$key]) {
+            $from = $m[0][$i][1];
+            $pages[$key] = $this->text(substr($html, $from, ($m[0][$i + 1][1] ?? strlen($html)) - $from));
+        }
+
+        return $pages;
     }
 
     private function statements(callable $do): int
@@ -181,10 +208,13 @@ class SeriesByAuthorTest extends TestCase
         $this->row('Sea', 'zoe Young', ['Tide', 'Ebb', 'Flow']);
 
         $this->assertSame(['Ada Wren', 'Émile Lark', 'zoe Young'], array_keys($this->headings()));
-        $sections = $this->sections();
-        $this->assertSame(['author-ada-wren', 'author-emile-lark', 'author-zoe-young'], array_keys($sections));
-        $this->assertSame('Émile Lark 2 series Bark 1 book Fire 2 books', $sections['author-emile-lark']);
-        $this->assertSame('zoe Young 1 series Sea 1 of 3 in your library', $sections['author-zoe-young']);
+        $this->assertSame(['author-ada-wren', 'author-emile-lark', 'author-zoe-young'], $this->anchors());
+        $this->assertSame([
+            ['Ada Wren', 'Marsh', '1', '—not known'],
+            ['Émile Lark', 'Bark', '1', '—not known'],
+            ['Émile Lark', 'Fire', '2', '—not known'],
+            ['zoe Young', 'Sea', '1', '3'],
+        ], $this->rows());
 
         $html = $this->get(route('series.authors'))->assertOk()->getContent();
         $this->assertStringContainsString('4 series · 3 authors', $this->text($html));
@@ -281,6 +311,8 @@ class SeriesByAuthorTest extends TestCase
         $this->assertSame(['Aer-Ki Jyr'], array_keys($headings));
         $this->assertSame(['A Third', 'Another', 'Star Force'], array_keys($headings['Aer-Ki Jyr']));
         $this->assertSame(4, $headings['Aer-Ki Jyr']['Star Force']['theirs']);
+        $this->assertSame(['Aer-Ki Jyr'], array_values(array_unique(array_column($this->rows(), 0))));
+        $this->assertSame(['author-aer-ki-jyr'], $this->anchors());
     }
 
     public function test_a_co_written_series_is_under_every_author(): void
@@ -289,10 +321,11 @@ class SeriesByAuthorTest extends TestCase
         $this->book('Two', 'Federal Witch', 2, 'Michael Anderle');
         $this->book('Three', 'Federal Witch', 3, 'Michael Anderle, Ts Paul');
 
-        $sections = $this->sections();
-        $this->assertSame(['author-michael-anderle', 'author-ts-paul'], array_keys($sections));
-        $this->assertStringEndsWith('3 books · 1 by this author', $sections['author-ts-paul']);
-        $this->assertStringNotContainsString('by this author', $sections['author-michael-anderle']);
+        $this->assertSame(['author-michael-anderle', 'author-ts-paul'], $this->anchors());
+        $this->assertSame([
+            ['Michael Anderle', 'Federal Witch', '3', '—not known'],
+            ['Ts Paul', 'Federal Witch · 1 by this author', '3', '—not known'],
+        ], $this->rows());
     }
 
     public function test_a_series_naming_nobody_is_last_under_unknown_author(): void
@@ -307,7 +340,12 @@ class SeriesByAuthorTest extends TestCase
         $this->assertSame(['Mixed Bag', 'Orphans'], array_column($last['series'], 'name'));
         $this->assertSame(1, $last['series'][0]['theirs']);
 
-        $this->assertSame('Unknown author 2 series Mixed Bag 1 book Orphans 1 book', $this->sections()['author-unknown']);
+        $this->assertSame([
+            ['Zoe Young', 'Known', '1', '—not known'],
+            ['Unknown author', 'Mixed Bag', '1', '—not known'],
+            ['Unknown author', 'Orphans', '1', '—not known'],
+        ], $this->rows());
+        $this->assertSame(['author-zoe-young', 'author-unknown'], $this->anchors());
         $this->assertStringContainsString('3 series · 1 author', $this->text($this->get(route('series.authors'))->getContent()));
     }
 
@@ -323,8 +361,11 @@ class SeriesByAuthorTest extends TestCase
         $this->book('One', 'Federal Witch', 1, 'Michael Anderle, Ts Paul');
         $this->book('Two', 'Elsewhere', 1, 'Bo Lark');
 
-        $this->assertSame(['author-ts-paul'], array_keys($this->sections(['author' => 'TS PAUL'])));
-        $this->assertSame(['author-michael-anderle', 'author-ts-paul'], array_keys($this->sections(['author' => 'Michael Anderle, Ts Paul'])));
+        $pages = $this->authorPages('TS PAUL');
+        $this->assertSame(['ts paul'], array_keys($pages));
+        $this->assertStringContainsString('Federal Witch', $pages['ts paul']);
+        $this->assertStringNotContainsString('Elsewhere', $pages['ts paul']);
+        $this->assertSame(['michael anderle', 'ts paul'], array_keys($this->authorPages('Michael Anderle, Ts Paul')));
         $html = $this->get(route('series.authors', ['author' => 'ts paul']))->assertOk()->getContent();
         $this->assertStringContainsString('id="seriesAuthorsAll"', $html);
         $this->assertStringContainsString('<span>Ts Paul</span>', $html);
@@ -341,7 +382,7 @@ class SeriesByAuthorTest extends TestCase
 
         foreach (['Nobody <Here>', 'Unknown author', 'Various'] as $asked) {
             $this->get(route('series.authors', ['author' => $asked]))->assertOk()
-                ->assertViewHas('notFound', true)->assertViewHas('filtered', false)
+                ->assertViewIs('series.authors')->assertViewHas('notFound', true)
                 ->assertSee("No series by “{$asked}” in your library.")
                 ->assertSee('id="author-ts-paul"', false)->assertSee('id="author-unknown"', false);
         }
@@ -357,7 +398,7 @@ class SeriesByAuthorTest extends TestCase
         $this->book('Two', 'Elsewhere', 1, 'Bo Lark');
         $this->book('Three', 'Orphans', 1, null);
 
-        $this->assertSame(['author-john-ronald-reuel-tolkien'], array_keys($this->sections(['author' => 'J.R.R. Tolkien'])));
+        $this->assertSame(['john ronald reuel tolkien'], array_keys($this->authorPages('J.R.R. Tolkien')));
     }
 
     public function test_the_links_to_it(): void

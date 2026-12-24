@@ -24,6 +24,9 @@ use Illuminate\Support\Facades\Log;
  *     order (SeriesCatalogue, `books:series-info`, the series page); a
  *     series name not found exactly is looked for with `search`
  *     (query_type "Series", searchSeries());
+ *   - the series of each of the library's authors (AuthorCatalogue,
+ *     `books:author-catalogue`), the author found with `search`
+ *     (query_type "Author", searchAuthors());
  *   - the Requests page's Discover shelf (BookCatalogueSource):
  *     "Trending on Hardcover" = `books_trending(duration: week)`, the books
  *     the most readers finished this week; "Popular on Hardcover" =
@@ -186,6 +189,45 @@ class Hardcover
         // `results` is Typesense's answer (a JSON scalar: an object, or a string of one).
         if (is_string($results)) {
             $results = json_decode($results, true);
+        }
+        $hits = [];
+        foreach ((array) ($results['hits'] ?? []) as $hit) {
+            $doc = is_array($hit) ? ($hit['document'] ?? $hit) : null;
+            if (is_array($doc) && trim((string) ($doc['name'] ?? '')) !== '') {
+                $hits[] = $doc;
+            }
+        }
+
+        return $hits;
+    }
+
+    /**
+     * Author search hits (Typesense documents: id, name, books_count, slug,
+     * series_names, books) for a name, or null when Hardcover could not be
+     * asked. An answer without results is no answer here (null), unlike
+     * searchSeries(): "no such author" is stored for a month.
+     * $cacheSeconds: as query()'s (0: always asked).
+     *
+     * @return ?list<array>
+     */
+    public function searchAuthors(string $query, int $perPage = 8, ?int $cacheSeconds = null): ?array
+    {
+        $query = trim($query);
+        if ($query === '' || !static::enabled()) {
+            return null;
+        }
+        $data = $this->query(
+            'query ($q: String!, $n: Int!) { search(query: $q, query_type: "Author", per_page: $n, page: 1) { results } }',
+            ['q' => mb_substr($query, 0, 200), 'n' => max(1, min(25, $perPage))],
+            $cacheSeconds,
+        );
+        $results = $data['search']['results'] ?? null;
+        // `results` is Typesense's answer (a JSON scalar: an object, or a string of one).
+        if (is_string($results)) {
+            $results = json_decode($results, true);
+        }
+        if (!is_array($results)) {
+            return null;
         }
         $hits = [];
         foreach ((array) ($results['hits'] ?? []) as $hit) {

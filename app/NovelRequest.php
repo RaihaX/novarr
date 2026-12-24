@@ -77,6 +77,22 @@ class NovelRequest extends Model
      */
     public ?int $wantedBookId = null;
 
+    /**
+     * Not a column, never saved: when its wanted row is first searched, for
+     * a book the owner added with many others (Requests::addWantedMany()).
+     * Set before the first save, so the created hook's wanted row waits for
+     * that time rather than being searched at once (App\Downloads\
+     * WantedList::addRequest()). Null, or a time past: at once.
+     */
+    public ?\Illuminate\Support\Carbon $searchAt = null;
+
+    /**
+     * Not a column, never saved here: one of many books the owner added
+     * together (Requests::addWantedMany()). Set before the first save, so
+     * the created hook marks its wanted row (DownloadWanted::$bulk).
+     */
+    public bool $bulk = false;
+
     protected $guarded = ['id'];
 
     protected $casts = [

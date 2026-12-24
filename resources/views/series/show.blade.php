@@ -13,7 +13,11 @@
 {{-- One BOOK series (App\Http\Controllers\SeriesController, App\Books\SeriesPage):
      what the catalogue knows of it, then its reading order, a row per entry
      with the library's book and audiobooks side by side, a missing one muted
-     with a Request link to the Requests page's search, and each run of
+     with a Request link to the Requests page's search (for the owner: Add,
+     straight on the wanted list, with Search beside it for that search, or
+     "On the wanted list" once it has an open request, one by another
+     author not counting: $wantedTitles, OwnerAdd::open(); $canAdd
+     is off while requests are switched off), and each run of
      numbers no book holds (SeriesPage::gaps()) as one quiet gap row with a
      link to look for them. $reading is the Library's per-book index,
      $listening the reader's audiobook rows. --}}
@@ -202,7 +206,13 @@
                                 @endforeach
                             </div>
                         @else
-                            <a href="{{ route('requests.index', ['medium' => 'book', 'q' => $entry['request_query']]) }}" class="btn btn-secondary btn-sm series-request" data-request>Request<span class="visually-hidden">: {{ $entry['title'] }}</span></a>
+                            @include('series._missing_actions', [
+                                'title' => $entry['title'],
+                                'author' => $entryAuthor !== '' ? $entryAuthor : $seriesAuthor,
+                                'coverUrl' => $entry['cover_url'],
+                                'requestQuery' => $entry['request_query'],
+                                'wanted' => \App\Services\Requests\OwnerAdd::openFor($wantedTitles, (string) $entry['title'], array_values(array_filter([$entryAuthor !== '' ? $entryAuthor : $seriesAuthor], fn($a) => trim((string) $a) !== ''))),
+                            ])
                         @endif
                     </div>
                 </li>

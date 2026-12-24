@@ -71,6 +71,9 @@ class Requests
     public const FORMAT_AUDIOBOOK = 'audiobook';
     public const FORMATS = [self::FORMAT_EBOOK, self::FORMAT_AUDIOBOOK];
 
+    /** The most books addWantedMany() takes at once. */
+    public const ADD_MANY_MAX = 200;
+
     /** Set while audiobookArrived() runs: a save it causes never fulfils again (no recursion). */
     private static bool $fulfilling = false;
 
@@ -335,6 +338,146 @@ class Requests
             'link' => $link,
             'candidates' => [],
         ]);
+    }
+
+    /**
+     * The owner's "Add" (a missing book on its series' page): the book goes
+     * straight on the wanted list. It is a pending book request of the
+     * owner's own, made by create() and so searched like any wanted book,
+     * with nothing to choose, rank or announce. A title with an open request
+     * that is not available yet, whoever made it, is wanted already: that
+     * request is answered (added: false), and the owner does not follow it.
+     * One whose author contradicts $author (OwnerAdd::isBy()) is another
+     * book, and does not count.
+     * A $coverUrl that is not http(s) is left out. $searchAt: when a new
+     * one is first searched (NovelRequest::$searchAt); null: at once.
+     *
+     * @return array{request: NovelRequest, added: bool}
+     *
+     * @throws RequestRefused 403 forbidden (not the owner), 422 invalid_title, 409 in_library, 503 busy
+     */
+    public function addWanted(User $owner, string $title, ?string $author = null, ?string $coverUrl = null, ?\Illuminate\Support\Carbon $searchAt = null): array
+    {
+        static::refuseUnlessOwner($owner);
+
+        return $this->addWantedBook($owner, $title, $author, $coverUrl, ['search_at' => $searchAt]);
+    }
+
+    /**
+     * addWanted() once the owner is known. $how: create()'s search_at, bulk
+     * and library_index.
+     *
+     * @return array{request: NovelRequest, added: bool}
+     *
+     * @throws RequestRefused
+     */
+    private function addWantedBook(User $owner, string $title, ?string $author, ?string $coverUrl, array $how): array
+    {
+        $author = static::clean($author);
+        $normalized = Discover::normalizeName($title);
+        $wanted = $normalized === '' ? null : static::openRequests($normalized, Novel::MEDIUM_BOOK)->orderBy('id')->get()
+            ->first(fn(NovelRequest $r) => $r->displayStatus() !== NovelRequest::STATUS_AVAILABLE && static::sameAuthor($r, $author));
+        if ($wanted !== null) {
+            return ['request' => $wanted, 'added' => false];
+        }
+
+        try {
+            $made = $this->create($owner, $how + [
+                'medium' => Novel::MEDIUM_BOOK,
+                'title' => $title,
+                'author' => $author,
+                'cover_url' => preg_match('#^https?://#i', (string) $coverUrl) === 1 ? $coverUrl : null,
+                'description' => null,
+                'note' => null,
+                'link' => null,
+                'candidates' => [],
+                'same_author_only' => true,
+            ]);
+        } catch (RequestRefused $e) {
+            // Added twice at the same moment: the first one's request.
+            $own = $e->errorCode === 'already_requested' ? NovelRequest::find((int) ($e->extra['request_id'] ?? 0)) : null;
+            if ($own === null) {
+                throw $e;
+            }
+
+            return ['request' => $own, 'added' => false];
+        }
+        if ($made['joined']) {
+            // A reader asked at the same moment, and create() joined theirs: the owner follows nothing here.
+            $this->leave($made['request'], $owner);
+        }
+
+        return ['request' => $made['request'], 'added' => !$made['joined']];
+    }
+
+    /**
+     * Many books at once (a whole series), each through addWanted() in the
+     * order given; one that is refused is told in `refused` and the rest go
+     * on. Their first searches are spaced out (novarr.downloads.
+     * add_many_spacing_minutes), so they do not use up the day's searches
+     * that readers' requests share: the first new book is searched at once,
+     * each further one that many minutes after the one before. While an
+     * earlier lot is still waiting, the new ones queue behind it. A book
+     * wanted already, or refused, takes no place. Spacing 0: all at once.
+     * Their wanted rows are bulk (App\Downloads\WantedList): searched again
+     * less often, after the others, and within a share of the day.
+     *
+     * The library is read once for them all, at the first book that needs it.
+     *
+     * last_search_at: the last new book's time; null when it was searched at
+     * once, or nothing was added.
+     *
+     * @param  list<array{title: string, author?: ?string, cover_url?: ?string}>  $books
+     * @return array{added: list<NovelRequest>, already: list<NovelRequest>, refused: list<array{title: string, message: string, code: string}>, spacing_minutes: int, last_search_at: ?\Illuminate\Support\Carbon}
+     *
+     * @throws RequestRefused 403 forbidden (not the owner), 422 too_many; nothing is added then
+     */
+    public function addWantedMany(User $owner, array $books): array
+    {
+        static::refuseUnlessOwner($owner);
+        if (count($books) > self::ADD_MANY_MAX) {
+            throw new RequestRefused(422, 'That is more than ' . self::ADD_MANY_MAX . ' books at once.', 'too_many');
+        }
+
+        $spacing = \App\Downloads\WantedList::addManySpacing();
+        $added = $already = $refused = [];
+        // The next new book's time; null: at once.
+        $next = $spacing > 0 ? \App\Downloads\WantedList::firstSearchesEnd()?->copy()->addMinutes($spacing) : null;
+        $last = null;
+        $index = null;
+        $library = function () use (&$index): array {
+            return $index ??= $this->discover->libraryIndex();
+        };
+        foreach ($books as $book) {
+            try {
+                $made = $this->addWantedBook($owner, (string) $book['title'], $book['author'] ?? null, $book['cover_url'] ?? null,
+                    ['search_at' => $next, 'bulk' => true, 'library_index' => $library]);
+            } catch (RequestRefused $e) {
+                $refused[] = ['title' => (string) $book['title'], 'message' => $e->getMessage(), 'code' => $e->errorCode];
+
+                continue;
+            }
+            if (!$made['added']) {
+                $already[] = $made['request'];
+
+                continue;
+            }
+            $added[] = $made['request'];
+            $last = $next;
+            if ($spacing > 0) {
+                $next = ($next ?? now())->copy()->addMinutes($spacing);
+            }
+        }
+
+        return ['added' => $added, 'already' => $already, 'refused' => $refused, 'spacing_minutes' => $spacing, 'last_search_at' => $last];
+    }
+
+    /** @throws RequestRefused 403 forbidden */
+    private static function refuseUnlessOwner(User $user): void
+    {
+        if (!$user->isAdmin()) {
+            throw new RequestRefused(403, 'Only the owner can add a book straight to the wanted list.', 'forbidden');
+        }
     }
 
     /**
@@ -697,6 +840,12 @@ class Requests
      * stored), or it is not out yet (comesOutLater(): it is held until its
      * day anyway, and Audible may not list it before).
      *
+     * Also never stored, the owner's Add only: same_author_only (an open
+     * request whose author contradicts this one's is another book: neither
+     * joined nor in the way), search_at and bulk (NovelRequest::$searchAt,
+     * $bulk), and library_index (a closure giving Discover::libraryIndex(),
+     * read once for many books).
+     *
      * @return array{request: NovelRequest, joined: bool}
      *
      * @throws RequestRefused 422 invalid_title, 422 no_audiobook (an audiobook nobody made), 409 in_library,
@@ -720,6 +869,9 @@ class Requests
         try {
             $made = Cache::lock(self::CREATE_LOCK, 10)->block(5, function () use ($user, $fields, $normalized) {
                 $open = static::openRequests($normalized, $fields['medium'])->orderBy('id')->get();
+                if (!empty($fields['same_author_only'])) {
+                    $open = $open->filter(fn(NovelRequest $r) => static::sameAuthor($r, $fields['author']))->values();
+                }
                 // Approving adds the series at once, but until a chapter is
                 // downloaded the request is the useful thing to join.
                 $downloading = $open->contains(fn(NovelRequest $r) => $r->displayStatus() === NovelRequest::STATUS_APPROVED);
@@ -759,6 +911,9 @@ class Requests
                 ]);
                 // A book's "Ask for the audiobook": its wanted row is bound to that book (the created hook).
                 $request->wantedBookId = isset($fields['wanted_book_id']) ? (int) $fields['wanted_book_id'] : null;
+                // One of many added together: its first search waits for its turn (the created hook).
+                $request->searchAt = $fields['search_at'] ?? null;
+                $request->bulk = !empty($fields['bulk']);
                 $request->save();
 
                 return ['joined' => false, 'request' => $request];
@@ -803,6 +958,12 @@ class Requests
             ->whereIn('status', NovelRequest::OPEN_STATUSES);
     }
 
+    /** May this request be for a book by $author? (OwnerAdd::isBy(); an unknown author on either side: yes.) */
+    private static function sameAuthor(NovelRequest $request, ?string $author): bool
+    {
+        return OwnerAdd::isBy($request->author, $author !== null ? [$author] : []);
+    }
+
     /**
      * An audiobook that does not exist (AudiobookExistence) cannot be asked
      * for, by anybody. One in the library is said to be there first, and a
@@ -826,7 +987,7 @@ class Requests
     /** @throws RequestRefused 409 in_library */
     private function refuseIfInLibrary(array $fields): void
     {
-        $match = $this->libraryMatch($fields, (string) $fields['medium']);
+        $match = $this->libraryMatch($fields, (string) $fields['medium'], isset($fields['library_index']) ? ($fields['library_index'])() : null);
 
         if ($match !== null) {
             $novel = Novel::find($match['id']);

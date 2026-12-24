@@ -339,6 +339,25 @@
 
 .series-request { margin-top: $s-1; }
 
+// The owner's missing row: Add (a form) and Search side by side, wrapping
+// when they must; "On the wanted list" once it is there.
+.series-entry-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: $s-2;
+    margin-top: $s-1;
+
+    .series-request { margin-top: 0; }
+}
+
+.series-want { display: inline-flex; }
+
+.series-entry-wanted {
+    font-size: $fs-caption;
+    font-style: italic;
+    color: $text-muted;
+}
+
 @media (max-width: 575.98px) {
     .series-entry {
         grid-template-columns: 1.75rem 44px minmax(0, 1fr);
@@ -351,8 +370,8 @@
 
 // ===========================================================================
 // Series by author (/series/authors, resources/views/series/authors.blade.php):
-// a find box and a letter bar, then a heading per author with their series as
-// rows (name, how many of it the library has). Theme tokens only.
+// a find box and a letter bar, then a table (a row per author and series) or a
+// grid (a card per author, on the cards of the author's page). Theme tokens only.
 // ===========================================================================
 .series-authors {
     display: flex;
@@ -394,78 +413,317 @@
     }
 }
 
-.series-authors-list {
-    display: flex;
-    flex-direction: column;
-    gap: $s-6;
+// A jump lands with the row or card clear of the sticky top bar.
+.series-authors-row,
+.series-author-card { scroll-margin-top: calc(#{$navbar-height} + #{$s-5} + env(safe-area-inset-top)); }
+
+.series-authors-tablewrap {
+    border: $hairline solid $border;
+    border-radius: $radius;
+
+    &[hidden] { display: none; }
 }
 
-// A jump lands with the heading clear of the sticky top bar.
-.series-author-group { scroll-margin-top: calc(#{$navbar-height} + #{$s-5} + env(safe-area-inset-top)); }
+.series-authors-table {
+    > thead > tr > th {
+        &:first-child { border-top-left-radius: #{$radius - 1px}; }
+        &:last-child { border-top-right-radius: #{$radius - 1px}; }
 
-.series-author-name {
+        &[aria-sort] { color: $text; }
+
+        // The link takes the cell's padding, so more than the word sorts.
+        a {
+            display: inline-flex;
+            align-items: center;
+            gap: $s-1;
+            margin: -11px (-$s-6);
+            padding: 11px $s-6;
+            font-weight: inherit;
+            color: inherit;
+
+            &:hover { color: $link-hover; }
+        }
+
+        &[aria-sort="ascending"] .icon { transform: rotate(180deg); }
+    }
+
+    > tbody > tr > td { overflow-wrap: anywhere; }
+
+    .col-held,
+    .col-total { width: 1%; text-align: right; }
+
+    .is-complete .mono-figure { color: $success; }
+}
+
+.series-author-theirs {
+    font-size: $fs-caption;
+    color: $text-muted;
+}
+
+// The grid's card: the author's first series, one per line.
+.series-author-names {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: $fs-caption;
+    overflow-wrap: anywhere;
+
+    li { padding: 2px 0; }
+    a { color: $text; }
+    a:hover { color: $link-hover; }
+}
+
+.series-author-more { color: $text-muted; }
+
+// Phone: two names side by side would break inside words, so each row (and the header) stacks them, the
+// author over the series, with the two figures on the right.
+@media (max-width: 767.98px) {
+    .series-authors-table {
+        &,
+        > thead,
+        > tbody { display: block; }
+
+        > thead > tr,
+        > tbody > tr {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) 64px 72px;
+            align-items: center;
+            column-gap: $s-2;
+            padding: $s-3 $s-4;
+
+            &[hidden] { display: none; }
+        }
+
+        > thead > tr { background-color: $surface-alt; }
+
+        > thead > tr > th {
+            padding: 0;
+            white-space: normal;
+
+            // 32px of height to tap, inside the row.
+            a { min-height: 32px; margin: 0; padding: 0; }
+        }
+
+        > tbody > tr {
+            border-top: $hairline solid $border;
+            background-color: $surface;
+
+            &:first-child { border-top: 0; }
+            &:last-child { border-radius: 0 0 $radius $radius; }
+            &:hover { background-color: $surface-alt; }
+        }
+
+        // The row has the fill, the gaps between its cells too.
+        &.table-hover > tbody > tr > td {
+            padding: 2px 0;
+            border-top: 0;
+            background-color: transparent;
+            box-shadow: none;
+        }
+
+        .col-author { grid-area: 1 / 1; }
+        .col-series { grid-area: 2 / 1; }
+        .col-held { grid-area: 1 / 2 / span 2; width: auto; }
+        .col-total { grid-area: 1 / 3 / span 2; width: auto; }
+    }
+}
+
+// ===========================================================================
+// An author's page (/series/authors?author=, resources/views/series/
+// author.blade.php): the library's series as cards, then the ones only
+// Hardcover lists, with their books. Theme tokens only.
+// ===========================================================================
+.series-author-page {
+    display: flex;
+    flex-direction: column;
+    gap: $s-5;
+    min-width: 0;
+
+    // A co-author's page under the first one's.
+    & + & {
+        margin-top: $s-5;
+        padding-top: $s-7;
+        border-top: $hairline solid $border;
+    }
+}
+
+.series-author-catalogue {
+    max-width: 72ch;
+
+    > :first-child { margin-top: 0; }
+}
+
+.series-author-tools {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
-    gap: $s-1 $s-3;
+    gap: $s-2;
+    margin-top: $s-4;
+}
+
+.series-cards {
+    display: grid;
+    // min(): one column narrower than a card's width never scrolls sideways.
+    grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
+    align-items: start;
+    gap: $s-4;
+}
+
+// The cover beside the text; the books and "Add all" across both.
+.series-card {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    align-items: start;
+    gap: $s-3 $s-4;
+    min-width: 0;
+    padding: $s-4;
+    border: $hairline solid $border;
+    border-radius: $radius;
+    background: $surface;
+
+    &[hidden] { display: none; }
+}
+
+.series-card-cover {
+    width: 64px;
+    aspect-ratio: 2 / 3;
+
+    .cover { width: 100%; }
+}
+
+.series-card-body {
+    display: flex;
+    flex-direction: column;
+    gap: $s-1;
+    min-width: 0;
+}
+
+.series-card-title {
     margin: 0;
-    padding-bottom: $s-2;
-    font-size: $fs-section-header;
+    font-size: $fs-card-title;
+    font-weight: $fw-card-title;
     overflow-wrap: anywhere;
 
     a { color: $text; }
     a:hover { color: $link-hover; }
 }
 
-.series-author-count {
+.series-card-line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 $s-2;
+    margin: 0;
     font-size: $fs-caption;
-    font-weight: 400;
+    color: $text-muted;
+
+    // After, not before: a line that wraps never starts with the dot. inline-block: a link's underline
+    // does not run under it.
+    > *:not(:last-child)::after { content: "·"; display: inline-block; margin-left: $s-2; }
+
+    a { color: $text-muted; text-decoration: underline; }
+    a:hover { color: $link-hover; }
+}
+
+.series-card-description {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+    margin: 0;
+    font-size: $fs-caption;
+    line-height: 1.5;
+    color: $text;
+    overflow-wrap: anywhere;
+}
+
+.series-card-books,
+.series-card-all { grid-column: 1 / -1; }
+
+.series-card-all-off {
+    margin: 0;
+    font-size: $fs-caption;
     color: $text-muted;
 }
 
-.series-author-list {
+// An author picked by name alone: said plainly, with the owner's way to settle it.
+.series-author-uncertain {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $s-2 $s-3;
+    margin: $s-2 0;
+    padding: $s-2 $s-3;
+    border: 1px solid $border;
+    border-radius: $radius;
+    font-size: $fs-caption;
+
+    p { flex: 1 1 18rem; min-width: 0; }
+}
+
+.series-card-books > summary,
+.series-author-minor > summary {
+    min-height: 32px;
+    padding: $s-1 0;
+    font-size: $fs-caption;
+    color: $text-muted;
+    cursor: pointer;
+
+    &:hover { color: $link-hover; }
+}
+
+.series-author-minor[open] > summary { margin-bottom: $s-3; }
+
+.series-card-list {
     margin: 0;
     padding: 0;
     list-style: none;
 }
 
-// The name left, the count right; on a narrow phone the count wraps under it.
-.series-author-row {
+// Number, title, state on one line; the state goes under the title when they do not fit.
+.series-card-book {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 0 $s-4;
-    min-height: 32px;
+    gap: $s-1 $s-2;
     padding: $s-1 0;
+    border-top: $hairline solid $border;
+    font-size: $fs-caption;
 
-    // The find box hides rows with the hidden attribute, which display: flex would undo.
     &[hidden] { display: none; }
 
-    // A rule above every row: the first one's is the heading's, whichever rows the find box hides.
-    border-top: $hairline solid $border;
+    .series-entry-actions,
+    .series-request { margin-top: 0; }
 
-    &.is-complete .series-author-line { color: $success; }
+    .series-entry-actions { gap: $s-1; }
 }
 
-.series-author-series {
-    display: inline-flex;
-    align-items: center;
+.series-card-number {
+    flex: 0 0 1.75rem;
+    color: $text-muted;
+    text-align: right;
+}
+
+.series-card-name {
+    flex: 1 1 7rem;
     min-width: 0;
-    min-height: 32px;
-    font-size: $fs-body;
     color: $text;
     overflow-wrap: anywhere;
 
-    &:hover { color: $link-hover; }
+    a { color: $text; }
+    a:hover { color: $link-hover; }
 }
 
-.series-author-line {
-    font-size: $fs-caption;
+.series-card-year,
+.series-card-state { color: $text-muted; }
+
+// A book the library holds only in a set: said under its title.
+.series-card-set {
+    display: block;
     color: $text-muted;
-}
+    font-size: .8125rem;
 
-.series-author-theirs { color: $text-muted; }
+    a { color: $text-muted; text-decoration: underline; }
+}
 
 // ---- Books table: a series row ----------------------------------------------
 .table-novels .lib-series-row .novel-name { font-weight: 600; }

@@ -12,7 +12,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * a reader's audiobook request (kind audiobook, novel_request_id, and
  * novel_id too when a library book matches its title: isAudiobookRequest())
  * or a comic series' missing issues (kind comic, novel_id, no request:
- * App\Downloads\ComicIssueFinder). See the migration for the columns.
+ * App\Downloads\ComicIssueFinder). bulk: one of many books the owner added
+ * together (App\Downloads\WantedList). See the migrations for the columns.
  */
 class DownloadWanted extends Model
 {
@@ -24,6 +25,7 @@ class DownloadWanted extends Model
         'novel_request_id' => 'integer',
         'novel_id' => 'integer',
         'monitored' => 'boolean',
+        'bulk' => 'boolean',
         'requested_by' => 'integer',
         'searches' => 'integer',
         'results_count' => 'integer',

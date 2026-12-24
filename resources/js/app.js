@@ -29,6 +29,10 @@ initDevice();
 import { initCopyButtons } from './copy-link';
 document.addEventListener('turbo:load', () => initCopyButtons());
 
+// A series page's Add (owner): a missing book on the wanted list without a page load; per visit.
+import { initSeriesWant } from './series-want';
+document.addEventListener('turbo:load', () => initSeriesWant());
+
 // Passkeys: sign in, second step, confirm, add (Account); per visit.
 import { initPasskeys } from './passkeys';
 document.addEventListener('turbo:load', () => initPasskeys());

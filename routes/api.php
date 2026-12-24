@@ -142,6 +142,10 @@ Route::prefix('v1')
         Route::post('/requests/{id}/rerank', [ApiV1\RequestController::class, 'rerank'])->whereNumber('id')->name('requests.rerank');
         // The owner dates a pending request by hand ("Coming soon", App\Services\Requests\ReleaseDates).
         Route::put('/requests/{id}/release-date', [ApiV1\RequestController::class, 'releaseDate'])->whereNumber('id')->name('requests.release_date');
+        // The owner's Add: a book straight on the wanted list (App\Services\Requests\OwnerAdd).
+        Route::post('/wanted', [ApiV1\WantedController::class, 'store'])->middleware('throttle:novarr-reader-actions')->name('wanted.store');
+        // The missing books of a Hardcover series on an author's page, searched one after another.
+        Route::post('/wanted/series', [ApiV1\AuthorCatalogueController::class, 'want'])->middleware('throttle:novarr-reader-actions')->name('wanted.series');
         Route::get('/notifications', [ApiV1\NotificationController::class, 'index'])->name('notifications');
         // New chapters to read in series the reader follows (one combined phone notification).
         Route::get('/updates', [ApiV1\UpdatesController::class, 'index'])->name('updates');
@@ -172,6 +176,8 @@ Route::prefix('v1')
         // A BOOK series: what the catalogue knows and its reading order, with the
         // library's books and audiobooks (App\Books\SeriesPage, as the web page).
         Route::get('/series', [ApiV1\SeriesController::class, 'show'])->name('series');
+        // An author's page: the library's series of theirs, and Hardcover's that it lacks (App\Books\AuthorPage).
+        Route::get('/authors/catalogue', [ApiV1\AuthorCatalogueController::class, 'show'])->name('authors.catalogue');
 
         // Readers upload audiobooks, chunked and resumable (App\Audiobooks\AudiobookUploads):
         // create (limits checked) → PUT each chunk (idempotent) → complete → the owner decides.

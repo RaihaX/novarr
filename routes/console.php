@@ -352,6 +352,20 @@ $oneServer(Schedule::command('books:charts')
     ->withoutOverlapping(30)
     ->runInBackground());
 
+// The series Hardcover lists for each of the library's authors, owned or not
+// (App\Books\AuthorCatalogue): nightly, a row per author of the books and
+// audiobooks, then up to 100 authors never asked or asked over 30 days ago,
+// oldest first (about two Hardcover calls an author, a second apart). 100 a
+// night fills a library of a thousand authors in about ten nights; once
+// filled, the 30-day refresh needs far fewer. 05:45: after books:charts.
+// Only with Hardcover set up and switched on.
+$oneServer(Schedule::command('books:author-catalogue --limit=100')
+    ->dailyAt('05:45')
+    ->when(fn() => \App\Books\AuthorCatalogue::enabled())
+    ->name('books_author_catalogue')
+    ->withoutOverlapping(60)
+    ->runInBackground());
+
 // Whether Open Library has a page for each book's ISBN (App\Books\
 // OpenLibraryIsbn), for the book's Details link: nightly, up to 200 books
 // never checked, or not found there over 90 days ago, one request a second.

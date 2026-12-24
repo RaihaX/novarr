@@ -7,6 +7,7 @@ use App\BookSeriesInfo;
 use App\Http\Controllers\Api\V1\AudiobookPresenter;
 use App\Http\Controllers\Api\V1\Presenter;
 use App\Novel;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 /**
@@ -25,8 +26,9 @@ use Illuminate\Support\Collection;
  * books' rows (Presenter::loadNovels(): novels, covers, tags), one for the
  * audiobooks, and two for the books and covers of those whose book is not
  * one of the series' (none when every one is). A fixed number, whatever the
- * size of the series. everySeries(): three, whatever the size of the
- * library.
+ * size of the series. everySeries() and everyWork() (AuthorWorks: the works
+ * of every author, with or without a series): three, whatever the size of
+ * the library.
  */
 final class SeriesWorks
 {
@@ -82,12 +84,8 @@ final class SeriesWorks
      */
     public static function everySeries(): array
     {
-        $books = Novel::books()->whereNotNull('series')->where('series', '!=', '')->get(self::LIGHT_BOOK)->keyBy('id');
-        $audiobooks = Audiobook::query()->listeningOrder()
-            ->get(['id', 'novel_id', 'title', 'original_title', 'author', 'series', 'series_index', 'year']);
-        $otherIds = $audiobooks->pluck('novel_id')->filter(fn($id) => $id !== null && !isset($books[(int) $id]))->unique()->values()->all();
-        // Soft-deleted books are not found, so read as none, as the relation does.
-        $others = $otherIds === [] ? collect() : Novel::query()->whereIntegerInRaw('id', $otherIds)->get(self::LIGHT_BOOK)->keyBy('id');
+        ['books' => $books, 'audiobooks' => $audiobooks, 'others' => $others]
+            = static::light(Novel::books()->whereNotNull('series')->where('series', '!=', ''));
 
         $byKey = [];
         foreach ($books as $book) {
@@ -97,8 +95,6 @@ final class SeriesWorks
             }
         }
         foreach ($audiobooks as $a) {
-            $novelId = (int) $a->novel_id;
-            $a->setRelation('novel', $books[$novelId] ?? $others[$novelId] ?? null);
             $key = BookSeriesInfo::keyOf($a->effectiveSeries()['series']);
             if ($key === '') {
                 continue;
@@ -106,7 +102,7 @@ final class SeriesWorks
             // In the series only through a book that is not one of the library's Books (moved to Web
             // Novels, say): load() finds such an audiobook by its own series alone, and so does this,
             // or the list would link to a page that does not exist.
-            $through = $others[$novelId] ?? null;
+            $through = $others[(int) $a->novel_id] ?? null;
             if ($through !== null && trim((string) $through->series) !== '' && !static::nets($key, (string) $a->series)) {
                 continue;
             }
@@ -117,6 +113,43 @@ final class SeriesWorks
             'books' => collect($works['books'] ?? [])->sort([SeriesCard::class, 'compare'])->keyBy('id'),
             'audiobooks' => collect($works['audiobooks'] ?? []),
         ], $byKey);
+    }
+
+    /**
+     * Every book and audiobook of the library, with or without a series, in
+     * the same light rows and at most as many statements as everySeries().
+     *
+     * @return array{books: Collection<int, Novel>, audiobooks: Collection<int, Audiobook>}
+     *   books by id, oldest first; audiobooks in listening order with `novel` loaded (possibly null)
+     */
+    public static function everyWork(): array
+    {
+        $works = static::light(Novel::books()->orderBy('id'));
+
+        return ['books' => $works['books'], 'audiobooks' => $works['audiobooks']];
+    }
+
+    /**
+     * The books of a query and every audiobook, light, each audiobook with
+     * its `novel` set: one of those books, else one of `others` (the books
+     * of the remaining audiobooks: a third statement, skipped when there is
+     * none), else null.
+     *
+     * @return array{books: Collection<int, Novel>, audiobooks: Collection<int, Audiobook>, others: Collection<int, Novel>}
+     */
+    private static function light(Builder $query): array
+    {
+        $books = $query->get(self::LIGHT_BOOK)->keyBy('id');
+        $audiobooks = Audiobook::query()->listeningOrder()
+            ->get(['id', 'novel_id', 'title', 'original_title', 'author', 'series', 'series_index', 'year']);
+        $otherIds = $audiobooks->pluck('novel_id')->filter(fn($id) => $id !== null && !isset($books[(int) $id]))->unique()->values()->all();
+        // Soft-deleted books are not found, so read as none, as the relation does.
+        $others = $otherIds === [] ? collect() : Novel::query()->whereIntegerInRaw('id', $otherIds)->get(self::LIGHT_BOOK)->keyBy('id');
+        foreach ($audiobooks as $a) {
+            $a->setRelation('novel', $books[(int) $a->novel_id] ?? $others[(int) $a->novel_id] ?? null);
+        }
+
+        return ['books' => $books, 'audiobooks' => $audiobooks, 'others' => $others];
     }
 
     /** Whether a series name is one load($key)'s LIKE (likePattern()) finds. Pure. */

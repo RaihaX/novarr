@@ -738,25 +738,9 @@
     const page = document.querySelector('.lib-page');
     if (!page) return;
 
-    // --- Remember Grid/Table: ?view= is the source of truth, localStorage
-    // the per-browser memory (the session remembers it server-side too). ---
-    const VIEW_KEY = 'novarr.libraryView';
-    const store = {
-        get() { try { return localStorage.getItem(VIEW_KEY); } catch (e) { return null; } },
-        set(v) { try { localStorage.setItem(VIEW_KEY, v); } catch (e) { /* private window */ } },
-    };
-    document.querySelectorAll('[data-view-choice]').forEach(a =>
-        a.addEventListener('click', () => store.set(a.dataset.viewChoice)));
-
-    const params = new URLSearchParams(location.search);
-    const remembered = store.get();
-    if (!params.has('view') && (remembered === 'grid' || remembered === 'table') && remembered !== page.dataset.view) {
-        params.set('view', remembered);
-        const url = `${location.pathname}?${params}`;
-        window.Turbo ? Turbo.visit(url, { action: 'replace' }) : location.replace(url);
-        return;
-    }
-    if (params.has('view')) store.set(page.dataset.view);
+    // --- Remember Grid/Table ---
+@include('partials._remember_view_js')
+    if (rememberView(page, 'novarr.libraryView')) return;
 
     // --- Offline chip: what's downloaded lives in this browser's IndexedDB. ---
     const withLibrary = (fn) => {

@@ -48,6 +48,14 @@ use Illuminate\Support\Collection;
  *
  * A new item is searched at once (the App\Jobs\SearchWanted job), then on
  * the backoff (nextSearch()); `downloads:search-wanted` does the due ones.
+ * Books the owner adds many at a time are spaced out instead: each waits for
+ * its own first search time (NovelRequest::$searchAt), and that command does it.
+ * Their rows are marked bulk (from NovelRequest::$bulk, for good), so that a
+ * whole series does not use up the searches of the others: they are searched
+ * again on a slower backoff (nextSearchOf()), come after every single row
+ * (due()), and that command stops searching them once they have used their
+ * share of the day (SearchBudget::bulkAvailable()); the owner's "Search now"
+ * is not held back.
  * A request that is not out yet (NovelRequest::isUnreleased(), "Coming
  * soon": a book, an audiobook or a comic) is held instead: its row's next
  * search is the release day (heldUntil()), and nothing is searched for or
@@ -79,6 +87,31 @@ class WantedList
         $step = $hours[max(0, min($searches, count($hours)) - 1)] ?? end($hours);
 
         return now()->addMinutes((int) round(((float) $step) * 60));
+    }
+
+    /**
+     * nextSearch() of this row once it was searched $searches times: on the
+     * slower backoff (add_many_backoff_hours) for one of many books added
+     * together.
+     */
+    public static function nextSearchOf(DownloadWanted $row, int $searches): \Illuminate\Support\Carbon
+    {
+        return self::nextSearch($searches, $row->bulk ? (array) config('novarr.downloads.add_many_backoff_hours', [24, 72, 168]) : null);
+    }
+
+    /**
+     * The minutes between the first searches of books added many at a time:
+     * add_many_spacing_minutes, and never so few that a day of them would be
+     * more than their share of the day (SearchBudget::bulkPerDay(): 30 a day
+     * is one every 48 minutes), so the time the owner is told holds. 0: all
+     * at once, as set; the share still stops them (WantedSearcher).
+     */
+    public static function addManySpacing(): int
+    {
+        $spacing = max(0, (int) config('novarr.downloads.add_many_spacing_minutes', 30));
+        $perDay = SearchBudget::bulkPerDay();
+
+        return $spacing === 0 || $perDay <= 0 ? $spacing : max($spacing, (int) ceil(1440 / $perDay));
     }
 
     /** Bring the list in line with the requests and books: add the new wanted books, drop what is no longer wanted. */
@@ -134,7 +167,11 @@ class WantedList
         }
     }
 
-    /** A new wanted book request: on the list, searched at once. */
+    /**
+     * A new wanted book request: on the list, searched at once, or from
+     * NovelRequest::$searchAt on when that is set (one of many added together,
+     * whose row is marked bulk).
+     */
     public function addRequest(NovelRequest $request): ?DownloadWanted
     {
         if (!$request->isPending() || !$request->isWanted()) {
@@ -143,7 +180,10 @@ class WantedList
         $kind = Grabber::kindForRequest($request);
         $row = DownloadWanted::where('kind', $kind)->where('novel_request_id', $request->id)->first()
             ?? ($kind === DownloadGrab::KIND_AUDIOBOOK ? $this->audiobookRequestRow($request) : $this->row($kind, request: $request));
-        $this->searchSoon($row);
+        if ($request->bulk) {
+            $row->bulk = true;   // saved by searchSoon()
+        }
+        $this->searchSoon($row, $request->searchAt);
 
         return $row;
     }
@@ -333,7 +373,8 @@ class WantedList
     }
 
     /**
-     * The monitored items whose search is due, soonest first.
+     * The monitored items whose search is due: the single ones before those
+     * added many at a time (bulk), each soonest first.
      *
      * @return Collection<int, DownloadWanted>
      */
@@ -343,6 +384,7 @@ class WantedList
         return DownloadWanted::where('monitored', true)
             ->where(fn($q) => $q->where('kind', '!=', DownloadGrab::KIND_COMIC)->orWhereNotNull('novel_request_id'))
             ->where(fn($q) => $q->whereNull('next_search_at')->orWhere('next_search_at', '<=', now()))
+            ->orderBy('bulk')
             ->orderByRaw('next_search_at IS NOT NULL')
             ->orderBy('next_search_at')
             ->orderBy('id')
@@ -354,14 +396,34 @@ class WantedList
      * Search it now (a queued job) when automatic searching is on; else it
      * waits for "Search now". A row held for a request that is not out yet
      * (heldUntil()) waits for its release day instead, and no job is queued.
+     * With $notBefore still ahead, a row that is not held is due then: no job
+     * either, `downloads:search-wanted` searches it once that time has come.
      */
-    public function searchSoon(DownloadWanted $row): void
+    public function searchSoon(DownloadWanted $row, ?\Illuminate\Support\Carbon $notBefore = null): void
     {
-        $held = self::heldUntil($row);
-        $row->forceFill(['next_search_at' => $held ?? now()])->save();
-        if ($held === null && DownloadProfile::autoSearch()) {
+        $later = self::heldUntil($row) ?? ($notBefore?->isFuture() ? $notBefore : null);
+        $row->forceFill(['next_search_at' => $later ?? now()])->save();
+        if ($later === null && DownloadProfile::autoSearch()) {
             SearchWanted::dispatch((int) $row->id);
         }
+    }
+
+    /**
+     * When the last book still waiting for its first search is due (the end
+     * of the queue Requests::addWantedMany() makes), or null when none waits.
+     * A book held for its release day is not in that queue.
+     */
+    public static function firstSearchesEnd(): ?\Illuminate\Support\Carbon
+    {
+        return DownloadWanted::with('request')
+            ->where('kind', DownloadGrab::KIND_EBOOK)
+            ->where('searches', 0)
+            ->whereNull('last_searched_at')
+            ->where('next_search_at', '>', now())
+            ->orderByDesc('next_search_at')
+            ->get()
+            ->first(fn(DownloadWanted $row) => self::heldUntil($row) === null)
+            ?->next_search_at;
     }
 
     /**

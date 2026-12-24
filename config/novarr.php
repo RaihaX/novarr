@@ -162,6 +162,10 @@ return [
         'hardcover_interval_ms' => (int) env('NOVARR_HARDCOVER_INTERVAL_MS', 1000),
         // Books asked of Hardcover for a series per `books:series --hardcover` run.
         'hardcover_series_limit' => (int) env('NOVARR_HARDCOVER_SERIES_LIMIT', 150),
+        // The series Hardcover lists for each of the library's authors, owned
+        // or not (App\Books\AuthorCatalogue, `books:author-catalogue`,
+        // nightly). Needs the token; false = never asked.
+        'author_catalogue' => (bool) env('NOVARR_BOOKS_AUTHOR_CATALOGUE', true),
         // Apple Books' store searched (iTunes Search API country code).
         'itunes_country' => (string) env('NOVARR_ITUNES_COUNTRY', 'us'),
         // Hardcover, Apple Books, Audible and Audnexus: seconds per request,
@@ -402,6 +406,17 @@ return [
     |                   searches_per_run a run and searches_per_day in all
     |                   (NZBgeek / NZBFinder have daily API limits; manual
     |                   searches count too, but are never refused).
+    | add_many_spacing_minutes  books the owner adds many at a time (a whole
+    |                   series) get their first search one every this many
+    |                   minutes, so they leave searches for the readers'
+    |                   requests (0 = all at once).
+    | add_many_backoff_hours  such a book, not found, is searched again after
+    |                   these hours instead of backoff_hours (a day, three
+    |                   days, then every week: the last one repeats).
+    | add_many_share    the share of searches_per_day (0 to 1) such books may
+    |                   use by themselves; the rest is left for all others,
+    |                   which are always searched first (0 = only "Search
+    |                   now" searches them, 1 = no limit of their own).
     | auto_grab         grab the best result when it is a confident match
     |                   (DownloadProfile::confident()); otherwise it waits for
     |                   the owner ("Needs your choice", emailed once).
@@ -429,6 +444,9 @@ return [
         'auto_approve' => (bool) env('NOVARR_DOWNLOADS_AUTO_APPROVE', true),
         'searches_per_day' => (int) env('NOVARR_DOWNLOADS_SEARCHES_PER_DAY', 60),
         'searches_per_run' => (int) env('NOVARR_DOWNLOADS_SEARCHES_PER_RUN', 10),
+        'add_many_spacing_minutes' => (int) env('NOVARR_DOWNLOADS_ADD_MANY_SPACING_MINUTES', 30),
+        'add_many_backoff_hours' => array_values(array_filter(array_map('floatval', explode(',', (string) env('NOVARR_DOWNLOADS_ADD_MANY_BACKOFF_HOURS', '24,72,168'))), fn($h) => $h > 0)) ?: [24, 72, 168],
+        'add_many_share' => min(1.0, max(0.0, (float) env('NOVARR_DOWNLOADS_ADD_MANY_SHARE', 0.5))),
         'backoff_hours' => array_values(array_filter(array_map('floatval', explode(',', (string) env('NOVARR_DOWNLOADS_BACKOFF_HOURS', '1,6,24,72'))), fn($h) => $h > 0)) ?: [1, 6, 24, 72],
         'min_score' => (float) env('NOVARR_DOWNLOADS_MIN_SCORE', 80),
         'formats' => [

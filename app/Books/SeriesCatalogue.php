@@ -50,11 +50,17 @@ class SeriesCatalogue
      * The fields read of a series and its reading order (verified against
      * the live API). `canonical_id` is the real book a duplicate or an
      * edition stands for, `contribution` the role of a contributor
-     * ("Author", "Translator"): readingOrder() needs both.
+     * ("Author", "Translator"): readingOrder() needs both. In two halves,
+     * the number of book_series rows between them: AuthorCatalogue asks for
+     * the same fields of many series at once, with fewer rows of each.
      */
-    private const SERIES_FIELDS = 'id name slug description books_count primary_books_count is_completed author { name }
-    book_series(order_by: {position: asc}, limit: ' . self::ROWS . ') { position details featured
+    public const SERIES_FIELDS_START = 'id name slug description books_count primary_books_count is_completed author { name }
+    book_series(order_by: {position: asc}, limit: ';
+
+    public const SERIES_FIELDS_END = ') { position details featured
       book { id title slug release_year users_count compilation canonical_id image { url } contributions { contribution author { name } } } }';
+
+    private const SERIES_FIELDS = self::SERIES_FIELDS_START . self::ROWS . self::SERIES_FIELDS_END;
 
     /** The series of exactly that name (`_eq`: case-sensitive), most books first. */
     private const QUERY_BY_NAME = 'query ($name: String!) { series(where: {name: {_eq: $name}}, order_by: {books_count: desc}, limit: 3) { '
@@ -999,7 +1005,7 @@ class SeriesCatalogue
     }
 
     /** Whether one of a Hardcover book's contributors translated it ("Translator", "Translation"). */
-    private static function isTranslation(array $book): bool
+    public static function isTranslation(array $book): bool
     {
         foreach ((array) ($book['contributions'] ?? []) as $c) {
             if (is_array($c) && str_starts_with(mb_strtolower(trim((string) ($c['contribution'] ?? ''))), 'translat')) {
