@@ -71,15 +71,19 @@ end
 
 -- ---------------------------------------------------------------- series (books)
 
--- KOReader's Unicode lower-casing, when it is there. Its API could not be
--- checked where this was written (no KOReader), hence the guards here and in
+-- KOReader's Unicode lower-casing, when it is there: Utf8Proc.lowercase(str,
+-- normalize), checked against KOReader v2026.07 (it loads only inside
+-- KOReader's own environment). normalize defaults to true, which is NFKC
+-- case folding ("Straße" -> "strasse", "…" -> "...", full-width letters to
+-- plain ones): not the server's key, which only lower-cases (mb_strtolower).
+-- false is the plain lower-casing that agrees with it. Guarded here and in
 -- lowerCase: any failure falls back to ASCII.
 local has_utf8proc, utf8proc = pcall(require, "ffi/utf8proc")
 
 local function lowerCase(text)
     -- Plain ASCII needs no more than string.lower (most names, and this runs for every book).
     if has_utf8proc and type(utf8proc) == "table" and text:find("[\128-\255]") then
-        local ok, res = pcall(utf8proc.lowercase, text)
+        local ok, res = pcall(utf8proc.lowercase, text, false)
         if ok and type(res) == "string" then return res end
     end
     return text:lower()
