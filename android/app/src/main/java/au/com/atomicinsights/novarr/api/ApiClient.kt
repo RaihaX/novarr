@@ -5,7 +5,9 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -433,7 +435,7 @@ class ApiClient(
      * (ApiError.Http) from servers that predate the route.
      */
     suspend fun seriesByAuthor(): SeriesByAuthorAnswer =
-        get("series/authors", SeriesByAuthorAnswer.serializer(), fresh = true)
+        get("series/authors", SeriesByAuthorAnswer.serializer(), fresh = true, large = true)
 
     /**
      * An author's page: [author] as a book's or a series' page gives it,
@@ -442,7 +444,7 @@ class ApiClient(
      * 404 without that code from servers that predate the route.
      */
     suspend fun authorCatalogue(author: String): AuthorCatalogueAnswer =
-        get("authors/catalogue", AuthorCatalogueAnswer.serializer(), query = mapOf("author" to author.trim()), fresh = true)
+        get("authors/catalogue", AuthorCatalogueAnswer.serializer(), query = mapOf("author" to author.trim()), fresh = true, large = true)
 
     /**
      * The owner: a book straight onto the wanted list. Refused with 409
@@ -866,9 +868,12 @@ class ApiClient(
         fresh: Boolean = false,
         authenticated: Boolean = true,
         headers: Map<String, String> = emptyMap(),
+        /** An answer that can be several MB: decoded off the caller's (main) thread. */
+        large: Boolean = false,
     ): T {
         val prepared = prepare("GET", path, query, timeout = timeout, fresh = fresh, authenticated = authenticated, headers = headers)
-        return decode(strategy, execute(prepared, reportUnauthorized = authenticated))
+        val body = execute(prepared, reportUnauthorized = authenticated)
+        return if (large) withContext(Dispatchers.Default) { decode(strategy, body) } else decode(strategy, body)
     }
 
     private suspend fun post(path: String, body: JsonObject, headers: Map<String, String>) {

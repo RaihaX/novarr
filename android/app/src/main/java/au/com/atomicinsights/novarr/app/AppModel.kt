@@ -806,6 +806,11 @@ class AppModel(private val context: Context) {
 
     suspend fun <T> cached(key: OfflineStore.Key<T>): T? = active?.store?.load(key)
 
+    /** Deletes the saved copy of [key]. */
+    suspend fun removeCached(key: OfflineStore.Key<*>) {
+        active?.store?.remove(key)
+    }
+
     /**
      * A book was opened for reading: its cover becomes the Boox's sleep image
      * when that is switched on. Title, author and cover come from what the app

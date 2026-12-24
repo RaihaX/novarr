@@ -10,6 +10,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import au.com.atomicinsights.novarr.api.AuthUser
+import au.com.atomicinsights.novarr.api.AuthorCatalogueAnswer
 import au.com.atomicinsights.novarr.api.ChapterContent
 import au.com.atomicinsights.novarr.api.MangaChapterInfo
 import au.com.atomicinsights.novarr.api.MangaPage
@@ -37,6 +38,20 @@ class StoreTest {
         assertEquals(File(base, "http_10_0_2_2_8773@user-2"), a)
         assertNotEquals(a, b)
         assertNotEquals(a, otherServer)
+    }
+
+    @Test
+    fun aRemovedSavedCopyIsGoneAndNoOther() = runTest {
+        val store = OfflineStore(tempDir())
+        val gone = OfflineStore.Key.authorCatalogue("Ada Wren")
+        val kept = OfflineStore.Key.authorCatalogue("Bo Lark")
+        store.save(AuthorCatalogueAnswer(), gone)
+        store.save(AuthorCatalogueAnswer(), kept)
+        store.remove(gone)
+        // Nothing there: nothing to do.
+        store.remove(gone)
+        assertNull(store.load(gone))
+        assertEquals(AuthorCatalogueAnswer(), store.load(kept))
     }
 
     @Test

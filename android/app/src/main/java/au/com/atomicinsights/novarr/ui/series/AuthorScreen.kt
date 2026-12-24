@@ -57,14 +57,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import au.com.atomicinsights.novarr.api.ApiClient
 import au.com.atomicinsights.novarr.api.ApiError
 import au.com.atomicinsights.novarr.api.AuthorCatalogueAnswer
+import au.com.atomicinsights.novarr.api.WantedAnswer
+import au.com.atomicinsights.novarr.api.WantedSeriesAnswer
 import au.com.atomicinsights.novarr.api.rethrowIfCancellation
 import au.com.atomicinsights.novarr.app.AppModel
+import au.com.atomicinsights.novarr.app.Loaded
 import au.com.atomicinsights.novarr.app.SavedCopyRetry
 import au.com.atomicinsights.novarr.domain.AuthorPage
 import au.com.atomicinsights.novarr.domain.Requests
@@ -87,12 +91,45 @@ import au.com.atomicinsights.novarr.ui.components.openInBrowser
 import au.com.atomicinsights.novarr.ui.components.readableWidth
 import au.com.atomicinsights.novarr.ui.theme.LocalEink
 
+/** What [AuthorViewModel] uses of the app; tests have their own. */
+interface AuthorSource {
+    val serverAnswered: StateFlow<Int>
+
+    /** There is a server to send an Add to. */
+    val connected: Boolean
+    suspend fun cached(author: String): AuthorCatalogueAnswer?
+    suspend fun load(author: String): Loaded<AuthorCatalogueAnswer>
+    suspend fun removeCached(author: String)
+    suspend fun addWanted(title: String, author: String, coverUrl: String?): WantedAnswer
+    suspend fun addWantedSeries(author: String, hardcoverId: Int): WantedSeriesAnswer
+    fun noteSuccess()
+    fun noteFailure(error: ApiError)
+}
+
+private class AppAuthorSource(private val app: AppModel) : AuthorSource {
+    private val client get() = app.active?.client ?: throw ApiError.InvalidServerUrl
+    override val serverAnswered get() = app.serverAnswered
+    override val connected get() = app.active != null
+    override suspend fun cached(author: String) = app.cached(OfflineStore.Key.authorCatalogue(author))
+    override suspend fun load(author: String) = app.load(OfflineStore.Key.authorCatalogue(author)) { it.authorCatalogue(author) }
+    override suspend fun removeCached(author: String) = app.removeCached(OfflineStore.Key.authorCatalogue(author))
+    override suspend fun addWanted(title: String, author: String, coverUrl: String?) = client.addWanted(title, author, coverUrl)
+    override suspend fun addWantedSeries(author: String, hardcoverId: Int) = client.addWantedSeries(author, hardcoverId)
+    override fun noteSuccess() = app.noteSuccess()
+    override fun noteFailure(error: ApiError) = app.noteFailure(error)
+}
+
 /**
  * An author's page (`GET /authors/catalogue`): the first person of [author]
  * the library has works of. The saved copy shows at once while the server is
  * asked. The owner's Add and Add all need the server: they are never queued.
+ * The page is built on [background].
  */
-class AuthorViewModel(private val app: AppModel, private val author: String) : ViewModel() {
+class AuthorViewModel(
+    private val app: AuthorSource,
+    private val author: String,
+    private val background: CoroutineDispatcher = Dispatchers.Default,
+) : ViewModel() {
     /** Null until there is something to show. */
     var page by mutableStateOf<AuthorPage.Page?>(null)
         private set
@@ -133,6 +170,9 @@ class AuthorViewModel(private val app: AppModel, private val author: String) : V
     val retry = SavedCopyRetry(app.serverAnswered)
     private var loadedAt = 0L
 
+    /** How often this screen changed the wanted list: an answer asked for before the last change is not shown. */
+    private var changes = 0
+
     /** On open and on coming back: not asked for again within a minute, unless something may have changed. */
     fun loadIfStale() {
         if (System.currentTimeMillis() - loadedAt > 60_000) load()
@@ -145,19 +185,31 @@ class AuthorViewModel(private val app: AppModel, private val author: String) : V
 
     fun load(pull: Boolean = false) = retry.launch(viewModelScope) {
         if (pull) refreshing = true
-        val key = OfflineStore.Key.authorCatalogue(author)
         if (page == null) {
-            app.cached(key)?.let { page = prepare(it); fromCache = true }
+            val saved = app.cached(author)?.let { prepare(it) }
+            // Another load may have been quicker.
+            if (saved != null && page == null) {
+                page = saved
+                fromCache = true
+            }
         }
-        val result = app.load(key) { it.authorCatalogue(author) }
+        var result: Loaded<AuthorCatalogueAnswer>
+        var loaded: AuthorPage.Page?
+        do {
+            val before = changes
+            result = app.load(author)
+            // The saved copy is on screen already when there is one.
+            loaded = result.value?.takeIf { !result.fromCache || page == null }?.let { prepare(it) }
+            // Something was added meanwhile: this answer would bring its Add back.
+        } while (result.error == null && changes != before)
         val error = result.error
         if (error != null && Requests.code(error) == AuthorPage.UNKNOWN_AUTHOR_CODE) {
             // Nothing by them any more: a saved copy would be of books that are gone.
             page = null
             unknown = Requests.message(error)
+            app.removeCached(author)
         } else {
-            // The saved copy is on screen already when there is one.
-            result.value?.takeIf { !result.fromCache || page == null }?.let { page = prepare(it) }
+            loaded?.let { page = it }
             unknown = null
         }
         // While the author is being looked up, the next visit asks again.
@@ -169,7 +221,7 @@ class AuthorViewModel(private val app: AppModel, private val author: String) : V
         refreshing = false
     }
 
-    private suspend fun prepare(answer: AuthorCatalogueAnswer) = withContext(Dispatchers.Default) { AuthorPage.page(answer, author) }
+    private suspend fun prepare(answer: AuthorCatalogueAnswer) = withContext(background) { AuthorPage.page(answer, author) }
 
     private fun message(error: ApiError) =
         if (error is ApiError.Http && error.status == 404) "This Novarr server doesn't offer authors' pages yet. Update the server to see them here."
@@ -184,8 +236,10 @@ class AuthorViewModel(private val app: AppModel, private val author: String) : V
     }
 
     /** The owner's Add: the book onto the wanted list. */
-    fun add(entry: AuthorPage.Entry) = send(entry.id) { client ->
-        val answer = client.addWanted(entry.title, entry.author, entry.coverUrl)
+    fun add(entry: AuthorPage.Entry) = send(entry.id) {
+        val answer = app.addWanted(entry.title, entry.author, entry.coverUrl)
+        app.noteSuccess()
+        changes++
         page = page?.let { AuthorPage.added(it, entry.id, answer.label) }
         notice = answer.message ?: answer.label ?: AuthorPage.ON_WANTED_LIST
     }
@@ -195,21 +249,30 @@ class AuthorViewModel(private val app: AppModel, private val author: String) : V
         confirming = null
         val name = page?.name ?: return
         val hardcoverId = card.hardcoverId ?: return
-        send(card.id) { client ->
-            notice = client.addWantedSeries(name, hardcoverId).message ?: "Added to the wanted list."
+        send(card.id) {
+            val answer = try {
+                app.addWantedSeries(name, hardcoverId).also { app.noteSuccess() }
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                val error = ApiError.from(e)
+                if (error is ApiError.Http && AuthorPage.isAnswer(error.status)) throw e
+                // No answer, or only a gateway's: some may have been added. The reload finds out whether the server is there.
+                null
+            } finally {
+                changes++
+            }
+            notice = if (answer == null) AuthorPage.ADD_ALL_NO_ANSWER else answer.message ?: "Added to the wanted list."
             // The button waits for the new figures.
             load().join()
         }
     }
 
-    private fun send(id: String, block: suspend (ApiClient) -> Unit) {
-        val client = app.active?.client ?: return
-        if (id in adding) return
+    private fun send(id: String, block: suspend () -> Unit) {
+        if (!app.connected || id in adding) return
         adding = adding + id
         viewModelScope.launch {
             try {
-                block(client)
-                app.noteSuccess()
+                block()
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
                 val error = ApiError.from(e)
@@ -230,7 +293,7 @@ class AuthorViewModel(private val app: AppModel, private val author: String) : V
 @Composable
 fun AuthorScreen(nav: NavController, author: String) {
     val app = LocalApp.current
-    val model = viewModel { AuthorViewModel(app, author) }
+    val model = viewModel { AuthorViewModel(AppAuthorSource(app), author) }
     val requestsOffered by app.requestsOffered.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { model.loadIfStale() }
     val offline = model.fromCache && model.offline

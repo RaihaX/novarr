@@ -167,6 +167,12 @@ class OfflineStore(val root: File) {
 
     suspend fun <T> load(key: Key<T>): T? = io { read(File(root, key.path), key.serializer) }
 
+    /** Forgets a saved response: what it shows is gone from the server. */
+    suspend fun remove(key: Key<*>) = io {
+        File(root, key.path).delete()
+        Unit
+    }
+
     /** When [key] was last saved (epoch ms); null when it never was. */
     suspend fun savedAt(key: Key<*>): Long? = io { File(root, key.path).lastModified().takeIf { it > 0 } }
 

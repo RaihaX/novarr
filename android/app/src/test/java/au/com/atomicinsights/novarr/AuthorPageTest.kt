@@ -352,6 +352,37 @@ class AuthorPageTest {
     }
 
     @Test
+    fun anAddMarksTheSameBookInEverySeriesAndNoOther() {
+        val page = page(
+            """{"author": {"name": "Ada Wren"}, "can_add": true, "catalogue": {"state": "found"},
+                "more": [{"hardcover_id": 1, "name": "Sea", "to_add": 3, "entries": [
+                            {"position": 1, "title": "Café  Tide", "authors": ["Ada Wren"]},
+                            {"position": 2, "title": "Cafe Tide", "authors": ["Bo Lark"]},
+                            {"position": 3, "title": "Ebb", "authors": ["Ada Wren"]}]},
+                         {"hardcover_id": 2, "name": "Shore", "to_add": 1, "entries": [
+                            {"position": 1, "title": " cafe tide ", "authors": ["ADA WREN"], "in_set": {"novel_id": 31, "title": "Shore, Books 1 and 2"}},
+                            {"position": 2, "title": "Drift"}]},
+                         {"hardcover_id": 3, "name": "Held", "to_add": 0, "entries": [
+                            {"position": 1, "title": "Cafe Tide", "in_library": true},
+                            {"position": 2, "title": "Cafe Tide", "wanted": false}]}],
+                "minor": [{"hardcover_id": 4, "name": "Oddments", "to_add": 1, "entries": [{"position": 1, "title": "CAFE TIDE"}]}]}""",
+        )
+        val after = AuthorPage.added(page, page.more[0].entries[0].id, null)
+        val said = "On the wanted list"
+        // Another author's book of that title stays as it is.
+        assertEquals(listOf(said, null, null), after.more[0].entries.map { it.asked })
+        // In a set: marked, but it was never counted.
+        assertEquals(listOf(said, null), after.more[1].entries.map { it.asked })
+        // In the library, or asked for already: as they were.
+        assertEquals(page.more[2], after.more[2])
+        // No author of its own: the page's.
+        assertEquals(said, after.minor.single().entries.single().asked)
+        assertEquals(listOf(2, 1, 0, 0), (after.more + after.minor).map { it.toAdd })
+        // From the other end it is the same.
+        assertEquals(after, AuthorPage.added(page, page.minor.single().entries.single().id, null))
+    }
+
+    @Test
     fun aMalformedSetIsNone() {
         fun entry(set: String) = page("""{"more": [{"name": "Shoals", "entries": [{"title": "Two", "in_set": $set}]}]}""").more.single().entries.single()
         for (set in listOf("null", "\"Shoals\"", "7", "[]", "true")) assertNull(entry(set).inSet)

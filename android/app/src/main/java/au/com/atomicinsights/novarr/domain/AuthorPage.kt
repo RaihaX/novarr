@@ -16,6 +16,16 @@ object AuthorPage {
     const val IN_LIBRARY = "In the library"
     const val ADD_ALL_TITLE = "Add the missing books?"
 
+    /** Add all timed out or lost its connection: the server may have done some of it. */
+    const val ADD_ALL_NO_ANSWER = "No answer from the server. Some of the books may have been added."
+
+    /**
+     * Whether an HTTP [status] is Novarr's own answer. A gateway's is not
+     * (502, 504, and 520 to 527 of the tunnel in front of it): the request
+     * may have reached the server and run all the same.
+     */
+    fun isAnswer(status: Int): Boolean = status != 502 && status != 504 && status !in 520..527
+
     /** The refusal of an author the library has nothing by; any other 404 is a server from before the page. */
     const val UNKNOWN_AUTHOR_CODE = "unknown_author"
 
@@ -265,16 +275,28 @@ object AuthorPage {
 
     /**
      * The page once the book [entryId] was added: its row says [label] in
-     * place of the buttons, and its series has one less to add (unless a set
-     * holds the book: it was never counted). The same page when that book is
-     * gone from it or already said so.
+     * place of the buttons, as does every other row of the same title and
+     * author (the server goes by those, not by the series), and each series
+     * has that many less to add (a book a set holds was never counted). The
+     * same page when that book is gone from it or already said so.
      */
     fun added(page: Page, entryId: String, label: String?): Page {
+        val book = (page.more + page.minor).firstNotNullOfOrNull { card -> card.entries.firstOrNull { it.id == entryId } }
+        if (book == null || book.asked != null) return page
+        val title = SeriesByAuthor.fold(book.title)
+        val author = book.author.trim()
+        val said = label.text() ?: ON_WANTED_LIST
+
+        fun isIt(entry: Entry) = !entry.inLibrary && entry.asked == null &&
+            entry.author.trim().equals(author, ignoreCase = true) && SeriesByAuthor.fold(entry.title) == title
+
         fun update(cards: List<Card>) = cards.map { card ->
-            val entry = card.entries.firstOrNull { it.id == entryId && it.asked == null } ?: return@map card
+            val marked = card.entries.filter(::isIt)
+            if (marked.isEmpty()) return@map card
+            val ids = marked.map { it.id }.toSet()
             card.copy(
-                toAdd = if (entry.inSet == null) (card.toAdd - 1).coerceAtLeast(0) else card.toAdd,
-                entries = card.entries.map { if (it.id == entryId) it.copy(asked = label.text() ?: ON_WANTED_LIST) else it },
+                toAdd = (card.toAdd - marked.count { it.inSet == null }).coerceAtLeast(0),
+                entries = card.entries.map { if (it.id in ids) it.copy(asked = said) else it },
             )
         }
         return page.copy(more = update(page.more), minor = update(page.minor))
