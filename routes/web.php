@@ -217,6 +217,7 @@ Route::post('/series/want', [\App\Http\Controllers\SeriesController::class, 'wan
 Route::post('/series/authors/link', [\App\Http\Controllers\SeriesController::class, 'linkAuthor'])->name('series.authors.link');
 Route::post('/series/authors/unlink', [\App\Http\Controllers\SeriesController::class, 'unlinkAuthor'])->name('series.authors.unlink');
 Route::post('/series/authors/refresh', [\App\Http\Controllers\SeriesController::class, 'refreshAuthor'])->name('series.authors.refresh');
+Route::post('/series/authors/confirm', [\App\Http\Controllers\SeriesController::class, 'confirmAuthor'])->name('series.authors.confirm');
 Route::post('/series/authors/hide', [\App\Http\Controllers\SeriesController::class, 'hideAuthor'])->name('series.authors.hide');
 Route::post('/series/want-all', [\App\Http\Controllers\SeriesController::class, 'wantAll'])->name('series.want_all');
 

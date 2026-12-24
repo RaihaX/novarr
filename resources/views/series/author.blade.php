@@ -49,6 +49,18 @@
                 <div class="series-author-catalogue">
                     @if($catalogue['state'] === 'found')
                         <p class="series-source" id="authorCatalogueNote{{ $n }}">Series list from Hardcover: @if($catalogue['url'])<a href="{{ $catalogue['url'] }}" rel="noopener noreferrer" target="_blank">{{ $catalogue['name'] ?: $page['name'] }}</a>@else{{ $catalogue['name'] ?: $page['name'] }}@endif</p>
+                        @if($catalogue['uncertain'])
+                            <div class="series-author-uncertain" id="authorUncertain{{ $n }}">
+                                <p class="mb-0">This author was picked by name alone: none of the library's books of {{ $page['name'] }} were found on that record, so it may be another writer of the same name.@if($isOwner) “Add all” is off until you say it is the right one.@endif</p>
+                                @if($isOwner)
+                                    <form method="POST" action="{{ route('series.authors.confirm') }}">
+                                        @csrf
+                                        <input type="hidden" name="author" value="{{ $page['name'] }}">
+                                        <button type="submit" class="btn btn-primary btn-sm">This is the right author</button>
+                                    </form>
+                                @endif
+                            </div>
+                        @endif
                     @elseif($catalogue['state'] === 'looking')
                         <p class="series-source" id="authorCatalogueNote{{ $n }}" role="status">Looking this author up on Hardcover. Reload in a minute.</p>
                     @elseif($catalogue['state'] === 'none')
@@ -131,7 +143,7 @@
                     <h2 class="series-order-title" id="authorMoreTitle{{ $n }}">More on Hardcover</h2>
                     <div class="series-cards">
                         @foreach($page['more'] as $card)
-                            @include('series._catalogue_card', ['authorName' => $page['name']])
+                            @include('series._catalogue_card', ['authorName' => $page['name'], 'canAddAll' => $canAdd && !$catalogue['uncertain']])
                         @endforeach
                     </div>
                 </section>
@@ -141,7 +153,7 @@
                     <summary>{{ number_format(count($page['minor'])) }} more that hardly anyone on Hardcover has</summary>
                     <div class="series-cards">
                         @foreach($page['minor'] as $card)
-                            @include('series._catalogue_card', ['authorName' => $page['name']])
+                            @include('series._catalogue_card', ['authorName' => $page['name'], 'canAddAll' => $canAdd && !$catalogue['uncertain']])
                         @endforeach
                     </div>
                 </details>

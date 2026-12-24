@@ -17,7 +17,9 @@ use Illuminate\Console\Command;
  *
  *   1. the list is brought in line (new wanted books, books that have an
  *      audiobook now…);
- *   2. the monitored items whose next search is due, soonest first, at most
+ *   2. the monitored items whose next search is due, soonest first (the
+ *      books added many at a time after all others, and only until they have
+ *      used their share of the day, SearchBudget::bulkAvailable()), at most
  *      novarr.downloads.searches_per_run (10), and none once today's
  *      searches_per_day (60) is reached; an item already downloading is
  *      skipped, and one whose request is not out yet is held until its
@@ -52,6 +54,11 @@ class SearchWantedCommand extends Command
         foreach ($list->due(max(0, (int) config('novarr.downloads.searches_per_run', 10))) as $row) {
             if (!SearchBudget::available()) {
                 $this->warn('Today\'s search limit (' . DownloadProfile::searchesPerDay() . ') is reached.');
+                break;
+            }
+            if ($row->bulk && !SearchBudget::bulkAvailable()) {
+                // Only bulk rows are left (due()'s order): they stay due.
+                $this->line('Books added many at a time have used their share of today\'s searches (' . SearchBudget::bulkPerDay() . ').');
                 break;
             }
             $result = $searcher->search($row, true);

@@ -66,7 +66,7 @@ class SeriesController extends Controller
             'hardcover' => Hardcover::enabled(),
             // The owner's missing rows: Add (while requests are on), and which of them have an open request already.
             'canAdd' => Gate::allows('admin') && (bool) config('novarr.requests.enabled', true),
-            'wantedTitles' => Gate::allows('admin') ? OwnerAdd::openTitles() : [],
+            'wantedTitles' => Gate::allows('admin') ? OwnerAdd::open() : [],
             // Without a Hardcover page of its own (the "From Hardcover" line links that): a search there.
             'catalogueLinks' => $series['url'] ? [] : CatalogueLinks::forSeries($series['name'], $series['author'] ?? null, $series['info'] ?? null),
         ]);
@@ -173,6 +173,17 @@ class SeriesController extends Controller
             ->with('success', $queued ? "“{$row->name}” is being refreshed from Hardcover: reload in a minute." : "“{$row->name}” is already being refreshed.");
     }
 
+    /** The owner: the author picked by name alone is the right one. */
+    public function confirmAuthor(Request $request, AuthorCatalogue $catalogue)
+    {
+        $row = $this->authorRow($request);
+        $confirmed = $catalogue->confirm($row);
+
+        return $this->toAuthor($row)->with($confirmed ? 'success' : 'error', $confirmed
+            ? ($row->hardcover_name ?: $row->name) . ' on Hardcover is kept as this author.'
+            : 'No Hardcover author has been picked for this author yet.');
+    }
+
     /** The owner: Hardcover's list of the author off the page, or back on it. */
     public function hideAuthor(Request $request)
     {
@@ -198,6 +209,9 @@ class SeriesController extends Controller
         abort_if($card === null, 404);
 
         $back = redirect()->route('series.authors', ['author' => $page['name']]);
+        if (($refusal = AuthorPage::addAllRefusal($page)) !== null) {
+            return $back->with('error', $refusal);
+        }
         try {
             $made = $add->allOf(app(CurrentReader::class)->user(), $card, $page['name']);
         } catch (RequestRefused $refused) {
@@ -327,12 +341,9 @@ class SeriesController extends Controller
     {
         $name = $request->validate(['author' => 'required|string|max:255'])['author'];
         abort_if(AuthorWorks::of($name) === null, 404);
-        $row = BookAuthorCatalogue::forAuthor($name);
-        if ($row === null) {
-            AuthorCatalogue::sync();
-            $row = BookAuthorCatalogue::forAuthor($name);
-            abort_if($row === null, 404);
-        }
+        // Made when the author has none yet: this one row, not the whole table brought in line.
+        $row = AuthorCatalogue::rowFor($name);
+        abort_if($row === null, 404);
 
         return $row;
     }

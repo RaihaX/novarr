@@ -37,7 +37,7 @@ use Illuminate\Support\Facades\Log;
  *   4. nothing confident but results: needs_choice (the owner picks on the
  *      item's page; told once, App\Console\Commands\SearchWantedCommand's
  *      digest); nothing at all: wait;
- *   5. the next search follows the backoff (WantedList::nextSearch()).
+ *   5. the next search follows the backoff (WantedList::nextSearchOf()).
  *
  * @return array{status: string, message: string, grab?: DownloadGrab, search_id?: string}
  *   status: grabbed | needs_choice | nothing | error | busy | capped | gone
@@ -95,6 +95,13 @@ class WantedSearcher
             return ['status' => 'capped', 'message' => 'Today\'s search limit (' . DownloadProfile::searchesPerDay() . ') is reached; it is searched tomorrow.'];
         }
 
+        if ($automatic && $row->bulk) {
+            // One of many added together: within their share of the day, whoever starts the search (the run, or a new lot's job).
+            if (!SearchBudget::bulkAvailable()) {
+                return ['status' => 'capped', 'message' => 'Books added many at a time have used their share of today\'s searches (' . SearchBudget::bulkPerDay() . '); it is searched tomorrow.'];
+            }
+            SearchBudget::recordBulk();
+        }
         try {
             $search = $this->search->run($row->kind, '', $request, $novel);
         } catch (DownloadFailed $e) {
@@ -113,7 +120,7 @@ class WantedSearcher
         $row->forceFill([
             'searches' => $searches,
             'last_searched_at' => now(),
-            'next_search_at' => WantedList::nextSearch($searches),
+            'next_search_at' => WantedList::nextSearchOf($row, $searches),
             'results_count' => count($results),
             'last_error' => null,
         ]);

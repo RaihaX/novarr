@@ -24,15 +24,26 @@ class AuthorCatalogueController extends Controller
      * field the library has works of:
      *
      *   {author: {name, key},
-     *    catalogue: {state: off | looking | none | hidden | found, name, url, checked_at, linked_by_owner},
-     *    can_add, add_all_spacing_minutes,
+     *    catalogue: {state: off | looking | none | hidden | found, name, url, checked_at, linked_by_owner, uncertain},
+     *    can_add, add_all_spacing_minutes, add_all_note,
      *    library: [{key, name, held, listed, known, works, theirs, description, completed, cover_url, hardcover_name}],
-     *    more: [{hardcover_id, name, url, description, books_count, completed, years: [from, to] | null, cover_url, held, missing, to_add,
-     *            entries: [{position, title, authors, year, cover_url, in_library, novel_id, wanted}]}],
+     *    more: [{hardcover_id, name, url, description, books_count, completed, years: [from, to] | null, cover_url, held, missing,
+     *            in_sets, to_add,
+     *            entries: [{position, title, authors, year, cover_url, in_library, novel_id, in_set: {novel_id, title} | null, wanted}]}],
      *    minor: [as more: series hardly anyone on Hardcover has]}
      *
-     * to_add: what the owner's Add all would add (the missing ones with no
-     * open request; for a reader the same as missing).
+     * add_all_note: what Add all costs, to show after the question "Add n
+     * books of … to the wanted list?": how they are searched and how many of
+     * the day's searches they can use (add_all_spacing_minutes is the
+     * number in it).
+     * catalogue.uncertain: Hardcover's author was picked by the name alone
+     * and may be a stranger of that name: offer no Add all (POST
+     * /wanted/series answers 409 author_uncertain) until the owner has
+     * confirmed the author on the website.
+     * in_set: the library's set that holds a book it lacks by itself (an
+     * omnibus of books 1 to 3); in_sets counts them. Add all leaves them out.
+     * to_add: what the owner's Add all would add (the missing ones in no
+     * set and with no open request; for a reader the missing ones in no set).
      * wanted (the owner; null for a reader): true on the wanted list, false
      * an upload waiting for review, null no open request. 404 {message,
      * code: unknown_author}; 422 without an author. An author never looked
@@ -52,7 +63,8 @@ class AuthorCatalogueController extends Controller
             'author' => ['name' => $page['name'], 'key' => $page['key']],
             'catalogue' => ['checked_at' => $page['catalogue']['checked_at']?->toIso8601String()] + $page['catalogue'],
             'can_add' => $owner && (bool) config('novarr.requests.enabled', true),
-            'add_all_spacing_minutes' => max(0, (int) config('novarr.downloads.add_many_spacing_minutes', 30)),
+            'add_all_spacing_minutes' => \App\Downloads\WantedList::addManySpacing(),
+            'add_all_note' => OwnerAdd::addAllNote(),
             'library' => array_map(fn(array $card) => [
                 'key' => $card['key'],
                 'name' => $card['name'],
@@ -77,7 +89,9 @@ class AuthorCatalogueController extends Controller
      * list, searched one after another → 200 {added, already, refused:
      * [{title, message, code}], message, last_search_at}; added 0 when none
      * is left to add. 403 for a reader, 404 requests_disabled,
-     * unknown_author, unknown_series, 422 too_many.
+     * unknown_author, unknown_series, 409 author_uncertain (the page's
+     * catalogue.uncertain: the owner confirms the author on the website
+     * first), 422 too_many.
      */
     public function want(Request $request, OwnerAdd $add): JsonResponse
     {
@@ -92,6 +106,10 @@ class AuthorCatalogueController extends Controller
         $card = AuthorPage::card($page, (int) $data['hardcover_id']);
         if ($card === null) {
             return response()->json(['message' => 'That series is not among the ones the library lacks of this author.', 'code' => 'unknown_series'], 404);
+        }
+
+        if (($refusal = AuthorPage::addAllRefusal($page)) !== null) {
+            return response()->json(['message' => $refusal, 'code' => 'author_uncertain'], 409);
         }
 
         try {
@@ -128,6 +146,7 @@ class AuthorCatalogueController extends Controller
             'cover_url' => $card['cover_url'],
             'held' => $card['held'],
             'missing' => $card['missing'],
+            'in_sets' => $card['in_sets'],
             'to_add' => $card['to_add'],
             'entries' => array_map(fn(array $e) => [
                 'position' => $e['position'],
@@ -137,6 +156,7 @@ class AuthorCatalogueController extends Controller
                 'cover_url' => $e['cover_url'],
                 'in_library' => $e['in_library'],
                 'novel_id' => $e['novel_id'],
+                'in_set' => $e['in_set'],
                 'wanted' => $e['wanted'],
             ], $card['entries']),
         ];
