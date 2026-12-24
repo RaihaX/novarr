@@ -19,9 +19,14 @@ on:
       - '**.md'
   workflow_dispatch:
 
+# A pull request keeps one run: a newer commit replaces the one in progress.
+# On master every push runs to its end, each in a group of its own: merges that
+# land minutes apart used to cancel each other's runs, and GitHub reports a
+# cancelled run by email as a failed one. The build job below makes sure an
+# older push that finishes late never takes the `latest` tag back.
 concurrency:
-  group: docker-publish-${{ github.ref }}
-  cancel-in-progress: true
+  group: docker-publish-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Least privilege by default; the build job adds packages: write for GHCR.
 permissions:
@@ -256,13 +261,24 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Runs for several pushes go on side by side (see `concurrency`): only
+      # the newest commit on master may be `latest`. An older one still
+      # publishes its own sha tag.
+      - name: Is this still the newest commit on master
+        id: tip
+        run: |
+          tip=$(git ls-remote origin refs/heads/master | cut -f1)
+          if [ "$tip" = "$GITHUB_SHA" ]; then newest=true; else newest=false; fi
+          echo "master is at ${tip:-unknown}, this run is $GITHUB_SHA: newest=$newest"
+          echo "newest=$newest" >> "$GITHUB_OUTPUT"
+
       - name: Docker metadata (tags & labels)
         id: meta
         uses: docker/metadata-action@v6
         with:
           images: ${{ steps.img.outputs.name }}
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/master' && steps.tip.outputs.newest == 'true' }}
             type=ref,event=tag
             type=sha,format=short
 

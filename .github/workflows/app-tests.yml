@@ -19,9 +19,13 @@ on:
       - '.github/workflows/app-tests.yml'
   workflow_dispatch:
 
+# A pull request keeps one run: a newer commit replaces the one in progress.
+# On master every push runs to its end, each in a group of its own: merges that
+# land minutes apart used to cancel each other's runs, and GitHub reports a
+# cancelled run by email as a failed one.
 concurrency:
-  group: app-tests-${{ github.ref }}
-  cancel-in-progress: true
+  group: app-tests-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
