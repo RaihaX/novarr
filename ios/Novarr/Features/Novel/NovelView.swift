@@ -11,6 +11,8 @@ struct NovelView: View {
     /// "Continue reading" where there is no section's stack to push it on
     /// (the full player's own): pushed through `navigationDestination(item:)`.
     @State private var openReader: ReaderRoute?
+    /// A book's author, likewise.
+    @State private var openAuthor: AuthorRoute?
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @State private var epub = EpubDownloadModel()
@@ -31,7 +33,9 @@ struct NovelView: View {
                         .listRowBackground(Color.appBackground)
                 } else if let summary = model.summary {
                     Section {
-                        NovelHeader(summary: summary, detail: model.detail, synopsisExpanded: $synopsisExpanded)
+                        NovelHeader(summary: summary, detail: model.detail, synopsisExpanded: $synopsisExpanded) { route in
+                            if let stack { stack.path.append(route) } else { openAuthor = route }
+                        }
                             .onScreen { rowsOnScreen.header(.title, shown: $0) }
                             .listRowSeparator(.hidden)
                         progressBlock(summary)
@@ -106,6 +110,7 @@ struct NovelView: View {
         .navigationTitle(model.summary?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $openReader) { route in ReaderDestination(route: route) }
+        .navigationDestination(item: $openAuthor) { route in AuthorView(route: route) }
         .refreshable { await model.load(app: app) }
         .sheet(isPresented: Binding(get: { epub.phase != nil }, set: { if !$0 { epub.stop() } })) {
             if let phase = epub.phase { EpubDownloadSheet(phase: phase, model: epub) }
@@ -441,6 +446,8 @@ private struct NovelHeader: View {
     let summary: NovelSummary
     let detail: NovelDetail?
     @Binding var synopsisExpanded: Bool
+    /// Opens a book's author's page (the other media have none).
+    let onAuthor: (AuthorRoute) -> Void
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -459,7 +466,9 @@ private struct NovelHeader: View {
                     // A very long title clamps (tap for all of it), keeping Continue reading on the first screen.
                     ClampedTitle(title: summary.name, lines: 3,
                                  font: .literata(sizeClass == .regular ? .largeTitle : .title2, .semibold))
-                    if let author = summary.author {
+                    if let author = summary.author, summary.isBook {
+                        AuthorLine(author: author, open: onAuthor)
+                    } else if let author = summary.author {
                         Text(author).font(.ui(.headline)).foregroundStyle(.secondary)
                     }
                     HStack(spacing: 6) {

@@ -43,8 +43,6 @@ enum SeriesByAuthor {
         "\(seriesCount(totals.series)) · \(totals.authors.formatted()) \(totals.authors == 1 ? "author" : "authors")"
     }
 
-    static func notFound(_ author: String) -> String { "No series by “\(author)” in your library." }
-
     // MARK: Find
 
     /// A name as the find field compares it: lower case, no accents, straight
@@ -126,7 +124,8 @@ enum SeriesByAuthor {
         }
 
         enum Content: Hashable, Sendable {
-            case author(name: String, count: Int)
+            /// `known`: somebody, with a page of their own; false for "Unknown author".
+            case author(name: String, count: Int, known: Bool)
             /// `last`: no divider under it.
             case series(AuthorSeries, last: Bool)
         }
@@ -139,7 +138,8 @@ enum SeriesByAuthor {
         var rows: [Row] = []
         for author in authors {
             rows.append(Row(id: .init(author: author.key, series: nil),
-                            content: .author(name: author.name, count: author.series.count)))
+                            content: .author(name: author.name, count: author.series.count,
+                                             known: !author.key.isEmpty)))
             for (offset, series) in author.series.enumerated() {
                 rows.append(Row(id: .init(author: author.key, series: series.key),
                                 content: .series(series, last: offset == author.series.count - 1)))

@@ -27,17 +27,19 @@ object SeriesByAuthor {
     }
 
     /** An author's heading and series. [folded] and [id] as for [Series]. */
-    data class Author(val id: String, val name: String, val series: List<Series>, val folded: String)
+    data class Author(
+        val id: String,
+        val name: String,
+        val series: List<Series>,
+        val folded: String,
+        /** Somebody, with a page of their own; false for "Unknown author". */
+        val known: Boolean,
+    )
 
     data class Page(
         val authors: List<Author>,
-        /** The whole library's, also when [filtered]. */
         val totalSeries: Int,
         val totalAuthors: Int,
-        /** Only the headings of the author asked for. */
-        val filtered: Boolean,
-        /** The author asked for has no series here, so [authors] is everybody. */
-        val notFound: String?,
     )
 
     /** A line of the list: an author's heading, or one of their series ([first]: right under the heading). */
@@ -68,29 +70,32 @@ object SeriesByAuthor {
             val id = unique("author:$key")
             val series = author.series.mapNotNull { one ->
                 val name = one.name?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-                val held = one.held ?: one.works ?: 0
-                val works = one.works ?: held
-                Series(
-                    id = unique("$id/${one.key ?: name}"),
-                    name = name,
-                    held = held,
-                    listed = one.listed ?: held,
-                    known = one.known && one.listed != null,
-                    works = works,
-                    theirs = one.theirs ?: works,
-                    folded = fold(name),
-                )
+                series(unique("$id/${one.key ?: name}"), name, one.held, one.listed, one.known, one.works, one.theirs)
             }
             val name = author.name?.takeIf(String::isNotBlank) ?: key.ifBlank { UNKNOWN_AUTHOR }
-            if (series.isEmpty()) null else Author(id, name, series, fold(name))
+            if (series.isEmpty()) null else Author(id, name, series, fold(name), known = key.isNotBlank())
         }
         return Page(
             authors = authors,
             totalSeries = answer.totals?.series ?: answer.authors.flatMap { it.series }.mapNotNull { it.key ?: it.name }.distinct().size,
             // "Unknown author" is a heading, not an author.
             totalAuthors = answer.totals?.authors ?: answer.authors.count { !it.key.isNullOrBlank() },
-            filtered = answer.filtered,
-            notFound = answer.author?.trim()?.takeIf { it.isNotEmpty() && !answer.filtered },
+        )
+    }
+
+    /** A series of the figures the server sent, those it left out filled in (an author's page has the same: [AuthorPage]). */
+    fun series(id: String, name: String, held: Int?, listed: Int?, known: Boolean, works: Int?, theirs: Int?): Series {
+        val have = held ?: works ?: 0
+        val all = works ?: have
+        return Series(
+            id = id,
+            name = name,
+            held = have,
+            listed = listed ?: have,
+            known = known && listed != null,
+            works = all,
+            theirs = theirs ?: all,
+            folded = fold(name),
         )
     }
 

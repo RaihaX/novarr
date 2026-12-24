@@ -77,7 +77,7 @@ struct LibraryView: View {
                             Label("Highlights", systemImage: "highlighter")
                         }
                     }
-                    if onBooks { ToolbarItem(placement: .topBarLeading) { seriesByAuthorLink } }
+                    if offersSeriesByAuthor { ToolbarItem(placement: .topBarLeading) { seriesByAuthorLink } }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             sortPicker
@@ -98,7 +98,7 @@ struct LibraryView: View {
                             NavigationLink(value: HighlightsRoute(novelId: nil, novelName: nil)) {
                                 Label("Highlights", systemImage: "highlighter")
                             }
-                            if onBooks { seriesByAuthorLink }
+                            if offersSeriesByAuthor { seriesByAuthorLink }
                             if listsOffered {
                                 NavigationLink(value: CategoriesRoute()) {
                                     Label("Manage categories", systemImage: "tag")
@@ -129,9 +129,10 @@ struct LibraryView: View {
         }
     }
 
-    private var onBooks: Bool { model.shelf(comics: comics) == .books }
+    /// Book series are the Books shelf's; only on servers with the list.
+    private var offersSeriesByAuthor: Bool { model.shelf(comics: comics) == .books && app.seriesAuthorsOffered }
 
-    /// Books only: every book series under its authors.
+    /// Every book series under its authors.
     private var seriesByAuthorLink: some View {
         NavigationLink(value: SeriesByAuthorRoute()) {
             Label(SeriesByAuthor.title, systemImage: "list.bullet.indent")

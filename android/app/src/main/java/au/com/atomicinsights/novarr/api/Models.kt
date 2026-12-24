@@ -70,6 +70,10 @@ data class ServerMeta(
     val comics: Boolean = false,
     /** Full-text search inside chapters (`GET /search`); absent on older servers, and the app then hides it. */
     val search: Boolean = false,
+    /** The Series by author list and the author's page are offered; absent on older servers, and the app then leads to neither. */
+    @SerialName("series_authors") val seriesAuthors: Boolean = false,
+    /** The server looks authors up on Hardcover. Informational: the author's page says how that went. */
+    @SerialName("author_catalogue") val authorCatalogue: Boolean = false,
 ) {
     /** Only an explicit `auth.required: true` turns sign-in on. */
     val requiresSignIn: Boolean get() = auth?.required == true

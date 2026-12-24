@@ -61,10 +61,10 @@ import au.com.atomicinsights.novarr.app.AppModel
 import au.com.atomicinsights.novarr.app.SavedCopyRetry
 import au.com.atomicinsights.novarr.domain.BookSeries
 import au.com.atomicinsights.novarr.store.OfflineStore
+import au.com.atomicinsights.novarr.ui.AuthorRoute
 import au.com.atomicinsights.novarr.ui.NovelRoute
 import au.com.atomicinsights.novarr.ui.PlayerRoute
 import au.com.atomicinsights.novarr.ui.RequestsRoute
-import au.com.atomicinsights.novarr.ui.SeriesByAuthorRoute
 import au.com.atomicinsights.novarr.ui.components.Cover
 import au.com.atomicinsights.novarr.ui.components.LocalApp
 import au.com.atomicinsights.novarr.ui.components.OfflinePill
@@ -167,7 +167,7 @@ fun BookSeriesScreen(nav: NavController, name: String) {
                 contentPadding = PaddingValues(horizontal = if (wide) 24.dp else 16.dp, vertical = 12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                item(key = "header") { BookSeriesHeader(page, onAuthor = { nav.navigate(SeriesByAuthorRoute(author = it)) }, Modifier.readableWidth()) }
+                item(key = "header") { BookSeriesHeader(page, onAuthor = authorOpener(nav), Modifier.readableWidth()) }
                 when {
                     model.full && model.fromCache && model.offline -> item(key = "offline") {
                         Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) { OfflinePill() }
@@ -206,22 +206,12 @@ fun BookSeriesScreen(nav: NavController, name: String) {
 }
 
 @Composable
-private fun BookSeriesHeader(page: BookSeries.Page, onAuthor: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun BookSeriesHeader(page: BookSeries.Page, onAuthor: ((String) -> Unit)?, modifier: Modifier = Modifier) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var overflows by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier.padding(top = 8.dp, bottom = 12.dp)) {
         ClampedTitle(page.name, lines = TitleClamp.SERIES_LINES, style = MaterialTheme.typography.headlineSmall)
-        page.author?.let { author ->
-            // To everything of theirs; several people ("Ada Wren, Bo Lark") go whole, the server tells them apart.
-            Text(
-                author,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clickable(role = Role.Button, onClickLabel = "Show series by author") { onAuthor(author) }
-                    .padding(vertical = 4.dp),
-            )
-        }
+        page.author?.let { AuthorLine(it, onAuthor) }
         // "4 books · Complete · 3 in your library": each part only when known.
         val facts = listOfNotNull(
             page.booksCount?.let { BookSeries.count(it, "book") },
@@ -247,6 +237,34 @@ private fun BookSeriesHeader(page: BookSeries.Page, onAuthor: (String) -> Unit, 
             }
         }
         CatalogueLinksLine(page.catalogueLinks)
+    }
+}
+
+/**
+ * Leads to the author's page, for [AuthorLine]; null on a server without it
+ * (meta `series_authors`). Several people ("Ada Wren, Bo Lark") go whole:
+ * the server tells them apart.
+ */
+@Composable
+internal fun authorOpener(nav: NavController): ((String) -> Unit)? {
+    val offered by LocalApp.current.seriesAuthorsOffered.collectAsStateWithLifecycle()
+    return if (offered) { author -> nav.navigate(AuthorRoute(author)) } else null
+}
+
+/** The author under a title: a link to their page with [onOpen], else plain text. */
+@Composable
+internal fun AuthorLine(author: String, onOpen: ((String) -> Unit)?) {
+    if (onOpen == null) {
+        Text(author, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } else {
+        Text(
+            author,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .clickable(role = Role.Button, onClickLabel = "Show the author's page") { onOpen(author) }
+                .padding(vertical = 4.dp),
+        )
     }
 }
 
@@ -321,9 +339,17 @@ private fun BookSeriesRow(
     }
 }
 
-/** A compact button: tonal, or outlined (always on e-ink, where a tint would be a grey smudge). */
+/** A compact button: tonal, or outlined (always on e-ink, where a tint would be a grey smudge). [spoken]: its label read out, when [label] alone doesn't say which book. */
 @Composable
-private fun SeriesButton(label: String, outlined: Boolean, icon: Boolean = false, onClick: () -> Unit) {
+internal fun SeriesButton(
+    label: String,
+    outlined: Boolean,
+    icon: Boolean = false,
+    enabled: Boolean = true,
+    spoken: String? = null,
+    onClick: () -> Unit,
+) {
+    val named = if (spoken != null) Modifier.semantics { contentDescription = spoken } else Modifier
     val padding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
     val content: @Composable () -> Unit = {
         if (icon) {
@@ -334,11 +360,12 @@ private fun SeriesButton(label: String, outlined: Boolean, icon: Boolean = false
     if (outlined) {
         OutlinedButton(
             onClick = onClick,
+            enabled = enabled,
             contentPadding = padding,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            modifier = Modifier.heightIn(min = ButtonDefaults.MinHeight),
+            modifier = named.heightIn(min = ButtonDefaults.MinHeight),
         ) { content() }
     } else {
-        FilledTonalButton(onClick = onClick, contentPadding = padding) { content() }
+        FilledTonalButton(onClick = onClick, enabled = enabled, contentPadding = padding, modifier = named) { content() }
     }
 }

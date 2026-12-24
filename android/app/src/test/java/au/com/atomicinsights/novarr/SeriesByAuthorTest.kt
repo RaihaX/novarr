@@ -3,7 +3,6 @@ package au.com.atomicinsights.novarr
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -11,7 +10,6 @@ import org.junit.Test
 import au.com.atomicinsights.novarr.api.NovarrJson
 import au.com.atomicinsights.novarr.api.SeriesByAuthorAnswer
 import au.com.atomicinsights.novarr.domain.SeriesByAuthor
-import au.com.atomicinsights.novarr.store.OfflineStore
 
 /** "Series by author": the answer, its wording and the find field. */
 class SeriesByAuthorTest {
@@ -46,13 +44,12 @@ class SeriesByAuthorTest {
         assertEquals(listOf("ada wren", "bo lark", ""), answer.authors.map { it.key })
         assertEquals("A", answer.authors[0].initial)
         assertEquals(4, answer.totals?.series)
-        assertNull(answer.author)
-        assertFalse(answer.filtered)
 
         assertEquals(listOf("Ada Wren: Sea, Élan  Vital", "Bo Łark: Sea, The Owl’s Nest", "Unknown author: Stray"), shape(page.authors))
         assertEquals(4, page.totalSeries)
         assertEquals(2, page.totalAuthors)
-        assertNull(page.notFound)
+        // "Unknown author" is a heading without a page of its own.
+        assertEquals(listOf(true, true, false), page.authors.map { it.known })
     }
 
     @Test
@@ -67,8 +64,6 @@ class SeriesByAuthorTest {
                "totals": "many", "author": {"a": 1}, "filtered": "yes?"}""",
         )
         assertNull(answer.totals)
-        assertNull(answer.author)
-        assertFalse(answer.filtered)
         val page = SeriesByAuthor.page(answer)
         // A series without a name and an author without series are left out.
         assertEquals(listOf("Ada Wren: Sea, Odd"), shape(page.authors))
@@ -81,23 +76,12 @@ class SeriesByAuthorTest {
         val empty = SeriesByAuthor.page(decode("{}"))
         assertTrue(empty.authors.isEmpty())
         assertEquals(0, empty.totalSeries)
-        assertFalse(empty.filtered)
 
         // Without totals: counted from the list, a co-written series once, "Unknown author" not an author.
         val counted = SeriesByAuthor.page(decode(full).copy(totals = null))
         assertEquals(4, counted.totalSeries)
         assertEquals(2, counted.totalAuthors)
         assertEquals("Unknown author", SeriesByAuthor.page(decode("""{"authors": [{"series": [{"name": "Stray"}]}]}""")).authors.single().name)
-    }
-
-    @Test
-    fun anAuthorAskedForIsFilteredOrNotFound() {
-        val filtered = SeriesByAuthor.page(decode(full).copy(author = "Ada Wren", filtered = true))
-        assertTrue(filtered.filtered)
-        assertNull(filtered.notFound)
-        val missing = SeriesByAuthor.page(decode(full).copy(author = " Cy Finch "))
-        assertFalse(missing.filtered)
-        assertEquals("Cy Finch", missing.notFound)
     }
 
     @Test
@@ -172,16 +156,5 @@ class SeriesByAuthorTest {
         assertTrue(found("zebra").isEmpty())
         assertSame(page.authors, SeriesByAuthor.find(page.authors, ""))
         assertSame(page.authors, SeriesByAuthor.find(page.authors, "   "))
-    }
-
-    // The saved copy
-
-    @Test
-    fun theSavedCopyIsKeptPerAuthorAskedFor() {
-        val all = OfflineStore.Key.seriesByAuthor().path
-        assertEquals(all, OfflineStore.Key.seriesByAuthor("  ").path)
-        assertNotEquals(all, OfflineStore.Key.seriesByAuthor("Ada Wren").path)
-        assertEquals(OfflineStore.Key.seriesByAuthor("Ada Wren").path, OfflineStore.Key.seriesByAuthor(" ada  wren").path)
-        assertNotEquals(OfflineStore.Key.seriesByAuthor("Ada Wren").path, OfflineStore.Key.seriesByAuthor("Bo Lark").path)
     }
 }

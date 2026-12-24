@@ -127,7 +127,10 @@ struct BookSeriesRoute: Hashable {
 }
 
 /// "Series by author": every BOOK series of the library under its authors.
-/// `author` (an author field, which may name several people): only theirs.
-struct SeriesByAuthorRoute: Hashable {
-    var author: String? = nil
+struct SeriesByAuthorRoute: Hashable {}
+
+/// An author's page. `author`: as a book or a series names them, maybe
+/// several people (the page is the first one's).
+struct AuthorRoute: Hashable {
+    var author: String
 }

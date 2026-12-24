@@ -240,6 +240,10 @@ class AppModel(private val context: Context) {
     private val _chapterSearchOffered = MutableStateFlow(false)
     val chapterSearchOffered: StateFlow<Boolean> = _chapterSearchOffered.asStateFlow()
 
+    /** Whether the current server has the Series by author list and the author's page (meta `series_authors`; saved, so known offline). Without it nothing leads there. */
+    private val _seriesAuthorsOffered = MutableStateFlow(false)
+    val seriesAuthorsOffered: StateFlow<Boolean> = _seriesAuthorsOffered.asStateFlow()
+
     /** Whether meta has answered since launch (a saved "not offered" is only acted on after a real answer). */
     val metaKnown: Boolean get() = _meta.value != null
 
@@ -336,6 +340,7 @@ class AppModel(private val context: Context) {
                 _favouritesOffered.value = prefs.featureOffered(server, FEATURE_FAVOURITES) == true
                 _comicsOffered.value = prefs.featureOffered(server, FEATURE_COMICS) == true
                 _chapterSearchOffered.value = prefs.featureOffered(server, FEATURE_SEARCH) == true
+                _seriesAuthorsOffered.value = prefs.featureOffered(server, FEATURE_SERIES_AUTHORS) == true
                 configure(server, notice = null)
                 started.complete(Unit)
                 // Learn whether the server now wants a sign-in (it may have turned auth on
@@ -363,6 +368,7 @@ class AppModel(private val context: Context) {
         _favouritesOffered.value = meta.favourites
         _comicsOffered.value = meta.comics
         _chapterSearchOffered.value = meta.search
+        _seriesAuthorsOffered.value = meta.seriesAuthors
         noteRequestsOffered(server, meta.requests)
         noteFeaturesOffered(server, meta)
         configure(server, notice = null)
@@ -563,12 +569,14 @@ class AppModel(private val context: Context) {
             _favouritesOffered.value = meta.favourites
             _comicsOffered.value = meta.comics
             _chapterSearchOffered.value = meta.search
+            _seriesAuthorsOffered.value = meta.seriesAuthors
         }
         prefs.setFeatureOffered(server, FEATURE_LISTS, meta.lists)
         prefs.setFeatureOffered(server, FEATURE_FAVOURITES, meta.favourites)
         prefs.setFeatureOffered(server, FEATURE_AUDIOBOOKS, meta.audiobooks)
         prefs.setFeatureOffered(server, FEATURE_COMICS, meta.comics)
         prefs.setFeatureOffered(server, FEATURE_SEARCH, meta.search)
+        prefs.setFeatureOffered(server, FEATURE_SERIES_AUTHORS, meta.seriesAuthors)
         if (prefs.featureOffered(server, FEATURE_UPDATES) == meta.updates) return
         prefs.setFeatureOffered(server, FEATURE_UPDATES, meta.updates)
         if (!meta.updates) chapterUpdates.reset()
@@ -1033,5 +1041,6 @@ class AppModel(private val context: Context) {
         const val FEATURE_FAVOURITES = "favourites"
         const val FEATURE_COMICS = "comics"
         const val FEATURE_SEARCH = "search"
+        const val FEATURE_SERIES_AUTHORS = "series_authors"
     }
 }

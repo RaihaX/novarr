@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -14,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -22,7 +24,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -51,8 +52,8 @@ import au.com.atomicinsights.novarr.app.AppModel
 import au.com.atomicinsights.novarr.app.SavedCopyRetry
 import au.com.atomicinsights.novarr.domain.SeriesByAuthor
 import au.com.atomicinsights.novarr.store.OfflineStore
+import au.com.atomicinsights.novarr.ui.AuthorRoute
 import au.com.atomicinsights.novarr.ui.BookSeriesRoute
-import au.com.atomicinsights.novarr.ui.SeriesByAuthorRoute
 import au.com.atomicinsights.novarr.ui.components.CenteredProgress
 import au.com.atomicinsights.novarr.ui.components.EmptyState
 import au.com.atomicinsights.novarr.ui.components.KeepPillInView
@@ -65,10 +66,10 @@ import au.com.atomicinsights.novarr.ui.components.readableWidth
 import au.com.atomicinsights.novarr.ui.library.SearchPill
 
 /**
- * Every book series under its authors (`GET /series/authors`), or only those
- * of [author]. The saved copy shows at once while the server is asked.
+ * Every book series under its authors (`GET /series/authors`). The saved
+ * copy shows at once while the server is asked.
  */
-class SeriesByAuthorViewModel(private val app: AppModel, private val author: String?) : ViewModel() {
+class SeriesByAuthorViewModel(private val app: AppModel) : ViewModel() {
     /** Null until there is something to show. */
     var page by mutableStateOf<SeriesByAuthor.Page?>(null)
         private set
@@ -97,11 +98,11 @@ class SeriesByAuthorViewModel(private val app: AppModel, private val author: Str
 
     fun load(pull: Boolean = false) = retry.launch(viewModelScope) {
         if (pull) refreshing = true
-        val key = OfflineStore.Key.seriesByAuthor(author)
+        val key = OfflineStore.Key.seriesByAuthor
         if (page == null) {
             app.cached(key)?.let { page = prepare(it); fromCache = true }
         }
-        val result = app.load(key) { it.seriesByAuthor(author) }
+        val result = app.load(key) { it.seriesByAuthor() }
         // The saved copy is on screen already when there is one.
         result.value?.takeIf { !result.fromCache || page == null }?.let { page = prepare(it) }
         if (result.value != null && !result.fromCache) loadedAt = System.currentTimeMillis()
@@ -122,9 +123,9 @@ class SeriesByAuthorViewModel(private val app: AppModel, private val author: Str
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SeriesByAuthorScreen(nav: NavController, author: String?) {
+fun SeriesByAuthorScreen(nav: NavController) {
     val app = LocalApp.current
-    val model = viewModel { SeriesByAuthorViewModel(app, author) }
+    val model = viewModel { SeriesByAuthorViewModel(app) }
     LaunchedEffect(Unit) { model.loadIfStale() }
     val offline = model.fromCache && model.offline
     ReloadWhenServerAnswers(model.retry, offline, showingError = model.failure != null) { model.load() }
@@ -140,23 +141,17 @@ fun SeriesByAuthorScreen(nav: NavController, author: String?) {
                 navigationIcon = {
                     IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
                 },
-                actions = {
-                    if (page?.filtered == true) {
-                        TextButton(onClick = { nav.navigate(SeriesByAuthorRoute()) }) { Text("All authors") }
-                    }
-                },
             )
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             // Above the list, not in it: the find field stays in reach however far down the authors are.
-            if (page != null && !page.filtered && page.totalSeries > 0) {
+            if (page != null && page.totalSeries > 0) {
                 Column(
                     Modifier.readableWidth().padding(horizontal = edge).padding(top = 4.dp, bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(SeriesByAuthor.totals(page), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    page.notFound?.let { Text("No series by “$it” in your library.", style = MaterialTheme.typography.bodyMedium) }
                     SearchPill(
                         model.query,
                         // What is found starts at the top, wherever the list was.
@@ -167,8 +162,7 @@ fun SeriesByAuthorScreen(nav: NavController, author: String?) {
                     )
                 }
             }
-            val query = if (page?.filtered == true) "" else model.query
-            val rows = remember(page, query) { SeriesByAuthor.rows(SeriesByAuthor.find(page?.authors.orEmpty(), query)) }
+            val rows = remember(page, model.query) { SeriesByAuthor.rows(SeriesByAuthor.find(page?.authors.orEmpty(), model.query)) }
             PullToRefreshBox(
                 isRefreshing = model.refreshing,
                 onRefresh = { model.load(pull = true) },
@@ -202,7 +196,9 @@ fun SeriesByAuthorScreen(nav: NavController, author: String?) {
                         }
                         else -> items(rows, key = { it.id }, contentType = { it is SeriesByAuthor.Row.Heading }) { row ->
                             when (row) {
-                                is SeriesByAuthor.Row.Heading -> AuthorHeading(row.author, Modifier.readableWidth())
+                                is SeriesByAuthor.Row.Heading -> AuthorHeading(row.author, Modifier.readableWidth()) {
+                                    nav.navigate(AuthorRoute(row.author.name))
+                                }
                                 is SeriesByAuthor.Row.Line -> Column(Modifier.readableWidth()) {
                                     if (!row.first) HorizontalDivider()
                                     AuthorSeriesRow(row.series) { nav.navigate(BookSeriesRoute(row.series.name)) }
@@ -216,16 +212,28 @@ fun SeriesByAuthorScreen(nav: NavController, author: String?) {
     }
 }
 
-/** The author's name and how many series are listed under it. */
+/** The author's name and how many series are listed under it; it opens the author's page ("Unknown author" has none). */
 @Composable
-private fun AuthorHeading(author: SeriesByAuthor.Author, modifier: Modifier = Modifier) {
-    Column(modifier.padding(top = 20.dp, bottom = 4.dp).semantics(mergeDescendants = true) { heading() }) {
-        Text(author.name, style = MaterialTheme.typography.titleMedium)
-        Text(
-            SeriesByAuthor.seriesCount(author.series.size),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+private fun AuthorHeading(author: SeriesByAuthor.Author, modifier: Modifier = Modifier, onOpen: () -> Unit) {
+    Row(
+        modifier
+            .padding(top = 12.dp)
+            .then(if (author.known) Modifier.clickable(role = Role.Button, onClickLabel = "Show the author's page", onClick = onOpen) else Modifier)
+            .padding(top = 8.dp, bottom = 4.dp)
+            .semantics(mergeDescendants = true) { heading() },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(author.name, style = MaterialTheme.typography.titleMedium)
+            Text(
+                SeriesByAuthor.seriesCount(author.series.size),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (author.known) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

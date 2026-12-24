@@ -1,17 +1,11 @@
 import SwiftUI
 
 /// Every BOOK series of the library under its authors, with how much of each
-/// the library has; a find field over both. Opened from a series' author it
-/// shows only that author's (each person's, when the field names several),
-/// with "All authors" to the whole list.
+/// the library has; a find field over both. An author opens their page.
 struct SeriesByAuthorView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @State private var model: SeriesByAuthorModel
-
-    init(route: SeriesByAuthorRoute) {
-        _model = State(initialValue: SeriesByAuthorModel(route: route))
-    }
+    @State private var model = SeriesByAuthorModel()
 
     var body: some View {
         @Bindable var model = model
@@ -27,13 +21,6 @@ struct SeriesByAuthorView: View {
         .brandBackground()
         .navigationTitle(SeriesByAuthor.title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if model.answer?.filtered == true {
-                ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink("All authors", value: SeriesByAuthorRoute())
-                }
-            }
-        }
         .refreshable { await model.load(app: app) }
         .task { await model.load(app: app) }
         .reloadsSavedCopy(model.retry, showingSaved: model.retry.fetchFailed) { await model.load(app: app) }
@@ -50,16 +37,9 @@ struct SeriesByAuthorView: View {
                 ContentUnavailableView(SeriesByAuthor.emptyLibrary, systemImage: "books.vertical")
                     .padding(.top, 40)
             } else {
-                if let name = model.notFound {
-                    Text(SeriesByAuthor.notFound(name))
-                        .font(.ui(.body))
-                        .padding(.bottom, 8)
-                }
-                if !answer.filtered {
-                    Text(SeriesByAuthor.totalsLine(answer.totals))
-                        .font(.ui(.subheadline, .medium))
-                        .foregroundStyle(.secondary)
-                }
+                Text(SeriesByAuthor.totalsLine(answer.totals))
+                    .font(.ui(.subheadline, .medium))
+                    .foregroundStyle(.secondary)
                 if model.rows.isEmpty {
                     Text(SeriesByAuthor.nothingMatches)
                         .font(.ui(.body))
@@ -95,7 +75,7 @@ private extension View {
     }
 }
 
-/// An author's heading, or one of their series (opens its page).
+/// An author's heading (opens their page), or one of their series (opens its page).
 private struct SeriesByAuthorRow: View {
     let content: SeriesByAuthor.Row.Content
 
@@ -103,8 +83,14 @@ private struct SeriesByAuthorRow: View {
         // One view per row, whatever it is: the lazy stack counts them without building them.
         VStack(alignment: .leading, spacing: 0) {
             switch content {
-            case .author(let name, let count):
-                heading(name, count)
+            case .author(let name, let count, known: true):
+                NavigationLink(value: AuthorRoute(author: name)) { heading(name, count, opens: true) }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityHint("Opens the author's page")
+            case .author(let name, let count, known: false):
+                heading(name, count, opens: false)
+                    .accessibilityAddTraits(.isHeader)
             case .series(let series, let last):
                 NavigationLink(value: BookSeriesRoute(name: series.name)) { row(series) }
                     .buttonStyle(.plain)
@@ -114,7 +100,7 @@ private struct SeriesByAuthorRow: View {
         }
     }
 
-    private func heading(_ name: String, _ count: Int) -> some View {
+    private func heading(_ name: String, _ count: Int, opens: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(name)
                 .font(.ui(.title3, .semibold))
@@ -124,12 +110,17 @@ private struct SeriesByAuthorRow: View {
                 .font(.ui(.footnote).monospacedDigit())
                 .foregroundStyle(.secondary)
                 .fixedSize()
+            if opens {
+                Image(systemName: "chevron.right")
+                    .font(.ui(.footnote, .semibold))
+                    .foregroundStyle(.tertiary)
+            }
         }
         .padding(.top, 24)
         .padding(.bottom, 4)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(name), \(SeriesByAuthor.seriesCount(count))")
-        .accessibilityAddTraits(.isHeader)
     }
 
     private func row(_ series: AuthorSeries) -> some View {

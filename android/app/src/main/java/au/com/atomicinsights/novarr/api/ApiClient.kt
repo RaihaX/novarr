@@ -429,13 +429,45 @@ class ApiClient(
         get("series", BookSeriesEnvelope.serializer(), query = mapOf("name" to name), fresh = true).series
 
     /**
-     * Every book series of the library under its authors, or only those of
-     * [author] (one name or several, as a series' page gives it). 404
+     * Every book series of the library under its authors. 404
      * (ApiError.Http) from servers that predate the route.
      */
-    suspend fun seriesByAuthor(author: String? = null): SeriesByAuthorAnswer {
-        val query = author?.trim()?.takeIf { it.isNotEmpty() }?.let { mapOf("author" to it) }.orEmpty()
-        return get("series/authors", SeriesByAuthorAnswer.serializer(), query = query, fresh = true)
+    suspend fun seriesByAuthor(): SeriesByAuthorAnswer =
+        get("series/authors", SeriesByAuthorAnswer.serializer(), fresh = true)
+
+    /**
+     * An author's page: [author] as a book's or a series' page gives it,
+     * maybe several people (the answer is the first one's and names the
+     * others). 404 `unknown_author` when the library has nothing by them,
+     * 404 without that code from servers that predate the route.
+     */
+    suspend fun authorCatalogue(author: String): AuthorCatalogueAnswer =
+        get("authors/catalogue", AuthorCatalogueAnswer.serializer(), query = mapOf("author" to author.trim()), fresh = true)
+
+    /**
+     * The owner: a book straight onto the wanted list. Refused with 409
+     * `in_library`, 422 `invalid_title`, 503 `busy`, 404 `requests_disabled`.
+     */
+    suspend fun addWanted(title: String, author: String?, coverUrl: String?): WantedAnswer {
+        val body = buildJsonObject {
+            put("title", title)
+            author?.let { put("author", it) }
+            coverUrl?.let { put("cover_url", it) }
+        }
+        return decode(WantedAnswer.serializer(), execute(prepare("POST", "wanted", body = body)))
+    }
+
+    /**
+     * The owner: the missing books of a series on [author]'s page (its own
+     * name for them) onto the wanted list. Refused with 404 `unknown_series`
+     * or `unknown_author`, 422 `too_many`. Long timeout: it adds them one by one.
+     */
+    suspend fun addWantedSeries(author: String, hardcoverId: Int): WantedSeriesAnswer {
+        val body = buildJsonObject {
+            put("author", author)
+            put("hardcover_id", hardcoverId)
+        }
+        return decode(WantedSeriesAnswer.serializer(), execute(prepare("POST", "wanted/series", body = body, timeout = 60)))
     }
 
     // Audiobooks (meta `audiobooks`)

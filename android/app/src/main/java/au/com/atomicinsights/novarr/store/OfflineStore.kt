@@ -9,6 +9,7 @@ import au.com.atomicinsights.novarr.api.AudiobookDetail
 import au.com.atomicinsights.novarr.api.AudiobookSummary
 import au.com.atomicinsights.novarr.api.AudiobooksPage
 import au.com.atomicinsights.novarr.api.AuthUser
+import au.com.atomicinsights.novarr.api.AuthorCatalogueAnswer
 import au.com.atomicinsights.novarr.api.BookSeriesDetail
 import au.com.atomicinsights.novarr.api.BrowsePage
 import au.com.atomicinsights.novarr.api.ChapterContent
@@ -90,10 +91,13 @@ class OfflineStore(val root: File) {
                 BookSeriesDetail.serializer(),
             )
 
-            /** "Series by author" as last fetched: the whole list, or one [author]'s (compared as series names are). */
-            fun seriesByAuthor(author: String? = null) = Key(
-                "series-by-author/${BookSeries.key(author)?.let { Integer.toHexString(it.hashCode()) } ?: "_all"}.json",
-                SeriesByAuthorAnswer.serializer(),
+            /** "Series by author" as last fetched. */
+            val seriesByAuthor = Key("series-by-author/_all.json", SeriesByAuthorAnswer.serializer())
+
+            /** An author's page as last fetched, by the author asked for (compared as series names are). */
+            fun authorCatalogue(author: String) = Key(
+                "author-catalogue/${Integer.toHexString(BookSeries.key(author).orEmpty().hashCode())}.json",
+                AuthorCatalogueAnswer.serializer(),
             )
 
             /** An audiobook as last fetched (its part URLs may have expired: local files or a fresh fetch play). */

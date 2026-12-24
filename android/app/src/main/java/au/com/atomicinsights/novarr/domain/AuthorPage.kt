@@ -1,0 +1,327 @@
+package au.com.atomicinsights.novarr.domain
+
+import java.util.Locale
+import au.com.atomicinsights.novarr.api.AuthorCatalogueAnswer
+import au.com.atomicinsights.novarr.api.CatalogueEntry
+import au.com.atomicinsights.novarr.api.CatalogueSeries
+
+/**
+ * An author's page: the library's series of theirs, and the ones Hardcover
+ * lists that the library lacks, as the website's page of that name. The
+ * order is the server's. Pure, for tests.
+ */
+object AuthorPage {
+    const val ON_WANTED_LIST = "On the wanted list"
+    const val WAITING_FOR_REVIEW = "Waiting for review"
+    const val IN_LIBRARY = "In the library"
+    const val ADD_ALL_TITLE = "Add the missing books?"
+
+    /** The refusal of an author the library has nothing by; any other 404 is a server from before the page. */
+    const val UNKNOWN_AUTHOR_CODE = "unknown_author"
+
+    /** The refusal of an Add for a book the library has by now. */
+    const val IN_LIBRARY_CODE = "in_library"
+
+    private const val DEFAULT_SPACING_MINUTES = 30
+
+    /** What is known of the author on Hardcover. An answer this app doesn't know says nothing, like [OFF]. */
+    enum class State(val sent: String) {
+        FOUND("found"), NONE("none"), LOOKING("looking"), HIDDEN("hidden"), OFF("off");
+
+        companion object {
+            fun from(sent: String?): State = entries.firstOrNull { it.sent.equals(sent?.trim(), ignoreCase = true) } ?: OFF
+        }
+    }
+
+    data class Page(
+        val name: String,
+        /** The other people the field asked for names. */
+        val also: List<String>,
+        val state: State,
+        /** Hardcover's name for the author ([name] when it gives none), and their page there. */
+        val catalogueName: String,
+        val catalogueUrl: String?,
+        /** The owner, while requests are on: Add, Search and Add all. */
+        val canAdd: Boolean,
+        val spacingMinutes: Int,
+        val library: List<Held>,
+        val more: List<Card>,
+        val minor: List<Card>,
+    )
+
+    /** One of the library's series. */
+    data class Held(
+        /** Its figures, as in the Series by author list. */
+        val series: SeriesByAuthor.Series,
+        val description: String?,
+        val complete: Boolean,
+        val coverUrl: String?,
+        val hardcoverName: String?,
+    )
+
+    /** A series Hardcover lists. [id]: unique on the page, and the same after a reload. */
+    data class Card(
+        val id: String,
+        val hardcoverId: Int?,
+        val name: String,
+        val url: String?,
+        val description: String?,
+        val complete: Boolean,
+        val years: Pair<Int, Int>?,
+        val coverUrl: String?,
+        val held: Int,
+        val missing: Int,
+        /** What Add all would add: the missing books with no open request. */
+        val toAdd: Int,
+        val entries: List<Entry>,
+    )
+
+    /** A book of a [Card]. [id] as for [Card]. */
+    data class Entry(
+        val id: String,
+        /** Its number as shown; null when it has none. */
+        val number: String?,
+        val title: String,
+        /** Who to look for it by: its first author, else the page's. */
+        val author: String,
+        val year: Int?,
+        val coverUrl: String?,
+        val inLibrary: Boolean,
+        val novelId: Int?,
+        /** The owner's open request for it ("On the wanted list"); null when there is none. */
+        val asked: String?,
+    )
+
+    /** What a book's row offers. */
+    sealed interface Offer {
+        /** Nothing to do, only said. */
+        data class Said(val text: String) : Offer
+        /** The owner's Add and Search. */
+        data object Add : Offer
+        data object Request : Offer
+        data object Nothing : Offer
+    }
+
+    /** A line of the screen's list. */
+    sealed interface Row {
+        val id: String
+
+        data class Heading(val text: String) : Row {
+            override val id get() = "heading:$text"
+        }
+        data class Library(val held: Held, val first: Boolean) : Row {
+            override val id get() = held.series.id
+        }
+        data class Series(val card: Card, val first: Boolean) : Row {
+            override val id get() = card.id
+        }
+        /** The card's "Books", which folds its books away. */
+        data class Books(val card: Card, val expanded: Boolean) : Row {
+            override val id get() = "${card.id}/books"
+        }
+        data class Book(val card: Card, val entry: Entry) : Row {
+            override val id get() = entry.id
+        }
+        data class AddAll(val card: Card) : Row {
+            override val id get() = "${card.id}/all"
+        }
+        /** The fold over the series hardly anyone has. */
+        data class Minor(val count: Int, val expanded: Boolean) : Row {
+            override val id get() = "minor"
+        }
+    }
+
+    /**
+     * The page of an answer; [asked] names the author when the answer
+     * doesn't. A series or book without a name is left out.
+     */
+    fun page(answer: AuthorCatalogueAnswer, asked: String): Page {
+        // List keys must be unique whatever the server sent: a repeated one is numbered.
+        val used = HashSet<String>()
+        fun unique(id: String): String = if (used.add(id)) id else generateSequence(2) { it + 1 }.map { "$id#$it" }.first(used::add)
+
+        val name = answer.author?.name.text() ?: asked.trim()
+        val state = State.from(answer.catalogue?.state)
+
+        fun entry(cardId: String, one: CatalogueEntry): Entry? {
+            val title = one.title.text() ?: return null
+            val number = BookSeries.position(one.position)
+            return Entry(
+                id = unique("$cardId/${number.orEmpty()}/$title"),
+                number = number,
+                title = title,
+                author = one.authors.firstNotNullOfOrNull { it.text() } ?: name,
+                year = one.year,
+                coverUrl = one.coverUrl.text(),
+                inLibrary = one.inLibrary,
+                novelId = one.novelId,
+                asked = one.wanted?.let { if (it) ON_WANTED_LIST else WAITING_FOR_REVIEW },
+            )
+        }
+
+        fun card(one: CatalogueSeries): Card? {
+            val series = one.name.text() ?: return null
+            val id = unique("series:${one.hardcoverId ?: series}")
+            val entries = one.entries.mapNotNull { entry(id, it) }
+            val missing = one.missing ?: entries.count { !it.inLibrary }
+            return Card(
+                id = id,
+                hardcoverId = one.hardcoverId,
+                name = series,
+                url = CatalogueLinks.webAddress(one.url),
+                description = one.description.text(),
+                complete = one.completed == true,
+                years = one.years.takeIf { it.size == 2 }?.let { it[0] to it[1] },
+                coverUrl = one.coverUrl.text(),
+                held = one.held ?: entries.count { it.inLibrary },
+                missing = missing,
+                toAdd = (one.toAdd ?: entries.count { !it.inLibrary && it.asked == null }).coerceAtLeast(0),
+                entries = entries,
+            )
+        }
+
+        return Page(
+            name = name,
+            also = answer.also.mapNotNull { it.text() }.distinct(),
+            state = state,
+            catalogueName = answer.catalogue?.name.text() ?: name,
+            catalogueUrl = CatalogueLinks.webAddress(answer.catalogue?.url),
+            canAdd = answer.canAdd,
+            spacingMinutes = (answer.addAllSpacingMinutes ?: DEFAULT_SPACING_MINUTES).coerceAtLeast(0),
+            library = answer.library.mapNotNull { one ->
+                val series = one.name.text() ?: return@mapNotNull null
+                Held(
+                    series = SeriesByAuthor.series(unique("library:${one.key ?: series}"), series, one.held, one.listed, one.known, one.works, one.theirs),
+                    description = one.description.text(),
+                    complete = one.completed == true,
+                    coverUrl = one.coverUrl.text(),
+                    hardcoverName = one.hardcoverName.text(),
+                )
+            },
+            more = answer.more.mapNotNull(::card),
+            minor = answer.minor.mapNotNull(::card),
+        )
+    }
+
+    /** The page as the list's lines: [expanded] are the cards ([Card.id]) whose books show, [minorShown] whether the minor ones do. */
+    fun rows(page: Page, expanded: Set<String>, minorShown: Boolean): List<Row> = buildList {
+        fun cards(cards: List<Card>) = cards.forEachIndexed { index, card ->
+            add(Row.Series(card, first = index == 0))
+            if (card.entries.isNotEmpty()) {
+                val open = card.id in expanded
+                add(Row.Books(card, open))
+                if (open) card.entries.forEach { add(Row.Book(card, it)) }
+            }
+            if (page.canAdd && card.toAdd > 0 && card.hardcoverId != null) add(Row.AddAll(card))
+        }
+        if (page.library.isNotEmpty()) {
+            add(Row.Heading("In the library"))
+            page.library.forEachIndexed { index, held -> add(Row.Library(held, first = index == 0)) }
+        }
+        if (page.more.isNotEmpty()) {
+            add(Row.Heading("More on Hardcover"))
+            cards(page.more)
+        }
+        if (page.minor.isNotEmpty()) {
+            add(Row.Minor(page.minor.size, minorShown))
+            if (minorShown) cards(page.minor)
+        }
+    }
+
+    /** What [entry]'s row offers: the owner Add, everyone else Request while the server takes requests. */
+    fun offer(entry: Entry, canAdd: Boolean, requestsOffered: Boolean): Offer = when {
+        entry.inLibrary -> Offer.Said(IN_LIBRARY)
+        canAdd -> entry.asked?.let(Offer::Said) ?: Offer.Add
+        requestsOffered -> Offer.Request
+        else -> Offer.Nothing
+    }
+
+    /** What Requests is searched for: "Undertow Ada Wren". */
+    fun query(entry: Entry): String = "${entry.title} ${entry.author}".trim()
+
+    /**
+     * The page once the book [entryId] was added: its row says [label] in
+     * place of the buttons, and its series has one less to add. The same
+     * page when that book is gone from it or already said so.
+     */
+    fun added(page: Page, entryId: String, label: String?): Page {
+        fun update(cards: List<Card>) = cards.map { card ->
+            if (card.entries.none { it.id == entryId && it.asked == null }) return@map card
+            card.copy(
+                toAdd = (card.toAdd - 1).coerceAtLeast(0),
+                entries = card.entries.map { if (it.id == entryId) it.copy(asked = label.text() ?: ON_WANTED_LIST) else it },
+            )
+        }
+        return page.copy(more = update(page.more), minor = update(page.minor))
+    }
+
+    // Wording
+
+    /** "3 series in the library · 12 more on Hardcover". */
+    fun totals(page: Page, locale: Locale = Locale.getDefault()): String {
+        val held = "${SeriesByAuthor.seriesCount(page.library.size, locale)} in the library"
+        val others = page.more.size + page.minor.size
+        return if (page.state == State.FOUND && others > 0) "$held · ${number(others, locale)} more on Hardcover" else held
+    }
+
+    /** What is said about Hardcover's list; null when there is nothing to say. */
+    fun stateNote(page: Page): String? = when (page.state) {
+        State.FOUND -> "Series list from Hardcover: ${page.catalogueName}"
+        State.LOOKING -> "Looking this author up on Hardcover. Pull down to refresh in a minute."
+        State.NONE -> "Hardcover lists no series for this author."
+        State.HIDDEN, State.OFF -> null
+    }
+
+    /** "3 of 9 · 1 by this author · Complete · “Sea Saga” on Hardcover". */
+    fun libraryLine(held: Held, locale: Locale = Locale.getDefault()): String =
+        libraryLine(SeriesByAuthor.line(held.series, locale), held)
+
+    /** [libraryLine] read out: "3 of 9 in your library …". */
+    fun spokenLibraryLine(held: Held, locale: Locale = Locale.getDefault()): String =
+        libraryLine(SeriesByAuthor.spokenLine(held.series, locale), held)
+
+    private fun libraryLine(count: String, held: Held): String = listOfNotNull(
+        count,
+        "Complete".takeIf { held.complete },
+        held.hardcoverName?.let { "“$it” on Hardcover" },
+    ).joinToString(" · ")
+
+    /** "1 of 3 in the library · 1 asked for · 2010–2012 · Complete". */
+    fun moreLine(card: Card, canAdd: Boolean, locale: Locale = Locale.getDefault()): String = moreLine(card, canAdd, "–", locale)
+
+    /** [moreLine] read out: "2010 to 2012". */
+    fun spokenMoreLine(card: Card, canAdd: Boolean, locale: Locale = Locale.getDefault()): String = moreLine(card, canAdd, " to ", locale)
+
+    private fun moreLine(card: Card, canAdd: Boolean, to: String, locale: Locale): String {
+        val total = card.entries.size
+        return listOfNotNull(
+            if (card.held > 0) "${number(card.held, locale)} of ${number(total, locale)} in the library" else "${books(total, locale)} · none in the library",
+            (card.missing - card.toAdd).takeIf { canAdd && it > 0 }?.let { "${number(it, locale)} asked for" },
+            card.years?.let { (from, until) -> if (from == until) "$from" else "$from$to$until" },
+            "Complete".takeIf { card.complete },
+        ).joinToString(" · ")
+    }
+
+    /** "Add all 3 missing", or "Add the other 2" when some are asked for already. */
+    fun addAllLabel(card: Card, locale: Locale = Locale.getDefault()): String =
+        if (card.toAdd == card.missing) "Add all ${number(card.toAdd, locale)} missing" else "Add the other ${number(card.toAdd, locale)}"
+
+    /** What Add all asks before it does it. */
+    fun addAllText(card: Card, spacingMinutes: Int, locale: Locale = Locale.getDefault()): String {
+        val pace = when {
+            spacingMinutes <= 0 -> "Each is searched at once."
+            else -> {
+                val every = if (spacingMinutes == 1) "minute" else "${number(spacingMinutes, locale)} minutes"
+                "They are searched one every $every, so they do not use up the day's searches."
+            }
+        }
+        return "Add ${books(card.toAdd, locale)} of “${card.name}” to the wanted list? $pace"
+    }
+
+    /** "7 more that hardly anyone on Hardcover has". */
+    fun minorLabel(count: Int, locale: Locale = Locale.getDefault()): String = "${number(count, locale)} more that hardly anyone on Hardcover has"
+
+    private fun books(n: Int, locale: Locale): String = "${number(n, locale)} ${if (n == 1) "book" else "books"}"
+    private fun number(n: Int, locale: Locale): String = StatsFormat.grouped(n.toLong(), locale)
+    private fun String?.text(): String? = this?.trim()?.takeIf { it.isNotEmpty() }
+}

@@ -131,20 +131,13 @@ struct BookSeriesEntry: Codable, Hashable, Sendable {
 /// in the order to show them. A co-written series is under each of its authors.
 struct SeriesAuthors: Codable, Hashable, Sendable {
     var authors: [SeriesAuthor]
-    /// The whole library's, whatever was asked.
     var totals: SeriesTotals
-    /// The name asked, nil when none was.
-    var author: String?
-    /// `authors` holds only the asked name's headings (false: everybody).
-    var filtered: Bool
 
-    enum CodingKeys: String, CodingKey { case authors, totals, author, filtered }
+    enum CodingKeys: String, CodingKey { case authors, totals }
 
-    init(authors: [SeriesAuthor], totals: SeriesTotals? = nil, author: String? = nil, filtered: Bool = false) {
+    init(authors: [SeriesAuthor], totals: SeriesTotals? = nil) {
         self.authors = authors
         self.totals = totals ?? SeriesTotals(counting: authors)
-        self.author = author
-        self.filtered = filtered
     }
 
     init(from decoder: Decoder) throws {
@@ -154,8 +147,6 @@ struct SeriesAuthors: Codable, Hashable, Sendable {
         let sent = try? c.nestedContainer(keyedBy: SeriesTotals.CodingKeys.self, forKey: .totals)
         totals = SeriesTotals(authors: sent?.lenientInt(.authors) ?? counted.authors,
                               series: sent?.lenientInt(.series) ?? counted.series)
-        author = BookSeriesDetail.text(c.lenientString(.author))
-        filtered = c.lenientBool(.filtered) ?? false
     }
 }
 
@@ -237,12 +228,13 @@ struct AuthorSeries: Codable, Hashable, Sendable {
         }
         name = sentName
         key = BookSeriesDetail.text(c.lenientString(.key)) ?? sentName.lowercased()
-        held = c.lenientInt(.held) ?? 0
+        let sentWorks = c.lenientInt(.works)
+        held = c.lenientInt(.held) ?? sentWorks ?? 0
         let sentListed = c.lenientInt(.listed)
         listed = sentListed ?? held
         // "3 of 3" would be a guess without the 9.
         known = sentListed != nil && c.lenientBool(.known) ?? false
-        works = c.lenientInt(.works) ?? held
+        works = sentWorks ?? held
         theirs = c.lenientInt(.theirs) ?? works
     }
 }

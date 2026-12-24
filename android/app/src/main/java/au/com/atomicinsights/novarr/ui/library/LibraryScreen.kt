@@ -289,6 +289,7 @@ fun LibraryScreen(nav: NavController) {
     var overflow by remember { mutableStateOf(false) }
     var filtersSheet by rememberSaveable { mutableStateOf(false) }
     val listsOffered by app.listsOffered.collectAsStateWithLifecycle()
+    val seriesAuthorsOffered by app.seriesAuthorsOffered.collectAsStateWithLifecycle()
     val listsState by app.lists.state.collectAsStateWithLifecycle()
     val listsLoaded by app.lists.loaded.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -341,9 +342,9 @@ fun LibraryScreen(nav: NavController) {
                         DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
                             // Selection without the long-press: on, nothing chosen yet.
                             DropdownMenuItem(text = { Text("Select") }, onClick = { overflow = false; selection.start() })
-                            // Book series are the Books shelf's.
-                            if (model.shelf == Shelf.BOOKS) {
-                                DropdownMenuItem(text = { Text("Series by author") }, onClick = { overflow = false; nav.navigate(SeriesByAuthorRoute()) })
+                            // Book series are the Books shelf's; only on servers with the list (meta `series_authors`).
+                            if (model.shelf == Shelf.BOOKS && seriesAuthorsOffered) {
+                                DropdownMenuItem(text = { Text("Series by author") }, onClick = { overflow = false; nav.navigate(SeriesByAuthorRoute) })
                             }
                             if (listsOffered) {
                                 DropdownMenuItem(text = { Text("Manage categories") }, onClick = { overflow = false; nav.navigate(CategoriesRoute) })

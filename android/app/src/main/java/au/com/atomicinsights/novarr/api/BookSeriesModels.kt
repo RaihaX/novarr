@@ -63,19 +63,15 @@ object BooleanOrNull : OrNullSerializer<Boolean>(Boolean.serializer())
 // Every book series under its authors: `GET /series/authors`.
 
 /**
- * `GET /series/authors[?author=…]`: 200; 404 from a server before the route.
+ * `GET /series/authors`: 200; 404 from a server before the route.
  * The authors come in the order to show them, each with their series in
  * order; a co-written series is under each of its authors.
  */
 @Serializable
 data class SeriesByAuthorAnswer(
     @Serializable(with = SeriesAuthorList::class) val authors: List<SeriesAuthor> = emptyList(),
-    /** The whole library's, whichever author was asked for; null when the answer has none. */
+    /** The whole library's; null when the answer has none. */
     @Serializable(with = SeriesByAuthorTotalsOrNull::class) val totals: SeriesByAuthorTotals? = null,
-    /** The author asked for; null when none was. */
-    @Serializable(with = LooseString::class) val author: String? = null,
-    /** [authors] holds only the headings of the [author] asked for; false when that name has none (then it is everybody). */
-    @Serializable(with = LooseFlag::class) val filtered: Boolean = false,
 )
 
 @Serializable

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Books\AuthorCatalogue;
 use App\Books\AuthorPage;
+use App\Books\AuthorWorks;
 use App\Http\Controllers\Controller;
 use App\Services\Requests\OwnerAdd;
 use App\Services\Requests\RequestRefused;
@@ -23,7 +24,7 @@ class AuthorCatalogueController extends Controller
      * GET /api/v1/authors/catalogue?author=<name> — the first person of the
      * field the library has works of:
      *
-     *   {author: {name, key},
+     *   {author: {name, key}, also: [name],
      *    catalogue: {state: off | looking | none | hidden | found, name, url, checked_at, linked_by_owner},
      *    can_add, add_all_spacing_minutes,
      *    library: [{key, name, held, listed, known, works, theirs, description, completed, cover_url, hardcover_name}],
@@ -31,6 +32,9 @@ class AuthorCatalogueController extends Controller
      *            entries: [{position, title, authors, year, cover_url, in_library, novel_id, wanted}]}],
      *    minor: [as more: series hardly anyone on Hardcover has]}
      *
+     * also: the other people the field names that the library has works of
+     * ("Ada Wren, Bo Lark" → ["Bo Lark"]), each with a page of their own;
+     * [] for one person.
      * to_add: what the owner's Add all would add (the missing ones with no
      * open request; for a reader the same as missing).
      * wanted (the owner; null for a reader): true on the wanted list, false
@@ -42,14 +46,18 @@ class AuthorCatalogueController extends Controller
     {
         $data = $request->validate(['author' => 'required|string|max:255']);
         $owner = Gate::allows('admin');
-        $page = static::page($data['author'], $owner);
+        $keys = AuthorPage::keysFor($data['author']);
+        $page = $keys !== [] ? AuthorPage::build($keys[0], $owner) : null;
         if ($page === null) {
             return static::unknownAuthor();
         }
         AuthorCatalogue::queueFirstLookup($page['name']);
+        $authors = AuthorWorks::index();
 
         return response()->json([
             'author' => ['name' => $page['name'], 'key' => $page['key']],
+            // The field's other people (a co-written book's): the apps link each to their own page.
+            'also' => array_values(array_map(fn(string $key) => (string) $authors[$key]['name'], array_slice($keys, 1))),
             'catalogue' => ['checked_at' => $page['catalogue']['checked_at']?->toIso8601String()] + $page['catalogue'],
             'can_add' => $owner && (bool) config('novarr.requests.enabled', true),
             'add_all_spacing_minutes' => max(0, (int) config('novarr.downloads.add_many_spacing_minutes', 30)),
