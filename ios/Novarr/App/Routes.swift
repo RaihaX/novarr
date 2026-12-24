@@ -125,3 +125,9 @@ struct BookSeriesRoute: Hashable {
     var books: [NovelSummary] = []
     var audiobooks: [AudiobookSummary] = []
 }
+
+/// "Series by author": every BOOK series of the library under its authors.
+/// `author` (an author field, which may name several people): only theirs.
+struct SeriesByAuthorRoute: Hashable {
+    var author: String? = nil
+}

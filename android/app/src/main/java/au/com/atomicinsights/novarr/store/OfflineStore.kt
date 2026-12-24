@@ -21,6 +21,7 @@ import au.com.atomicinsights.novarr.api.NovelDetail
 import au.com.atomicinsights.novarr.api.NovelSummary
 import au.com.atomicinsights.novarr.api.ReadingList
 import au.com.atomicinsights.novarr.api.ReadingStats
+import au.com.atomicinsights.novarr.api.SeriesByAuthorAnswer
 import au.com.atomicinsights.novarr.api.ServerUrl
 import au.com.atomicinsights.novarr.api.WantToReadEnvelope
 import au.com.atomicinsights.novarr.domain.BookSeries
@@ -87,6 +88,12 @@ class OfflineStore(val root: File) {
             fun bookSeries(name: String) = Key(
                 "book-series/${Integer.toHexString(BookSeries.key(name).orEmpty().hashCode())}.json",
                 BookSeriesDetail.serializer(),
+            )
+
+            /** "Series by author" as last fetched: the whole list, or one [author]'s (compared as series names are). */
+            fun seriesByAuthor(author: String? = null) = Key(
+                "series-by-author/${BookSeries.key(author)?.let { Integer.toHexString(it.hashCode()) } ?: "_all"}.json",
+                SeriesByAuthorAnswer.serializer(),
             )
 
             /** An audiobook as last fetched (its part URLs may have expired: local files or a fresh fetch play). */

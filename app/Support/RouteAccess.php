@@ -227,6 +227,7 @@ final class RouteAccess
         'api.v1.series',
         // An author's page for the apps (App\Books\AuthorPage)
         'api.v1.authors.catalogue',
+        'api.v1.series.authors',
         // Asking for a book's audiobook (App\Downloads\WantedList; the owner is told)
         'novels.audiobook_ask',
         // Uploading an audiobook for the owner to approve (App\Audiobooks\AudiobookUploads):

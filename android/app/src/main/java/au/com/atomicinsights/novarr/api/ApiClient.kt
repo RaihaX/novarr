@@ -428,6 +428,16 @@ class ApiClient(
     suspend fun bookSeries(name: String): BookSeriesDetail =
         get("series", BookSeriesEnvelope.serializer(), query = mapOf("name" to name), fresh = true).series
 
+    /**
+     * Every book series of the library under its authors, or only those of
+     * [author] (one name or several, as a series' page gives it). 404
+     * (ApiError.Http) from servers that predate the route.
+     */
+    suspend fun seriesByAuthor(author: String? = null): SeriesByAuthorAnswer {
+        val query = author?.trim()?.takeIf { it.isNotEmpty() }?.let { mapOf("author" to it) }.orEmpty()
+        return get("series/authors", SeriesByAuthorAnswer.serializer(), query = query, fresh = true)
+    }
+
     // Audiobooks (meta `audiobooks`)
 
     /** Every audiobook the reader can see (books' and standalone ones), a page at a time. */

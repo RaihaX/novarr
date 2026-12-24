@@ -114,6 +114,7 @@ import au.com.atomicinsights.novarr.store.OfflineStore
 import au.com.atomicinsights.novarr.ui.BookSeriesRoute
 import au.com.atomicinsights.novarr.ui.HighlightsRoute
 import au.com.atomicinsights.novarr.ui.NovelRoute
+import au.com.atomicinsights.novarr.ui.SeriesByAuthorRoute
 import au.com.atomicinsights.novarr.ui.components.isWide
 import au.com.atomicinsights.novarr.ui.components.CenteredProgress
 import au.com.atomicinsights.novarr.ui.components.Cover
@@ -340,6 +341,10 @@ fun LibraryScreen(nav: NavController) {
                         DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
                             // Selection without the long-press: on, nothing chosen yet.
                             DropdownMenuItem(text = { Text("Select") }, onClick = { overflow = false; selection.start() })
+                            // Book series are the Books shelf's.
+                            if (model.shelf == Shelf.BOOKS) {
+                                DropdownMenuItem(text = { Text("Series by author") }, onClick = { overflow = false; nav.navigate(SeriesByAuthorRoute()) })
+                            }
                             if (listsOffered) {
                                 DropdownMenuItem(text = { Text("Manage categories") }, onClick = { overflow = false; nav.navigate(CategoriesRoute) })
                             }
@@ -567,9 +572,16 @@ private fun filters(model: LibraryViewModel): String = listOfNotNull(
 /**
  * The search field, 48 dp high rather than a text field's 56: with the tabs
  * above it, the first covers still start in the top third of a phone.
+ * [label] is what it is announced as, [placeholder] what it shows when empty.
  */
 @Composable
-private fun SearchPill(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+fun SearchPill(
+    value: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "Title or author",
+    label: String = "Search title or author",
+) {
     val colors = MaterialTheme.colorScheme
     BasicTextField(
         value = value,
@@ -578,7 +590,7 @@ private fun SearchPill(value: String, onChange: (String) -> Unit, modifier: Modi
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
         cursorBrush = SolidColor(colors.primary),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        modifier = modifier.height(48.dp).semantics { contentDescription = "Search title or author" },
+        modifier = modifier.height(48.dp).semantics { contentDescription = label },
         decorationBox = { field ->
             Row(
                 Modifier.fillMaxSize().border(1.dp, colors.outline, CircleShape).padding(start = 14.dp, end = 4.dp),
@@ -588,9 +600,9 @@ private fun SearchPill(value: String, onChange: (String) -> Unit, modifier: Modi
                 Spacer(Modifier.width(10.dp))
                 Box(Modifier.weight(1f)) {
                     if (value.isEmpty()) {
-                        // The field itself is announced as "Search title or author".
+                        // The field itself is announced as [label].
                         Text(
-                            "Title or author",
+                            placeholder,
                             style = MaterialTheme.typography.bodyLarge,
                             color = colors.onSurfaceVariant,
                             maxLines = 1,

@@ -61,6 +61,27 @@ class ApiClientTest {
     }
 
     @Test
+    fun seriesByAuthorAsksForAnAuthorOnlyWhenGiven() = runTest {
+        val server = FakeServer { 200 to """{"authors":[{"key":"ada wren","name":"Ada Wren","series":[]}],"author":"Ada Wren, Bo Lark","filtered":true}""" }
+        val client = ApiClient("http://host", server.client, device, token = "t")
+        client.seriesByAuthor()
+        client.seriesByAuthor("  ")
+        val answer = client.seriesByAuthor(" Ada Wren, Bo Lark ")
+        assertEquals(listOf("/api/v1/series/authors"), server.requests.map { it.url.encodedPath }.distinct())
+        assertEquals(listOf(null, null, "Ada Wren, Bo Lark"), server.requests.map { it.url.queryParameter("author") })
+        assertTrue(server.requests.take(2).all { it.url.querySize == 0 })
+        assertEquals("Ada Wren", answer.authors.single().name)
+        assertTrue(answer.filtered)
+    }
+
+    @Test
+    fun seriesByAuthorFromAnOlderServerIsA404() = runTest {
+        val server = FakeServer { 404 to """{"message":"Not found."}""" }
+        val error = runCatching { ApiClient("http://host", server.client, device, token = "t").seriesByAuthor() }.exceptionOrNull()
+        assertEquals(404, (error as ApiError.Http).status)
+    }
+
+    @Test
     fun noTokenMeansNoAuthorizationHeader() = runTest {
         val server = FakeServer { 200 to """{"novels":[]}""" }
         ApiClient("http://host", server.client, device, token = "").novels()

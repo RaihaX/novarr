@@ -401,6 +401,17 @@ extension APIClient {
         return try decode(BookSeriesEnvelope.self, from: data).series
     }
 
+    /// Every book series under its authors (`GET /series/authors`), or only
+    /// those of the people `author` names; everybody when the library has none
+    /// of them. 404 (thrown) from a server before it.
+    func seriesByAuthor(author: String? = nil) async throws -> SeriesAuthors {
+        let query: [URLQueryItem] = BookSeriesDetail.text(author).map { [URLQueryItem(name: "author", value: $0)] } ?? []
+        var request = makeRequest("GET", "series/authors", query: query, fresh: true)
+        Self.encodePlus(&request)
+        let data = try await perform(detailed: request)
+        return try decode(SeriesAuthors.self, from: data)
+    }
+
     /// Started and not finished, newest progress first (up to 12).
     func continueListening() async throws -> [AudiobookSummary] {
         try await call("GET", "audiobooks/continue", fresh: true, as: AudiobooksEnvelope.self).audiobooks

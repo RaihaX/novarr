@@ -80,9 +80,7 @@ class SeriesController extends Controller
      */
     public function authors(Request $request)
     {
-        $author = $request->query('author');
-        $author = is_string($author) && mb_check_encoding($author, 'UTF-8') ? trim($author) : '';
-        $author = $author !== '' && mb_strlen($author) <= 255 ? $author : null;
+        $author = SeriesIndex::asked($request->query('author'));
 
         $owner = Gate::allows('admin');
         $pages = $author === null ? [] : array_values(array_filter(array_map(

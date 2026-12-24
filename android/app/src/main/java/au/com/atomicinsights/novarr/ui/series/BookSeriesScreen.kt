@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -63,6 +64,7 @@ import au.com.atomicinsights.novarr.store.OfflineStore
 import au.com.atomicinsights.novarr.ui.NovelRoute
 import au.com.atomicinsights.novarr.ui.PlayerRoute
 import au.com.atomicinsights.novarr.ui.RequestsRoute
+import au.com.atomicinsights.novarr.ui.SeriesByAuthorRoute
 import au.com.atomicinsights.novarr.ui.components.Cover
 import au.com.atomicinsights.novarr.ui.components.LocalApp
 import au.com.atomicinsights.novarr.ui.components.OfflinePill
@@ -165,7 +167,7 @@ fun BookSeriesScreen(nav: NavController, name: String) {
                 contentPadding = PaddingValues(horizontal = if (wide) 24.dp else 16.dp, vertical = 12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                item(key = "header") { BookSeriesHeader(page, Modifier.readableWidth()) }
+                item(key = "header") { BookSeriesHeader(page, onAuthor = { nav.navigate(SeriesByAuthorRoute(author = it)) }, Modifier.readableWidth()) }
                 when {
                     model.full && model.fromCache && model.offline -> item(key = "offline") {
                         Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) { OfflinePill() }
@@ -204,12 +206,22 @@ fun BookSeriesScreen(nav: NavController, name: String) {
 }
 
 @Composable
-private fun BookSeriesHeader(page: BookSeries.Page, modifier: Modifier = Modifier) {
+private fun BookSeriesHeader(page: BookSeries.Page, onAuthor: (String) -> Unit, modifier: Modifier = Modifier) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var overflows by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier.padding(top = 8.dp, bottom = 12.dp)) {
         ClampedTitle(page.name, lines = TitleClamp.SERIES_LINES, style = MaterialTheme.typography.headlineSmall)
-        page.author?.let { Text(it, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        page.author?.let { author ->
+            // To everything of theirs; several people ("Ada Wren, Bo Lark") go whole, the server tells them apart.
+            Text(
+                author,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clickable(role = Role.Button, onClickLabel = "Show series by author") { onAuthor(author) }
+                    .padding(vertical = 4.dp),
+            )
+        }
         // "4 books · Complete · 3 in your library": each part only when known.
         val facts = listOfNotNull(
             page.booksCount?.let { BookSeries.count(it, "book") },

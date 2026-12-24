@@ -5,10 +5,13 @@ import SwiftUI
 // many there are. Tapping one opens the series' page.
 
 extension View {
-    /// The series' page.
+    /// The series' page, and every series under its authors.
     func bookSeriesDestinations() -> some View {
         navigationDestination(for: BookSeriesRoute.self) { route in
             BookSeriesView(route: route)
+        }
+        .navigationDestination(for: SeriesByAuthorRoute.self) { route in
+            SeriesByAuthorView(route: route)
         }
     }
 }
