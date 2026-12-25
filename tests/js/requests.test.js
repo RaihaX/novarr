@@ -12,7 +12,7 @@ import {
     MEDIA, initialMedium, mediumNoun,
     MINE_PAGE, MINE_STALE_DAYS, MINE_FILTERS, mineGroup, inMineFilter, mineCounts, defaultMineFilter,
     mineFilterLabel, isStale, mineView, mineEmptyLine, searchBox, seriesLine,
-    catalogueLinks, MAX_CATALOGUE_LINKS,
+    catalogueLinks, MAX_CATALOGUE_LINKS, authorParts,
 } from '../../resources/js/requests-logic.js';
 
 const NOW = Date.parse('2026-11-19T12:00:00Z');
@@ -459,4 +459,14 @@ test('catalogueLinks: at most four, counted after the unusable ones', () => {
     const links = catalogueLinks({ catalogue_links: [{ label: 'Bad', url: 'nope' }, ...good] });
     assert.equal(MAX_CATALOGUE_LINKS, 4);
     assert.deepEqual(links.map((l) => l.label), ['L1', 'L2', 'L3', 'L4']);
+});
+
+test('authorParts: a link per person, the plain name without links, nothing without an author', () => {
+    const url = 'https://novarr.test/series/authors?author=Aer-ki%20Jyr';
+    assert.deepEqual(authorParts({ author: 'Aer-ki Jyr', author_links: [{ name: 'Aer-ki Jyr', url }] }), [{ text: 'Aer-ki Jyr', href: url }]);
+    assert.deepEqual(authorParts({ author: 'A & B', author_links: [{ name: 'A', url: '/a' }, { name: 'B', url: '/b' }] }),
+        [{ text: 'A', href: '/a' }, { text: 'B', href: '/b' }]);
+    assert.deepEqual(authorParts({ author: "L'Engle & <b>", author_links: [] }), [{ text: "L'Engle & <b>", href: null }], 'the name as it is');
+    assert.deepEqual(authorParts({ author: 'Chugong' }), [{ text: 'Chugong', href: null }]);
+    for (const none of [{ author: null, author_links: [] }, { author: '' }, {}, null]) assert.deepEqual(authorParts(none), []);
 });

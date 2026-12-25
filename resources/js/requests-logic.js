@@ -565,6 +565,18 @@ export function openLink(request) {
     return null;
 }
 
+/**
+ * The author on a request row, as [{text, href}]: each person's link to
+ * their page (the API's author_links), or the plain name (href null) when
+ * there is none (a web novel, manga or comic). [] without an author.
+ */
+export function authorParts(request) {
+    if (!request || !request.author) return [];
+    const links = Array.isArray(request.author_links) ? request.author_links : [];
+    if (!links.length) return [{ text: request.author, href: null }];
+    return links.map(({ name, url }) => ({ text: name, href: url }));
+}
+
 /** Catalogue links shown on one request row, at most. */
 export const MAX_CATALOGUE_LINKS = 4;
 
