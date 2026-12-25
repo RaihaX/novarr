@@ -62,6 +62,48 @@ class RequestsPageTest extends TestCase
         ]);
     }
 
+    /** @return list<array{name: string, url: string}> the row's author links, as requests.js gets them */
+    private function authorLinks(string $medium, ?string $author): array
+    {
+        $request = $this->pending($this->reader, 'Star Force: Gateways', $medium);
+        $request->update(['author' => $author]);
+        $links = $this->asSignedIn($this->reader)->getJson("/api/v1/requests/{$request->id}")->assertOk()->json('request.author_links');
+        $request->delete();
+
+        return $links;
+    }
+
+    public function test_a_book_or_audiobook_request_links_its_author_to_the_authors_page(): void
+    {
+        $page = fn(string $query) => url('/series/authors') . '?author=' . $query;
+
+        foreach (['book', 'audiobook'] as $medium) {
+            $links = $this->authorLinks($medium, 'Aer-ki Jyr');
+            $this->assertSame([['name' => 'Aer-ki Jyr', 'url' => $page('Aer-ki%20Jyr')]], $links);
+        }
+        $this->get($links[0]['url'])->assertOk();
+
+        // Encoded in the address; the text is the name as it is (requests.js sets it as text, never HTML).
+        $this->assertSame([['name' => "Madeleine L'Engle <b>", 'url' => $page('Madeleine%20L%27Engle%20%3Cb%3E')]], $this->authorLinks('book', "Madeleine L'Engle <b>"));
+        // One person keeps the field's own text.
+        $this->assertSame([['name' => 'Tolkien, J.R.R.', 'url' => $page('J.R.R.%20Tolkien')]], $this->authorLinks('book', 'Tolkien, J.R.R.'));
+        // Several: a link each, as on the series page.
+        $this->assertSame([
+            ['name' => 'B. V. Larson', 'url' => $page('B.%20V.%20Larson')],
+            ['name' => 'David Vandyke', 'url' => $page('David%20Vandyke')],
+        ], $this->authorLinks('book', 'B. V. Larson & David Vandyke'));
+    }
+
+    public function test_no_author_and_the_other_media_have_no_author_link(): void
+    {
+        $this->assertSame([], $this->authorLinks('book', null));
+        $this->assertSame([], $this->authorLinks('book', 'Unknown'));
+        // The author's page knows the authors of books and audiobooks only.
+        foreach (['novel', 'manga', 'comic'] as $medium) {
+            $this->assertSame([], $this->authorLinks($medium, 'Aer-ki Jyr'), $medium);
+        }
+    }
+
     public function test_the_page_renders_for_a_reader_without_admin_parts(): void
     {
         $this->pending($this->owner, 'Someone Else');

@@ -443,6 +443,14 @@
 
 .req-row-detail { color: $text; }
 
+// The author: a link to their page, as muted as the line it is in.
+.req-row-meta a {
+    color: inherit;
+
+    &:hover,
+    &:focus-visible { color: $link-hover; text-decoration: underline; }
+}
+
 // "You joined this request" (My requests) / "Also wanted by Ana, Ben" (review).
 .req-row-joined,
 .req-row-also {

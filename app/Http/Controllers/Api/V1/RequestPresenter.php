@@ -9,6 +9,7 @@ use App\Services\CatalogueLinks;
 use App\Services\Discover;
 use App\Services\ReadingLists;
 use App\Audiobooks\AudiobookLibrary;
+use App\Books\AuthorNames;
 use App\Services\Requests\RequestCategories;
 use App\Services\Requests\Requests;
 use App\User;
@@ -313,12 +314,12 @@ class RequestPresenter
      * asked for by title already names (Requests::libraryBooksFor()), so
      * the owner can close it with approve {novel_id} instead of finding an
      * ePub; $libraryBooks from that method for a page (read here when not
-     * given). Last, catalogue_links: [{catalogue, label, url, exact, kind}],
+     * given). Then catalogue_links: [{catalogue, label, url, exact, kind}],
      * the pages of the exact record it was made from; with no catalogue
      * page among them, a search (exact false) is the last one (App\Services\
      * CatalogueLinks; links of kind "source" in the admin view only);
      * $catalogueLinks from CatalogueLinks::forRequests() for a page (read
-     * here when not given).
+     * here when not given). Last, author_links: authorLinks().
      *
      * review_url (admin): where the owner deals with it — an uploaded or
      * wanted book's review page; a pending audiobook request's search on
@@ -377,7 +378,29 @@ class RequestPresenter
             'release_date_by_owner' => (bool) $request->release_date_by_owner,
             'library_novel_id' => $admin ? ($libraryBooks[(int) $request->id] ?? null) : null,
             'catalogue_links' => $catalogueLinks[(int) $request->id] ?? [],
+            'author_links' => static::authorLinks($request),
         ];
+    }
+
+    /**
+     * The author's page (/series/authors?author=) of a book or audiobook
+     * request: one link per person, as the series page's. A field naming one
+     * person keeps its own text. [] for no author, and for the other media:
+     * that page knows the authors of books and audiobooks only.
+     *
+     * @return list<array{name: string, url: string}>
+     */
+    private static function authorLinks(NovelRequest $request): array
+    {
+        if (!$request->isUpload() && !$request->isAudiobook()) {
+            return [];
+        }
+        $people = AuthorNames::listed($request->author);
+
+        return array_map(fn(string $person) => [
+            'name' => count($people) === 1 ? (string) $request->author : $person,
+            'url' => Presenter::url(route('series.authors', ['author' => $person], false)),
+        ], $people);
     }
 
     /** One shortlist entry (admin view); `index` is what approve's `candidate` takes. */

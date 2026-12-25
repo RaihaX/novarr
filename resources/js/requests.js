@@ -60,7 +60,7 @@ import {
     pendingUsedLine, showsReviewLink, libraryBookId, libraryBookBody, orderCandidates, defaultCandidate, selectable, candidateDetail,
     rankingInProgress, relativeTime, oldestFirst, decidedOnly,
     isFollower, mineAction, alsoWantedLine,
-    openLink, reviewLabel, catalogueLinks,
+    openLink, reviewLabel, catalogueLinks, authorParts,
     MINE_PAGE, MINE_FILTERS, mineCounts, defaultMineFilter, mineFilterLabel, mineView, mineEmptyLine, cancelQuestion,
     unreleasedLine, audiobookChoices, preselectedAudiobook, audiobookApproveError,
     visibleMineFilters, reviewGroups, releaseDateSummary, canUseCatalogueDate,
@@ -262,11 +262,18 @@ export function initRequestsPage() {
 
         const meta = row.querySelector('.req-row-meta');
         const parts = [];
-        if (req.author) parts.push(req.author);
         if (!showWho && req.created_at) parts.push(`Requested ${relativeTime(req.created_at)}`);
         if (req.status !== 'pending' && req.decided_at) parts.push(`decided ${relativeTime(req.decided_at)}`);
-        meta.textContent = parts.join(' · ');
-        if (!parts.length) meta.remove();
+        const authors = authorParts(req);
+        authors.forEach(({ text, href }, i) => {
+            if (i > 0) meta.append(', ');
+            if (!href) { meta.append(text); return; }
+            const a = el('a', null, text);
+            a.href = href;
+            meta.append(a);
+        });
+        if (parts.length) meta.append(`${authors.length ? ' · ' : ''}${parts.join(' · ')}`);
+        if (!authors.length && !parts.length) meta.remove();
         renderCatalogueLinks(row, req);
 
         const detail = row.querySelector('.req-row-detail');
