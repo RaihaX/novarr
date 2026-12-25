@@ -52,7 +52,10 @@ class BookReviewController extends Controller
 
         $meta = (array) ($bookRequest->upload_meta ?? []);
         $candidates = $bookRequest->candidateList();
-        $match = (string) $request->query('match', '');
+        // After a refused add: the match it was sent with ("Use this" never changes the address),
+        // so adding it anyway keeps that match's series, cover and long title.
+        $sent = $request->old('match');
+        $match = is_string($sent) ? $sent : (string) $request->query('match', '');
         $chosen = ctype_digit($match) && isset($candidates[(int) $match]) ? $candidates[(int) $match] : null;
 
         // The form's starting values: the chosen match over the file's own.

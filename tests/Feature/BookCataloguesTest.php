@@ -482,6 +482,20 @@ class BookCataloguesTest extends TestCase
         // A subtitle that only starts with the same word is left alone.
         $this->assertSame('Dune: Dune Messiah Notes', BookLookup::withSubtitle('Dune', 'Dune Messiah Notes'));
 
+        // The title already ends with it.
+        $this->assertSame('Mage Tank 5: A LitRPG Adventure', BookLookup::withSubtitle('Mage Tank 5: A LitRPG Adventure', 'A LitRPG Adventure'));
+        $this->assertSame('Mage Tank 5 - A LitRPG Adventure', BookLookup::withSubtitle('Mage Tank 5 - A LitRPG Adventure', 'a litrpg adventure'));
+        $this->assertSame('Star Force: Uriti Tamer: (SF53)', BookLookup::withSubtitle('Star Force: Uriti Tamer: (SF53)', 'Uriti Tamer: (SF53)'));
+        $this->assertSame('Star Force: Ysalamir: (SF54)', BookLookup::withSubtitle('Star Force: Ysalamir: (SF54)', 'Ysalamir: (SF54)'));
+        // Only after a separator: a title's last word is no subtitle.
+        $this->assertSame('Dune Messiah: Messiah', BookLookup::withSubtitle('Dune Messiah', 'Messiah'));
+        $this->assertSame('Star Force: Ysalamir: A Novel', BookLookup::withSubtitle('Star Force: Ysalamir', 'A Novel'));
+        // Stray colons.
+        $this->assertSame('Star Force: Dawn of the Apocalypse', BookLookup::withSubtitle('Star Force: Dawn of the Apocalypse:', 'Dawn of the Apocalypse'));
+        $this->assertSame('Star Force: Dawn of the Apocalypse', BookLookup::withSubtitle('Star Force: Dawn of the Apocalypse', ': Dawn of the Apocalypse'));
+        $this->assertSame('Star Force: Uriti Strike', BookLookup::withSubtitle('Star Force: Uriti Strike:', null));
+        $this->assertSame('Dune: Deluxe Edition', BookLookup::withSubtitle('Dune:', ': Deluxe Edition'));
+
         $c = Hardcover::candidate(['title' => 'Upping the Ante', 'subtitle' => 'Upping the Ante: A LitRPG Adventure', 'author_names' => ['RinoZ'], 'slug' => 'upping-the-ante']);
         $this->assertSame('Upping the Ante: A LitRPG Adventure', $c['title']);
     }
