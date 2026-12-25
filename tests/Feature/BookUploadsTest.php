@@ -248,6 +248,29 @@ class BookUploadsTest extends TestCase
         $this->assertSame([['Mage Tank 4: A LitRPG Adventure'], ['Mage Tank 5: A LitRPG Adventure']], $books->pluck('alternative_titles')->all());
     }
 
+    public function test_a_refused_add_keeps_the_match_it_was_sent_with(): void
+    {
+        app(BookLibrary::class)->import(EpubBuilder::epub3(['title' => 'Mage Tank 5', 'author' => 'Cornman', 'series' => null]), 'a.epub', lookup: false);
+        $request = $this->mageTank(5);
+        $this->asSignedIn($this->owner);
+        // Opened without ?match; "Use this" filled the form in place.
+        $page = "/books/review/{$request->id}";
+        $fields = ['match' => '0', 'title' => 'Mage Tank 5', 'author' => 'Cornman', 'cover' => 'none'];
+
+        $this->from($page)->post("{$page}/approve", $fields)->assertRedirect($page)->assertSessionHas('duplicate', true);
+        $this->get($page)->assertOk()
+            ->assertSee('name="match" value="0"', false)
+            ->assertSee('name="force"', false)
+            ->assertSee('Series from the title: <span>Mage Tank #5</span>', false);
+
+        $this->post("{$page}/approve", $fields + ['force' => '1'])->assertSessionHasNoErrors();
+        $added = Novel::books()->latest('id')->first();
+        $this->assertSame(['Mage Tank 5', 'Mage Tank', 5.0], [$added->name, $added->series, $added->series_index]);
+        // The page opened afresh starts from the address again.
+        $other = $this->mageTank(4);
+        $this->get("/books/review/{$other->id}")->assertSee('name="match" value="file"', false);
+    }
+
     public function test_the_same_title_by_another_author_is_added_without_add_anyway(): void
     {
         // As on production: the library's "Defiant" by one author, the downloaded one by another.
