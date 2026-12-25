@@ -51,7 +51,9 @@ use App\Services\DuplicateSeries;
  * after the first ": " or " - " ("Dune: Part Two" is a title); or, only
  * when the series is known, leading: "Mistborn 1: The Final Empire",
  * "Skyward Flight 03 - Evershore". At most one bracket and one separator
- * are taken off; what is left must still be a title.
+ * are taken off; what is left must still be a title: a genre tagline alone
+ * (isTagline()) is none, so "Mage Tank 5: A LitRPG Adventure" is "Mage Tank
+ * 5", not one more "A LitRPG Adventure".
  */
 final class TitleNaming
 {
@@ -63,6 +65,15 @@ final class TitleNaming
 
     /** "A Mistborn {word}": a description naming the series. */
     private const DESCRIBED = 'short\s+story|novella|novel|story|book|tale|adventure';
+
+    /** What a tagline calls a genre; one is enough to make a tagline (isTagline()). Words as split at punctuation. */
+    private const GENRES = 'lit ?rpg|game ?lit|progression|cultivation|xianxia|wuxia|isekai|fantasy|romantasy|science fiction|sci ?fi|space opera|dungeon core|system apocalypse|romance|mystery|thriller';
+
+    /** Words that only qualify a genre: they may stand beside one, never make a tagline by themselves ("An Epic Tale" is a title). */
+    private const QUALIFIERS = 'epic|dark|urban|portal|high|cozy|military|historical|paranormal|humorous|superhero|horror|steampunk|cyberpunk|dystopian|(?:post )?apocalyptic|apocalypse';
+
+    /** What a tagline calls the work itself. */
+    private const FORMS = 'novel|novella|story|tale|adventure|saga|series|trilogy|serial|book';
 
     /** Separators between a series name and its number marker. */
     private const SEPARATORS = " \t,:-\u{2013}";
@@ -110,6 +121,10 @@ final class TitleNaming
             }
             $plain = $cut['lead'];
             $series = $note['series'];
+            if ($note['kind'] === 'novel' && $known !== null && ($lead = self::lead($cut['lead'], $known)) !== null) {
+                // "Mistborn 1: A Novel": what is left still tells the series and number.
+                [$series, $note['index']] = [$known, $lead['index']];
+            }
             // (a) "Red Blade From the East: The Deathwind Trilogy, Book One":
             // the series is the last part; the parts before it stay in the title.
             if ($note['kind'] === 'named' && $series !== null
@@ -122,7 +137,9 @@ final class TitleNaming
             $index ??= $note['index'];
         } elseif ($cut !== null && $known !== null && ($lead = self::lead($cut['lead'], $known)) !== null) {
             // 3. Leading, only for a known series: "Mistborn 1: The Final Empire".
-            $plain = $cut['rest'];
+            // Every book of a series may have the same tagline ("Mage Tank 5: A
+            // LitRPG Adventure"): then the lead is the only name the book has.
+            $plain = self::isTagline($cut['rest']) ? $cut['lead'] : $cut['rest'];
             $named ??= $known;
             $index ??= $lead['index'];
         }
@@ -133,6 +150,24 @@ final class TitleNaming
         }
 
         return ['title' => $plain, 'series' => $named, 'series_index' => $index];
+    }
+
+    /**
+     * Is $text only a genre tagline, no title of a work: "A LitRPG
+     * Adventure", "A Progression Fantasy", "An Epic Fantasy Saga"? It
+     * starts with "A" / "An", every word is one of GENRES, QUALIFIERS and
+     * FORMS (or "and" / "a" / "an"), and at least one is a genre. Stricter than
+     * SeriesPage::namesNoWork(), which only judges a comparison and takes
+     * "A Knight's Tale" for a description: here a real title would be lost.
+     * ("A Novel" alone is the publication note of note().) Pure.
+     */
+    public static function isTagline(string $text): bool
+    {
+        $words = trim(preg_replace('/[^\p{L}\p{N}]+/u', ' ', mb_strtolower($text)) ?? '');
+        $any = self::GENRES . '|' . self::QUALIFIERS . '|' . self::FORMS . '|and|an?';
+
+        return preg_match('/^an?(?: (?:' . $any . '))+$/u', $words) === 1
+            && preg_match('/\b(?:' . self::GENRES . ')\b/u', $words) === 1;
     }
 
     /**

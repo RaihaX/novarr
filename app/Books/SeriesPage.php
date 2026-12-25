@@ -719,7 +719,8 @@ final class SeriesPage
         }
         // A note naming the series, trailing or leading: TitleNaming's rules.
         $plain = TitleNaming::split($title, $series)['title'];
-        $plain = static::namesNoWork($plain) ? $title : $plain;
+        // A title split down to its lead ("Mage Tank 5: A LitRPG Adventure") stays whole here.
+        $plain = static::namesNoWork($plain) || TitleNaming::isTagline(mb_substr($title, mb_strlen($plain))) ? $title : $plain;
 
         // The series' name in front, then a separator, with or without the work's number.
         $name = implode('[^\p{L}\p{N}]+', array_map(fn(string $w) => preg_quote($w, '/'), explode(' ', $words)));

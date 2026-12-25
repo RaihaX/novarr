@@ -165,18 +165,29 @@ class BookLookup
      * Catalogues often repeat the title in the subtitle ("Upping the Ante" /
      * "Upping the Ante: A LitRPG Adventure"): that lead is dropped, so the
      * name is "Upping the Ante: A LitRPG Adventure", never the title twice.
-     * A subtitle that is only the title again adds nothing.
+     * A subtitle that is only the title again adds nothing, and neither does
+     * one the title already ends with, after a ":" or " - " ("Mage Tank 5: A
+     * LitRPG Adventure" / "A LitRPG Adventure"). A stray colon at the end of
+     * either ("Star Force: Dawn of the Apocalypse:") is dropped.
      */
     public static function withSubtitle(string $title, ?string $subtitle): string
     {
-        $title = trim($title);
-        $subtitle = trim((string) $subtitle);
+        $title = rtrim(trim($title), ": \t\n\r");
+        $subtitle = trim((string) $subtitle, ": \t\n\r");
         if ($subtitle === '' || $title === '') {
             return $title !== '' ? $title : $subtitle;
         }
         $key = \App\Services\DuplicateSeries::normalize($title);
         if (\App\Services\DuplicateSeries::normalize($subtitle) === $key) {
             return $title;
+        }
+        // The title ends with the subtitle: compared with what follows each of its separators.
+        $ending = \App\Services\DuplicateSeries::normalize($subtitle);
+        preg_match_all('/:\s*|\s[-–—]\s+/u', $title, $separators, PREG_OFFSET_CAPTURE);
+        foreach ($separators[0] as [$separator, $at]) {
+            if ($ending !== '' && \App\Services\DuplicateSeries::normalize(substr($title, $at + strlen($separator))) === $ending) {
+                return $title;
+            }
         }
         // The subtitle's lead before a ":" / " - " is the title: keep the rest.
         if (preg_match('/^(.+?)\s*(?::|\s[-–—])\s*(.+)$/u', $subtitle, $m) && \App\Services\DuplicateSeries::normalize($m[1]) === $key) {

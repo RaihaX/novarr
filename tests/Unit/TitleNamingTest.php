@@ -72,6 +72,19 @@ class TitleNamingTest extends TestCase
             'whitespace collapsed' => ['  Scion   of   Ash  ', null, 'Scion of Ash', null, null],
             'unspaced hyphen is no separator' => ['Spider-Man: Book 2', null, '=', null, null],
 
+            // A genre tagline is no name: every book of the series would have the same one.
+            'tagline after the lead' => ['Mage Tank 5: A LitRPG Adventure', 'Mage Tank', 'Mage Tank 5', 'Mage Tank', 5.0],
+            'tagline after the lead, dash' => ['Mage Tank, Book 5 - A Progression Fantasy', 'Mage Tank', 'Mage Tank, Book 5', 'Mage Tank', 5.0],
+            'tagline after the lead, doubled' => ['Mage Tank 5: A LitRPG Adventure: A LitRPG Adventure', 'Mage Tank', 'Mage Tank 5', 'Mage Tank', 5.0],
+            'tagline after the lead, a note too' => ['Mage Tank 5: A LitRPG Adventure (Mage Tank Book 5)', 'Mage Tank', 'Mage Tank 5', 'Mage Tank', 5.0],
+            'a novel after the lead' => ['Mage Tank 5: A Novel', 'Mage Tank', 'Mage Tank 5', 'Mage Tank', 5.0],
+            'the lead alone' => ['Mage Tank 5', 'Mage Tank', '=', null, null],
+            'tagline, no number' => ['Mage Tank: A LitRPG Adventure', 'Mage Tank', '=', null, null],
+            'tagline, no series known' => ['Mage Tank 5: A LitRPG Adventure', null, '=', null, null],
+            'tagline of a titled book' => ['The Antventure Begins: A LitRPG Adventure', 'Chrysalis', '=', null, null],
+            'a title that ends like a tagline' => ["Mage Tank 5: A Knight's Tale", 'Mage Tank', "A Knight's Tale", 'Mage Tank', 5.0],
+            'a title before a tagline' => ['Mage Tank 5: Iron Dungeon: A LitRPG Adventure', 'Mage Tank', 'Iron Dungeon: A LitRPG Adventure', 'Mage Tank', 5.0],
+
             // Guards.
             'a year after a comma' => ['Title (Series, 2019)', null, '=', null, null],
             'nothing left' => ['A (Book 2)', null, '=', null, null],
@@ -134,6 +147,20 @@ class TitleNamingTest extends TestCase
             : ['title' => $plain, 'series' => $series, 'series_index' => $index];
 
         $this->assertSame($expected, TitleNaming::split($title, $known));
+    }
+
+    public function testIsTagline(): void
+    {
+        foreach (['A LitRPG Adventure', 'A LitRPG Series', 'a Lit-RPG novel', 'A GameLit Adventure', 'A LitRPG/GameLit Adventure', 'A Progression Fantasy',
+            'An Epic Fantasy Adventure', 'A Cultivation Novel', 'A Post-Apocalyptic LitRPG', 'An Isekai LitRPG Adventure', 'A Dark Fantasy Romance', 'A Sci-Fi Thriller',
+            'A System Apocalypse LitRPG Adventure', 'A LitRPG Adventure: A LitRPG Adventure'] as $tagline) {
+            $this->assertTrue(TitleNaming::isTagline($tagline), $tagline);
+        }
+        // A title, a publication note, a name in it, no article, or nothing that is a genre.
+        foreach (["A Knight's Tale", 'A Christmas Story', 'An Epic Tale', 'An Unexpected Adventure', 'A Dark Story', 'A Novel', 'A Mistborn Fantasy', 'LitRPG Adventure',
+            'The Fantasy Saga', 'A Fantasy of Mirrors', 'A Court of Mist and Fury', 'A', ''] as $title) {
+            $this->assertFalse(TitleNaming::isTagline($title), $title);
+        }
     }
 
     public function testSeriesAgree(): void

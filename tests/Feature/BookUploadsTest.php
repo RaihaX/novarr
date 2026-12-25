@@ -214,6 +214,40 @@ class BookUploadsTest extends TestCase
         $this->assertSame(2, Novel::books()->count());
     }
 
+    /** Upload a Mage Tank ePub whose match is Hardcover's: the title with the tagline, and the tagline as subtitle too. */
+    private function mageTank(int $number): NovelRequest
+    {
+        $title = "Mage Tank {$number}: A LitRPG Adventure";
+        $this->upload($this->owner, EpubBuilder::epub3(['title' => $title, 'author' => 'Cornman', 'series' => null, 'isbn' => null]), "mt{$number}.epub");
+        $request = NovelRequest::latest('id')->first();
+        $request->forceFill(['candidates_ranked_at' => now(), 'candidates' => [\App\Books\Hardcover::candidate([
+            'id' => $number, 'title' => $title, 'subtitle' => 'A LitRPG Adventure', 'author_names' => ['Cornman'],
+            'featured_series' => ['position' => null, 'series' => ['name' => 'Mage Tank', 'books_count' => 5]],
+        ])]])->save();
+
+        return $request;
+    }
+
+    public function test_the_books_of_a_series_with_one_tagline_are_named_by_their_numbers(): void
+    {
+        foreach ([4, 5] as $number) {
+            $request = $this->mageTank($number);
+            $this->asSignedIn($this->owner)->get("/books/review/{$request->id}?match=0")->assertOk()
+                ->assertSee('maxlength="250" value="Mage Tank ' . $number . '"', false)
+                ->assertSee("Series from the title: <span>Mage Tank #{$number}</span>", false)
+                ->assertDontSee('Already in the library');
+            $this->asSignedIn($this->owner)->post("/books/review/{$request->id}/approve", [
+                'match' => '0', 'title' => "Mage Tank {$number}", 'author' => 'Cornman', 'cover' => 'none',
+            ])->assertSessionHasNoErrors()->assertRedirect();
+        }
+
+        $books = Novel::books()->orderBy('id')->get();
+        $this->assertSame(['Mage Tank 4', 'Mage Tank 5'], $books->pluck('name')->all());
+        $this->assertSame(['Mage Tank', 'Mage Tank'], $books->pluck('series')->all());
+        $this->assertSame([4.0, 5.0], $books->pluck('series_index')->all());
+        $this->assertSame([['Mage Tank 4: A LitRPG Adventure'], ['Mage Tank 5: A LitRPG Adventure']], $books->pluck('alternative_titles')->all());
+    }
+
     public function test_the_same_title_by_another_author_is_added_without_add_anyway(): void
     {
         // As on production: the library's "Defiant" by one author, the downloaded one by another.
