@@ -121,6 +121,27 @@ class SeriesRehomeTest extends TestCase
         throw new \RuntimeException("unrouted GraphQL query: {$query}");
     }
 
+    /** The own site answers with 8 series of other titles, each with a short chapter list. */
+    private function ownSiteHasOnlyOtherTitles(): void
+    {
+        $this->server['search'][self::FIRE] = array_map(fn($i) => [10 + $i, "Other {$i}"], range(1, 8));
+        foreach (range(1, 8) as $i) {
+            $this->server['chapters'][10 + $i] = range(1, 5);
+        }
+    }
+
+    /** The Suwayomi sources searched, each once, in order. */
+    private function searchedSources(): array
+    {
+        return array_values(array_unique(array_map(fn($c) => (string) $c['body']['variables']['input']['source'], $this->calls(SuwayomiSource::MUTATION_FETCH_SOURCE_MANGA))));
+    }
+
+    /** The series whose chapter lists were fetched, in order. */
+    private function fetchedLists(): array
+    {
+        return array_map(fn($c) => $c['body']['variables']['input']['mangaId'], $this->calls(SuwayomiSource::MUTATION_FETCH_CHAPTERS));
+    }
+
     private function calls(string $query): array
     {
         return array_values(array_filter($this->fetcher->calls, fn($c) => $c['method'] === 'post_json_for_json' && $c['body']['query'] === $query));
@@ -399,17 +420,50 @@ class SeriesRehomeTest extends TestCase
         $this->assertSame([43], array_map(fn($c) => $c['body']['variables']['input']['mangaId'], $this->calls(SuwayomiSource::MUTATION_FETCH_CHAPTERS)));
     }
 
-    public function testAtMostFiveChapterListsAreFetchedPerSeries(): void
+    public function testAtMostFiveChapterListsAreFetchedOnTheOwnSite(): void
     {
         $novel = $this->deadSeries('Golden Wind', 1);
         $this->downloaded($novel, 40);
-        $this->server['search'][self::FIRE] = array_map(fn($i) => [10 + $i, "Other {$i}"], range(1, 8));
-        foreach (range(1, 8) as $i) {
-            $this->server['chapters'][10 + $i] = range(1, 5);
-        }
+        $this->ownSiteHasOnlyOtherTitles();
 
         $this->assertSame(0, $this->rehome()['moved']);
         $this->assertCount(SeriesRehome::MAX_TOCS, $this->calls(SuwayomiSource::MUTATION_FETCH_CHAPTERS));
+    }
+
+    public function testTheOwnSitesOtherTitlesDoNotUseUpTheOtherSourcesChapterLists(): void
+    {
+        $novel = $this->deadSeries('Kingdom', 1);
+        $ids = $this->downloaded($novel, 40);
+        $this->ownSiteHasOnlyOtherTitles();
+        $this->server['search'][self::WEEB] = [[21, 'Kingdom']];
+        $this->server['chapters'][21] = range(1, 42);
+
+        $this->assertSame(1, $this->rehome()['moved']);
+
+        $novel->refresh();
+        $this->assertSame(self::BASE . '/manga/21', $novel->translator_url);
+        $this->assertSame(self::WEEB, $novel->source_ref);
+        $this->assertKeptDownloaded($novel, $ids);
+        $this->assertCount(SeriesRehome::MAX_TOCS + 1, $this->fetchedLists());
+    }
+
+    public function testTheOtherSourcesShareOneBudgetOfTheirOwn(): void
+    {
+        $novel = $this->deadSeries('Kingdom', 1);
+        $this->downloaded($novel, 40);
+        $this->ownSiteHasOnlyOtherTitles();
+        // As many exact hits per source as are ever read, none with our chapters.
+        foreach ([self::WEEB => 200, self::FOX => 300, self::PILL => 400] as $source => $first) {
+            foreach (range(1, MangaFallback::MAX_EXACT_TOCS) as $i) {
+                $this->server['search'][$source][] = [$first + $i, 'Kingdom'];
+                $this->server['chapters'][$first + $i] = range(1, 5);
+            }
+        }
+
+        $this->assertSame(0, $this->rehome()['moved']);
+
+        $this->assertSame(self::BASE . '/manga/1', $novel->fresh()->translator_url);
+        $this->assertCount(2 * SeriesRehome::MAX_TOCS, $this->fetchedLists());
     }
 
     // ---- Nothing found -------------------------------------------------------------------
@@ -512,6 +566,143 @@ class SeriesRehomeTest extends TestCase
         $this->assertEquals($rows, DB::table('novel_chapters')->orderBy('id')->get()->toArray());
         $this->assertKeptDownloaded($novel, $ids);
         $this->assertNull($other->fresh()->rehome_checked_at);
+    }
+
+    /** Weeb Central (21) and MangaFox (31) both carry the series. */
+    private function twoSourcesCarry(string $title): void
+    {
+        $this->server['search'][self::WEEB] = [[21, $title]];
+        $this->server['chapters'][21] = range(1, 40);
+        $this->server['search'][self::FOX] = [[31, $title]];
+        $this->server['chapters'][31] = range(1, 40);
+    }
+
+    public function testANamedSourceIsTheOnlyOneLookedAt(): void
+    {
+        $novel = $this->deadSeries('Naruto', 1);
+        $ids = $this->downloaded($novel, 40);
+        $this->twoSourcesCarry('Naruto');
+
+        $this->artisan("manga:rehome --novel={$novel->id} --source=mangafox")
+            ->expectsOutputToContain('Moved 1 series of 1 looked up')
+            ->assertExitCode(0);
+
+        $novel->refresh();
+        $this->assertSame(self::BASE . '/manga/31', $novel->translator_url);
+        $this->assertSame(self::FOX, $novel->source_ref);
+        $this->assertKeptDownloaded($novel, $ids);
+        $this->assertSame([self::FOX], $this->searchedSources());
+        $this->assertSame([31], $this->fetchedLists());
+    }
+
+    public function testASourceCanBeNamedByItsKey(): void
+    {
+        $novel = $this->deadSeries('Naruto', 1);
+        $this->downloaded($novel, 40);
+        $this->twoSourcesCarry('Naruto');
+
+        $this->artisan("manga:rehome --novel={$novel->id} --source=" . SuwayomiSource::LANE_PREFIX . self::FOX)->assertExitCode(0);
+
+        $this->assertSame(self::BASE . '/manga/31', $novel->fresh()->translator_url);
+        $this->assertSame([self::FOX], $this->searchedSources());
+    }
+
+    public function testTheOwnSourceCanBeNamedAndKeepsItsChapterListRule(): void
+    {
+        $novel = $this->deadSeries('Golden Wind', 1);
+        $this->downloaded($novel, 40);
+        $this->twoSourcesCarry('Golden Wind');
+        $this->server['search'][self::FIRE] = [[5, 'Ougon no Kaze']];
+        $this->server['chapters'][5] = range(1, 40);
+
+        $this->artisan("manga:rehome --novel={$novel->id} --source=MangaFire")->assertExitCode(0);
+
+        $novel->refresh();
+        $this->assertSame(self::BASE . '/manga/5', $novel->translator_url);
+        $this->assertStringContainsString('MangaFire (new address)', $novel->rehomed_note);
+        $this->assertSame([self::FIRE], $this->searchedSources());
+    }
+
+    public function testANamedSourceWithoutTheChaptersMovesAndStampsNothing(): void
+    {
+        $novel = $this->deadSeries('Naruto', 1);
+        $this->downloaded($novel, 40);
+        $this->twoSourcesCarry('Naruto');
+        $this->server['chapters'][31] = range(1, 5);
+
+        $this->artisan("manga:rehome --novel={$novel->id} --source=MangaFox")
+            ->expectsOutputToContain('nothing to move to on MangaFox')
+            ->assertExitCode(0);
+
+        $this->assertNothingSaved($novel);
+        $this->assertSame([31], $this->fetchedLists());
+    }
+
+    public function testANamedSourceStampsNothingWhenItIsDownOrTheSeriesHasNoChapters(): void
+    {
+        $novel = $this->deadSeries('Naruto', 1);
+        $this->artisan("manga:rehome --novel={$novel->id} --source=MangaFox")
+            ->expectsOutputToContain('no numbered chapters')
+            ->assertExitCode(0);
+        $this->assertNothingSaved($novel);
+        $this->assertSame([], $this->searchedSources());
+
+        $this->downloaded($novel, 3);
+        $this->server['search'][self::FOX] = 'fail';
+        $this->artisan("manga:rehome --novel={$novel->id} --source=MangaFox")
+            ->expectsOutputToContain('MangaFox: could not be searched.')
+            ->assertExitCode(0);
+        $this->assertNothingSaved($novel);
+    }
+
+    public function testAnUnknownSourceNameListsTheInstalledOnes(): void
+    {
+        $novel = $this->deadSeries('Naruto', 1);
+        $this->downloaded($novel, 40);
+        $this->twoSourcesCarry('Naruto');
+
+        $this->artisan("manga:rehome --novel={$novel->id} --source=Nope")
+            ->expectsOutputToContain('Naruto: no installed source is called "Nope". Installed: MangaFire, MangaDex, Weeb Central, MangaFox, MangaPill.')
+            ->assertExitCode(0);
+
+        $this->assertNothingSaved($novel);
+        $this->assertSame([], $this->searchedSources());
+        $this->assertSame([], $this->fetchedLists());
+    }
+
+    public function testASourceWithoutASeriesIsRefused(): void
+    {
+        $this->deadSeries('Naruto', 1);
+
+        $this->artisan('manga:rehome --source=MangaFox')->expectsOutputToContain('--source needs --novel')->assertExitCode(1);
+
+        $this->assertSame([], $this->fetcher->calls);
+    }
+
+    public function testADryRunWithANamedSourceChangesNothing(): void
+    {
+        $novel = $this->deadSeries('Naruto', 1);
+        $this->downloaded($novel, 40);
+        $this->twoSourcesCarry('Naruto');
+        $before = DB::table('novels')->orderBy('id')->get()->toArray();
+        $rows = DB::table('novel_chapters')->orderBy('id')->get()->toArray();
+
+        $this->artisan("manga:rehome --novel={$novel->id} --source=MangaFox --dry-run")
+            ->expectsOutputToContain('Naruto: would move from ' . self::BASE . '/manga/1 (MangaFire) to ' . self::BASE . '/manga/31 (MangaFox')
+            ->assertExitCode(0);
+
+        $this->assertEquals($before, DB::table('novels')->orderBy('id')->get()->toArray());
+        $this->assertEquals($rows, DB::table('novel_chapters')->orderBy('id')->get()->toArray());
+    }
+
+    /** Still at its dead address, and no look-up stamped. */
+    private function assertNothingSaved(Novel $novel): void
+    {
+        $novel->refresh();
+        $this->assertSame(self::BASE . '/manga/1', $novel->translator_url);
+        $this->assertNull($novel->rehome_checked_at);
+        $this->assertNull($novel->rehome_note);
+        $this->assertNull($novel->rehomed_at);
     }
 
     public function testRunsNeverOverlapAndTheSwitchTurnsTheHourlyRunOff(): void
