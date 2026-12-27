@@ -524,6 +524,98 @@ class AiCoversTest extends TestCase
         $this->assertNull($c->fresh()->cover_source);
     }
 
+    /** Calibre's banner cover, signed as Calibre signs it (BookCovers::calibreGenerated()). */
+    private static function calibreCover(): string
+    {
+        return BookCoversTest::withJpegComment(BookCoversTest::calibreBanner());
+    }
+
+    public function test_a_cover_calibre_generated_is_painted_over_for_books_and_converted_books_only(): void
+    {
+        $generator = app(CoverGenerator::class);
+
+        $converted = $this->series(['converted_from' => Novel::MEDIUM_BOOK], self::calibreCover());
+        $this->assertSame(['ok' => true, 'reason' => 'a generated text cover'], $generator->eligibility($converted));
+        // The same picture without Calibre's signature passes for a real, type-led cover.
+        $unsigned = $this->series(['converted_from' => Novel::MEDIUM_BOOK], BookCoversTest::calibreBanner());
+        $this->assertSame(CoverGenerator::REASON_REAL_COVER, $generator->eligibility($unsigned)['reason']);
+        // A web novel's cover came from its source: left alone, like any plain cover.
+        $this->assertFalse($generator->eligibility($this->series([], self::calibreCover()))['ok']);
+        // Small, it is still Calibre's (not "a small real cover").
+        $small = $this->series(['converted_from' => Novel::MEDIUM_BOOK], BookCoversTest::withJpegComment(BookCoversTest::calibreBanner(150, 200)));
+        $this->assertTrue($generator->eligibility($small)['ok']);
+    }
+
+    public function test_recheck_puts_series_wrongly_marked_real_back_in_the_queue(): void
+    {
+        $this->fakeServices();
+        $marked = ['cover_ai_checked_at' => now()->subMonth()];
+        $converted = $this->series(['name' => 'Banner'] + $marked + ['converted_from' => Novel::MEDIUM_BOOK], self::calibreCover());
+        $book = $this->series(['name' => 'Banner book', 'medium' => Novel::MEDIUM_BOOK, 'translator_url' => 'book://library/' . sha1('banner'), 'cover_checked_at' => now()->subMonth()] + $marked, self::calibreCover());
+        $real = $this->series(['name' => 'Real'] + $marked, BookCoversTest::photo(400, 600));
+        $realBook = $this->series(['name' => 'Real book', 'medium' => Novel::MEDIUM_BOOK, 'translator_url' => 'book://library/' . sha1('real'), 'cover_checked_at' => now()->subMonth()] + $marked, BookCoversTest::photo(400, 600));
+        $webNovel = $this->series(['name' => 'Source card'] + $marked, self::calibreCover());
+        $manual = $this->series(['name' => 'Mine', 'cover_source' => BookCovers::SOURCE_MANUAL] + $marked, self::calibreCover());
+        $painted = $this->series(['name' => 'Painted', 'cover_source' => BookCovers::SOURCE_GENERATED] + $marked, self::calibreCover());
+        $unmarked = $this->series(['name' => 'Unmarked', 'created_at' => now()]);
+        $all = [$converted, $book, $real, $realBook, $webNovel, $manual, $painted, $unmarked];
+        $state = fn() => array_map(fn(Novel $n) => [$n->fresh()->cover_ai_checked_at !== null, $n->fresh()->cover_checked_at !== null], $all);
+        $before = $state();
+
+        // A dry run lists them and changes nothing.
+        $this->artisan('covers:generate', ['--recheck' => true, '--dry-run' => true])
+            ->expectsOutputToContain("[dry run] #{$converted->id} Banner: would go back in the queue (a generated text cover)")
+            ->expectsOutputToContain("[dry run] #{$book->id} Banner book: would go back in the queue (a generated text cover; a book: the online cover search looks first)")
+            ->expectsOutputToContain('[dry run] 2 of 5 series marked as having a real cover would go back in the queue (1 of them books, which the online cover search looks at first).')
+            ->doesntExpectOutputToContain('Real')
+            ->doesntExpectOutputToContain('Source card')
+            ->doesntExpectOutputToContain('Mine')
+            ->doesntExpectOutputToContain('Painted')
+            ->assertSuccessful();
+        $this->assertSame($before, $state());
+
+        // For real: only those two lose the mark, the book its online search's too.
+        $this->artisan('covers:generate', ['--recheck' => true])
+            ->expectsOutputToContain("#{$converted->id} Banner: back in the queue (a generated text cover)")
+            ->expectsOutputToContain('2 of 5 series marked as having a real cover went back in the queue')
+            ->assertSuccessful();
+        $after = $state();
+        $this->assertSame([false, false], $after[0], 'the converted book');
+        $this->assertSame([false, false], $after[1], 'the book: the online search looks again first');
+        $this->assertSame(array_slice($before, 2), array_slice($after, 2), 'nothing else changed');
+        Http::assertNothingSent();
+        $this->assertSame(0, Novel::where('cover_source', BookCovers::SOURCE_GENERATED)->where('id', '!=', $painted->id)->count(), 'a recheck paints nothing');
+
+        // Nothing left to put back.
+        $this->artisan('covers:generate', ['--recheck' => true])->expectsOutputToContain('0 of 3 series marked')->assertSuccessful();
+
+        // The next run paints the converted book; the book waits for books:covers.
+        $this->artisan('covers:generate')->expectsOutputToContain('1 covers painted, 0 failed')->assertSuccessful();
+        $this->assertSame(BookCovers::SOURCE_GENERATED, $converted->fresh()->cover_source);
+        $this->assertNull($book->fresh()->cover_source);
+        $this->assertNull($book->fresh()->cover_ai_checked_at, 'still waiting, not marked real again');
+        $this->assertTrue(BookCovers::due([], false, 10)->contains('id', $book->id), 'books:covers looks at it again');
+    }
+
+    public function test_recheck_by_id_explains_what_it_keeps(): void
+    {
+        $this->fakeServices();
+        $marked = ['cover_ai_checked_at' => now()->subMonth()];
+        $real = $this->series(['name' => 'Real'] + $marked, BookCoversTest::photo(400, 600));
+        $banner = $this->series(['name' => 'Banner', 'converted_from' => Novel::MEDIUM_BOOK] + $marked, self::calibreCover());
+        $other = $this->series(['name' => 'Other banner', 'converted_from' => Novel::MEDIUM_BOOK] + $marked, self::calibreCover());
+
+        $this->artisan('covers:generate', ['--recheck' => true, '--id' => [$real->id, $banner->id]])
+            ->expectsOutputToContain("#{$real->id} Real: kept (it has a real cover)")
+            ->expectsOutputToContain("#{$banner->id} Banner: back in the queue")
+            ->expectsOutputToContain('1 of 2 series marked')
+            ->assertSuccessful();
+
+        $this->assertNotNull($real->fresh()->cover_ai_checked_at);
+        $this->assertNull($banner->fresh()->cover_ai_checked_at);
+        $this->assertNotNull($other->fresh()->cover_ai_checked_at, 'not named: not looked at');
+    }
+
     public function test_the_command_backs_off_a_busy_gpu_and_stops_after_failures_in_a_row(): void
     {
         $this->fakeServices('brief', array_fill(0, 20, Http::response('busy', 503)));

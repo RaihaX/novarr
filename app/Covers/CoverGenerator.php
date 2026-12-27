@@ -41,6 +41,12 @@ use Illuminate\Support\Facades\Storage;
  * "Generate a cover" on the series page is the owner's own choice: it paints
  * whatever the current cover is ($force).
  *
+ * A series found to have a real cover is marked (cover_ai_checked_at,
+ * markReal()) and not looked at again. When the placeholder rules learn a
+ * new kind of generated cover, `covers:generate --recheck` looks at the
+ * marked ones again (markedReal(), notRealAfterAll()) and puts those whose
+ * cover is a placeholder after all back in the queue (unmarkReal()).
+ *
  * Precedence: generated < catalogue < manual. A real catalogue cover found
  * later by books:covers replaces a generated one (it rechecks those every
  * BookCovers::GENERATED_RECHECK_DAYS), and so does a source cover found by a
@@ -255,6 +261,51 @@ class CoverGenerator
     public static function markReal(Novel $novel): void
     {
         DB::table('novels')->where('id', $novel->id)->update(['cover_ai_checked_at' => now()]);
+    }
+
+    /**
+     * The series marked as having a real cover (`covers:generate --recheck`,
+     * walked by id): all of them, or the given ids among them. Never one
+     * whose cover the owner chose or the AI painted.
+     */
+    public static function markedReal(array $ids = [])
+    {
+        $query = Novel::query()->with('file')
+            ->where(fn($q) => $q->whereNull('cover_source')->orWhereNotIn('cover_source', [BookCovers::SOURCE_MANUAL, BookCovers::SOURCE_GENERATED]))
+            ->whereNotNull('cover_ai_checked_at');
+
+        return $ids !== [] ? $query->whereIn('id', $ids) : $query;
+    }
+
+    /**
+     * A series marked as having a real cover, judged again by today's rules:
+     * why its cover is a placeholder after all (the reason), or null when it
+     * is a real one.
+     */
+    public function notRealAfterAll(Novel $novel): ?string
+    {
+        $current = $this->covers->current($novel);
+
+        return $current['placeholder'] && static::placeholderForAi($novel, $current)
+            ? (string) ($current['reason'] ?? 'no cover')
+            : null;
+    }
+
+    /**
+     * Back in the nightly run's queue (the opposite of markReal()). A book
+     * is also given back to the online cover search (cover_checked_at): a
+     * real catalogue cover beats a painted one, and that search kept the
+     * placeholder only because it took it for a real cover, which a
+     * catalogue cover must be much larger than to replace. eligibility()
+     * then waits until books:covers has looked.
+     */
+    public static function unmarkReal(Novel $novel): void
+    {
+        $values = ['cover_ai_checked_at' => null];
+        if ($novel->isBook()) {
+            $values['cover_checked_at'] = null;
+        }
+        DB::table('novels')->where('id', $novel->id)->update($values);
     }
 
     /**
