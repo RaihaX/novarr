@@ -3,6 +3,11 @@
 Newest first. Each section is `## <MARKETING_VERSION> (<CURRENT_PROJECT_VERSION>)`
 from `project.yml`, then a short list in plain English for readers.
 
+## 2.22 (24)
+
+- New: take the “Create your first category” card off Home. Switch off Suggest categories on Home in Settings › Home. It goes for your account, on the web and your other devices too.
+- Don't use Want to read or Favourites? Hide either from Home in Settings › Home › Manage categories: tap its eye. This now works before you have made a category too.
+
 ## 2.21 (23)
 
 - New: Series by author. From the Library's Books tab, see every author with their series and how many books of each you have. Type in the find field to jump to an author or a series.

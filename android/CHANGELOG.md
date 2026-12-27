@@ -11,6 +11,11 @@ such bullets is not emailed to readers. Google Play takes at most 500
 characters: when a section is longer, write a shorter text for Play in
 `play/release-notes/<versionCode>.txt`.
 
+## 1.48 (49)
+
+- New: take the “Create your first category” card off Home. Switch off Suggest categories on Home in Settings › Home. It goes for your account, on the web and your other devices too.
+- Don't use Want to read or Favourites? Hide either from Home in Settings › Home › Choose what Home shows: tap its eye. This now works before you have made a category too.
+
 ## 1.47 (48)
 
 - New: Series by author. In the Books library's menu, see every author with their series and how many books of each you have. Type in the find field to jump to an author or a series.
