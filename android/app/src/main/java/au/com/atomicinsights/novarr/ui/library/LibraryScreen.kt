@@ -86,6 +86,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -112,6 +114,7 @@ import au.com.atomicinsights.novarr.domain.LibraryFilter.Shelf
 import au.com.atomicinsights.novarr.domain.LibraryFilter.Sort
 import au.com.atomicinsights.novarr.store.OfflineStore
 import au.com.atomicinsights.novarr.ui.BookSeriesRoute
+import au.com.atomicinsights.novarr.ui.CollectionRoute
 import au.com.atomicinsights.novarr.ui.HighlightsRoute
 import au.com.atomicinsights.novarr.ui.NovelRoute
 import au.com.atomicinsights.novarr.ui.SeriesByAuthorRoute
@@ -232,18 +235,9 @@ class LibraryViewModel(private val app: AppModel) : ViewModel() {
     val origin: Origin.Filter get() = if (originOffered) Origin.effective(originChoice, novels) else Origin.Filter.ALL
     fun visible(list: ReadingList?): List<NovelSummary> = LibraryFilter.apply(onShelf, filter, sort, search, list, origin)
 
-    /**
-     * Books of one book series are one tile on the Books shelf, unless a
-     * search or a status filter hides part of the shelf (a group would show
-     * only some of its books) or a multi-select is on (books are selected one
-     * by one). A category tab keeps grouping: it is the reader's own shelf.
-     */
-    val groupsBookSeries: Boolean
-        get() = shelf == Shelf.BOOKS && search.isBlank() && filter == Filter.ALL && origin == Origin.Filter.ALL && !selection.active
-
-    /** The grid's tiles: [visible] grouped by book series when [groupsBookSeries], else one per series. */
+    /** The grid's tiles: [visible] with book series (Books) and collections (Comics) as one tile each ([BookSeries.libraryTiles]). */
     fun tiles(visible: List<NovelSummary>): List<BookSeries.Tile<NovelSummary>> =
-        if (groupsBookSeries) BookSeries.books(visible) else visible.map { BookSeries.Tile.Single(it) }
+        BookSeries.libraryTiles(visible, shelf, search, filter, origin, selecting = selection.active)
     fun count(filter: Filter, list: ReadingList?) = LibraryFilter.count(onShelf, list, filter, origin)
     fun count(origin: Origin.Filter, list: ReadingList?) = LibraryFilter.count(onShelf, list, filter, origin)
     fun count(shelf: Shelf, list: ReadingList?) = ReadingLists.filter(LibraryFilter.shelf(novels, shelf), list).size
@@ -458,6 +452,7 @@ fun LibraryScreen(nav: NavController) {
                     if (offline) {
                         item(span = full) { Box(contentAlignment = Alignment.Center) { OfflinePill() } }
                     }
+                    val collections = model.shelf == Shelf.COMICS
                     when {
                         model.novels.isEmpty() && model.failure != null -> item(span = full) {
                             LoadFailed("Library unavailable", model.failure.orEmpty()) { model.load() }
@@ -467,7 +462,7 @@ fun LibraryScreen(nav: NavController) {
                         else -> items(tiles, key = { tile ->
                             when (tile) {
                                 is BookSeries.Tile.Single -> tile.item.id
-                                is BookSeries.Tile.Group -> "book-series:${tile.key}"
+                                is BookSeries.Tile.Group -> if (collections) "collection:${tile.key}" else "book-series:${tile.key}"
                             }
                         }) { tile ->
                             when (tile) {
@@ -479,7 +474,20 @@ fun LibraryScreen(nav: NavController) {
                                         onLongClick = { longPress(novel.id) },
                                     ) { if (!selection.tap(novel.id)) nav.navigate(NovelRoute(novel.id)) }
                                 }
-                                is BookSeries.Tile.Group -> BookSeriesTile(
+                                // Comics of one collection: its page is made from the library itself, never `GET /series`.
+                                is BookSeries.Tile.Group -> if (collections) BookSeriesTile(
+                                    tile.name,
+                                    tile.items.first().coverUrl,
+                                    seriesCount(tile.items.size),
+                                    BookSeries.readProgress(tile.items),
+                                    // Selects every comic of it; the grid then shows them one by one.
+                                    onLongClick = { selection.longPressAll(tile.items.map { it.id }) },
+                                    openLabel = "Open collection",
+                                    selectLabel = "Select its series",
+                                ) {
+                                    app.collectionLibrary = AppModel.ShownLibrary(model.novels, model.fromCache)
+                                    nav.navigate(CollectionRoute(tile.name))
+                                } else BookSeriesTile(
                                     tile.name,
                                     tile.items.first().coverUrl,
                                     BookSeries.count(tile.items.size, "book"),
@@ -697,11 +705,19 @@ private fun SheetGroup(title: String, chips: @Composable () -> Unit) {
 /**
  * A series in a grid (Library, a category, Want to read). With
  * [onLongClick] it takes part in a multi-select: a long-press starts it and
- * [selected] marks the cover.
+ * [selected] marks the cover. [title]: a shorter name to show under the
+ * cover; the series is still read out by its full name.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun LibraryCell(novel: NovelSummary, selected: Boolean = false, onLongClick: (() -> Unit)? = null, caption: String = novel.caption, onClick: () -> Unit) {
+fun LibraryCell(
+    novel: NovelSummary,
+    selected: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    caption: String = novel.caption,
+    title: String = novel.name,
+    onClick: () -> Unit,
+) {
     Column(
         Modifier
             .then(
@@ -747,7 +763,14 @@ fun LibraryCell(novel: NovelSummary, selected: Boolean = false, onLongClick: (()
             // Outside Cover, whose semantics are cleared, so the tile still reads "Korean" etc.
             OriginBadge(novel, Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 16.dp), onCover = true)
         }
-        Text(novel.name, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(
+            title,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            // As text, not a content description: that would replace the caption in the merged tile.
+            modifier = if (title == novel.name) Modifier else Modifier.clearAndSetSemantics { text = AnnotatedString(novel.name) },
+        )
         Text(
             caption,
             style = MaterialTheme.typography.labelSmall,

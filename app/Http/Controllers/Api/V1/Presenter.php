@@ -121,7 +121,9 @@ class Presenter
             'updated_at' => static::timestamp($a['last_download']),
             'resume_chapter_id' => $context['resume'][$id] ?? null,
             // A book's series and its number in it (App\Books\BookSeries);
-            // null when none ('' = the owner's "no series" is none too).
+            // null when none ('' = the owner's "no series" is none too). A
+            // comic's are its collection and its order in it (set by the
+            // owner): the apps group the Comics library by them.
             'series' => (string) $novel->series !== '' ? (string) $novel->series : null,
             'series_index' => (string) $novel->series !== '' && $novel->series_index !== null ? (float) $novel->series_index : null,
             // On the reader's "Want to read" (the built-in reading list).

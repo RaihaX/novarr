@@ -40,12 +40,17 @@ object BookSeries {
      * Groups [items] (in their current order) by book series. A series with
      * two or more of the items becomes one [Tile.Group] placed where its first
      * member was, its members in series order (number ascending, those without
-     * a number last, then by title); everything else stays where it was.
+     * a number last, then by title: [order]); everything else stays where it was.
      */
-    fun <T> group(items: List<T>, series: (T) -> String?, index: (T) -> Double?, title: (T) -> String): List<Tile<T>> {
+    fun <T> group(
+        items: List<T>,
+        series: (T) -> String?,
+        index: (T) -> Double?,
+        title: (T) -> String,
+        order: Comparator<T> = memberOrder(index, title),
+    ): List<Tile<T>> {
         val members = items.groupBy { key(series(it)) }
         val placed = HashSet<String>()
-        val order = memberOrder(index, title)
         return items.mapNotNull { item ->
             val key = key(series(item))
             val group = key?.let { members[it] }
@@ -57,14 +62,80 @@ object BookSeries {
         }
     }
 
-    /** Series order: number ascending, items without one last, then by title (case ignored). Stable otherwise. */
-    fun <T> memberOrder(index: (T) -> Double?, title: (T) -> String): Comparator<T> =
+    /** Series order: number ascending, items without one last, then by title ([titles]: case ignored). Stable otherwise. */
+    fun <T> memberOrder(
+        index: (T) -> Double?,
+        title: (T) -> String,
+        titles: Comparator<String> = String.CASE_INSENSITIVE_ORDER,
+    ): Comparator<T> =
         compareBy<T, Double?>(nullsLast<Double>()) { index(it)?.takeIf(Double::isFinite) }
-            .thenComparator { a, b -> String.CASE_INSENSITIVE_ORDER.compare(title(a), title(b)) }
+            .thenComparator { a, b -> titles.compare(title(a), title(b)) }
 
     /** The Library's books grouped (in the Books shelf). */
     fun books(novels: List<NovelSummary>): List<Tile<NovelSummary>> =
         group(novels, { it.series }, { it.seriesIndex }, { it.name })
+
+    // Comic collections: related comics ("Buffy … Season 8", "… Season 9") the owner put together. A comic's
+    // `series` is its collection's name and `series_index` its place in it, so they group exactly as books do.
+
+    /** A comic's collection; null for one without, and for any other medium (a book's `series` is its book series). */
+    private fun collection(novel: NovelSummary): String? = if (novel.isComic) novel.series else null
+
+    /** Collection order: as [memberOrder], but names in natural order ("Season 9" before "Season 10"): few comics are numbered. */
+    private val collectionOrder: Comparator<NovelSummary> =
+        memberOrder({ it.seriesIndex }, { it.name }, AudiobookUploads::naturalOrder)
+
+    /** The Library's comics grouped by collection (in the Comics shelf). */
+    fun comics(novels: List<NovelSummary>): List<Tile<NovelSummary>> =
+        group(novels, ::collection, { it.seriesIndex }, { it.name }, collectionOrder)
+
+    /** The collection screen: the comics of collection [name] among the library's [novels], in collection order. */
+    fun collectionMembers(novels: Collection<NovelSummary>, name: String): List<NovelSummary> {
+        val key = key(name) ?: return emptyList()
+        return novels.filter { key(collection(it)) == key }.sortedWith(collectionOrder)
+    }
+
+    /**
+     * A comic's title on its collection's page, where the collection's name is
+     * already the heading: "Buffy the Vampire Slayer Season 8" is "Season 8".
+     * Only when [name] is [collection] (case ignored), a separator and more;
+     * a bracketed rest ("(2019)") says too little on its own. Else [name] as it is.
+     */
+    fun collectionTitle(name: String, collection: String): String {
+        val full = name.trim()
+        val prefix = collection.trim()
+        if (prefix.isEmpty() || !full.startsWith(prefix, ignoreCase = true)) return name
+        val after = full.substring(prefix.length)
+        val rest = after.trimStart(::separatesTitle)
+        val stands = rest.length < after.length && !rest.startsWith("(") && rest.any(Char::isLetterOrDigit)
+        return if (stands) rest else name
+    }
+
+    private fun separatesTitle(char: Char): Boolean = char.isWhitespace() || char in ":-–—,"
+
+    /**
+     * The Library grid's tiles for [visible], what [shelf] lists now. Books of
+     * one book series are one tile on the Books shelf, comics of one
+     * collection on the Comics shelf, unless a search or a filter hides part
+     * of the shelf (a group would show only some of its members) or a
+     * multi-select is on (members are selected one by one). A category tab
+     * keeps grouping: it is the reader's own shelf.
+     */
+    fun libraryTiles(
+        visible: List<NovelSummary>,
+        shelf: LibraryFilter.Shelf,
+        search: String,
+        filter: LibraryFilter.Filter,
+        origin: Origin.Filter,
+        selecting: Boolean,
+    ): List<Tile<NovelSummary>> {
+        val whole = search.isBlank() && filter == LibraryFilter.Filter.ALL && origin == Origin.Filter.ALL && !selecting
+        return when {
+            whole && shelf == LibraryFilter.Shelf.BOOKS -> books(visible)
+            whole && shelf == LibraryFilter.Shelf.COMICS -> comics(visible)
+            else -> visible.map { Tile.Single(it) }
+        }
+    }
 
     /** The Listen tab's audiobooks grouped. */
     fun audiobooks(items: List<AudiobookSummary>): List<Tile<AudiobookSummary>> =
@@ -169,12 +240,13 @@ object BookSeries {
      * [audiobooks] (each list may hold others: only those of series [name]
      * are used, plus the books of its audiobooks). A book's row lists its
      * audiobooks; an audiobook without a listed book is a row of its own.
+     * A comic's `series` is its collection, never a book series: left out.
      */
     fun localPage(name: String, novels: List<NovelSummary>, audiobooks: List<AudiobookSummary>): Page {
         val key = key(name)
         val ours = audiobooks.filter { key(it.series) == key }.distinctBy { it.id }
         val bookIds = ours.mapNotNull { it.novelId }.toSet()
-        val books = novels.filter { key(it.series) == key || it.id in bookIds }.distinctBy { it.id }
+        val books = novels.filter { (!it.isComic && key(it.series) == key) || it.id in bookIds }.distinctBy { it.id }
         val rows = books.map { novel ->
             val listen = novel.audiobookParts.map { Listen(it.id, it.title?.takeIf(String::isNotBlank), it.foreignLanguage ?: ours.firstOrNull { o -> o.id == it.id }?.foreignLanguage) }
                 .ifEmpty { ours.filter { it.novelId == novel.id }.map { Listen(it.id, it.title.takeIf(String::isNotBlank), it.foreignLanguage) } }

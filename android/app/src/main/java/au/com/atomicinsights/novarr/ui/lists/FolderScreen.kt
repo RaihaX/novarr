@@ -75,14 +75,17 @@ import au.com.atomicinsights.novarr.ui.components.ReloadWhenServerAnswers
 import au.com.atomicinsights.novarr.ui.components.isWide
 import au.com.atomicinsights.novarr.ui.library.LibraryCell
 
-/** The library's series by id, from the saved copy then the server (Home, folders). */
-class LibraryNovels(private val app: AppModel) {
-    var novels by mutableStateOf<Map<Int, NovelSummary>>(emptyMap())
+/**
+ * The library's series by id, from the saved copy then the server (Home,
+ * folders, a comic collection). [shown]: a list another screen already has, to start with.
+ */
+class LibraryNovels(private val app: AppModel, shown: AppModel.ShownLibrary? = null) {
+    var novels by mutableStateOf(shown?.novels.orEmpty().associateBy { it.id })
         private set
-    var loaded by mutableStateOf(false)
+    var loaded by mutableStateOf(shown != null)
         private set
     /** Showing the saved copy (not yet the server's). */
-    var fromCache by mutableStateOf(false)
+    var fromCache by mutableStateOf(shown?.fromCache == true)
         private set
     /** Whether the last fetch failed (with [fromCache]: offline, see [SavedCopy]), and when to try again. */
     val retry = SavedCopyRetry(app.serverAnswered)

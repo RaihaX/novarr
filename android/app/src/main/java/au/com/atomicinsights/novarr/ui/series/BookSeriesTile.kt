@@ -32,6 +32,8 @@ import au.com.atomicinsights.novarr.ui.theme.LocalEink
  * with two sheets behind it (a stack), the series name and [caption] ("4
  * books"). [progress]: the line on the cover, or none. [onLongClick]: starts
  * a multi-select with every member (the grid then shows them one by one).
+ * A comic collection (Library's Comics) looks the same; [openLabel] and
+ * [selectLabel] are what a tap and a long-press are announced as.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -41,6 +43,8 @@ fun BookSeriesTile(
     caption: String,
     progress: Float?,
     onLongClick: (() -> Unit)? = null,
+    openLabel: String = "Open series",
+    selectLabel: String = "Select its books",
     onClick: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -49,17 +53,17 @@ fun BookSeriesTile(
             .then(
                 if (onLongClick != null) {
                     Modifier.combinedClickable(
-                        onClickLabel = "Open series",
+                        onClickLabel = openLabel,
                         role = Role.Button,
                         onClick = onClick,
                         onLongClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             onLongClick()
                         },
-                        onLongClickLabel = "Select its books",
+                        onLongClickLabel = selectLabel,
                     )
                 } else {
-                    Modifier.clickable(onClickLabel = "Open series", role = Role.Button, onClick = onClick)
+                    Modifier.clickable(onClickLabel = openLabel, role = Role.Button, onClick = onClick)
                 },
             )
             .semantics(mergeDescendants = true) {},

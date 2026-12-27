@@ -128,6 +128,9 @@ extension View {
         .navigationDestination(for: HighlightsRoute.self) { route in
             HighlightsView(route: route)
         }
+        .navigationDestination(for: ComicCollectionRoute.self) { route in
+            ComicCollectionView(route: route)
+        }
         .listsDestinations()
         .requestsDestinations()
         .audiobooksDestinations()

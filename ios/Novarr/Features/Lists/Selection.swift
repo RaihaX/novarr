@@ -341,6 +341,8 @@ struct SelectableSeriesCell: View {
     let novel: NovelSummary
     let selection: SeriesSelection
     var categorise: Bool = true
+    /// A shorter title to show; nil: the series' name (`LibraryCell.title`).
+    var title: String?
     var markRead: (Set<Int>, Bool) -> Void = { _, _ in }
 
     var body: some View {
@@ -348,13 +350,13 @@ struct SelectableSeriesCell: View {
         Group {
             if selection.active {
                 Button { selection.tap(novel.id) } label: {
-                    LibraryCell(novel: novel, selected: selected)
+                    LibraryCell(novel: novel, selected: selected, title: title)
                 }
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .accessibilityHint("Toggles the selection")
             } else {
                 NavigationLink(value: NovelRoute(id: novel.id, summary: novel)) {
-                    LibraryCell(novel: novel)
+                    LibraryCell(novel: novel, title: title)
                 }
             }
         }
