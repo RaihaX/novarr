@@ -3,12 +3,15 @@
 namespace Tests\Feature;
 
 use App\ChapterPage;
+use App\Comics\ComicImporter;
 use App\Comics\ComicInbox;
 use App\Comics\ComicLibrary;
+use App\Comics\ComicName;
 use App\Comics\PageExtractor;
 use App\DownloadGrab;
 use App\DownloadWanted;
 use App\Downloads\ComicIssueFinder;
+use App\Downloads\ReleaseRanking;
 use App\Downloads\WantedList;
 use App\Downloads\WantedSearcher;
 use App\Novel;
@@ -554,6 +557,74 @@ class ComicIssueFillTest extends TestCase
 
         $this->assertSame(['Secret Wars', 'Secret Wars 000'], $this->queries());
         $this->assertSame(['Secret Wars 000 - FCBD (2015) (digital) (Minutemen-Spaztastic).nzb'], $this->appended());
+    }
+
+    public function test_a_season_in_the_name_is_the_same_series_as_a_word_or_in_digits(): void
+    {
+        $eight = 'Buffy the Vampire Slayer Season Eight';
+        $this->assertSame(['Buffy the Vampire Slayer Season 8', $eight], ComicName::seasonForms($eight));
+        $this->assertSame(['Buffy the Vampire Slayer: Season 11', 'Buffy the Vampire Slayer: Season Eleven'], ComicName::seasonForms('Buffy the Vampire Slayer: Season 11'));
+        $this->assertSame(['Angel season 6', 'Angel season Six'], ComicName::seasonForms('Angel season 06'), 'leading zero, any case; the rest of the name as written');
+        $this->assertSame(['Saga'], ComicName::seasonForms('Saga'));
+        $this->assertSame(['Open Season 2019'], ComicName::seasonForms('Open Season 2019'), 'a year is not a season');
+        $this->assertSame(['The Seasoned One'], ComicName::seasonForms('The Seasoned One'));
+        $this->assertSame(['Show Season 21'], ComicName::seasonForms('Show Season 21'), 'past the words known');
+
+        // The keys: both spellings, so a release named either way is the series.
+        $novel = new Novel(['name' => $eight]);
+        $keys = ComicIssueFinder::seriesKeys($novel);
+        $this->assertContains(DuplicateSeries::normalize($eight), $keys);
+        $this->assertContains(DuplicateSeries::normalize('Buffy the Vampire Slayer Season 8'), $keys);
+        $own = array_map('floatval', range(1, 40));
+        $this->assertSame([11.0], ComicIssueFinder::acceptable('Buffy the Vampire Slayer Season 8 011 (2008) (digital-Empire)', $keys, 2007, [11.0], $own)['covers']);
+        $this->assertNotNull(ComicIssueFinder::acceptable('Buffy the Vampire Slayer Season Eight 011 (2008) (digital)', $keys, 2007, [11.0], $own));
+        $this->assertNull(ComicIssueFinder::acceptable('Buffy the Vampire Slayer Season 9 011 (2012) (Digital)', $keys, 2007, [11.0], $own), 'another season is another series');
+        $this->assertNull(ComicIssueFinder::acceptable('Buffy the Vampire Slayer 011 (2008) (digital)', $keys, 2007, [11.0], $own), 'the series without a season is another series');
+        $ten = ComicIssueFinder::seriesKeys(new Novel(['name' => 'Buffy the Vampire Slayer Season 10']));
+        $this->assertNotNull(ComicIssueFinder::acceptable('Buffy the Vampire Slayer Season Ten 002 (2014) (digital)', $ten, 2014, [2.0], $own), 'and the other way round');
+
+        // The searches: the years with the digits, the word once; an issue by its number in digits.
+        $this->assertSame(
+            ['Buffy the Vampire Slayer Season 8 2007', 'Buffy the Vampire Slayer Season 8 2008', $eight],
+            ComicIssueFinder::queries($eight, 2007, [1.0, 2.0])
+        );
+        $this->assertSame(['Buffy the Vampire Slayer Season 8', $eight], ComicIssueFinder::queries($eight, null, [1.0]));
+        $this->assertSame(['Buffy the Vampire Slayer Season 8 011'], ComicIssueFinder::issueQueries($eight, [11.0]));
+
+        // The ranking: the other spelling is not "a different series"; another season is.
+        $wanted = ['kind' => DownloadGrab::KIND_COMIC, 'title' => $eight, 'author' => null, 'language' => null, 'year' => 2007, 'number' => null, 'number_kind' => 'issue'];
+        $same = ReleaseRanking::score($this->release('Buffy the Vampire Slayer Season 8 011 (2008) (digital-Empire)'), $wanted);
+        $this->assertNotContains('a different series', $same['warnings']);
+        $this->assertSame(1.0, (float) $same['title_match']);
+        $other = ReleaseRanking::score($this->release('Buffy the Vampire Slayer Season 9 011 (2012) (Digital)'), $wanted);
+        $this->assertContains('a different series', $other['warnings']);
+
+        // A file named in digits goes into the series named with the word.
+        $series = $this->series($eight, 2007);
+        $this->assertSame($series->id, ComicImporter::findSeries('Buffy the Vampire Slayer Season 8', null, 2008)?->id);
+        $this->assertNull(ComicImporter::findSeries('Buffy the Vampire Slayer Season 9', null, 2012));
+    }
+
+    public function test_issues_released_under_the_season_in_digits_are_found_and_grabbed(): void
+    {
+        $buffy = $this->series('Buffy the Vampire Slayer Season Eight', 2007);
+        foreach (range(1, 3) as $n) {
+            $this->issue($buffy, $n, $n !== 2);
+        }
+        $this->answers = [
+            'Buffy the Vampire Slayer Season 8 2007' => [
+                $this->release('Buffy the Vampire Slayer Season 8 002 (2007) (digital) (Son of Ultron-Empire)'),
+                $this->release('Buffy the Vampire Slayer Season 9 002 (2011) (digital) (Son of Ultron-Empire)'),
+            ],
+        ];
+
+        $this->fill()->expectsOutputToContain('Grabbed “Buffy the Vampire Slayer Season 8 002 (2007) (digital) (Son of Ultron-Empire)” for #2')->assertSuccessful();
+
+        $this->assertSame(
+            ['Buffy the Vampire Slayer Season 8 2007', 'Buffy the Vampire Slayer Season 8 2008', 'Buffy the Vampire Slayer Season Eight'],
+            $this->queries()
+        );
+        $this->assertSame(['Buffy the Vampire Slayer Season 8 002 (2007) (digital) (Son of Ultron-Empire).nzb'], $this->appended());
     }
 
     public function test_a_name_without_a_format_passes_only_when_filed_under_comics(): void

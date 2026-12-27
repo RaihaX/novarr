@@ -341,17 +341,19 @@ class ComicImporter
      */
     public static function findSeries(string $name, ?int $startYear, ?int $year): ?Novel
     {
-        $key = DuplicateSeries::normalize($name);
+        // A season as a word or in digits is the same series ("… Season 8" is "… Season Eight").
+        $keyOf = fn(string $title) => DuplicateSeries::normalize(ComicName::seasonForms($title)[0]);
+        $key = $keyOf($name);
         if ($key === '') {
             return null;
         }
         $candidates = ComicLibrary::series()->get(['id', 'name', 'start_year', 'alternative_titles', 'reading_mode', 'author', 'description', 'publisher', 'medium', 'translator_url', 'cover_source', 'comicvine_id', 'comicvine_checked_at'])
-            ->filter(function (Novel $n) use ($key) {
-                if (DuplicateSeries::normalize((string) $n->name) === $key) {
+            ->filter(function (Novel $n) use ($key, $keyOf) {
+                if ($keyOf((string) $n->name) === $key) {
                     return true;
                 }
                 foreach ((array) ($n->alternative_titles ?? []) as $alt) {
-                    if (is_string($alt) && DuplicateSeries::normalize($alt) === $key) {
+                    if (is_string($alt) && $keyOf($alt) === $key) {
                         return true;
                     }
                 }
