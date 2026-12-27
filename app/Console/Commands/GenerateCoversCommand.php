@@ -18,6 +18,13 @@ use Illuminate\Console\Command;
  *   covers:generate --regenerate  repaint AI covers too (with --id: those;
  *                                 alone: the oldest AI covers)
  *   covers:generate --dry-run     say which series would get one, paint nothing
+ *   covers:generate --recheck     look again at the series marked as having a
+ *                                 real cover (all, or --id): those whose cover
+ *                                 is a placeholder by today's rules go back in
+ *                                 the queue for the next runs (a book through
+ *                                 the online cover search first). Paints
+ *                                 nothing; with --dry-run changes nothing.
+ *                                 For after the placeholder rules change.
  *
  * Never a cover the owner chose. The GPU is shared (Frigate): one painting
  * at a time, a busy painter (503) is asked again with a growing wait, and
@@ -30,6 +37,7 @@ class GenerateCoversCommand extends Command
         {--id=* : Only these series}
         {--limit=20 : Paint at most this many covers}
         {--regenerate : Repaint AI covers too}
+        {--recheck : Look again at series marked as having a real cover; placeholders go back in the queue (paints nothing)}
         {--dry-run : Say which series would get a cover, paint nothing}';
 
     protected $description = 'Paint AI covers (local LLM brief + SDXL) for series without a real cover';
@@ -46,6 +54,10 @@ class GenerateCoversCommand extends Command
         $ids = array_values(array_filter(array_map('intval', (array) $this->option('id'))));
         $limit = max(1, (int) $this->option('limit'));
         $maxFailures = max(1, (int) config('novarr.covers.ai.max_failures', 3));
+
+        if ($this->option('recheck')) {
+            return $this->recheck($generator, $ids, $dryRun);
+        }
 
         if (!$dryRun && $painter->health() === null) {
             $this->error('The cover painter at ' . CoverPainter::url() . ' does not answer.');
@@ -101,5 +113,41 @@ class GenerateCoversCommand extends Command
         $this->info(($dryRun ? "[dry run] {$attempts} would be painted, " : "{$counts['painted']} covers painted, {$counts['failed']} failed, ") . "{$counts['skipped']} skipped.");
 
         return $counts['failed'] > 0 && $counts['painted'] === 0 ? self::FAILURE : self::SUCCESS;
+    }
+
+    /**
+     * --recheck: the series marked as having a real cover, judged again.
+     * Lists each one whose cover is a placeholder after all and (unless
+     * --dry-run) puts it back in the queue; paints nothing.
+     */
+    private function recheck(CoverGenerator $generator, array $ids, bool $dryRun): int
+    {
+        $prefix = $dryRun ? '[dry run] ' : '';
+        $looked = 0;
+        $back = 0;
+        $books = 0;
+        foreach (CoverGenerator::markedReal($ids)->lazyById(100) as $novel) {
+            $looked++;
+            $reason = $generator->notRealAfterAll($novel);
+            if ($reason === null) {
+                if ($ids !== [] || $this->getOutput()->isVerbose()) {
+                    $this->line("#{$novel->id} {$novel->name}: kept (" . CoverGenerator::REASON_REAL_COVER . ')');
+                }
+
+                continue;
+            }
+            $back++;
+            $books += $novel->isBook() ? 1 : 0;
+            if (!$dryRun) {
+                CoverGenerator::unmarkReal($novel);
+            }
+            $this->line("{$prefix}#{$novel->id} {$novel->name}: " . ($dryRun ? 'would go back in the queue' : 'back in the queue')
+                . " ({$reason}" . ($novel->isBook() ? '; a book: the online cover search looks first' : '') . ')');
+        }
+
+        $this->info("{$prefix}{$back} of {$looked} series marked as having a real cover " . ($dryRun ? 'would go' : 'went') . ' back in the queue'
+            . ($books > 0 ? " ({$books} of them books, which the online cover search looks at first)" : '') . '.');
+
+        return self::SUCCESS;
     }
 }

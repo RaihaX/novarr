@@ -97,6 +97,108 @@ class BookCoversTest extends TestCase
         return (string) ob_get_clean();
     }
 
+    /**
+     * Calibre's "Banner" generated cover as a picture: a pale flat
+     * background, a ribbon holding the title in large bold type, the author
+     * below. Drawn like series 4893's on production (2026-12-27), whose big
+     * type has more edges than CARD_MAX_EDGES allows. No Calibre mark: add it
+     * with withJpegComment() / withPngText().
+     */
+    public static function calibreBanner(int $w = 600, int $h = 800, string $type = 'jpeg'): string
+    {
+        $im = imagecreatetruecolor($w, $h);
+        imagefill($im, 0, 0, imagecolorallocate($im, 212, 219, 243));
+        $ribbon = imagecolorallocate($im, 130, 160, 226);
+        $ink = imagecolorallocate($im, 0, 50, 100);
+        $u = fn(float $x) => (int) round($x * $w);
+        $v = fn(float $y) => (int) round($y * $h);
+        // The ribbon's tails, then its face, each outlined.
+        foreach ([[$u(0.08), $v(0.11), $u(0.16), $v(0.10), $u(0.15), $v(0.48), $u(0.05), $v(0.48)],
+            [$u(0.92), $v(0.11), $u(0.84), $v(0.10), $u(0.85), $v(0.48), $u(0.95), $v(0.48)],
+            [$u(0.15), $v(0.07), $u(0.85), $v(0.07), $u(0.88), $v(0.44), $u(0.12), $v(0.44)]] as $points) {
+            imagefilledpolygon($im, $points, $ribbon);
+            imagesetthickness($im, 2);
+            imagepolygon($im, $points, $ink);
+        }
+        $font = resource_path('fonts/PlayfairDisplay.ttf');
+        foreach (['After the', 'Energists:', 'Rebooted Teen', 'Years'] as $i => $line) {
+            $box = imagettfbbox($w * 0.085, 0, $font, $line);
+            imagettftext($im, $w * 0.085, 0, (int) (($w - ($box[2] - $box[0])) / 2), $v(0.145 + $i * 0.085), $ink, $font, $line);
+        }
+        $box = imagettfbbox($w * 0.05, 0, $font, 'AL-Canadian');
+        imagettftext($im, $w * 0.05, 0, (int) (($w - ($box[2] - $box[0])) / 2), $v(0.92), imagecolorallocate($im, 0, 70, 140), $font, 'AL-Canadian');
+        ob_start();
+        $type === 'png' ? imagepng($im) : imagejpeg($im, null, 90);
+
+        return (string) ob_get_clean();
+    }
+
+    /** A JPEG with a comment segment added right after its start (what Calibre's covers carry). */
+    public static function withJpegComment(string $jpeg, string $comment = 'Generated cover: calibre 2.42.0'): string
+    {
+        return substr($jpeg, 0, 2) . "\xFF\xFE" . pack('n', strlen($comment) + 2) . $comment . substr($jpeg, 2);
+    }
+
+    /** A PNG with a text chunk added after its header chunk. */
+    public static function withPngText(string $png, string $keyword = 'Generated cover', string $text = 'calibre 7.4.0'): string
+    {
+        $data = $keyword . "\0" . $text;
+        $chunk = pack('N', strlen($data)) . 'tEXt' . $data . pack('N', crc32('tEXt' . $data));
+
+        return substr($png, 0, 33) . $chunk . substr($png, 33);
+    }
+
+    public function test_a_cover_calibre_generated_is_a_placeholder_whatever_it_looks_like(): void
+    {
+        // The banner's large type has too many edges for the text-card test: as a
+        // picture it passes for a real, type-led cover (how series 4893 was missed).
+        $banner = self::calibreBanner();
+        $stats = BookCovers::colourStats($banner);
+        $this->assertGreaterThan(BookCovers::CARD_MAX_EDGES, $stats['edges']);
+        $this->assertFalse(BookCovers::calibreGenerated($banner));
+        $this->assertFalse(BookCovers::textCard($banner), 'unsigned, it is judged as a picture');
+
+        // What gives it away is in the file: the text Calibre writes into its covers.
+        $signed = self::withJpegComment($banner);
+        $this->assertSame('Generated cover: calibre 2.42.0', BookCovers::embeddedText($signed)[0], 'GD adds a comment of its own after it');
+        $this->assertTrue(BookCovers::calibreGenerated($signed));
+        $this->assertTrue(BookCovers::textCard($signed));
+        $this->assertNotFalse(@imagecreatefromstring($signed), 'still a picture');
+        $png = self::withPngText(self::calibreBanner(300, 400, 'png'));
+        $this->assertNotFalse(@imagecreatefromstring($png));
+        $this->assertTrue(BookCovers::calibreGenerated($png), 'a PNG text chunk');
+        // …at any size, and before the size is looked at.
+        $covers = app(BookCovers::class);
+        $this->assertSame([true, 'a generated text cover'], array_values(array_intersect_key($covers->current($this->book('Banner', 'X', $signed)), array_flip(['placeholder', 'reason']))));
+        $this->assertSame('a generated text cover', $covers->current($this->book('Small banner', 'X', self::withJpegComment(self::calibreBanner(150, 200))))['reason']);
+
+        // A real cover is never one: other comments, the words elsewhere in the file, a broken file.
+        $photo = self::photo(600, 900);
+        $this->assertFalse(BookCovers::calibreGenerated($photo));
+        $this->assertFalse(BookCovers::calibreGenerated(self::withJpegComment($photo, 'Created with GIMP')));
+        $this->assertFalse(BookCovers::calibreGenerated(self::withJpegComment($photo, 'Cover of "Generated cover: calibre", a novel')), 'only at the start of the comment');
+        $this->assertFalse(BookCovers::calibreGenerated(self::withJpegComment($photo, 'Generated cover')), 'Calibre names itself');
+        $this->assertFalse(BookCovers::calibreGenerated($photo . 'Generated cover: calibre 2.42.0'), 'not text after the pixels');
+        $this->assertFalse(BookCovers::calibreGenerated(self::withPngText(self::photo(300, 450, 'png'), 'Software', 'Adobe ImageReady')));
+        $this->assertFalse($covers->current($this->book('Photo', 'X', self::withJpegComment($photo, 'Created with GIMP')))['placeholder']);
+        foreach (['', "\xFF\xD8", "\xFF\xD8\xFF\xFE", "\xFF\xD8\xFF\xFE\x00\x00", "\xFF\xD8\xFF\xFE\xFF\xFFGenerated", "\x89PNG\r\n\x1a\n\xFF\xFF\xFF\xFFtEXt", substr($signed, 0, 20), 'Generated cover: calibre 2.42.0'] as $broken) {
+            $this->assertFalse(BookCovers::calibreGenerated($broken));
+        }
+        $this->assertSame([], BookCovers::embeddedText('not an image'));
+    }
+
+    public function test_a_catalogue_cover_that_calibre_generated_is_not_offered(): void
+    {
+        $this->fakeCatalogues([
+            self::GOOGLE_COVER => self::withJpegComment(self::calibreBanner(1200, 1600)),
+            self::OL_COVER => self::photo(400, 600),
+        ]);
+        $candidates = app(BookCovers::class)->candidates($this->book());
+
+        // The larger one is Calibre's: only the real one is left.
+        $this->assertSame([[400, 600]], array_map(fn($c) => [$c['width'], $c['height']], $candidates));
+    }
+
     public function test_a_flat_type_led_real_cover_is_not_a_text_card(): void
     {
         $this->assertTrue(BookCovers::textCard(self::textCard()), 'a generated card');

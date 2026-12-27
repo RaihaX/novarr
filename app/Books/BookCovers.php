@@ -18,8 +18,9 @@ use Illuminate\Support\Facades\Storage;
  * The current cover is a PLACEHOLDER (as good as none) when there is none,
  * it is under MIN_HEIGHT pixels tall, or it is a generated text card
  * (Calibre's default cover, FanFicFare / FicHub title pages: a flat
- * background with text; textCard()), or a blank page with a little text
- * (an ePub whose "cover" is its title page: blankPage()).
+ * background with text; textCard()), a cover Calibre made and signed
+ * (calibreGenerated(): whatever it looks like), or a blank page with a
+ * little text (an ePub whose "cover" is its title page: blankPage()).
  *
  * Candidates come from every catalogue switched on (BookLookup): by the
  * book's ISBN (its ePub's) first, then by title and author; a catalogue's
@@ -83,6 +84,19 @@ class BookCovers
     public const EDGE_STEP = 24;
 
     /**
+     * What Calibre writes into every cover it generates for a book that has
+     * none (its "Banner", "Half and Half", "Blocks" and "Ornamental" styles;
+     * calibre/ebooks/covers.py sets the image text "Generated cover" to
+     * "calibre <version>"): a JPEG comment "Generated cover: calibre 2.42.0",
+     * a PNG text chunk "Generated cover". Read from the file, not the
+     * picture, so no real cover can be mistaken for one. The styles with a
+     * large bold title (the banner) have too many edges for the text-card
+     * test (measured 2026-12-27: 0.12 against CARD_MAX_EDGES 0.09), and were
+     * taken for real covers before this.
+     */
+    public const CALIBRE_MARK = 'Generated cover';
+
+    /**
      * The blank-page test (blankPage()): at least BLANK_LIGHT_SHARE of the
      * SAMPLE × SAMPLE pixels near white (every channel ≥ BLANK_LIGHT_LEVEL)
      * and at most BLANK_COLOURED_SHARE coloured (channels BLANK_CHROMA
@@ -106,11 +120,15 @@ class BookCovers
     }
 
     /**
-     * Whether image bytes are a generated text card (see the constants).
+     * Whether image bytes are a generated text card (see the constants), or
+     * a cover Calibre generated (calibreGenerated()).
      * Not decodable = not a card (the caller handles a broken image).
      */
     public static function textCard(string $bytes): bool
     {
+        if (static::calibreGenerated($bytes)) {
+            return true;
+        }
         $stats = static::colourStats($bytes);
         if ($stats === null) {
             return false;
@@ -119,6 +137,69 @@ class BookCovers
         return ($stats['colours'] <= self::FLAT_MAX_COLOURS
                 || ($stats['background_share'] >= self::FLAT_BACKGROUND_SHARE && $stats['colours'] <= self::CARD_MAX_COLOURS))
             && $stats['edges'] <= self::CARD_MAX_EDGES;
+    }
+
+    /** Whether Calibre generated this cover: the file says so (CALIBRE_MARK). */
+    public static function calibreGenerated(string $bytes): bool
+    {
+        foreach (static::embeddedText($bytes) as $text) {
+            if (preg_match('/^' . self::CALIBRE_MARK . '\b.{0,4}calibre\b/is', $text) === 1) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The text a JPEG (its comment segments) or a PNG (its text chunks, as
+     * "keyword: text") carries before its pixels. Compressed PNG text is
+     * left out; anything malformed ends the reading.
+     *
+     * @return list<string>
+     */
+    public static function embeddedText(string $bytes): array
+    {
+        $length = strlen($bytes);
+        $texts = [];
+        if (str_starts_with($bytes, "\xFF\xD8")) {
+            $at = 2;
+            while ($at + 4 <= $length && $bytes[$at] === "\xFF") {
+                $marker = ord($bytes[$at + 1]);
+                if ($marker === 0xFF) { // a fill byte
+                    $at++;
+
+                    continue;
+                }
+                if ($marker === 0xDA || $marker === 0xD9) { // the pixels start, or the end
+                    break;
+                }
+                $size = (ord($bytes[$at + 2]) << 8) | ord($bytes[$at + 3]);
+                if ($size < 2) {
+                    break;
+                }
+                if ($marker === 0xFE) { // COM
+                    $texts[] = substr($bytes, $at + 4, $size - 2);
+                }
+                $at += 2 + $size;
+            }
+        } elseif (str_starts_with($bytes, "\x89PNG\r\n\x1a\n")) {
+            $at = 8;
+            while ($at + 8 <= $length) {
+                $size = unpack('N', substr($bytes, $at, 4))[1];
+                $type = substr($bytes, $at + 4, 4);
+                if ($type === 'IDAT' || $type === 'IEND') {
+                    break;
+                }
+                if ($type === 'tEXt' || $type === 'iTXt') {
+                    // keyword NUL text (iTXt: keyword NUL flags… text).
+                    $texts[] = preg_replace('/\x00+/', ': ', substr($bytes, $at + 8, $size)) ?? '';
+                }
+                $at += 12 + $size;
+            }
+        }
+
+        return $texts;
     }
 
     /**
@@ -206,6 +287,8 @@ class BookCovers
             return ['exists' => false, 'width' => 0, 'height' => 0, 'placeholder' => true, 'reason' => 'no cover'];
         }
         $reason = match (true) {
+            // First: a cover Calibre generated is one at any size.
+            static::calibreGenerated($image['bytes']) => 'a generated text cover',
             $image['height'] < self::MIN_HEIGHT => 'too small (' . $image['width'] . '×' . $image['height'] . ')',
             static::blankPage($image['bytes']) => 'a blank page with a little text',
             static::textCard($image['bytes']) => 'a generated text cover',
