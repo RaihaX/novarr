@@ -60,10 +60,12 @@ use Symfony\Component\Console\Output\NullOutput;
  *    least LIST_COVERAGE of them and the series has at least LIST_SHARE of
  *    the candidate's numbers — and exactly one hit of that source's search
  *    passes (two: none is taken). Of several exact hits that pass, the one
- *    whose count of numbers is closest to the series' is taken. At most
- *    MAX_TOCS chapter lists are fetched per series per run (each one makes
- *    the site answer); the first source in order with an accepted candidate
- *    wins.
+ *    whose count of numbers is closest to the series' is taken. Per series
+ *    per run at most MAX_TOCS chapter lists are fetched on its own source,
+ *    and at most MAX_TOCS more across all the other sources together (each
+ *    one makes the site answer): the own site's other titles never use up
+ *    the other sources' share. The first source in order with an accepted
+ *    candidate wins.
  *
  * 4. The move (move()): translator_url and source_ref point at the new
  *    address; the old one is kept in novels.rehomed_from (rehomed_at,
@@ -84,10 +86,19 @@ use Symfony\Component\Console\Output\NullOutput;
  *    row); nothing else changes. When the series' own source could not be
  *    asked at all (the server is down), nothing is stamped: the next run
  *    tries again. A dry run changes nothing and says what it would do.
+ *
+ * 6. One named source (`--novel= --source=`, by its name or its key; the own
+ *    source, the others and the mirror stand-ins can be named): only that
+ *    source is looked on, by the same gate, for at most MAX_TOCS chapter
+ *    lists. When nothing is moved nothing is stamped: one source says
+ *    nothing about the others.
  */
 class SeriesRehome
 {
-    /** Chapter lists fetched per series per run. */
+    /**
+     * Chapter lists fetched per series per run: this many on its own source,
+     * and this many more across all the other sources together.
+     */
     public const MAX_TOCS = 5;
 
     /** A run stops starting new series after this long. */
@@ -159,12 +170,14 @@ class SeriesRehome
      * One run over every candidate (or $novelId). Returns counts.
      *
      * @param  \Closure(string): void|null  $output  a line for the console
+     * @param  string|null  $onlySource  look only on this source (its name or key); '' is none given
      * @return array{novels: int, moved: int, not_found: int}
      */
-    public function run(?int $novelId = null, bool $dryRun = false, ?\Closure $output = null): array
+    public function run(?int $novelId = null, bool $dryRun = false, ?\Closure $output = null, ?string $onlySource = null): array
     {
         $this->dryRun = $dryRun;
         $this->output = $output;
+        $onlySource = $onlySource === '' ? null : $onlySource;
         $this->deadline = microtime(true) + 60 * self::MAX_MINUTES;
         $stats = ['novels' => 0, 'moved' => 0, 'not_found' => 0];
 
@@ -190,7 +203,7 @@ class SeriesRehome
                 continue;
             }
             try {
-                $outcome = $this->processNovel($novel);
+                $outcome = $this->processNovel($novel, $onlySource);
                 if ($outcome === 'moved') {
                     $stats['moved']++;
                 } elseif ($outcome === 'not_found') {
@@ -212,7 +225,7 @@ class SeriesRehome
     }
 
     /** 'moved', 'not_found' or 'skipped' (nothing concluded: looked up again next run). */
-    private function processNovel(Novel $novel): string
+    private function processNovel(Novel $novel, ?string $onlySource = null): string
     {
         $ours = self::numberKeys(NovelChapter::where('novel_id', $novel->id)->where('chapter', '>', 0)->pluck('chapter')->all());
         $this->note("{$novel->name}: its address answers no chapters ({$novel->toc_failures} runs); " . count($ours) . ' numbered chapters to match.');
@@ -221,7 +234,22 @@ class SeriesRehome
         $ownName = $ownSource !== null ? self::sourceName($ownSource, (string) $ownKey) : null;
         if ($ours === []) {
             // Nothing to check a candidate's chapters against.
+            if ($onlySource !== null) {
+                $this->say("  {$novel->name}: it has no numbered chapters to match a new address by.");
+
+                return 'skipped';
+            }
+
             return $this->notFound($novel, $ownName, 0, 'it has no numbered chapters to match a new address by');
+        }
+
+        // A named source is found before anything is asked about the series.
+        $named = null;
+        if ($onlySource !== null) {
+            $named = $this->namedSource($novel, $onlySource, $ownKey, $ownSource);
+            if ($named === null) {
+                return 'skipped';
+            }
         }
 
         $sourceTitles = $this->sourceTitles($novel);
@@ -237,6 +265,21 @@ class SeriesRehome
         ];
         $budget = self::MAX_TOCS;
 
+        // Only the named source; nothing is stamped when it has no match.
+        if ($named !== null) {
+            [$key, $source] = $named;
+            $own = $ownSource !== null && $key === (string) $ownKey;
+            $found = $this->searchSource($novel, $key, $source, $own, $match, $ours, $budget);
+            if (is_array($found)) {
+                return $this->move($novel, $found, $ownName, $own);
+            }
+            if ($found === null) {
+                $this->say("  {$novel->name}: nothing to move to on " . self::sourceName($source, $key) . '.');
+            }
+
+            return 'skipped';
+        }
+
         // 1. The own source: a new address on the same site.
         $ownAsked = $ownSource === null;
         if ($ownSource !== null) {
@@ -247,7 +290,9 @@ class SeriesRehome
             }
         }
 
-        // 2. The other sources, MangaFallback's order (mirror stand-ins included).
+        // 2. The other sources, MangaFallback's order (mirror stand-ins included),
+        //    with chapter lists of their own: the own site may have used all of its.
+        $budget = self::MAX_TOCS;
         $others = 0;
         $standIns = $this->fallback->standIns($novel);
         foreach ($this->fallback->searchSources($novel) as $key => $source) {
@@ -372,7 +417,7 @@ class SeriesRehome
         return null;
     }
 
-    /** A candidate's chapter list (counted against the series' budget); null when it could not be had or is empty. */
+    /** A candidate's chapter list (counted against $budget); null when it could not be had or is empty. */
     private function chapterList(string $url, string $title, string $medium, int &$budget): ?array
     {
         $budget--;
@@ -597,6 +642,35 @@ class SeriesRehome
         }
 
         return [$key, $source];
+    }
+
+    /**
+     * The source called $wanted (its key, or its name in any case) as
+     * [key, Source]: the own source first, then the other sources in order,
+     * then the mirror stand-ins. Null when none is; says which there are.
+     *
+     * @return array{0: string, 1: Source}|null
+     */
+    private function namedSource(Novel $novel, string $wanted, ?string $ownKey, ?Source $ownSource): ?array
+    {
+        $sources = $ownSource !== null ? [(string) $ownKey => $ownSource] : [];
+        $sources += $this->fallback->searchSources($novel);
+        foreach ($this->fallback->standIns($novel) as $members) {
+            $sources += $members;
+        }
+
+        $wantedText = trim($wanted);
+        $names = [];
+        foreach ($sources as $key => $source) {
+            $name = self::sourceName($source, (string) $key);
+            if ((string) $key === $wantedText || mb_strtolower(trim($name)) === mb_strtolower($wantedText)) {
+                return [(string) $key, $source];
+            }
+            $names[] = $name;
+        }
+        $this->say("  {$novel->name}: no installed source is called \"{$wanted}\". Installed: " . implode(', ', $names) . '.');
+
+        return null;
     }
 
     /**
