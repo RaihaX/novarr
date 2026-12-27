@@ -145,6 +145,12 @@ extension APIClient {
                        as: ListEnvelope.self).list
     }
 
+    /// Shows Home's "Create your first category" card for this account, or hides it. Answers what was saved.
+    func setCategoryPrompt(_ shown: Bool) async throws -> Bool {
+        try await call("PATCH", "home/preferences", json: .object(["category_prompt": .bool(shown)]),
+                       as: HomePreferences.self).categoryPrompt
+    }
+
     /// The reader's order: `ids` first, in this order. Answers the whole index, sorted.
     func reorderLists(ids: [Int]) async throws -> [ReadingList] {
         try await call("PATCH", "lists/order", json: .object(["ids": .ids(ids)]), as: ListsEnvelope.self).lists

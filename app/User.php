@@ -62,6 +62,7 @@ class User extends Authenticatable
         'email_codes_off_at' => 'datetime',
         'summary_email_off_at' => 'datetime',
         'app_update_emails_off_at' => 'datetime',
+        'home_category_prompt_off_at' => 'datetime',
         'summary_sent_at' => 'datetime',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
@@ -118,6 +119,18 @@ class User extends Authenticatable
     public function isDisabled(): bool
     {
         return $this->disabled_at !== null;
+    }
+
+    /** Whether Home may suggest making a first category (it only does while they have none). */
+    public function showsCategoryPrompt(): bool
+    {
+        return $this->home_category_prompt_off_at === null;
+    }
+
+    /** Show or hide that suggestion; hiding it again keeps when it was first hidden. */
+    public function setCategoryPrompt(bool $show): void
+    {
+        $this->forceFill(['home_category_prompt_off_at' => $show ? null : ($this->home_category_prompt_off_at ?? now())])->save();
     }
 
     /** Usernames are stored lowercase, so sign-in is case-insensitive on every database. */

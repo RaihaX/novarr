@@ -6,11 +6,18 @@ use App\Novel;
 use App\NovelChapter;
 use App\Enums\NovelState;
 use App\Http\Helpers\CacheHelper;
+use App\ReadingList;
 use App\Services\NovelHealth;
+use App\Services\ReadingLists;
 use App\Services\ReadState;
 use App\Services\ResumePoint;
+use App\Support\AuthMode;
+use App\Support\CurrentReader;
 use App\Support\SourceLabel;
+use App\User;
 use Carbon\Carbon;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 
@@ -95,17 +102,22 @@ class HomeController extends Controller
         // built-in shelves and the categories summary are read from it.
         $lists = \App\Services\ReadingLists::inOrder($this->readState->userId());
         $categories = $this->categoryShelves($lists);
+        $categoriesFirst = $categories !== [] || $lists->whereNull('kind')->isNotEmpty();
 
         return view('home', [
             'hero' => $hero,
             'shelf' => $shelf,
-            // Both built-in lists' shelves.
+            // Both built-in lists' shelves, and which of them the reader took off Home.
             ...$this->builtInShelves($lists),
+            'hidden_shelves' => static::hiddenShelves($lists),
+            // The "Create your first category" card: until the reader has a
+            // category, unless they hid it (the account is read only then).
+            'category_prompt' => !$categoriesFirst && app(CurrentReader::class)->user()->showsCategoryPrompt(),
             // Categories first (docs/plans/categories-and-home.md): one row per
             // visible, non-empty category. Until the reader has a category
             // with a series in it, Home keeps its old layout (first run).
             'categories' => $categories,
-            'categories_first' => $categories !== [] || $lists->whereNull('kind')->isNotEmpty(),
+            'categories_first' => $categoriesFirst,
             // Audiobooks the reader is part way through (Api\V1\AudiobookController::continueShelf()).
             'continue_listening' => \App\Http\Controllers\Api\V1\AudiobookController::continueShelf(
                 app(\App\Audiobooks\ListeningProgress::class),
@@ -550,13 +562,13 @@ class HomeController extends Controller
     /**
      * Home's two built-in shelves: ['favourites' => …, 'want_to_read' => …]
      * as favouritesShelf() / wantToReadShelf() with Home's limits, from the
-     * reader's lists already read (ReadingLists::inOrder(); an unused one
-     * costs nothing more).
+     * reader's lists already read (ReadingLists::inOrder(); an unused one,
+     * or one hidden on Home, costs nothing more and is empty).
      */
     private function builtInShelves($lists): array
     {
         $userId = $this->readState->userId();
-        $byKind = $lists->whereNotNull('kind')->keyBy('kind');
+        $byKind = $lists->whereNotNull('kind')->reject(fn(ReadingList $l) => (bool) $l->hidden_on_home)->keyBy('kind');
         $shelf = fn(string $kind, int $limit) => $this->withNovels(
             \App\Services\ReadingLists::itemsOfList($userId, $byKind->get($kind), null, $limit)
         );
@@ -565,6 +577,67 @@ class HomeController extends Controller
             'want_to_read' => $shelf(\App\ReadingList::KIND_WANT_TO_READ, self::WANT_TO_READ_SHELF),
             'favourites' => $shelf(\App\ReadingList::KIND_FAVOURITES, self::FAVOURITES_SHELF),
         ];
+    }
+
+    /**
+     * The built-in lists the reader took off Home (hidden_on_home), as a set
+     * of kinds; one they never used is shown.
+     *
+     * @return array<string, true>
+     */
+    private static function hiddenShelves($lists): array
+    {
+        return $lists->whereNotNull('kind')
+            ->filter(fn(ReadingList $l) => (bool) $l->hidden_on_home)
+            ->mapWithKeys(fn(ReadingList $l) => [$l->kind => true])
+            ->all();
+    }
+
+    /**
+     * What $user has on Home, for the "Home" card (Account; Settings while
+     * sign-in is off): the category suggestion and both built-in shelves.
+     *
+     * @return array{category_prompt: bool, want_to_read: bool, favourites: bool}
+     */
+    public static function preferences(User $user): array
+    {
+        $hidden = static::hiddenShelves(collect(ReadingLists::builtInListsOrNull((int) $user->id))->filter());
+
+        return [
+            'category_prompt' => $user->showsCategoryPrompt(),
+            'want_to_read' => !isset($hidden[ReadingList::KIND_WANT_TO_READ]),
+            'favourites' => !isset($hidden[ReadingList::KIND_FAVOURITES]),
+        ];
+    }
+
+    /**
+     * POST /home/preferences {category_prompt, want_to_read, favourites}: the
+     * "Home" card's Save, each on = shown (an unticked box is not sent: off).
+     * Works with sign-in off too (the owner), unlike the Account page. A
+     * built-in list is made only to hide it: one never used is shown anyway.
+     */
+    public function updatePreferences(Request $request, CurrentReader $reader): RedirectResponse
+    {
+        $request->validate([
+            'category_prompt' => 'nullable|boolean',
+            'want_to_read' => 'nullable|boolean',
+            'favourites' => 'nullable|boolean',
+        ]);
+
+        $user = $reader->user();
+        $user->setCategoryPrompt($request->boolean('category_prompt'));
+        foreach ([ReadingList::KIND_WANT_TO_READ, ReadingList::KIND_FAVOURITES] as $kind) {
+            $show = $request->boolean($kind);
+            $list = $show ? ReadingLists::builtInOrNull((int) $user->id, $kind) : ReadingLists::builtIn((int) $user->id, $kind);
+            if ($list !== null) {
+                ReadingLists::setHiddenOnHome($list, !$show);
+            }
+        }
+
+        // The page with the card when the browser does not say where it was.
+        return redirect()->back(302, [], route(AuthMode::required() ? 'account' : 'settings.index'))
+            ->withFragment('home')
+            ->with('status', 'Your Home choices are saved.');
     }
 
     /**

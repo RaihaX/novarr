@@ -63,6 +63,8 @@ Route::prefix('v1')
         Route::get('/auth/pairings/{secret}', [ApiV1\PairingController::class, 'show'])->middleware('throttle:novarr-pairing-poll')->name('auth.pairings.show');
         Route::get('/novels', [ApiV1\LibraryController::class, 'novels'])->middleware($conditionalGet)->name('novels');
         Route::get('/home', [ApiV1\LibraryController::class, 'home'])->name('home');
+        // What the reader wants on Home (the category suggestion).
+        Route::patch('/home/preferences', [ApiV1\LibraryController::class, 'updateHomePreferences'])->name('home.preferences');
         // The reader's own stats across reading and listening (App\Services\ReaderStats).
         Route::get('/stats', [ApiV1\StatsController::class, 'index'])->name('stats');
         // Full-text search in downloaded chapters (App\Services\ChapterSearch, as the web's /search).

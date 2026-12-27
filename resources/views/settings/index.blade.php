@@ -25,6 +25,9 @@
         $sections['settings-' . \Illuminate\Support\Str::slug($groupName)] = $groupName;
     }
     $sections['discover-sources'] = 'Sources when adding';
+    if ($homePrefs) {
+        $sections['home'] = 'Home';
+    }
     if (\App\Support\AndroidApp::available()) {
         $sections['appsCard'] = 'Apps';
     }
@@ -183,6 +186,11 @@
         <p class="page-note">
             Saved values override the matching <code>.env</code> entries. Leave a field blank to fall back to the <code>.env</code> default.
         </p>
+
+        {{-- What is on Home: on the Account page instead while sign-in is on. --}}
+        @if($homePrefs)
+            @include('partials.home-preferences-card', ['inSettings' => true])
+        @endif
 
         {{-- Apps: the Android APK, once one is published (App\Support\AndroidApp). --}}
         @if(\App\Support\AndroidApp::available())

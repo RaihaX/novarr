@@ -101,6 +101,8 @@ Route::controller(\App\Http\Controllers\AccountSecurityController::class)->group
 
 // Dashboard
 Route::get('/', [HomeController::class, 'index'])->name('home');
+// The "Home" card's Save (Account, or Settings while sign-in is off)
+Route::post('/home/preferences', [HomeController::class, 'updatePreferences'])->name('home.preferences');
 Route::get('/continue', [HomeController::class, 'continue'])->name('continue');
 Route::get('/activity', [\App\Http\Controllers\ActivityController::class, 'index'])->name('activity.index');
 Route::get('/activity/downloads', [\App\Http\Controllers\ActivityController::class, 'downloads'])->name('activity.downloads');

@@ -224,6 +224,9 @@ class AppModel(private val context: Context) {
     /** The reader's lists for this session (Library and the series screen). */
     val lists = ListsModel(this)
 
+    /** Whether Home suggests making a first category: the account's choice (Home and Settings). */
+    val categoryPrompt = CategoryPromptModel(this)
+
     /** Whether the current server has audiobooks (meta `audiobooks`; saved, so known offline). Without it they are hidden. */
     /** The built-in "Favourites" list (meta `favourites`): the heart, the Favourites screen and the car's folder. */
     private val _favouritesOffered = MutableStateFlow(false)
@@ -433,6 +436,7 @@ class AppModel(private val context: Context) {
         val store = OfflineStore(directory)
         val queue = withContext(Dispatchers.IO) { WriteQueue(store.writeQueueFile) }
         lists.reset()
+        categoryPrompt.reset()
         _session.value = Session.Active(server, client, store, queue, credential)
         _pending.value = queue.count()
         _revision.update { it + 1 }
@@ -456,6 +460,7 @@ class AppModel(private val context: Context) {
         }
         _pending.value = 0
         lists.reset()
+        categoryPrompt.reset()
         _session.value = Session.SignIn(server, text, prefs.lastUsername(server))
         _revision.update { it + 1 }
     }

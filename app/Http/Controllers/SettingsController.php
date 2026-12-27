@@ -202,7 +202,13 @@ class SettingsController extends Controller
             $fields[$key] = $meta;
         }
 
-        return view('settings.index', ['fields' => $fields] + $this->discoverSourceGroups());
+        return view('settings.index', [
+            'fields' => $fields,
+            // The "Home" card is on the Account page, which only exists with sign-in on.
+            'homePrefs' => \App\Support\AuthMode::required()
+                ? null
+                : HomeController::preferences(app(\App\Support\CurrentReader::class)->user()),
+        ] + $this->discoverSourceGroups());
     }
 
     /** Most characters a posted Discover source key may have ("suwayomi:" + a 20-digit id fits easily). */

@@ -48,6 +48,7 @@ final class HomeModel {
     func load(app: AppModel) async {
         retry.began(app)
         defer { retry.ended() }
+        let promptChanges = app.lists.categoryPromptChanges
         if feed == nil {
             phase = .loading
             if let cached = await app.cached(HomeFeed.self, .home) {
@@ -64,6 +65,7 @@ final class HomeModel {
         failure = result.error
         if var value = result.value {
             value.continueReading = await Self.applyingUnsentReading(value.continueReading, app: app)
+            await app.lists.noteCategoryPrompt(value.categoryPrompt, asOf: promptChanges)
             feed = value
             phase = .loaded
             loadedAt = result.fromCache ? nil : Date()

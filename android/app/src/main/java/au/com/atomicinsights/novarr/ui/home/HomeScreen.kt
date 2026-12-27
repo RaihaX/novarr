@@ -235,13 +235,23 @@ class HomeViewModel(private val app: AppModel) : ViewModel() {
 
     fun load(pull: Boolean = false) = retry.launch(viewModelScope) {
         if (pull) refreshing = true
+        val promptAsked = app.categoryPrompt.state.value.change
         if (feed == null) {
-            app.cached(OfflineStore.Key.home)?.let { feed = it; continueItems = it.continueReading; fromCache = true }
+            app.cached(OfflineStore.Key.home)?.let {
+                app.categoryPrompt.noteFeed(it, promptAsked)
+                feed = it
+                continueItems = it.continueReading
+                fromCache = true
+            }
             applyUnsentReading()
         }
         loadedRevision = app.readStateRevision.value
         val result = app.load(OfflineStore.Key.home) { it.home() }
-        result.value?.let { feed = it; continueItems = it.continueReading }
+        result.value?.let {
+            app.categoryPrompt.noteFeed(it, promptAsked)
+            feed = it
+            continueItems = it.continueReading
+        }
         if (!result.fromCache && result.value != null) loadedAt = System.currentTimeMillis()
         failure = if (feed == null) result.error?.userMessage ?: "Couldn't load Home." else null
         fromCache = result.fromCache || (result.error != null && feed != null)
@@ -344,6 +354,8 @@ fun HomeScreen(nav: NavController, statsCard: (@Composable () -> Unit)? = null) 
     val favouritesOffered by app.favouritesOffered.collectAsStateWithLifecycle()
     val listsState by app.lists.state.collectAsStateWithLifecycle()
     val listsLoaded by app.lists.loaded.collectAsStateWithLifecycle()
+    // The feed's choice, or the one made in Settings since.
+    val categoryPrompt by app.categoryPrompt.state.collectAsStateWithLifecycle()
     val wantList = if (listsOffered) ReadingLists.wantToRead(listsState.lists) else null
     val favouritesList = if (listsOffered && favouritesOffered) ReadingLists.favourites(listsState.lists) else null
     LaunchedEffect(listsOffered) { if (listsOffered && !app.lists.loaded.value) app.lists.refresh() }
@@ -454,6 +466,7 @@ fun HomeScreen(nav: NavController, statsCard: (@Composable () -> Unit)? = null) 
                             listsLoaded = listsLoaded,
                             hasStats = yourStats != null,
                             wantToReadShelf = feed.wantToRead.isNotEmpty(),
+                            categoryPrompt = categoryPrompt.shown ?: feed.categoryPrompt,
                         )
                         // Pick up where you left off: compact, one row (Settings › Home can hide either half).
                         val quick = if (HomeShelves.Section.Continue in sections) {

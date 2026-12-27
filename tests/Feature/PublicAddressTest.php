@@ -352,7 +352,10 @@ class PublicAddressTest extends TestCase
 
         // The page version, with nobody shown as signed in.
         $this->asNobody()->viaTunnel()->get(self::PUBLIC . '/')->assertStatus(403)->assertSee(PublicAddress::SIGN_IN_OFF_MESSAGE);
-        // The home network is unchanged: everyone is the owner.
+        // The home network is unchanged: everyone is the owner. (Each real
+        // request starts its own CurrentReader; the test shares one container,
+        // which still holds the refusal's guest.)
+        $this->app->forgetScopedInstances();
         $this->asNobody()->get(self::LAN . '/settings')->assertOk();
         // Public routes behave normally.
         $this->asNobody()->viaTunnel()->getJson(self::PUBLIC . '/api/health')->assertOk();

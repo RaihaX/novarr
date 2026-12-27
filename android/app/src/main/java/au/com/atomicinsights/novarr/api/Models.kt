@@ -74,6 +74,8 @@ data class ServerMeta(
     @SerialName("series_authors") val seriesAuthors: Boolean = false,
     /** The server looks authors up on Hardcover. Informational: the author's page says how that went. */
     @SerialName("author_catalogue") val authorCatalogue: Boolean = false,
+    /** The account can hide Home's "Create your first category" card (`PATCH /home/preferences`); absent on older servers, and Settings then has no switch for it. */
+    @SerialName("home_prefs") val homePrefs: Boolean = false,
 ) {
     /** Only an explicit `auth.required: true` turns sign-in on. */
     val requiresSignIn: Boolean get() = auth?.required == true
@@ -303,7 +305,13 @@ data class HomeFeed(
     @Serializable(with = WantToReadList::class)
     @SerialName("want_to_read") val wantToRead: List<WantToReadItem> = emptyList(),
     @SerialName("want_to_read_count") val wantToReadCount: Int = 0,
+    /** Home may suggest making a first category; false: this account hid the card. True on an older server. */
+    @SerialName("category_prompt") val categoryPrompt: Boolean = true,
 )
+
+/** `PATCH /home/preferences`: this account's choices about Home, as saved. */
+@Serializable
+data class HomePreferences(@SerialName("category_prompt") val categoryPrompt: Boolean = true)
 
 @Serializable
 data class SourceUnavailable(val count: Int = 0, val message: String = "")

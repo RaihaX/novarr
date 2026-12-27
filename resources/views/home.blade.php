@@ -67,7 +67,8 @@
 @php $categoriesFirst = (bool) ($categories_first ?? false); @endphp
 <div class="home{{ $categoriesFirst ? ' is-categories-first' : '' }}" data-home>
 
-    @unless($categoriesFirst)
+    {{-- Until they have a category, and unless they hid it (Account → Home). --}}
+    @if($category_prompt)
         <section class="home-first-category" aria-labelledby="firstCategoryTitle" id="first-category">
             <div class="home-first-category-body">
                 <h2 class="home-first-category-title" id="firstCategoryTitle">Sort your library into categories</h2>
@@ -80,7 +81,7 @@
                 <p class="home-first-category-error" role="alert" hidden></p>
             </form>
         </section>
-    @endunless
+    @endif
 
     @if($categoriesFirst)
         {{-- The summary of the categories, in the reader's order. --}}
@@ -356,9 +357,10 @@
 
     {{-- Favourites: the reader's hearted series (the second built-in reading
          list), newest first, up to HomeController::FAVOURITES_SHELF covers.
-         Only once there is one: the heart on a series page fills it. --}}
+         Only once there is one: the heart on a series page fills it. Hidden
+         on Home (hidden_on_home): not here, nor under "Customise Home". --}}
     @php $favs = $favourites ?? ['count' => 0, 'items' => []]; @endphp
-    @if(count($favs['items']) > 0)
+    @if(!isset($hidden_shelves['favourites']) && count($favs['items']) > 0)
         <section class="home-section" aria-labelledby="favouritesTitle" id="favourites-section" data-home-optional="favourites">
             <div class="home-section-head">
                 <h2 class="home-section-title" id="favouritesTitle">Favourites</h2>
@@ -388,8 +390,10 @@
     @endif
 
     {{-- Want to read: the reader's shortlist (the built-in reading list),
-         newest first, up to HomeController::WANT_TO_READ_SHELF covers. --}}
+         newest first, up to HomeController::WANT_TO_READ_SHELF covers.
+         Hidden on Home: left out, as Favourites. --}}
     @php $wtr = $want_to_read ?? ['count' => 0, 'items' => []]; @endphp
+    @unless(isset($hidden_shelves['want_to_read']))
     <section class="home-section" aria-labelledby="wantToReadTitle" id="want-to-read-section" data-home-optional="want_to_read">
         <div class="home-section-head">
             <h2 class="home-section-title" id="wantToReadTitle">Want to read</h2>
@@ -429,6 +433,7 @@
             </div>
         @endif
     </section>
+    @endunless
 
     {{-- New chapters: novels you are reading, then novels not started yet --}}
     <section class="home-section" aria-labelledby="newTitle" id="new-section">
@@ -513,8 +518,12 @@
                 <legend class="visually-hidden">Also show on Home</legend>
                 <label><input type="checkbox" class="form-check-input" data-home-toggle="continue"> Continue reading</label>
                 <label><input type="checkbox" class="form-check-input" data-home-toggle="listening"> Continue listening</label>
-                <label><input type="checkbox" class="form-check-input" data-home-toggle="favourites"> Favourites</label>
-                <label><input type="checkbox" class="form-check-input" data-home-toggle="want_to_read"> Want to read</label>
+                @unless(isset($hidden_shelves['favourites']))
+                    <label><input type="checkbox" class="form-check-input" data-home-toggle="favourites"> Favourites</label>
+                @endunless
+                @unless(isset($hidden_shelves['want_to_read']))
+                    <label><input type="checkbox" class="form-check-input" data-home-toggle="want_to_read"> Want to read</label>
+                @endunless
             </fieldset>
         </details>
     @endif

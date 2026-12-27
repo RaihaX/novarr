@@ -82,6 +82,8 @@ class AccountController extends Controller
                 'email' => $email,
                 'on' => $user->app_update_emails_off_at === null,
             ],
+            // What they have on Home (HomeController::updatePreferences()).
+            'homePrefs' => HomeController::preferences($user),
             'pairing' => session('pairing_id') ? DevicePairing::find(session('pairing_id')) : null,
             'browsers' => app(BrowserSessions::class)->forUser($user, request()),
             'signIns' => AuthEvent::where('user_id', $user->id)

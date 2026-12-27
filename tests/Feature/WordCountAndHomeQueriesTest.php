@@ -163,7 +163,9 @@ class WordCountAndHomeQueriesTest extends TestCase
         // and Continue listening one (the reader's audiobook progress).
         // The admin's Downloads "Needs you" nav badge adds one (one statement,
         // cached a minute: DownloadController::attentionTotal()).
-        $this->assertLessThanOrEqual(27, $count, "Home ran {$count} queries on an empty cache");
+        // Without a category yet, the reader's account row adds one (whether
+        // they hid the "Create your first category" card: read live).
+        $this->assertLessThanOrEqual(28, $count, "Home ran {$count} queries on an empty cache");
     }
 
     public function test_home_query_count_holds_with_not_started_novels_in_new_chapters(): void
@@ -193,7 +195,8 @@ class WordCountAndHomeQueriesTest extends TestCase
         // As above: 22, plus the admin's pending-requests nav badge (cached)
         // and the resume rule's anchors statement, and the "Want to read" shelf's list,
         // and Continue listening's progress statement. And the Downloads nav badge (cached).
-        $this->assertLessThanOrEqual(27, $count, "Home ran {$count} queries on an empty cache");
+        // And the reader's account row (the first-category card's flag).
+        $this->assertLessThanOrEqual(28, $count, "Home ran {$count} queries on an empty cache");
     }
 
     public function test_continue_reading_picks_the_same_chapters_as_before(): void

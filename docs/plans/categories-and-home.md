@@ -1,6 +1,12 @@
 # Plan: categories (Mihon-style) + a category-first Home
 
-Status: **implemented** (2026-11-27): server, web parity and Android 1.18 (19). Web Home toggles are per browser (localStorage); Android's in Settings › Home. Source: a reader's two screen-recorded videos
+Status: **implemented** (2026-11-27): server, web parity and Android 1.18 (19). Web Home toggles are per browser (localStorage); Android's in Settings › Home.
+
+2026-12-27: a reader can hide the "Create your first category" card (`users.home_category_prompt_off_at`,
+`PATCH /api/v1/home/preferences`) and the Want to read / Favourites shelves (their lists' `hidden_on_home`)
+from Home: Account › Home (Settings while sign-in is off). It follows the account, on the web and in the apps.
+
+Source: a reader's two screen-recorded videos
 (transcribed locally with the homelab's Whisper, subgen). He compares Novarr with his manga app
 (Mihon/Tachiyomi-style **categories**). His words, condensed:
 
