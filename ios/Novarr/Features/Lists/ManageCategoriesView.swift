@@ -103,7 +103,8 @@ struct ManageCategoriesView: View {
 }
 
 /// Settings › Home: the tab the app starts on, and which of 1.16's shelves
-/// come back (Home is the categories since 1.18). Mirrors the Home section
+/// come back (Home is the categories since 1.18). All kept on this device but
+/// "Suggest categories on Home", which is the account's. Mirrors the Home section
 /// of android ui/settings/SettingsScreen.kt.
 struct HomeSettingsView: View {
     @Environment(AppModel.self) private var app
@@ -114,10 +115,20 @@ struct HomeSettingsView: View {
     @AppStorage(HomeLayout.Key.showFavourites) private var showFavourites = false
     @AppStorage(HomeLayout.Key.showWantToRead) private var showWantToRead = false
     @AppStorage(HomeLayout.Key.showInProgress) private var showInProgress = false
+    @State private var message: String?
+
+    /// The account's choice, on the server (on until a Home feed says otherwise).
+    private var suggestCategories: Binding<Bool> {
+        Binding(
+            get: { app.lists.categoryPrompt ?? true },
+            set: { shown in Task { message = await app.lists.setCategoryPrompt(shown) } }
+        )
+    }
 
     var body: some View {
         let audiobooks = app.serverMeta?.audiobooks == true
         let lists = app.serverMeta?.lists == true
+        let homePrefs = lists && app.serverMeta?.homePrefs == true
         Form {
             Section {
                 Picker("Start on", selection: $startOn) {
@@ -135,6 +146,11 @@ struct HomeSettingsView: View {
                 if lists {
                     NavigationLink(value: CategoriesRoute()) { Text("Manage categories") }
                 }
+                if homePrefs {
+                    Toggle("Suggest categories on Home", isOn: suggestCategories)
+                        .disabled(!app.isReachable || app.lists.savingCategoryPrompt)
+                    if !app.isReachable { CategoriesOfflineNote() }
+                }
                 Toggle("Show Continue on Home", isOn: $showContinue)
                 if showContinue {
                     Toggle("Continue reading", isOn: $continueReading)
@@ -148,10 +164,13 @@ struct HomeSettingsView: View {
             } header: {
                 Text("Home")
             } footer: {
-                Text("Home shows a row for each of your categories (hide or reorder them in Manage categories) and new chapters. Switch on the shelves you'd like back from before. Everything in progress also stays under Library and Listen.")
+                Text("Home shows a row for each of your categories (hide or reorder them in Manage categories) and new chapters. Switch on the shelves you'd like back from before. Everything in progress also stays under Library and Listen."
+                     + (homePrefs ? " Switching off Suggest categories on Home hides the “Create your first category” card for your account, on the web and your other devices too." : ""))
             }
         }
         .navigationTitle("Home")
         .navigationBarTitleDisplayMode(.inline)
+        .toast($message)
+        .task(id: homePrefs) { await app.lists.loadCategoryPrompt() }
     }
 }

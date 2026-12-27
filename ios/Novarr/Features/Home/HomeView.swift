@@ -6,7 +6,7 @@ import SwiftUI
 /// then New chapters and a way into the full Library. Settings › Home brings
 /// back 1.16's Continue, Favourites, Want to read and Reading & listening; a
 /// reader whose categories hold nothing yet keeps 1.16's layout, with
-/// "Create your first category" on top. `HomeShelves.sections` decides the
+/// "Create your first category" on top (Settings › Home can hide it). `HomeShelves.sections` decides the
 /// order. Mirrors android ui/home/HomeScreen.kt.
 struct HomeView: View {
     @Environment(AppModel.self) private var app
@@ -130,7 +130,9 @@ struct HomeView: View {
                 listsOffered: listsOffered,
                 listsLoaded: app.lists.loaded,
                 hasStats: stats != nil,
-                wantToReadShelf: !feed.wantToRead.isEmpty
+                wantToReadShelf: !feed.wantToRead.isEmpty,
+                // The feed's, with a change just made in Settings › Home over it.
+                categoryPrompt: app.lists.categoryPrompt ?? feed.categoryPrompt
             )
             let quick = sections.contains(.continueStrip)
                 ? HomeShelves.quickResume(reading: feed.continueReading, listening: listening,

@@ -91,6 +91,7 @@ final class RouteAccess
     public const READER_ROUTES = [
         // Home, library, series, reading
         'home',
+        'home.preferences', // own choices of what Home shows
         'continue',
         'library',
         'novels.index',
@@ -151,6 +152,7 @@ final class RouteAccess
         'api.v1.auth.token.destroy',
         'api.v1.novels',
         'api.v1.home',
+        'api.v1.home.preferences',
         'api.v1.stats',
         'api.v1.search', // full-text search in chapters, as the web's search.index
         'api.v1.novels.show',

@@ -32,6 +32,8 @@ struct ServerMeta: Codable, Sendable, Equatable {
     var seriesAuthors: Bool = false
     /// The server looks authors up on Hardcover. Informational: the author's page says how that went.
     var authorCatalogue: Bool = false
+    /// Home's per-account choices (`PATCH /home/preferences`); absent on older servers: Settings hides them.
+    var homePrefs: Bool = false
 
     /// Only an explicit `auth.required: true` turns sign-in on.
     var requiresSignIn: Bool { auth?.required == true }
@@ -46,7 +48,7 @@ struct ServerMeta: Codable, Sendable, Equatable {
 extension ServerMeta {
     private enum CodingKeys: String, CodingKey {
         case app, apiVersion, serverVersion, auth, requests, updates, lists, books, bookUploads, audiobooks
-        case favourites, comics, search, seriesAuthors, authorCatalogue
+        case favourites, comics, search, seriesAuthors, authorCatalogue, homePrefs
     }
 
     init(from decoder: Decoder) throws {
@@ -67,6 +69,7 @@ extension ServerMeta {
         search = c.lenientBool(.search) ?? false
         seriesAuthors = c.lenientBool(.seriesAuthors) ?? false
         authorCatalogue = c.lenientBool(.authorCatalogue) ?? false
+        homePrefs = c.lenientBool(.homePrefs) ?? false
     }
 }
 
@@ -349,12 +352,14 @@ struct HomeFeed: Codable, Hashable, Sendable {
     var wantToRead: [WantToReadItem] = []
     /// How many the list holds.
     var wantToReadCount: Int = 0
+    /// Whether Home suggests making a first category; false once the reader hid the card (an older server: true).
+    var categoryPrompt: Bool = true
 }
 
 extension HomeFeed {
     enum CodingKeys: String, CodingKey {
         case continueReading = "continue"
-        case newChapters, stats, wantToRead, wantToReadCount
+        case newChapters, stats, wantToRead, wantToReadCount, categoryPrompt
     }
 
     init(from decoder: Decoder) throws {
@@ -364,7 +369,13 @@ extension HomeFeed {
         stats = try? c.decodeIfPresent(HomeStats.self, forKey: .stats)
         wantToRead = c.lossyArray(WantToReadItem.self, .wantToRead)
         wantToReadCount = c.lenientInt(.wantToReadCount) ?? 0
+        categoryPrompt = c.lenientBool(.categoryPrompt) ?? true
     }
+}
+
+/// `PATCH /home/preferences`: the account's choice as the server saved it.
+struct HomePreferences: Decodable, Sendable {
+    var categoryPrompt: Bool
 }
 
 struct SourceUnavailable: Codable, Hashable, Sendable {

@@ -167,6 +167,21 @@ class OfflineStore(val root: File) {
 
     suspend fun <T> load(key: Key<T>): T? = io { read(File(root, key.path), key.serializer) }
 
+    /**
+     * Changes a saved response in place (nothing saved: nothing to do). It keeps
+     * its [savedAt]: it is still the server's answer of then, and what was read
+     * since is told by that time (app.ContinueSurfaces).
+     */
+    suspend fun <T> amend(key: Key<T>, change: (T) -> T) = io {
+        val file = File(root, key.path)
+        val savedAt = file.lastModified()
+        read(file, key.serializer)?.let { saved ->
+            writeQuietly(file, key.serializer, change(saved))
+            file.setLastModified(savedAt)
+        }
+        Unit
+    }
+
     /** Forgets a saved response: what it shows is gone from the server. */
     suspend fun remove(key: Key<*>) = io {
         File(root, key.path).delete()

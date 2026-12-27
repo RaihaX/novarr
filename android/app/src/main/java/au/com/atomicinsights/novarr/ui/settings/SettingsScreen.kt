@@ -30,6 +30,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -204,6 +206,7 @@ fun SettingsSectionScreen(nav: NavController, section: SettingsSections.Section)
     var showFonts by remember { mutableStateOf(false) }
     var audiobookCount by remember { mutableStateOf(0) }
     var audiobookBytes by remember { mutableStateOf(0L) }
+    val snackbar = remember { SnackbarHostState() }
     var confirmClear by remember { mutableStateOf(false) }
     var confirmSignOut by remember { mutableStateOf(false) }
     var signingOut by remember { mutableStateOf(false) }
@@ -257,6 +260,7 @@ fun SettingsSectionScreen(nav: NavController, section: SettingsSections.Section)
     LaunchedEffect(downloadRevision, audiobookRevision) { measure() }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text(SettingsSections.title(section, signedIn = active?.account != null)) },
@@ -318,7 +322,20 @@ fun SettingsSectionScreen(nav: NavController, section: SettingsSections.Section)
                 SwitchRow(if (audiobooksOffered) "Show Reading & listening on Home" else "Show Reading on Home", homeLayout.showInProgress) { on ->
                     scope.launch { app.prefs.updateHomeLayout { it.copy(showInProgress = on) } }
                 }
-                Note("Home shows a row for each of your categories, Favourites and Want to read included (show, hide or reorder them in Choose what Home shows), and new chapters. Switch on the shelves you'd like back from before. Everything in progress also stays under Library and Listen.")
+                // The account's, not this device's: only where the server keeps it (meta `home_prefs`), and like the categories' eyes only online.
+                val promptOffered = listsOffered && meta?.homePrefs == true
+                if (promptOffered) {
+                    val prompt by app.categoryPrompt.state.collectAsStateWithLifecycle()
+                    LaunchedEffect(Unit) { app.categoryPrompt.loadSaved() }
+                    SwitchRow("Suggest categories on Home", prompt.shown ?: true, enabled = reachable) { on ->
+                        scope.launch { app.categoryPrompt.set(on)?.let { snackbar.showSnackbar(it) } }
+                    }
+                }
+                Note(
+                    "Home shows a row for each of your categories, Favourites and Want to read included (show, hide or reorder them in Choose what Home shows), and new chapters. Switch on the shelves you'd like back from before. Everything in progress also stays under Library and Listen." +
+                        (if (promptOffered) " Switch off Suggest categories on Home to hide the “Create your first category” card for your account, on the web and your other devices too." else "") +
+                        (if (promptOffered && !reachable) " You're offline, so that one can't be changed right now." else ""),
+                )
                 }
 
                 if (section == SettingsSections.Section.READING) {
@@ -549,17 +566,22 @@ private fun Link(title: String, trailing: String? = null, chevron: Boolean = fal
 }
 
 @Composable
-private fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(title: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
             .heightIn(min = 48.dp)
             .padding(horizontal = 16.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = null)
+        Text(
+            title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (enabled) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 

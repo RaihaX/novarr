@@ -250,6 +250,9 @@
                 </div>
             </section>
 
+            {{-- What is on Home; kept with the account. --}}
+            @include('partials.home-preferences-card')
+
             {{-- "Send to my Kindle / email" (App\Services\SendEpub): where a book's or novel's ePub is emailed. --}}
             <section class="card form-panel acct-card" aria-labelledby="sendToTitle" id="send-to">
                 <div class="card-body">

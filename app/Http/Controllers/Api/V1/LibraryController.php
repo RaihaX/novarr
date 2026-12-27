@@ -12,6 +12,7 @@ use App\NovelChapter;
 use App\Scraping\SourceUnavailable;
 use App\Services\CatalogueLinks;
 use App\Services\ReadState;
+use App\Support\CurrentReader;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Gate;
@@ -55,6 +56,8 @@ class LibraryController extends Controller
             'requests' => (bool) config('novarr.requests.enabled', true),
             // Reading lists (GET /api/v1/lists …) are offered.
             'lists' => true,
+            // `category_prompt` on GET /api/v1/home, and PATCH /api/v1/home/preferences, are offered.
+            'home_prefs' => true,
             // GET /api/v1/updates (new chapters to read) is offered.
             'updates' => true,
             // Books (medium "book"): ?medium=book and ?medium=text (novels and
@@ -105,7 +108,12 @@ class LibraryController extends Controller
         ]);
     }
 
-    /** GET /api/v1/home — the web Home's Continue and New chapters, plus totals. */
+    /**
+     * GET /api/v1/home — the web Home's Continue and New chapters, plus
+     * totals, the "Want to read" shelf and `category_prompt`: whether the
+     * reader wants the "Create your first category" suggestion (true unless
+     * they hid it; a client shows it only while they have no category).
+     */
     public function home(\Illuminate\Http\Request $request, HomeController $home): JsonResponse
     {
         $medium = Presenter::medium($request);
@@ -181,8 +189,25 @@ class LibraryController extends Controller
         $wanted = Presenter::wantToReadShelf(app(ReadState::class)->userId(), $medium, \App\Http\Controllers\HomeController::WANT_TO_READ_SHELF, $context);
         $out['want_to_read'] = $wanted['items'];
         $out['want_to_read_count'] = $wanted['count'];
+        $out['category_prompt'] = app(CurrentReader::class)->user()->showsCategoryPrompt();
 
         return response()->json($out);
+    }
+
+    /**
+     * PATCH /api/v1/home/preferences {category_prompt} — {category_prompt}:
+     * show or hide the "Create your first category" suggestion, for this
+     * account everywhere (422 when missing or not a boolean). The "Want to
+     * read" and "Favourites" shelves are their lists' hidden_on_home
+     * (PATCH /api/v1/lists/{list}).
+     */
+    public function updateHomePreferences(\Illuminate\Http\Request $request, CurrentReader $reader): JsonResponse
+    {
+        $request->validate(['category_prompt' => 'required|boolean']);
+        $user = $reader->user();
+        $user->setCategoryPrompt($request->boolean('category_prompt'));
+
+        return response()->json(['category_prompt' => $user->showsCategoryPrompt()]);
     }
 
     /**

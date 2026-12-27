@@ -43,7 +43,8 @@ class SettingsSectionsTest extends TestCase
     public function test_each_section_has_an_id_a_heading_and_a_link_in_both_navigations(): void
     {
         $html = $this->page();
-        $expected = self::FORM_SECTIONS + ['tailscaleCard' => 'Tailscale'];
+        // "Home" is here only while sign-in is off (then there is no Account page).
+        $expected = self::FORM_SECTIONS + ['home' => 'Home', 'tailscaleCard' => 'Tailscale'];
 
         foreach (['nv-tabs settings-strip', 'settings-side-nav'] as $nav) {
             $this->assertSame($expected, self::navLinks($html, $nav), "{$nav}: one link per section, in page order");
@@ -57,6 +58,7 @@ class SettingsSectionsTest extends TestCase
                 "{$id}: a fieldset with a real heading",
             );
         }
+        $this->assertStringContainsString('id="home" data-settings-section', $html);
         $this->assertStringContainsString('id="tailscaleCard" data-settings-section', $html);
         // No Apps section without an APK to offer.
         $this->assertStringNotContainsString('#appsCard', $html);
@@ -75,7 +77,7 @@ class SettingsSectionsTest extends TestCase
         }
 
         $links = self::navLinks($html, 'settings-side-nav');
-        $this->assertSame(['discover-sources', 'appsCard', 'tailscaleCard'], array_slice(array_keys($links), -3), 'after the form, in page order');
+        $this->assertSame(['discover-sources', 'home', 'appsCard', 'tailscaleCard'], array_slice(array_keys($links), -4), 'after the form, in page order');
         $this->assertStringContainsString('id="appsCard" data-settings-section', $html);
     }
 

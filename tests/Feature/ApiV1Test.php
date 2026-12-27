@@ -117,7 +117,7 @@ class ApiV1Test extends TestCase
         $json = $this->getJson('/api/v1/meta')->assertOk()->json();
 
         // `auth`: added by sign-in (auth contract); off by default. `requests`: reader requests offered.
-        $this->assertSame(['android', 'android_app', 'api_version', 'app', 'audiobooks', 'auth', 'author_catalogue', 'book_uploads', 'books', 'comics', 'favourites', 'instance', 'lists', 'manga_cbz', 'requests', 'search', 'series_authors', 'server_version', 'updates'], $this->sorted(array_keys($json)));
+        $this->assertSame(['android', 'android_app', 'api_version', 'app', 'audiobooks', 'auth', 'author_catalogue', 'book_uploads', 'books', 'comics', 'favourites', 'home_prefs', 'instance', 'lists', 'manga_cbz', 'requests', 'search', 'series_authors', 'server_version', 'updates'], $this->sorted(array_keys($json)));
         $this->assertTrue($json['requests']);
         // No APK published in tests; the instance id is stable and not the key.
         $this->assertNull($json['android']);
@@ -370,7 +370,7 @@ class ApiV1Test extends TestCase
 
         $json = $this->getJson('/api/v1/home')->assertOk()->json();
 
-        $this->assertSame(['continue', 'new_chapters', 'stats', 'want_to_read', 'want_to_read_count'], $this->sorted(array_keys($json)));
+        $this->assertSame(['category_prompt', 'continue', 'new_chapters', 'stats', 'want_to_read', 'want_to_read_count'], $this->sorted(array_keys($json)));
 
         $this->assertCount(1, $json['continue']);
         $item = $json['continue'][0];
@@ -421,6 +421,7 @@ class ApiV1Test extends TestCase
             'stats' => ['novels' => 0, 'chapters_downloaded' => 0, 'chapters_queued' => 0],
             'want_to_read' => [],
             'want_to_read_count' => 0,
+            'category_prompt' => true,
         ]);
     }
 

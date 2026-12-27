@@ -85,6 +85,10 @@ class ApiClient(
 
     suspend fun home(): HomeFeed = get("home", HomeFeed.serializer(), query = mapOf("medium" to "all"))
 
+    /** Shows or hides Home's "Create your first category" card for this account: 200 {category_prompt}. Never queued. */
+    suspend fun setCategoryPrompt(show: Boolean): HomePreferences =
+        decode(HomePreferences.serializer(), execute(prepare("PATCH", "home/preferences", body = buildJsonObject { put("category_prompt", show) })))
+
     suspend fun novel(id: Int): NovelDetail = get("novels/$id", NovelEnvelope.serializer()).novel
 
     suspend fun chapters(novelId: Int): List<ChapterListItem> =

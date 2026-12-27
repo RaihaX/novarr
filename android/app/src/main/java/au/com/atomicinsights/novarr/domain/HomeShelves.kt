@@ -75,7 +75,7 @@ object HomeShelves {
          */
         data object Stats : Section { override val key get() = "stats" }
 
-        /** No category holds anything yet: a one-tap "Create your first category" (1.16's layout stays below until then). */
+        /** No category holds anything yet: a one-tap "Create your first category" (1.16's layout stays below until then), unless the reader hid it. */
         data object FirstCategory : Section { override val key get() = "first-category" }
 
         /** The compact Continue strip (its halves follow Settings › Home's Continue reading / listening). */
@@ -118,8 +118,11 @@ object HomeShelves {
      * categories, where 1.16 had them). Favourites and Want to read are rows
      * like any category, shown or hidden only by their eye in Manage
      * categories (their Settings switches are gone). [firstRun] keeps 1.16's
-     * layout. [hasStats]: a stats card was given (the slot is empty otherwise).
-     * [wantToReadShelf]: the server's Home feed has Want to read items.
+     * layout, where that eye hides their shelves too. [hasStats]: a stats card
+     * was given (the slot is empty otherwise). [wantToReadShelf]: the server's
+     * Home feed has Want to read items (without the list, an older server's:
+     * there is no eye, so the shelf shows). [categoryPrompt]: false when the
+     * reader hid the "Create your first category" card (Settings › Home).
      */
     fun sections(
         lists: List<ReadingList>,
@@ -129,6 +132,7 @@ object HomeShelves {
         listsLoaded: Boolean,
         hasStats: Boolean = false,
         wantToReadShelf: Boolean = false,
+        categoryPrompt: Boolean = true,
     ): List<Section> = buildList {
         add(Section.Search)
         // STATS SLOT: emitted only when HomeScreen got a statsCard.
@@ -138,10 +142,10 @@ object HomeShelves {
         val hasWant = want != null || wantToReadShelf
         when {
             firstRun(lists, listsOffered, listsLoaded) -> {
-                if (listsOffered) add(Section.FirstCategory)
+                if (listsOffered && categoryPrompt) add(Section.FirstCategory)
                 add(Section.Continue)
-                if (favourites != null) add(Section.Favourites)
-                if (hasWant) add(Section.WantToRead)
+                if (favourites != null && !favourites.hiddenOnHome) add(Section.Favourites)
+                if (hasWant && want?.hiddenOnHome != true) add(Section.WantToRead)
                 add(Section.InProgress)
                 if (listsOffered) add(Section.Folders)
             }

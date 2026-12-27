@@ -20,6 +20,18 @@ struct FeatureDecodingTests {
         #expect(old.bookUploads == nil)
     }
 
+    @Test func homePreferences() throws {
+        // An older server: the card shows, and Settings has no switch for it.
+        #expect(try Fixture.decode(HomeFeed.self, "home").categoryPrompt)
+        #expect(try !Fixture.decode(ServerMeta.self, "meta").homePrefs)
+        #expect(try Fixture.decode(ServerMeta.self, json: #"{"app":"novarr","api_version":1,"home_prefs":true}"#).homePrefs)
+        let hidden = try Fixture.decode(HomeFeed.self, json: #"{"continue":[],"new_chapters":[],"category_prompt":false}"#)
+        #expect(!hidden.categoryPrompt)
+        // The saved copy keeps it.
+        let saved = try JSONCoding.decoder().decode(HomeFeed.self, from: JSONCoding.encoder().encode(hidden))
+        #expect(saved == hidden)
+    }
+
     @Test func listsWithBuiltIns() throws {
         let lists = try Fixture.decode(ListsEnvelope.self, "lists").lists
         #expect(lists.count == 2)

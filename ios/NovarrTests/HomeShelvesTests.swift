@@ -210,6 +210,101 @@ struct HomeSectionsTests {
                                             listsLoaded: false, wantToReadShelf: true)
         #expect(feedOnly.map(\.key).contains("want-to-read"))
     }
+
+    @Test func firstRunLeavesOutWhatTheReaderHid() {
+        func firstRun(prompt: Bool = true, hideWant: Bool = false, hideFavourites: Bool = false) -> [String] {
+            let lists = [
+                ReadingList(id: 10, name: "Want to read", kind: ReadingList.kindWantToRead, hiddenOnHome: hideWant),
+                ReadingList(id: 11, name: "Favourites", kind: ReadingList.kindFavourites, hiddenOnHome: hideFavourites),
+            ]
+            // The feed's shelf doesn't bring a hidden Want to read back.
+            return HomeShelves.sections(lists: lists, novels: byId, layout: HomeLayout(), listsOffered: true,
+                                        listsLoaded: true, wantToReadShelf: true, categoryPrompt: prompt).map(\.key)
+        }
+        let all = ["search", "first-category", "quick", "favourites", "want-to-read", "in-progress", "folders", "new-chapters", "library"]
+        #expect(firstRun() == all)
+        #expect(firstRun(prompt: false) == all.filter { $0 != "first-category" })
+        #expect(firstRun(hideWant: true) == all.filter { $0 != "want-to-read" })
+        #expect(firstRun(hideFavourites: true) == all.filter { $0 != "favourites" })
+        // No list, only the feed's items (an older server): nothing to hide it by.
+        let feedOnly = HomeShelves.sections(lists: [], novels: byId, layout: HomeLayout(), listsOffered: true,
+                                            listsLoaded: true, wantToReadShelf: true, categoryPrompt: false).map(\.key)
+        #expect(feedOnly.contains("want-to-read"))
+        #expect(!feedOnly.contains("first-category"))
+    }
+}
+
+/// Settings › Home's "Suggest categories on Home" against a stubbed server.
+@Suite("Home: the first-category card's switch")
+@MainActor
+struct CategoryPromptTests {
+    /// `patch` answers the change; nil is a server that can't be reached.
+    private func makeApp(patch: @escaping @Sendable (String) -> (Int, String)?) throws -> AppModel {
+        let (base, session) = StubURLProtocol.register { request, body in
+            switch (request.httpMethod ?? "", request.url?.path ?? "") {
+            case ("GET", "/api/v1/home"):
+                return (200, Data(#"{"continue": [], "new_chapters": [], "category_prompt": true}"#.utf8))
+            case ("PATCH", "/api/v1/home/preferences"):
+                guard let (status, text) = patch(String(decoding: body ?? Data(), as: UTF8.self)) else {
+                    throw URLError(.cannotConnectToHost)
+                }
+                return (status, Data(text.utf8))
+            default:
+                return (404, Data("{}".utf8))
+            }
+        }
+        let id = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: "novarr-tests-\(id)"))
+        defaults.set(base.absoluteString, forKey: AppModel.serverDefaultsKey)
+        let app = AppModel(defaults: defaults, credentials: CredentialStore(secure: InMemorySecureStore()), session: session,
+                           storageBase: FileManager.default.temporaryDirectory.appending(path: "novarr-tests-\(id)"),
+                           refreshMetaOnLaunch: false)
+        app.apply(try Fixture.decode(ServerMeta.self, json: #"{"lists": true, "home_prefs": true}"#), for: base)
+        return app
+    }
+
+    @Test func aChangeIsSavedAndKeptForOffline() async throws {
+        let sent = Locked<[String]>([])
+        let app = try makeApp { body in
+            sent.mutate { $0.append(body) }
+            return (200, #"{"category_prompt": false}"#)
+        }
+        #expect(app.lists.categoryPrompt == nil)
+        await app.lists.loadCategoryPrompt()
+        #expect(app.lists.categoryPrompt == true)
+        let before = app.lists.categoryPromptChanges
+        #expect(await app.lists.setCategoryPrompt(false) == nil)
+        #expect(sent.value == [#"{"category_prompt":false}"#])
+        #expect(app.lists.categoryPrompt == false)
+        #expect(await app.cached(HomeFeed.self, .home)?.categoryPrompt == false)
+
+        // A Home feed asked for before the change arrives after it: neither the switch nor the saved copy goes back.
+        _ = await app.load(.home) { try await $0.home() }
+        await app.lists.noteCategoryPrompt(true, asOf: before)
+        #expect(app.lists.categoryPrompt == false)
+        #expect(await app.cached(HomeFeed.self, .home)?.categoryPrompt == false)
+        // A later one counts (changed on another device).
+        await app.lists.noteCategoryPrompt(true, asOf: app.lists.categoryPromptChanges)
+        #expect(app.lists.categoryPrompt == true)
+        // Another reader's choice never shows.
+        app.lists.reset()
+        #expect(app.lists.categoryPrompt == nil)
+    }
+
+    @Test func aFailurePutsItBack() async throws {
+        let answer = Locked<(Int, String)?>((500, "{}"))
+        let app = try makeApp { _ in answer.value }
+        await app.lists.loadCategoryPrompt()
+        #expect(await app.lists.setCategoryPrompt(false)?.hasPrefix("Couldn't hide the suggestion on Home.") == true)
+        #expect(app.lists.categoryPrompt == true)
+        answer.mutate { $0 = (422, #"{"message": "Not like that."}"#) }
+        #expect(await app.lists.setCategoryPrompt(false) == "Not like that.")
+        answer.mutate { $0 = nil }
+        #expect(await app.lists.setCategoryPrompt(false) == "You're offline, so categories can't be changed right now.")
+        #expect(app.lists.categoryPrompt == true)
+        #expect(!app.lists.savingCategoryPrompt)
+        #expect(await app.cached(HomeFeed.self, .home)?.categoryPrompt == true)
+    }
 }
 
 /// Ported from android LibraryAndCheckTest (shelves) and OriginTest.

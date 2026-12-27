@@ -1,5 +1,6 @@
 package au.com.atomicinsights.novarr
 
+import java.nio.file.Files
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,6 +11,7 @@ import org.junit.Test
 import au.com.atomicinsights.novarr.api.ApiClient
 import au.com.atomicinsights.novarr.api.BrowsePage
 import au.com.atomicinsights.novarr.api.BulkReadAnswer
+import au.com.atomicinsights.novarr.api.HomeFeed
 import au.com.atomicinsights.novarr.api.ListsEnvelope
 import au.com.atomicinsights.novarr.api.NovarrJson
 import au.com.atomicinsights.novarr.api.NovelSummary
@@ -18,14 +20,17 @@ import au.com.atomicinsights.novarr.api.RequestEnvelope
 import au.com.atomicinsights.novarr.api.ResultRequested
 import au.com.atomicinsights.novarr.api.SearchEnvelope
 import au.com.atomicinsights.novarr.api.SearchResult
+import au.com.atomicinsights.novarr.api.ServerMeta
 import au.com.atomicinsights.novarr.domain.Categories
 import au.com.atomicinsights.novarr.domain.Categories.BrowseAction
 import au.com.atomicinsights.novarr.domain.Categories.Tab
 import au.com.atomicinsights.novarr.domain.Categories.Tri
+import au.com.atomicinsights.novarr.domain.CategoryPrompt
 import au.com.atomicinsights.novarr.domain.HomeShelves
 import au.com.atomicinsights.novarr.domain.HomeShelves.Section
 import au.com.atomicinsights.novarr.domain.ReadingLists
 import au.com.atomicinsights.novarr.store.HomeLayout
+import au.com.atomicinsights.novarr.store.OfflineStore
 
 /** 1.18's categories: multi-select, the tri-state sheet, the Library tabs, Browse marks, Home's sections and the wire format. */
 class CategoriesTest {
@@ -330,7 +335,106 @@ class CategoriesTest {
         assertEquals(listOf("search", "new-chapters", "library"), sections(lists = emptyList(), loaded = false).map { it.key })
     }
 
+    // Built-ins empty, no own category filled: the first-run layout.
+    private val nothingYet = listOf(want.copy(novelIds = emptyList(), count = 0), favourites.copy(novelIds = emptyList(), count = 0), empty)
+
+    private fun firstRunSections(lists: List<ReadingList> = nothingYet, offered: Boolean = true, prompt: Boolean = true, feedHasWant: Boolean = false) =
+        HomeShelves.sections(
+            lists, byId, HomeLayout(), listsOffered = offered, listsLoaded = true, wantToReadShelf = feedHasWant, categoryPrompt = prompt,
+        ).map { it.key }
+
+    @Test
+    fun theFirstCategoryCardCanBeHidden() {
+        assertEquals(
+            listOf("search", "quick", "favourites", "want-to-read", "in-progress", "folders", "new-chapters", "library"),
+            firstRunSections(prompt = false),
+        )
+        // Once a category holds something there is no card either way.
+        assertEquals(sections(), HomeShelves.sections(lists, byId, HomeLayout(), listsOffered = true, listsLoaded = true, categoryPrompt = false))
+    }
+
+    @Test
+    fun theEyeHidesTheBuiltInShelvesOnAFirstRunToo() {
+        fun hiding(vararg ids: Int) = nothingYet.map { if (it.id in ids) it.copy(hiddenOnHome = true) else it }
+        val all = firstRunSections()
+        assertEquals(all - "want-to-read", firstRunSections(hiding(want.id)))
+        // Items in the feed don't bring a hidden shelf back.
+        assertEquals(all - "want-to-read", firstRunSections(hiding(want.id), feedHasWant = true))
+        assertEquals(all - "favourites", firstRunSections(hiding(favourites.id)))
+        assertEquals(
+            listOf("search", "quick", "in-progress", "folders", "new-chapters", "library"),
+            firstRunSections(hiding(want.id, favourites.id), prompt = false),
+        )
+    }
+
+    @Test
+    fun wantToReadFromTheFeedAloneStillShows() {
+        // An older server: items in the feed, no list to hide.
+        assertTrue("want-to-read" in firstRunSections(listOf(empty), feedHasWant = true))
+        assertTrue("want-to-read" in firstRunSections(emptyList(), offered = false, feedHasWant = true))
+        assertFalse("want-to-read" in firstRunSections(listOf(empty)))
+    }
+
+    @Test
+    fun aFeedFromBeforeTheChangeNeverUndoesIt() {
+        val start = CategoryPrompt.State()
+        assertTrue(CategoryPrompt.trusts(start, start.change))
+        val saving = CategoryPrompt.begin(start.copy(shown = true), show = false)!!
+        assertEquals(false, saving.shown)
+        // One change at a time.
+        assertNull(CategoryPrompt.begin(saving, show = true))
+        // Asked for before or during the change: it may carry the old choice.
+        assertFalse(CategoryPrompt.trusts(saving, start.change))
+        assertFalse(CategoryPrompt.trusts(saving, saving.change))
+        val saved = CategoryPrompt.end(saving, shown = false)
+        assertFalse(CategoryPrompt.trusts(saved, start.change))
+        assertFalse(CategoryPrompt.trusts(saved, saving.change))
+        assertTrue(CategoryPrompt.trusts(saved, saved.change))
+        // Failed: what was there before.
+        assertEquals(true, CategoryPrompt.end(saving, shown = true).shown)
+        // Another account: unknown again, and the last one's feed doesn't count.
+        val other = CategoryPrompt.reset(saved)
+        assertNull(other.shown)
+        assertFalse(CategoryPrompt.trusts(other, saved.change))
+    }
+
     // Wire format
+
+    @Test
+    fun decodesTheCategoryPromptWithDefaults() {
+        fun feed(json: String) = NovarrJson.decodeFromString(HomeFeed.serializer(), json).categoryPrompt
+        assertFalse(feed("""{"continue":[],"category_prompt":false}"""))
+        assertTrue(feed("""{"continue":[],"category_prompt":true}"""))
+        // An older server: the card shows, and there is no switch for it.
+        assertTrue(feed("""{"continue":[]}"""))
+        fun meta(more: String) = NovarrJson.decodeFromString(ServerMeta.serializer(), """{"app":"novarr","api_version":1$more}""").homePrefs
+        assertTrue(meta(""","home_prefs":true"""))
+        assertFalse(meta(""))
+    }
+
+    @Test
+    fun hidingTheCardIsOnePatch() = runTest {
+        val server = FakeServer { 200 to """{"category_prompt":false}""" }
+        assertFalse(ApiClient("http://host:8080", server.client, token = "tok").setCategoryPrompt(false).categoryPrompt)
+        val request = server.requests.single()
+        assertEquals("PATCH /api/v1/home/preferences", "${request.method} ${request.url.encodedPath}")
+        assertEquals("""{"category_prompt":false}""", server.bodies.single())
+    }
+
+    @Test
+    fun theSavedHomeFollowsTheChoiceAndKeepsItsTime() = runTest {
+        val root = Files.createTempDirectory("home").toFile()
+        val store = OfflineStore(root)
+        // Nothing saved: nothing is made up.
+        store.amend(OfflineStore.Key.home) { it.copy(categoryPrompt = false) }
+        assertNull(store.load(OfflineStore.Key.home))
+        store.save(HomeFeed(wantToReadCount = 3), OfflineStore.Key.home)
+        // What was read since the feed is told by this time.
+        java.io.File(root, OfflineStore.Key.home.path).setLastModified(1_700_000_000_000)
+        store.amend(OfflineStore.Key.home) { it.copy(categoryPrompt = false) }
+        assertEquals(HomeFeed(wantToReadCount = 3, categoryPrompt = false), store.load(OfflineStore.Key.home))
+        assertEquals(1_700_000_000_000, store.savedAt(OfflineStore.Key.home))
+    }
 
     @Test
     fun decodesTheNewListFieldsWithDefaults() {

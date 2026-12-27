@@ -91,7 +91,7 @@ enum HomeShelves {
         case search
         /// The "Your stats" card, right after Search (only with a card to show).
         case stats
-        /// No category holds anything yet: a one-tap "Create your first category".
+        /// No category holds anything yet: a one-tap "Create your first category" (unless the reader hid it).
         case firstCategory
         /// The compact Continue strip (its halves follow Settings › Home).
         case continueStrip
@@ -139,7 +139,11 @@ enum HomeShelves {
     /// reader's order, "Manage categories", New chapters, the Library button.
     /// Settings › Home can bring back Continue, Favourites, Want to read and
     /// Reading & listening (a built-in shown as its own shelf isn't repeated
-    /// as a category). `firstRun` keeps 1.16's layout.
+    /// as a category). `firstRun` keeps 1.16's layout, less what the reader
+    /// hid: the first-category card (`categoryPrompt`, the account's choice)
+    /// and a built-in hidden on Home, which has no category row to leave out
+    /// there. Want to read known only from the feed (an older server) has no
+    /// list to hide, so it shows.
     static func sections(
         lists: [ReadingList],
         novels: [Int: NovelSummary],
@@ -147,7 +151,8 @@ enum HomeShelves {
         listsOffered: Bool,
         listsLoaded: Bool,
         hasStats: Bool = false,
-        wantToReadShelf: Bool = false
+        wantToReadShelf: Bool = false,
+        categoryPrompt: Bool = true
     ) -> [Section] {
         var out: [Section] = [.search]
         if hasStats { out.append(.stats) }
@@ -155,10 +160,10 @@ enum HomeShelves {
         let want = listsOffered ? ReadingLists.wantToRead(lists) : nil
         let hasWant = want != nil || wantToReadShelf
         if firstRun(lists, listsOffered: listsOffered, listsLoaded: listsLoaded) {
-            if listsOffered { out.append(.firstCategory) }
+            if listsOffered && categoryPrompt { out.append(.firstCategory) }
             out.append(.continueStrip)
-            if favourites != nil { out.append(.favourites) }
-            if hasWant { out.append(.wantToRead) }
+            if let favourites, !favourites.hiddenOnHome { out.append(.favourites) }
+            if hasWant && want?.hiddenOnHome != true { out.append(.wantToRead) }
             out.append(.inProgress)
             if listsOffered { out.append(.folders) }
         } else {

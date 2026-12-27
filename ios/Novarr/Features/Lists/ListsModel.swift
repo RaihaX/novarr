@@ -17,6 +17,15 @@ final class ListsModel {
     /// Showing the saved copy: the server didn't answer the last refresh.
     private(set) var fromCache = false
 
+    /// Whether Home suggests making a first category (Settings › Home): the
+    /// account's choice as the last Home feed or change said; nil until one
+    /// did. Kept here, not in Home's model, so Settings and Home share it.
+    private(set) var categoryPrompt: Bool?
+    /// A change of it is on its way.
+    private(set) var savingCategoryPrompt = false
+    /// Goes up with each change (and session), so a Home feed asked for before one can't undo it.
+    @ObservationIgnored private(set) var categoryPromptChanges = 0
+
     @ObservationIgnored private weak var app: AppModel?
     /// The session the state belongs to (`AppModel.sessionID`).
     @ObservationIgnored private var owner: String?
@@ -46,6 +55,9 @@ final class ListsModel {
         state = ReadingLists.State()
         loaded = false
         fromCache = false
+        categoryPrompt = nil
+        savingCategoryPrompt = false
+        categoryPromptChanges += 1
     }
 
     /// With the library refresh: from the server, else the saved copy.
@@ -285,6 +297,70 @@ final class ListsModel {
             if app.sessionID == session { state.lists = before }
             return failure(error, fallback: hidden ? "Couldn't hide it on Home." : "Couldn't show it on Home.")
         }
+    }
+
+    // MARK: Home's first-category card
+
+    /// What a Home feed says, unless the choice changed after it was asked
+    /// for (`changes`: `categoryPromptChanges` at that time). Such a feed was
+    /// saved for offline too, so the saved copy is put right again.
+    func noteCategoryPrompt(_ shown: Bool, asOf changes: Int) async {
+        if changes == categoryPromptChanges {
+            categoryPrompt = shown
+        } else if !savingCategoryPrompt {
+            await saveCategoryPrompt()
+        }
+    }
+
+    /// For Settings opened before Home was (the app can start on another tab): the saved feed, then the server's.
+    func loadCategoryPrompt() async {
+        guard let app, offered, app.serverMeta?.homePrefs == true, categoryPrompt == nil else { return }
+        let changes = categoryPromptChanges
+        if let cached = await app.cached(HomeFeed.self, .home) {
+            await noteCategoryPrompt(cached.categoryPrompt, asOf: changes)
+        }
+        let result = await app.load(.home) { try await $0.home() }
+        if let feed = result.value { await noteCategoryPrompt(feed.categoryPrompt, asOf: changes) }
+    }
+
+    /// Shows the "Create your first category" card on Home or hides it, for
+    /// the account: at once here, undone on failure (the message is returned).
+    func setCategoryPrompt(_ shown: Bool) async -> String? {
+        guard let app, let client = app.client, !savingCategoryPrompt else { return nil }
+        let session = app.sessionID
+        let before = categoryPrompt
+        categoryPrompt = shown
+        categoryPromptChanges += 1
+        savingCategoryPrompt = true
+        do {
+            let saved = try await client.setCategoryPrompt(shown)
+            app.noteSuccess()
+            guard app.sessionID == session else { return nil }
+            categoryPrompt = saved
+            categoryPromptChanges += 1
+            savingCategoryPrompt = false
+            await saveCategoryPrompt()
+            return nil
+        } catch {
+            let error = APIError.from(error)
+            app.noteFailure(error)
+            if app.sessionID == session {
+                categoryPrompt = before
+                categoryPromptChanges += 1
+                savingCategoryPrompt = false
+            }
+            let fallback = shown ? "Couldn't show the suggestion on Home." : "Couldn't hide the suggestion on Home."
+            // `failure` takes a 404 for a deleted category; there is none here.
+            return error.status == 404 ? fallback : failure(error, fallback: fallback)
+        }
+    }
+
+    /// The choice in the Home feed saved for offline.
+    private func saveCategoryPrompt() async {
+        guard let store = app?.store, let shown = categoryPrompt,
+              var feed = await store.load(HomeFeed.self, as: .home), feed.categoryPrompt != shown else { return }
+        feed.categoryPrompt = shown
+        await store.save(feed, as: .home)
     }
 
     /// Replaces the local copy with an index the server just sent (e.g. after a Browse request with categories).
