@@ -11,6 +11,12 @@ such bullets is not emailed to readers. Google Play takes at most 500
 characters: when a section is longer, write a shorter text for Play in
 `play/release-notes/<versionCode>.txt`.
 
+## 1.49 (50)
+
+- New: comic collections. Related comics, such as the seasons of one title, now share one tile on the Library's Comics shelf. Tap it to see them in reading order.
+- Long-press a collection's tile to select all of its comics at once, to mark them read, set categories or download them.
+- Owner: put comics in a collection on the website. Open a comic's edit page and fill in Collection and Order in collection.
+
 ## 1.48 (49)
 
 - New: take the “Create your first category” card off Home. Switch off Suggest categories on Home in Settings › Home. It goes for your account, on the web and your other devices too.

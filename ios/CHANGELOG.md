@@ -3,6 +3,12 @@
 Newest first. Each section is `## <MARKETING_VERSION> (<CURRENT_PROJECT_VERSION>)`
 from `project.yml`, then a short list in plain English for readers.
 
+## 2.23 (25)
+
+- New: comic collections. Related comics, such as the seasons of one title, now share one tile in the Library's Comics tab. Tap it to see them in reading order.
+- Touch and hold a collection's tile to mark all of its comics read, set their categories or download them.
+- Owner: put comics in a collection on the website. Open a comic's edit page and fill in Collection and Order in collection.
+
 ## 2.22 (24)
 
 - New: take the “Create your first category” card off Home. Switch off Suggest categories on Home in Settings › Home. It goes for your account, on the web and your other devices too.
