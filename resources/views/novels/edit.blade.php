@@ -93,6 +93,19 @@
                             <input type="number" name="series_index" id="series_index" class="form-control @error('series_index') is-invalid @enderror" min="0" max="999999" step="any" value="{{ old('series_index', \App\Books\BookSeries::formatIndex($novel->series_index)) }}" @invalid('series_index', 'series_index')>
                             <x-field-error field="series_index" input="series_index" />
                         </div>
+                    @elseif($novel->isComic())
+                        {{-- A comic's collection: the same columns as a book's series, set here only. --}}
+                        <div class="field field-half">
+                            <label for="series" class="form-label">Collection</label>
+                            <input type="text" name="series" id="series" class="form-control @error('series') is-invalid @enderror" maxlength="255" value="{{ old('series', $novel->series) }}" @invalid('series', 'series', 'collectionHint')>
+                            <x-field-error field="series" input="series" />
+                            <div class="form-text" id="collectionHint">Comics of one collection share a tile in the Comics library, in this order. Clear it for no collection.</div>
+                        </div>
+                        <div class="field field-quarter">
+                            <label for="series_index" class="form-label">Order in collection</label>
+                            <input type="number" name="series_index" id="series_index" class="form-control @error('series_index') is-invalid @enderror" min="0" max="999999" step="any" value="{{ old('series_index', \App\Books\BookSeries::formatIndex($novel->series_index)) }}" @invalid('series_index', 'series_index')>
+                            <x-field-error field="series_index" input="series_index" />
+                        </div>
                     @endif
                     @php
                         // Auto unless you set it; a manual value shows as itself.

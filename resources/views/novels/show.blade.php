@@ -136,6 +136,14 @@
                     </span>
                 @endif
             </nav>
+        @elseif($data->isComic() && (string) $data->series !== '')
+            {{-- A comic's collection (set by the owner), opening it in the Comics library. --}}
+            <nav class="nv-series" aria-label="Collection">
+                <span class="nv-series-of">
+                    Part of the collection
+                    <a href="{{ route('novels.index', ['medium' => \App\Novel::MEDIUM_COMIC, 'series' => $data->series]) }}" class="nv-series-link">{{ $data->series }}</a>
+                </span>
+            </nav>
         @endif
         <p class="nv-byline">
             <span class="nv-author">{{ $data->author ?: 'Unknown author' }}</span>

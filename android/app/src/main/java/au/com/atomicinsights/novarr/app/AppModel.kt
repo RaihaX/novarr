@@ -281,6 +281,16 @@ class AppModel(private val context: Context) {
      */
     val bookSeriesSeeds = mutableMapOf<String, Pair<List<au.com.atomicinsights.novarr.api.NovelSummary>, List<au.com.atomicinsights.novarr.api.AudiobookSummary>>>()
 
+    /** The library as a screen shows it; [fromCache]: its saved copy, not (yet) the server's. */
+    class ShownLibrary(val novels: List<au.com.atomicinsights.novarr.api.NovelSummary>, val fromCache: Boolean)
+
+    /**
+     * The Library's list when a comic collection's tile was tapped, so its
+     * page opens at once with what the Library showed, without a request.
+     * Taken (and cleared) by that page; after a restart it reads the saved list.
+     */
+    var collectionLibrary: ShownLibrary? = null
+
     /**
      * Owner: what the Match to a book screen did to an audiobook (matched,
      * kept on its own, its ebook asked for), for the screen it closes back

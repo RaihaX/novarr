@@ -22,6 +22,10 @@ use Illuminate\Support\Facades\DB;
  *   epub      the ePub's own calibre:series / belongs-to-collection
  *   calibre   Calibre-Web's SERIES line, at import or by `books:series --calibre`
  *   manual    the owner, on the edit page; series '' = "no series", kept
+ *
+ * On a comic (medium 'comic') the same columns hold its collection and its
+ * order in it, always 'manual': nothing guesses a comic's collection, and
+ * everything here reads books only.
  */
 class BookSeries
 {

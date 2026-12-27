@@ -5,8 +5,8 @@ import SwiftUI
 /// control (status and origin, in a sheet) with chips for the choices in
 /// effect, search and sort, and the multi-select (a context menu's
 /// "Select", then taps) with Set categories, Mark read / unread (with Undo)
-/// and Download. On Books, a book series' books share one tile
-/// (`LibraryModel.groupsBookSeries`). Mirrors android ui/library/LibraryScreen.kt.
+/// and Download. On Books, a book series' books share one tile; on Comics, a
+/// collection's comics do (`LibraryModel.grouping`). Mirrors android ui/library/LibraryScreen.kt.
 struct LibraryView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -276,16 +276,18 @@ struct LibraryView: View {
             emptyState(list: list).padding(.top, 40)
         } else {
             LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
-                if model.groupsBookSeries(comics: comics) {
-                    // Books of one series (two or more listed) share a tile that opens the series.
-                    ForEach(BookSeriesGrouping.books(visible)) { entry in
+                if let kind = model.grouping(comics: comics) {
+                    // Books of one series, or comics of one collection (two or more listed), share a tile that opens it.
+                    ForEach(kind.entries(visible)) { entry in
                         switch entry {
                         case .single(let novel):
                             cell(novel)
-                        case .group(let name, let books):
-                            BookSeriesLibraryTile(name: name, books: books, selection: model.selection,
-                                                  categorise: listsOffered) { ids, read in
-                                model.markRead(read, ids: ids)
+                        case .group(let name, let members):
+                            switch kind {
+                            case .bookSeries:
+                                groupTile(kind, name, members, opens: BookSeriesRoute(name: name, books: members))
+                            case .comicCollection:
+                                groupTile(kind, name, members, opens: ComicCollectionRoute(name: name, library: model))
                             }
                         }
                     }
@@ -293,6 +295,14 @@ struct LibraryView: View {
                     ForEach(visible) { novel in cell(novel) }
                 }
             }
+        }
+    }
+
+    private func groupTile(_ kind: LibraryGroupKind, _ name: String, _ members: [NovelSummary],
+                           opens route: some Hashable) -> some View {
+        LibraryGroupTile(kind: kind, name: name, books: members, route: route, selection: model.selection,
+                         categorise: listsOffered) { ids, read in
+            model.markRead(read, ids: ids)
         }
     }
 
@@ -444,6 +454,9 @@ struct LibraryCell: View {
     var selected = false
     /// A status line in place of the cell's own (Want to read's "STARTED"), in the accent colour.
     var status: String?
+    /// A shorter title to show (a comic on its collection's screen); nil: the
+    /// series' name. VoiceOver reads the full name either way.
+    var title: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -471,10 +484,11 @@ struct LibraryCell: View {
                 }
                 .overlay { SelectedMark(selected: selected) }
                 .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
-            Text(novel.name)
+            Text(title ?? novel.name)
                 .font(.ui(.subheadline, .medium))
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
+                .accessibilityLabel(novel.name)
             Text(status ?? novel.caption)
                 .font(.ui(.caption2, .semibold))
                 .tracking(0.5)

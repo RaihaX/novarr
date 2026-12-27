@@ -126,6 +126,23 @@ struct BookSeriesRoute: Hashable {
     var audiobooks: [AudiobookSummary] = []
 }
 
+/// A comic COLLECTION's screen (Library › Comics): related comic series the
+/// owner put together. It shows what `library` has loaded, and follows it
+/// (a reload, a mark), so the route holds the model and not a copy.
+struct ComicCollectionRoute: Hashable {
+    var name: String
+    var library: LibraryModel
+
+    static func == (a: ComicCollectionRoute, b: ComicCollectionRoute) -> Bool {
+        a.name == b.name && a.library === b.library
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(name)
+        hasher.combine(ObjectIdentifier(library))
+    }
+}
+
 /// "Series by author": every BOOK series of the library under its authors.
 struct SeriesByAuthorRoute: Hashable {}
 

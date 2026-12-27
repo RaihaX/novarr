@@ -62,6 +62,7 @@ import au.com.atomicinsights.novarr.ui.components.isWide
 import au.com.atomicinsights.novarr.ui.connect.ConnectScreen
 import au.com.atomicinsights.novarr.ui.highlights.HighlightsScreen
 import au.com.atomicinsights.novarr.ui.home.HomeScreen
+import au.com.atomicinsights.novarr.ui.library.CollectionScreen
 import au.com.atomicinsights.novarr.ui.library.LibraryScreen
 import au.com.atomicinsights.novarr.ui.lists.FolderScreen
 import au.com.atomicinsights.novarr.ui.lists.ManageCategoriesScreen
@@ -128,6 +129,9 @@ import au.com.atomicinsights.novarr.ui.theme.LocalEink
 
 /** A book series' page (Skyward, Mistborn …), by its [name]: not a library series ([NovelRoute]). */
 @Serializable data class BookSeriesRoute(val name: String)
+
+/** A comic collection's page (related comics as one tile on the Comics shelf), by its [name]. */
+@Serializable data class CollectionRoute(val name: String)
 
 /** Every book series under its authors. */
 @Serializable data object SeriesByAuthorRoute
@@ -433,6 +437,7 @@ private fun NovarrNavHost(nav: NavHostController) {
         composable<AudiobookMatchRoute> { AudiobookMatchScreen(nav, it.toRoute()) }
         composable<RequestsRoute> { RequestsScreen(nav, it.toRoute()) }
         composable<BookSeriesRoute> { BookSeriesScreen(nav, it.toRoute<BookSeriesRoute>().name) }
+        composable<CollectionRoute> { CollectionScreen(nav, it.toRoute<CollectionRoute>().name) }
         composable<SeriesByAuthorRoute> { SeriesByAuthorScreen(nav) }
         composable<AuthorRoute> { AuthorScreen(nav, it.toRoute<AuthorRoute>().author) }
         composable<ReaderSettingsRoute> { ReaderSettingsScreen(nav) }

@@ -250,21 +250,26 @@ class NovelController extends Controller
         $medium = LibraryMedium::resolve($request);
         $query->where('medium', $medium);
         $isBooks = $medium === Novel::MEDIUM_BOOK;
+        // The libraries that group: Books by series, Comics by collection
+        // (the same columns, set by the owner; see App\Books\SeriesCard).
+        $groups = $isBooks || $medium === Novel::MEDIUM_COMIC;
 
         // Search: the title; in Books also the series' name, so "Mistborn"
-        // finds the books of the series (shown one by one, see below). Also
-        // the series' other names (alternative_titles: NovelUpdates'
-        // associated names, kept for a book moved to Novels as a web novel).
+        // finds the books of the series (shown one by one, see below), and
+        // in Comics the collection's. Also the series' other names
+        // (alternative_titles: NovelUpdates' associated names, kept for a
+        // book moved to Novels as a web novel).
         if ($request->filled('search')) {
             $like = '%' . $request->search . '%';
             $query->where(fn($q) => $q->where('name', 'like', $like)
                 ->orWhere('alternative_titles', 'like', $like)
-                ->when($isBooks, fn($q) => $q->orWhere('series', 'like', $like)));
+                ->when($groups, fn($q) => $q->orWhere('series', 'like', $like)));
         }
 
-        // Series (?series=<name>, in the URL like ?tag=; Books only): its
-        // books, listed in series order.
-        $activeSeries = $isBooks && $request->filled('series') ? (string) $request->query('series') : null;
+        // Series (?series=<name>, in the URL like ?tag=; Books and
+        // Comics only): its books, or the collection's comics, listed in
+        // series order.
+        $activeSeries = $groups && $request->filled('series') ? (string) $request->query('series') : null;
         if ($activeSeries !== null) {
             $query->where('series', $activeSeries);
         }
@@ -385,8 +390,9 @@ class NovelController extends Controller
         // Books: a series is one card in the grid and one row in the table
         // (seriesCards()), counted as one by the pagination. A search lists
         // the matching books themselves (a hit is never hidden inside a
-        // card), and a series' own view (?series=) lists its books.
-        $grouped = $isBooks && $activeSeries === null && !$request->filled('search');
+        // card), and a series' own view (?series=) lists its books. Comics:
+        // the same for a collection.
+        $grouped = $groups && $activeSeries === null && !$request->filled('search');
         $perPage = $view === 'grid' ? 42 : 25;
 
         // Tag filter: this library's tags, junk left out (LibraryTags). A tag
@@ -404,7 +410,8 @@ class NovelController extends Controller
             'novels' => $grouped
                 ? static::paginateLibrary(static::seriesCards($orderedIds, $candidates, $sort), $aggregates, $perPage)
                 : static::paginateLibrary($orderedIds, $aggregates, $perPage),
-            // The Books table is grouped by series (no Series column then: a series is a row).
+            // The Books table is grouped by series (no Series column then: a series is a row),
+            // the Comics table by collection.
             'groupedBySeries' => $grouped,
             'activeSeries' => $activeSeries,
             'activeSeriesCount' => $activeSeries !== null ? $candidates->count() : 0,
@@ -635,7 +642,8 @@ class NovelController extends Controller
      * its first book came in the order (its most recently read book for
      * "last read", and so on); every other book stays an id. Sorted by name,
      * a card goes by the series' name. PHP over rows already loaded: no
-     * query per card.
+     * query per card. The Comics library's collections are carded the same
+     * way (the candidates are one library's, so the two never mix).
      *
      * @param  int[]  $orderedIds
      * @param  \Illuminate\Support\Collection<int, Novel>  $candidates  with series and series_index
@@ -1292,8 +1300,10 @@ class NovelController extends Controller
         // A book's series, set by the owner (series_source manual): a weaker
         // source never changes it. Cleared, it stays "no series" ('' and
         // manual) so the inference doesn't add one back. Unchanged fields
-        // leave Calibre's, the ePub's or a guess alone.
-        if ($object->isBook() && $request->has('series')) {
+        // leave Calibre's, the ePub's or a guess alone. A comic's collection
+        // and its order there are the same fields, by the same rules (only
+        // the owner ever sets them).
+        if (($object->isBook() || $object->isComic()) && $request->has('series')) {
             $series = trim((string) $request->input('series'));
             $index = $series !== '' ? \App\Books\BookSeries::index($request->input('series_index')) : null;
             $before = trim((string) $object->series);

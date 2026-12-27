@@ -67,16 +67,21 @@ private struct StackCountBadge: View {
 
 /// Library › Books: a series of two or more books as one tile, with reading
 /// progress over all of them. Selecting is per book: the grid ungroups while
-/// selecting, and "Select" here selects the series' books.
-struct BookSeriesLibraryTile: View {
+/// selecting, and "Select" here selects the series' books. Library › Comics:
+/// the same for a collection of comics (`kind`), which opens its own screen.
+struct LibraryGroupTile<Route: Hashable>: View {
+    let kind: LibraryGroupKind
     let name: String
+    /// The listed books or comics, in order.
     let books: [NovelSummary]
+    /// The screen it opens.
+    let route: Route
     let selection: SeriesSelection
     var categorise: Bool = true
     var markRead: (Set<Int>, Bool) -> Void = { _, _ in }
 
     var body: some View {
-        NavigationLink(value: BookSeriesRoute(name: name, books: books)) {
+        NavigationLink(value: route) {
             tile
         }
         .buttonStyle(.plain)
@@ -88,7 +93,7 @@ struct BookSeriesLibraryTile: View {
                 selection.longPress(first)
                 selection.selectAll(ids)
             } label: {
-                Label("Select these books", systemImage: "checkmark.circle")
+                Label(kind.selectTitle, systemImage: "checkmark.circle")
             }
             Divider()
             if categorise {
@@ -106,7 +111,7 @@ struct BookSeriesLibraryTile: View {
                 Label("Download", systemImage: "arrow.down.circle")
             }
         }
-        .accessibilityAction(named: "Select these books") {
+        .accessibilityAction(named: kind.selectTitle) {
             guard let first = books.first?.id else { return }
             selection.longPress(first)
             selection.selectAll(books.map(\.id))
@@ -132,17 +137,17 @@ struct BookSeriesLibraryTile: View {
                 .font(.ui(.subheadline, .medium))
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
-            Text(allFinished ? "\(books.count) BOOKS · FINISHED" : "\(books.count) BOOKS")
+            Text(kind.caption(books.count, finished: allFinished))
                 .font(.ui(.caption2, .semibold))
                 .tracking(0.5)
                 .foregroundStyle(Color.secondary)
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(name), series, \(books.count) books")
+        .accessibilityLabel(kind.label(name, count: books.count))
         .accessibilityValue(allFinished ? "Finished"
                             : started ? "\(Int((fraction * 100).rounded())) percent read" : "Not started")
-        .accessibilityHint("Opens the series")
+        .accessibilityHint(kind.hint)
     }
 }
 

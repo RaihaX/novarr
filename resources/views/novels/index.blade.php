@@ -349,17 +349,20 @@
 
 @if($activeSeries !== null)
     {{-- One series of the Books library (?series=): its books in series
-         order (series_index, then name). --}}
+         order (series_index, then name). In Comics, one collection and its
+         comic series; it has no page of its own. --}}
     <section class="lib-listbar lib-seriesbar" aria-labelledby="libSeriesTitle">
         <div class="lib-listbar-head">
             <x-icon name="library" :size="16" class="lib-listbar-icon" />
-            <h2 class="lib-listbar-title" id="libSeriesTitle"><span class="lib-seriesbar-kicker">Series:</span> {{ $activeSeries }}</h2>
-            <span class="lib-listbar-count">· <span class="mono-num">{{ number_format($activeSeriesCount) }}</span> {{ Str::plural('book', $activeSeriesCount) }}</span>
+            <h2 class="lib-listbar-title" id="libSeriesTitle"><span class="lib-seriesbar-kicker">{{ $isComics ? 'Collection:' : 'Series:' }}</span> {{ $activeSeries }}</h2>
+            <span class="lib-listbar-count">· <span class="mono-num">{{ number_format($activeSeriesCount) }}</span> {{ $isComics ? 'series' : Str::plural('book', $activeSeriesCount) }}</span>
         </div>
         <div class="lib-listbar-actions">
+            @unless($isComics)
             <a href="{{ route('series.show', ['name' => $activeSeries]) }}" class="btn btn-secondary btn-sm" id="libSeriesPageLink">Series page</a>
+            @endunless
             <a href="{{ request()->fullUrlWithQuery(['series' => null, 'page' => null, 'search' => null, 'medium' => $medium]) }}" class="btn btn-ghost btn-sm">
-                <x-icon name="chevron-left" :size="13" />All books
+                <x-icon name="chevron-left" :size="13" />All {{ LibraryMedium::plural($medium) }}
             </a>
         </div>
     </section>
@@ -420,9 +423,13 @@
                                 @php
                                     // A series: one card (its first book's cover on a
                                     // small stack, "N BOOKS"), opening the series page.
+                                    // A collection of comics: the same, "N SERIES",
+                                    // opening the collection's view (SeriesCard::url()).
                                     $card = $novel;
                                     $cr = $card->reading($reading);
                                     [$sub, $subTone] = match (true) {
+                                        // A collection's comics got new issues: said first, as on a comic's own tile.
+                                        $cr['new'] > 0 => [number_format($cr['new']) . ' NEW', 'tone-pending'],
                                         $cr['finished'] => ['FINISHED', 'tone-success'],
                                         $cr['read'] === 0 => ['NOT STARTED', 'tone-muted'],
                                         default => [$cr['books_finished'] . ' / ' . $card->count() . ' READ', ''],
@@ -431,9 +438,9 @@
                                 @endphp
                                 <li class="lib-tile lib-tile-series" data-series="{{ $card->name }}">
                                     <a href="{{ $card->url() }}" class="lib-tile-link"
-                                       title="{{ $card->name }} — series of {{ $card->count() }} books">
+                                       title="{{ $card->name }} — {{ $card->kind() }} of {{ $card->count() }} {{ $card->unit() }}">
                                         <span class="lib-series-stack">
-                                            <x-cover :novel="$card->cover" :progress="$cr['percent']" :eager="$eager" :chip="$card->count() . ' BOOKS'" decorative />
+                                            <x-cover :novel="$card->cover" :progress="$cr['percent']" :eager="$eager" :chip="$card->count() . ' ' . strtoupper($card->unit())" decorative />
                                         </span>
                                         <span class="lib-tile-title" title="{{ $card->name }}">{{ $card->name }}</span>
                                         <span class="lib-tile-sub {{ $subTone }}">{{ $sub }}</span>
@@ -480,7 +487,8 @@
                                 <a href="{{ route('novels.show', $novel->id) }}" class="lib-tile-link"
                                    title="{{ $novel->name }} — {{ number_format($prog['downloaded']) }} of {{ number_format($prog['total']) }} · {{ $prog['percent'] }}% downloaded">
                                     <x-cover :novel="$novel" :progress="$r['percent']" :flag="$flag" :chapters="$prog['total']" :eager="$eager" :chip="$novel->isManga() ? 'MANGA' : ($novel->isComic() ? 'COMIC' : null)" decorative />
-                                    <span class="lib-tile-title" title="{{ $novel->name }}">{{ $novel->name }}</span>
+                                    {{-- In a collection's own view the collection is named above: "Season 8", not the whole name (SeriesCard::titleInCollection()). --}}
+                                    <span class="lib-tile-title" title="{{ $novel->name }}">{{ $isComics && $activeSeries !== null ? \App\Books\SeriesCard::titleInCollection((string) $novel->name, $activeSeries) : $novel->name }}</span>
                                     <span class="lib-tile-sub {{ $subTone }}" data-reading="{{ $r['read'] }}/{{ $r['total'] }}">{{ $sub }}</span>
                                     @if($origin || $novel->originCountry())
                                         <span class="lib-tile-origin"><x-origin :novel="$novel" />@if($origin)<span class="lib-tile-origin-text">{{ $origin }}</span>@endif</span>
@@ -512,7 +520,7 @@
     <div class="novels-list">
         @forelse($novels as $novel)
             @if($novel instanceof \App\Books\SeriesCard)
-                {{-- A series: one row (its first book's cover, "<Series> · N books"), opening the series page. --}}
+                {{-- A series: one row (its first book's cover, "<Series> · N books"), opening the series page; a collection of comics likewise ("· N series"). --}}
                 @php $cr = $novel->reading($reading); @endphp
                 <div class="novel-row lib-series-row" data-series="{{ $novel->name }}">
                     <a href="{{ $novel->url() }}" class="novel-row-link">
@@ -522,9 +530,9 @@
                             <div class="cover-placeholder" aria-hidden="true"><x-icon name="library" :size="16" /></div>
                         @endif
                         <div class="novel-row-body">
-                            <div class="novel-row-title">{{ $novel->name }} · {{ $novel->count() }} books</div>
-                            <div class="novel-row-meta">{{ $novel->cover->author ?? 'Unknown author' }} · series</div>
-                            <div class="novel-row-counts">{{ $cr['books_finished'] }} of {{ $novel->count() }} books finished · read {{ number_format($cr['read']) }} of {{ number_format($cr['total']) }} · {{ $cr['percent'] }}%</div>
+                            <div class="novel-row-title">{{ $novel->name }} · {{ $novel->count() }} {{ $novel->unit() }}</div>
+                            <div class="novel-row-meta">{{ $novel->cover->author ?? 'Unknown author' }} · {{ $novel->kind() }}</div>
+                            <div class="novel-row-counts">{{ $cr['books_finished'] }} of {{ $novel->count() }} {{ $novel->unit() }} finished · read {{ number_format($cr['read']) }} of {{ number_format($cr['total']) }} · {{ $cr['percent'] }}%</div>
                             <div class="novel-row-progress" aria-hidden="true"><span class="bar-reading" style="width: {{ $cr['percent'] }}%"></span></div>
                         </div>
                     </a>
@@ -600,7 +608,7 @@
             <tbody>
                 @forelse($novels as $novel)
                     @if($novel instanceof \App\Books\SeriesCard)
-                        {{-- A series: one row with its books' reading figures (SeriesCard::reading()), opening the series page. --}}
+                        {{-- A series: one row with its books' reading figures (SeriesCard::reading()), opening the series page; a collection of comics likewise. --}}
                         @php $cr = $novel->reading($reading); @endphp
                         <tr class="lib-series-row" data-series="{{ $novel->name }}">
                             <td class="col-select"></td>
@@ -613,7 +621,7 @@
                             </td>
                             <td>
                                 <a href="{{ $novel->url() }}" class="novel-name">{{ $novel->name }}</a>
-                                <span class="text-muted">· <span class="mono-num">{{ $novel->count() }}</span> books</span>
+                                <span class="text-muted">· <span class="mono-num">{{ $novel->count() }}</span> {{ $novel->unit() }}</span>
                             </td>
                             <td class="col-author">{{ $novel->cover->author ?? '—' }}</td>
                             @if($seriesColumn)<td class="col-series"><a href="{{ $novel->url() }}" class="lib-series-cell">Series page</a></td>@endif
@@ -624,9 +632,9 @@
                                     <span class="text-muted">{{ $cr['books_finished'] }} of {{ $novel->count() }} finished</span>
                                 @endif
                             </td>
-                            <td class="col-read" title="{{ number_format($cr['read']) }} of {{ number_format($cr['total']) }} chapters read">
+                            <td class="col-read" title="{{ number_format($cr['read']) }} of {{ number_format($cr['total']) }} {{ LibraryMedium::unit($medium, 2) }} read">
                                 <div class="progress-inline">
-                                    <div class="progress progress-reading" role="progressbar" aria-label="Chapters read" aria-valuenow="{{ $cr['percent'] }}" aria-valuemin="0" aria-valuemax="100" aria-valuetext="{{ number_format($cr['read']) }} of {{ number_format($cr['total']) }} read">
+                                    <div class="progress progress-reading" role="progressbar" aria-label="{{ ucfirst(LibraryMedium::unit($medium, 2)) }} read" aria-valuenow="{{ $cr['percent'] }}" aria-valuemin="0" aria-valuemax="100" aria-valuetext="{{ number_format($cr['read']) }} of {{ number_format($cr['total']) }} read">
                                         <div class="progress-bar" style="width: {{ $cr['percent'] }}%"></div>
                                     </div>
                                     <span class="progress-value" data-read-percent>{{ $cr['percent'] }}%</span>

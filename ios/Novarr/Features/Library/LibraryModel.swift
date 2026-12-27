@@ -92,13 +92,19 @@ final class LibraryModel {
                             origin: origin(comics: comics))
     }
 
-    /// The Books shelf shows a book series of two or more books as one tile
-    /// (`BookSeriesGrouping`), in All and in a category, but not while
-    /// searching, while a status filter (Reading, Finished…) hides part of
-    /// the shelf, or while selecting (selection is per book).
-    func groupsBookSeries(comics: Bool) -> Bool {
-        shelf(comics: comics) == .books && filter == .all && origin(comics: comics) == .all
-            && search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !selection.active
+    /// The Books shelf shows a book series of two or more books as one tile,
+    /// the Comics shelf a collection of two or more comics
+    /// (`BookSeriesGrouping`), in All and in a category, but not (nil) while
+    /// searching, while a status or origin filter (Reading, Finished…) hides
+    /// part of the shelf, or while selecting (selection is per series).
+    func grouping(comics: Bool) -> LibraryGroupKind? {
+        guard filter == .all, origin(comics: comics) == .all,
+              search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !selection.active else { return nil }
+        switch shelf(comics: comics) {
+        case .books: return .bookSeries
+        case .comics: return .comicCollection
+        case .novels, .manga: return nil
+        }
     }
 
     func count(_ filter: LibraryFilter.Filter, list: ReadingList?, comics: Bool) -> Int {
@@ -115,9 +121,10 @@ final class LibraryModel {
 
     /// Mark as read / unread for `ids` (the selection, or one series): the
     /// covers change at once (and back on Undo or a refusal); the library
-    /// is fetched again once the server has it.
-    func markRead(_ read: Bool, ids: Set<Int>? = nil) {
-        selection.markRead(read, series: ids) { [weak self] ids, value in
+    /// is fetched again once the server has it. `other`: the selection of a
+    /// screen over this one (a comic collection), whose toast has the Undo.
+    func markRead(_ read: Bool, ids: Set<Int>? = nil, on other: SeriesSelection? = nil) {
+        (other ?? selection).markRead(read, series: ids) { [weak self] ids, value in
             guard let self else { return {} }
             let before = Dictionary(self.novels.filter { ids.contains($0.id) }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             self.novels = self.novels.map { ids.contains($0.id) ? Categories.marked($0, read: value) : $0 }
@@ -135,6 +142,12 @@ final class LibraryModel {
         if stale || loadedRevision != app.readStateRevision {
             await load(app: app)
         }
+    }
+
+    /// Reloads only when read state changed since the last load (coming back
+    /// to a comic collection after reading): opening one asks the server nothing.
+    func refreshIfReadSince(app: AppModel) async {
+        if loadedRevision != app.readStateRevision { await load(app: app) }
     }
 
     func load(app: AppModel) async {
