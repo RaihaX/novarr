@@ -305,6 +305,8 @@ class NovelController extends Controller
 
         $sets = [
             'reading' => array_keys(array_filter($reading, fn($r) => $r['read'] > 0 && !$r['finished'])),
+            // Not started: nothing read by this reader (the tiles that say "NOT STARTED").
+            'unstarted' => array_keys(array_filter($reading, fn($r) => $r['read'] === 0)),
             'new' => array_keys(array_filter($reading, fn($r) => $r['new'] > 0)),
             'attention' => array_values(array_intersect(array_keys($attentionIds), array_keys($reading))),
             'finished' => array_keys(array_filter($reading, fn($r) => $r['finished'])),
@@ -327,7 +329,7 @@ class NovelController extends Controller
         // Chip filter. "Offline" lives in this browser's IndexedDB, so the
         // page script resolves it and comes back with ?filter=offline&ids=….
         $filter = $request->query('filter');
-        if (!in_array($filter, ['reading', 'new', 'attention', 'offline', 'finished', ...$originChips, ...($isBooks ? ['audiobooks'] : [])], true)) {
+        if (!in_array($filter, ['reading', 'unstarted', 'new', 'attention', 'offline', 'finished', ...$originChips, ...($isBooks ? ['audiobooks'] : [])], true)) {
             $filter = 'all';
         }
         $offlinePending = false;

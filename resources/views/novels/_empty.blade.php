@@ -13,6 +13,7 @@
     $chipCopy = [
         'reading' => ['Nothing in progress', 'Novels you have started and not finished show up here.'],
         'new' => ['You’re caught up', 'No chapters have arrived since you last read. New ones land here as the scraper finds them.'],
+        'unstarted' => ['Nothing left to start', ucfirst($mediumPlural) . ' you have not started reading show up here.'],
         'attention' => ['Nothing needs attention', 'Every source is scraping normally.'],
         'offline' => ['Nothing downloaded on this device', 'Open a novel and choose “Download for offline” to keep its chapters in this browser.'],
         'finished' => ['No finished novels yet', 'Novels you have read to the last known chapter show up here.'],

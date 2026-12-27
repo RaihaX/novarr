@@ -22,6 +22,8 @@
         'all' => ['All', null, null],
         'reading' => ['Reading', null, null],
         'new' => ['New ' . LibraryMedium::unit($medium, 2), $chipCounts['new'], 'tone-pending'],
+        // Nothing read by this reader yet: same order as the apps' filters.
+        'unstarted' => ['Not started', null, null],
         'attention' => ['Needs attention', $chipCounts['attention'], 'tone-warning'],
         'offline' => ['Offline', null, null],
         'finished' => ['Finished', null, null],
