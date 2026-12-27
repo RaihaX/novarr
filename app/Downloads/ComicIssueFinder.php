@@ -42,7 +42,10 @@ use Illuminate\Support\Facades\Log;
  *    an indexer answers at most 100 releases and a common name alone is
  *    flooded by other series. Then, for up to MAX_ISSUE_QUERIES missing
  *    issues no acceptable release covers yet, the name with the issue
- *    number ("Secret Wars 000": issueQueries()). Every search counts
+ *    number ("Secret Wars 000": issueQueries()). A season in the name is
+ *    searched as releases write it, in digits ("Buffy the Vampire Slayer
+ *    Season 8 2008", "… Season 8 011"), and once more as a word ("… Season
+ *    Eight"): ComicName::seasonForms(). Every search counts
  *    against the daily cap; the results are merged (by guid), ranked for
  *    the name (ReleaseRanking) and only the confident ones are considered
  *    (DownloadProfile::picks(): format, size, seeders, warnings such as "a
@@ -56,7 +59,8 @@ use Illuminate\Support\Facades\Log;
  * 3. What may be grabbed (acceptable(), pure): the release's series name
  *    (ComicName) must normalise (DuplicateSeries::normalize(), as
  *    ComicImporter::findSeries() compares) to the series' name or one of
- *    its alternative titles, the run's years left out ("Dune House
+ *    its alternative titles, the run's years left out and a season read
+ *    as a word or in digits alike ("Season 8" is "Season Eight"; "Dune House
  *    Atreides" is not "Dune"); it must name issue numbers (an issue or a
  *    pack of them, never a volume / TPB) covering at least one missing
  *    issue; and
@@ -266,7 +270,8 @@ class ComicIssueFinder
 
     /**
      * The keys a release's series name must normalise to: each title as
-     * DuplicateSeries::normalize() writes it, with and without the run's years.
+     * DuplicateSeries::normalize() writes it, with and without the run's
+     * years, a season in it both as a word and in digits.
      *
      * @return list<string>
      */
@@ -275,9 +280,12 @@ class ComicIssueFinder
         $keys = [];
         foreach (self::titles($novel) as $title) {
             foreach ([$title, MangaFallback::comicTitle($title)] as $form) {
-                $key = DuplicateSeries::normalize($form);
-                if ($key !== '') {
-                    $keys[$key] = true;
+                // "Season Eight" and "Season 8" are one series (ComicName::seasonForms()).
+                foreach (ComicName::seasonForms($form) as $written) {
+                    $key = DuplicateSeries::normalize($written);
+                    if ($key !== '') {
+                        $keys[$key] = true;
+                    }
                 }
             }
         }
@@ -549,18 +557,21 @@ class ComicIssueFinder
     /**
      * The searches of a run before any issue is asked for by number (class
      * doc 2.): the name alone, or the name with each year the missing issues
-     * can carry. Pure.
+     * can carry; then, for a name with a season, its other spelling alone.
+     * Pure.
      *
      * @param  list<float>  $missing
      * @return list<string>
      */
     public static function queries(string $name, ?int $year, array $missing): array
     {
-        if ($year === null) {
-            return [$name];
-        }
+        // A season in the name: the years go with the digits ("… Season 8
+        // 2008", as releases are named); the name as a word is asked once.
+        $forms = ComicName::seasonForms($name);
+        $name = $forms[0];
+        $queries = $year === null ? [$name] : array_map(fn(int $y) => "{$name} {$y}", self::queryYears($year, $missing));
 
-        return array_map(fn(int $y) => "{$name} {$y}", self::queryYears($year, $missing));
+        return array_merge($queries, array_slice($forms, 1));
     }
 
     /**
@@ -601,6 +612,8 @@ class ComicIssueFinder
     {
         $whole = array_values(array_filter($uncovered, fn($n) => abs($n - round($n)) < MangaFallback::NUMBER_EPSILON));
         sort($whole);
+
+        $name = ComicName::seasonForms($name)[0]; // "… Season 8 011": as releases are named
 
         return array_map(fn($n) => sprintf('%s %03d', $name, (int) round($n)), array_slice($whole, 0, self::MAX_ISSUE_QUERIES));
     }

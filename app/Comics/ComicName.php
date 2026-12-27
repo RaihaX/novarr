@@ -18,10 +18,49 @@ namespace App\Comics;
  * after a "#", or 1–3 digits, or with a leading zero ("001"); a four-digit
  * number without one ("2099") is part of the title. Volumes: v01, Vol. 3,
  * Volume 2, Book 4, Tome 1. Years: the first (19xx|20xx) in brackets.
+ *
+ * A season in the series' name is written either way ("Buffy the Vampire
+ * Slayer Season Eight" on the reader sites and Comic Vine, "… Season 8" in
+ * release names): seasonForms() gives both, so a series is matched and
+ * searched for under either.
  * Pure.
  */
 final class ComicName
 {
+    /** Season numbers as words, 1–20: what a series' name spells out. */
+    public const SEASON_WORDS = [
+        1 => 'One', 2 => 'Two', 3 => 'Three', 4 => 'Four', 5 => 'Five', 6 => 'Six', 7 => 'Seven', 8 => 'Eight', 9 => 'Nine', 10 => 'Ten',
+        11 => 'Eleven', 12 => 'Twelve', 13 => 'Thirteen', 14 => 'Fourteen', 15 => 'Fifteen', 16 => 'Sixteen', 17 => 'Seventeen', 18 => 'Eighteen', 19 => 'Nineteen', 20 => 'Twenty',
+    ];
+
+    /**
+     * The ways a series' name writes its season: the name with the number
+     * in digits first ("… Season 8": how releases are named), then with the
+     * number as a word ("… Season Eight"). A name without a season 1–20
+     * (or with a year where the number would be: "Season 2019") is its only
+     * form. Only the first "Season n" of the name is read.
+     *
+     * @return list<string>
+     */
+    public static function seasonForms(string $name): array
+    {
+        $name = trim($name);
+        $words = implode('|', self::SEASON_WORDS);
+        if (!preg_match('/\b(season)(\s+)(' . $words . '|0*\d{1,2})\b/iu', $name, $m, PREG_OFFSET_CAPTURE)) {
+            return [$name];
+        }
+        $written = $m[3][0];
+        $number = ctype_digit($written)
+            ? (int) $written
+            : (int) array_search(ucfirst(strtolower($written)), self::SEASON_WORDS, true);
+        if (!isset(self::SEASON_WORDS[$number])) {
+            return [$name];
+        }
+        $with = fn(string $n) => substr($name, 0, $m[3][1]) . $n . substr($name, $m[3][1] + strlen($written));
+
+        return [$with((string) $number), $with(self::SEASON_WORDS[$number])];
+    }
+
     /**
      * @return array{series: string, volume: ?float, issue: ?float, year: ?int, title: ?string, tpb: bool, digital: bool, omnibus: bool, pack: ?array{kind: string, from: float, to: float}}
      */

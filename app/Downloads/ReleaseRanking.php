@@ -2,6 +2,7 @@
 
 namespace App\Downloads;
 
+use App\Comics\ComicName;
 use App\DownloadGrab;
 use App\Services\DuplicateSeries;
 use App\Support\Bytes;
@@ -140,20 +141,27 @@ final class ReleaseRanking
         $graphicNovel = $kind === DownloadGrab::KIND_EBOOK && !empty($wanted['graphic_novel']);
         $pack = false;
         $language = strtolower((string) ($wanted['language'] ?? '')) ?: 'en';
-        $words = self::words((string) ($result['title'] ?? ''));
+        $releaseTitle = (string) ($result['title'] ?? '');
+        $wantedTitle = (string) ($wanted['title'] ?? '');
+        if ($kind === DownloadGrab::KIND_COMIC) {
+            // A comic's season is one name as a word or in digits ("Season Eight" is "Season 8").
+            $releaseTitle = ComicName::seasonForms($releaseTitle)[0];
+            $wantedTitle = ComicName::seasonForms($wantedTitle)[0];
+        }
+        $words = self::words($releaseTitle);
         $wordSet = array_flip($words);
         $score = 0.0;
         $warnings = [];
 
         // Title.
-        $titleWords = self::words((string) ($wanted['title'] ?? ''));
+        $titleWords = self::words($wantedTitle);
         $significant = array_values(array_diff($titleWords, self::STOP_WORDS)) ?: $titleWords;
         $coverage = 1.0;
         if ($significant !== []) {
             $found = count(array_filter(array_unique($significant), fn($w) => isset($wordSet[$w])));
             $coverage = $found / count(array_unique($significant));
             $score += $coverage * 50;
-            $compact = DuplicateSeries::normalize((string) $wanted['title']);
+            $compact = DuplicateSeries::normalize($wantedTitle);
             if ($compact !== '' && str_contains(implode('', $words), $compact)) {
                 $score += 10;
             }
@@ -221,7 +229,7 @@ final class ReleaseRanking
             // series, so its name starts with it — "Before Watchmen", "Fate: The
             // Winx Saga", "DC All In Saga" are other series; weekly bundles and
             // foreign editions are never wanted.
-            foreach (self::comicMismatch((string) ($result['title'] ?? ''), (string) ($wanted['title'] ?? '')) as $why => $penalty) {
+            foreach (self::comicMismatch($releaseTitle, $wantedTitle) as $why => $penalty) {
                 $score -= $penalty;
                 $warnings[] = $why;
             }
