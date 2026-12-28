@@ -43,6 +43,13 @@ class Epub
     /** A "boilerplate" section longer than this is real text with a misleading label. */
     public const MAX_BOILERPLATE_WORDS = 1500;
 
+    /** repeatedPlaceholder(): so many pages with the same words, each of at least / at most this much. */
+    private const MIN_REPEATED_PAGES = 3;
+
+    private const MIN_PLACEHOLDER_WORDS = 5;
+
+    private const MAX_PLACEHOLDER_BYTES = 4096;
+
     private const BOILERPLATE = '/^(?:(?:table of )?contents|toc|imprint|colophon|uncopyright|copyright(?: page)?|title ?page|half ?title|cover)$/i';
 
     private ZipArchive $zip;
@@ -316,6 +323,37 @@ class Epub
         ));
 
         return $this->mergeShortSections($sections);
+    }
+
+    /**
+     * The message most of the book's pages hold in place of their text, or
+     * null: a rip whose shop failed to serve the chapters is a sound ePub
+     * with "something went wrong loading your content" in each of them. At
+     * least MIN_REPEATED_PAGES short pages, and half of the book, must say
+     * the same words (pages of pictures have none).
+     */
+    public function repeatedPlaceholder(): ?string
+    {
+        $seen = [];
+        foreach ($this->spine as $path) {
+            if (($this->stat($path)['size'] ?? 0) > self::MAX_PLACEHOLDER_BYTES) {
+                continue;
+            }
+            // The head's <title> is the book's own on every page: not text.
+            $body = (string) preg_replace('/<head\b.*?<\/head>/is', '', (string) $this->read($path));
+            $text = EpubHtml::squash(html_entity_decode(strip_tags($body), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            if (count(preg_split('/\s+/u', $text) ?: []) >= self::MIN_PLACEHOLDER_WORDS) {
+                $seen[$text] = ($seen[$text] ?? 0) + 1;
+            }
+        }
+        if ($seen === []) {
+            return null;
+        }
+        $most = max($seen);
+
+        return $most >= self::MIN_REPEATED_PAGES && $most * 2 >= count($this->spine)
+            ? (string) array_search($most, $seen, true)
+            : null;
     }
 
     // ---------------------------------------------------------------------
@@ -1065,8 +1103,18 @@ class Epub
         $previous = libxml_use_internal_errors(true);
         try {
             $doc = new DOMDocument();
+            if (@$doc->loadXML($xml, LIBXML_NONET | LIBXML_COMPACT)) {
+                return $doc;
+            }
+            // Some writers leave a bare "&" in a title ("Facts & Figures"), which
+            // no XML parser accepts: escaped, and tried once more.
+            $escaped = preg_replace('/&(?!(?:#\d+|#x[0-9a-f]+|[a-z_:][\w:.-]*);)/i', '&amp;', $xml);
+            if ($escaped === null || $escaped === $xml) {
+                return null;
+            }
+            $doc = new DOMDocument();
 
-            return @$doc->loadXML($xml, LIBXML_NONET | LIBXML_COMPACT) ? $doc : null;
+            return @$doc->loadXML($escaped, LIBXML_NONET | LIBXML_COMPACT) ? $doc : null;
         } finally {
             libxml_clear_errors();
             libxml_use_internal_errors($previous);
