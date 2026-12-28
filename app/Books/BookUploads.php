@@ -128,6 +128,10 @@ class BookUploads
     {
         $epub = Epub::open($file);
         try {
+            $placeholder = $epub->repeatedPlaceholder();
+            if ($placeholder !== null) {
+                throw new EpubException("Most of this ePub's pages hold no text, only the message \u{201C}" . rtrim(mb_strimwidth($placeholder, 0, 120, "\u{2026}"), '.') . "\u{201D}. It is a bad copy: look for another one.");
+            }
             $metadata = $epub->metadata();
             $chapters = $epub->chapters();
             $cover = $epub->cover();

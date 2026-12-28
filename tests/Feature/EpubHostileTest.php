@@ -202,6 +202,48 @@ class EpubHostileTest extends TestCase
         $this->assertRefused(EpubBuilder::epub3(), 'too many files to read here (4; the limit is 3)');
     }
 
+    public function test_a_bare_ampersand_in_the_package_or_the_contents_still_imports(): void
+    {
+        $epub = Epub::open($this->epub([
+            'OEBPS/content.opf' => fn($xml) => str_replace('The Quiet Orchard', 'Facts & Figures &amp; R&D &#8212; x', $xml),
+            'OEBPS/nav.xhtml' => fn($xml) => str_replace('>Two<', '>Two & a half<', $xml),
+        ]));
+
+        $this->assertSame("Facts & Figures & R&D \u{2014} x", $epub->metadata()['title']);
+        $this->assertStringContainsString('Two & a half', implode('|', array_column($epub->chapters(), 'label')));
+        $this->assertNull($epub->repeatedPlaceholder());
+    }
+
+    public function test_an_entity_bomb_with_a_bare_ampersand_is_still_refused(): void
+    {
+        $this->assertRefused($this->epub(['OEBPS/content.opf' => fn($xml) => str_replace(
+            ['<package ', 'The Quiet Orchard'],
+            ['<!DOCTYPE package [' . self::bomb() . ']><package ', 'A & B &g;'],
+            $xml
+        )]), 'no readable package document');
+    }
+
+    public function test_a_book_whose_pages_are_an_error_message_is_refused(): void
+    {
+        $error = fn() => 'sorry something went wrong loading your content. Try paging forward.';
+        $this->upload($this->epub([
+            'OEBPS/text/part1.xhtml' => $error,
+            'OEBPS/text/ch1.xhtml' => $error,
+            'OEBPS/text/ch2-3.xhtml' => $error,
+        ]))->assertRedirect('/books/upload');
+
+        $this->assertStringContainsString('something went wrong loading your content', implode(' ', session('errors')->all()));
+        $this->assertSame(0, \App\NovelRequest::count());
+    }
+
+    public function test_picture_pages_that_share_the_books_title_are_not_an_error_message(): void
+    {
+        $page = fn() => '<html><head><title>A Long Title of Many Words</title></head><body><img src="../img/x.png"/></body></html>';
+        $epub = Epub::open($this->epub(array_fill_keys(['OEBPS/text/title.xhtml', 'OEBPS/text/part1.xhtml', 'OEBPS/text/ch1.xhtml'], $page)));
+
+        $this->assertNull($epub->repeatedPlaceholder());
+    }
+
     public function test_the_upload_page_says_why_and_keeps_nothing(): void
     {
         $this->upload($this->bombInTheOpf())->assertRedirect('/books/upload')->assertSessionHasErrors('epub');
