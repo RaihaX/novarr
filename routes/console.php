@@ -308,7 +308,8 @@ $oneServer(Schedule::command('books:covers --limit=300')
     ->runInBackground());
 
 // The download inboxes' tidy-up (App\Downloads\InboxTidy): imported downloads' leftovers
-// once no torrent in Transmission uses them, unreadable audiobook files after 30 days.
+// once no torrent in Transmission uses them, unreadable audiobook files after 30 days,
+// files put into the books inbox by hand after novarr.books.inbox_keep_days.
 $oneServer(Schedule::command('downloads:tidy')
     ->dailyAt('05:40')
     ->name('downloads_tidy')

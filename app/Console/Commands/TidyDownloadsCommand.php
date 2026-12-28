@@ -8,14 +8,15 @@ use Illuminate\Console\Command;
 /**
  * downloads:tidy — the nightly tidy-up of the download inboxes
  * (App\Downloads\InboxTidy): imported downloads' leftovers once nothing
- * seeds them, and old unreadable audiobook files. Never anything a
+ * seeds them, old unreadable audiobook files, and files put into the books
+ * inbox by hand after novarr.books.inbox_keep_days. Never anything a
  * Transmission torrent uses.
  */
 class TidyDownloadsCommand extends Command
 {
     protected $signature = 'downloads:tidy {--dry-run : List what would be deleted}';
 
-    protected $description = 'Delete imported downloads no torrent seeds any more, and old unreadable audiobook files.';
+    protected $description = 'Delete imported downloads no torrent seeds any more, old unreadable audiobook files and old files in the books inbox.';
 
     public function handle(InboxTidy $tidy): int
     {
