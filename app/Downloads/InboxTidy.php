@@ -22,7 +22,10 @@ use Illuminate\Support\Facades\Log;
  *     files were left behind: a torrent's (imports copy them, so it can seed)
  *     once Transmission no longer has the torrent, a usenet one at once;
  *   - {audiobook inbox}/_failed entries (unreadable files, with their
- *     .reason.txt) older than FAILED_DAYS.
+ *     .reason.txt) older than FAILED_DAYS;
+ *   - anything else in the BOOKS inbox (a file the owner put there by hand:
+ *     nothing imports those by itself) once nothing in it has arrived or
+ *     changed for novarr.books.inbox_keep_days (30; 0 = kept for ever);
  *   - readers' audiobook uploads (App\Audiobooks\AudiobookUploads::tidy(),
  *     {audiobooks root}/_uploads): one abandoned while uploading (no chunk
  *     for novarr.audiobooks.uploads.abandoned_hours, 48 h), row and files;
@@ -37,8 +40,9 @@ use Illuminate\Support\Facades\Log;
  *     full list every run;
  *   - anything at all when Transmission is set up but cannot be asked (the
  *     list is unknown: the whole run deletes nothing);
- *   - an entry no grab accounts for (a file the owner dropped in and the
- *     scanner has not imported yet, or anything else);
+ *   - an entry of the audiobook or comics inbox no grab accounts for (a file
+ *     the owner dropped in and the scanner has not imported yet, or anything
+ *     else);
  *   - a grab that is still queued, downloading or completed-not-imported.
  */
 class InboxTidy
@@ -94,6 +98,9 @@ class InboxTidy
                     continue;
                 }
                 $verdict = $this->verdict($kind, $name, $seeding, $grab);
+                if ($verdict === null && $grab === null && $kind === DownloadGrab::KIND_EBOOK && !isset($seeding[mb_strtolower($name)])) {
+                    $verdict = self::oldLeftover("{$inbox}/{$name}");
+                }
                 if ($verdict === null) {
                     $kept[] = "{$name}";
                     continue;
@@ -104,6 +111,10 @@ class InboxTidy
                 }
                 $deleted[] = "{$name} — {$verdict}";
                 if (!$dryRun) {
+                    // What a Mac writes beside a file it copies to a share.
+                    if (is_file("{$inbox}/._{$name}")) {
+                        @unlink("{$inbox}/._{$name}");
+                    }
                     // Under its grab, so History shows it in that release's timeline.
                     DownloadEvent::log(DownloadEvent::TIDIED, $name, $verdict, $grab);
                 }
@@ -163,6 +174,50 @@ class InboxTidy
         }
 
         return $grab->status === DownloadGrab::STATUS_IMPORTED ? 'imported (usenet)' : 'failed (usenet)';
+    }
+
+    /** Why a books inbox entry no grab accounts for may go: it has been there, unchanged, too long. Null to keep it. */
+    private static function oldLeftover(string $path): ?string
+    {
+        $days = (int) config('novarr.books.inbox_keep_days', 30);
+        if ($days <= 0) {
+            return null;
+        }
+        $changed = self::lastChanged($path);
+
+        return $changed !== null && $changed < now()->subDays($days)->getTimestamp()
+            ? "not a download of Novarr's, in the books inbox for more than {$days} days"
+            : null;
+    }
+
+    /**
+     * When the newest thing in it arrived or last changed; null when any of
+     * it cannot be read. By the change time, not the modified time: a copy
+     * keeps the original's modified time, so a book copied in today can say 2022.
+     */
+    private static function lastChanged(string $path): ?int
+    {
+        $stat = @lstat($path);
+        if ($stat === false) {
+            return null;
+        }
+        $newest = (int) $stat['ctime'];
+        if (is_link($path) || !is_dir($path)) {
+            return $newest;
+        }
+        $names = @scandir($path);
+        if ($names === false) {
+            return null;
+        }
+        foreach (array_diff($names, ['.', '..']) as $name) {
+            $inside = self::lastChanged("{$path}/{$name}");
+            if ($inside === null) {
+                return null;
+            }
+            $newest = max($newest, $inside);
+        }
+
+        return $newest;
     }
 
     private static function remove(string $path): bool

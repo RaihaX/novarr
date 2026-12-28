@@ -943,6 +943,44 @@ class DownloadsTest extends TestCase
         $this->assertSame($retired->id, DownloadEvent::where('event', DownloadEvent::TIDIED)->where('title', 'Retired Book')->sole()->grab_id);
     }
 
+    public function test_the_tidy_up_clears_old_files_put_into_the_books_inbox_by_hand(): void
+    {
+        $books = \App\Downloads\Downloads::booksInbox();
+        $audio = AudiobookLibrary::inbox();
+        @mkdir("{$books}/Old Folder/sub", 0777, true);
+        file_put_contents("{$books}/Old Folder/sub/a.epub", 'x');
+        file_put_contents("{$books}/Dropped.epub", 'x');
+        file_put_contents("{$books}/._Dropped.epub", 'x');
+        // Copied in today, but the file itself is from 2022.
+        touch("{$books}/Dropped.epub", strtotime('2022-03-05'));
+        file_put_contents("{$books}/Seeding.epub", 'x');
+        $this->torrents['zzz'] = ['hashString' => 'zzz', 'name' => 'Seeding.epub', 'downloadDir' => '/downloads/Novarr-Books', 'status' => 6];
+        file_put_contents("{$books}/Waiting.epub", 'x');
+        $this->grab(['kind' => 'ebook', 'status' => 'completed', 'completed_path' => 'Waiting.epub']);
+        file_put_contents("{$audio}/Owner Dropped.m4b", 'x');
+
+        $this->travel(29)->days();
+        $this->artisan('downloads:tidy')->expectsOutputToContain('0 deleted')->assertSuccessful();
+        $this->assertFileExists("{$books}/Dropped.epub");
+
+        $this->travel(2)->days();
+        config(['novarr.books.inbox_keep_days' => 0]);
+        $this->artisan('downloads:tidy')->expectsOutputToContain('0 deleted')->assertSuccessful();
+
+        config(['novarr.books.inbox_keep_days' => 30]);
+        $this->artisan('downloads:tidy --dry-run')->expectsOutputToContain('2 deleted')->assertSuccessful();
+        $this->assertFileExists("{$books}/Dropped.epub");
+
+        $this->artisan('downloads:tidy')->expectsOutputToContain('2 deleted')->assertSuccessful();
+        foreach (['Dropped.epub', '._Dropped.epub', 'Old Folder'] as $gone) {
+            $this->assertFileDoesNotExist("{$books}/{$gone}");
+        }
+        foreach (["{$books}/Seeding.epub", "{$books}/Waiting.epub", "{$audio}/Owner Dropped.m4b"] as $kept) {
+            $this->assertFileExists($kept);
+        }
+        $this->assertSame(1, DownloadEvent::where('event', DownloadEvent::TIDIED)->where('title', 'Dropped.epub')->count());
+    }
+
     public function test_the_tidy_up_deletes_nothing_when_transmission_cannot_be_asked(): void
     {
         $inbox = AudiobookLibrary::inbox();

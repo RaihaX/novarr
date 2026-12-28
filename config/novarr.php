@@ -189,6 +189,9 @@ return [
         'download_inbox' => ($booksInbox = trim((string) env('NOVARR_BOOKS_INBOX', ''))) === ''
             ? storage_path('app/books-inbox')
             : (str_starts_with($booksInbox, '/') ? $booksInbox : base_path($booksInbox)),
+        // Days a file put into that folder by hand is kept, counted from when
+        // it arrived, before the nightly downloads:tidy deletes it. 0 = never.
+        'inbox_keep_days' => (int) env('NOVARR_BOOKS_INBOX_KEEP_DAYS', 30),
     ],
 
     /*
