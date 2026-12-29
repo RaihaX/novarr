@@ -153,7 +153,7 @@ class NovelController extends Controller
         'fetch_failed' => 'The chapter page could not be fetched.',
         'cloudflare' => 'The source answered with a Cloudflare check instead of the page.',
         'rate_limited' => 'The source is rate-limiting requests; it will be retried later.',
-        'no_content' => 'The page loaded but contains no chapter text.',
+        'no_content' => 'The source answered, but with no chapter text or page images.',
         'short_content' => 'The page had too little text to be the chapter.',
         'not_found' => 'The source answers 404 for this chapter; it may have been removed or renumbered there.',
         'exception' => 'The scraper hit an error while reading the page.',
