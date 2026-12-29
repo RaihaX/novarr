@@ -33,9 +33,13 @@ use Illuminate\Support\Facades\Log;
  *      work folder is removed however the import ends;
  *   2. for a reader's wanted book (still pending and wanted):
  *        - the library has the book by now (BookLibrary::existing() of the
- *          request, or the file is one the library has): the request is
- *          closed as that book (BookUploads::useExisting(), the reader can
- *          read it) and the download dropped;
+ *          request, or the file is one the library has under the request's
+ *          own title): the request is closed as that book
+ *          (BookUploads::useExisting(), the reader can read it) and the
+ *          download dropped;
+ *        - the file is, or calls itself, ANOTHER book of the library (a
+ *          post named "Ready Player Two" holding Ready Player One): it is
+ *          attached and waits in review, never approved by itself;
  *        - else BookUploads::attach() (the request gets the file, its
  *          catalogue matches are searched); then, with auto_approve, when
  *          the ePub's OWN title and author are the request's (DuplicateSeries
@@ -122,23 +126,34 @@ class BookDownloads
         $request = $grab->novel_request_id ? NovelRequest::find($grab->novel_request_id) : null;
         $wanted = $request !== null && $request->isPending() && $request->isWantedBook();
         $owner = $this->owner($grab);
+        $other = null;   // the library's book the file is, when that is not the one asked for
 
         try {
             if ($wanted && ($existing = BookLibrary::existing((string) $request->title, $request->author)) !== null) {
                 return $this->alreadyInLibrary($grab, $request, $owner, $existing, $path);
             }
-            $result = $wanted
-                ? $this->uploads->attach($request, $epub, $fileName)
-                : $this->uploads->receive($owner, $epub, $fileName, 'Downloaded: ' . mb_substr($grab->title, 0, 400));
+            if ($wanted) {
+                try {
+                    $result = $this->uploads->attach($request, $epub, $fileName);
+                } catch (RequestRefused $e) {
+                    $other = $e->errorCode === 'in_library' ? Novel::find((int) ($e->extra['novel_id'] ?? 0)) : null;
+                    if ($other === null) {
+                        throw $e;
+                    }
+                    // The file is a book the library has, but the library has none by the request's title.
+                    $result = $this->uploads->attach($request, $epub, $fileName, true);
+                    if (self::exactMatch($result)) {
+                        return $this->alreadyInLibrary($grab, $result, $owner, $other, $path);
+                    }
+                }
+            } else {
+                $result = $this->uploads->receive($owner, $epub, $fileName, 'Downloaded: ' . mb_substr($grab->title, 0, 400));
+            }
         } catch (EpubException $e) {
             $grab->fail('The ePub could not be read: ' . rtrim($e->getMessage(), '.') . '.');
 
             return DownloadGrab::STATUS_FAILED;
         } catch (RequestRefused $e) {
-            // The file is a book the library has: that is the book they asked for.
-            if ($wanted && $e->errorCode === 'in_library' && ($existing = Novel::find((int) ($e->extra['novel_id'] ?? 0))) !== null) {
-                return $this->alreadyInLibrary($grab, $request, $owner, $existing, $path);
-            }
             $grab->fail($e->getMessage());
 
             return DownloadGrab::STATUS_FAILED;
@@ -154,7 +169,7 @@ class BookDownloads
         $reviewUrl = RequestNotifier::adminBase() . route('books.review', $result->id, false);
 
         // A clear match to the wanted book: added at once.
-        if ($wanted && DownloadProfile::autoApprove() && self::clearMatch($result)) {
+        if ($wanted && $other === null && DownloadProfile::autoApprove() && self::clearMatch($result)) {
             try {
                 $novel = $this->uploads->approve($result, $owner, self::details($result));
                 $this->done($grab, DownloadGrab::IMPORTED_BOOK, (int) $novel->id, null);
@@ -176,13 +191,16 @@ class BookDownloads
             }
         }
 
-        DownloadEvent::log(DownloadEvent::IMPORTED, $grab->title, $wanted ? 'Waiting in review: check it is the right book.' : 'In the review queue.', $grab);
+        $isOther = $other !== null ? "The file says it is \u{201C}{$other->name}\u{201D}, which is already in the library." : null;
+        DownloadEvent::log(DownloadEvent::IMPORTED, $grab->title, $wanted
+            ? 'Waiting in review: check it is the right book.' . ($isOther !== null ? " {$isOther}" : '')
+            : 'In the review queue.', $grab);
         $meta = (array) ($result->upload_meta ?? []);
         $author = implode(', ', (array) ($meta['authors'] ?? [])) ?: (string) $result->author;
         $this->alert->send(
             "Downloaded: {$title}",
             $wanted
-                ? "Your download of \u{201C}{$title}\u{201D} finished. Downloaded \u{2014} check it's the right book: review and add it."
+                ? "Your download of \u{201C}{$title}\u{201D} finished. Downloaded \u{2014} check it's the right book: review and add it." . ($isOther !== null ? " {$isOther}" : '')
                 : "Your download of \u{201C}{$title}\u{201D} finished: review and add it.",
             $reviewUrl,
             [
@@ -190,7 +208,7 @@ class BookDownloads
                 'heading' => 'Download finished',
                 'tone' => $wanted ? 'warning' : 'info',
                 'intro' => $wanted
-                    ? "Your download of \u{201C}{$title}\u{201D} finished, but it is not a clear match to the request. Check it is the right book, then add it to the library."
+                    ? "Your download of \u{201C}{$title}\u{201D} finished, but it is not a clear match to the request. " . ($isOther !== null ? "{$isOther} " : '') . 'Check it is the right book, then add it to the library.'
                     : "Your download of \u{201C}{$title}\u{201D} finished and is waiting in the review queue. Match its details and cover, then add it to the library.",
                 'cover' => AdminAlertMail::coverUrl($result->cover_url),
                 'title' => $title,
@@ -220,6 +238,17 @@ class BookDownloads
         $titleOk = $mine === $wanted || (mb_strlen($wanted) >= 5 && str_starts_with($mine, $wanted)) || (mb_strlen($mine) >= 5 && str_starts_with($wanted, $mine));
 
         return $titleOk && BookLibrary::authorsAgree(implode(', ', (array) ($meta['authors'] ?? [])), $request->author);
+    }
+
+    /**
+     * Is the attached ePub the requested book by its very title (no
+     * subtitle allowed: "Foundation" is not "Foundation and Empire")? What
+     * closes a request with a book the library has.
+     */
+    private static function exactMatch(NovelRequest $request): bool
+    {
+        return self::clearMatch($request)
+            && DuplicateSeries::normalize((string) ($request->upload_meta['title'] ?? '')) === DuplicateSeries::normalize((string) $request->title);
     }
 
     /** The request's catalogue details for BookUploads::approve(): its first match when that is the same title, else its own. */

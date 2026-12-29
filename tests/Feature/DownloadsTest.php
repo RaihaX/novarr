@@ -643,6 +643,50 @@ class DownloadsTest extends TestCase
         $this->assertSame(1, Novel::where('medium', Novel::MEDIUM_BOOK)->count());
     }
 
+    /**
+     * A post named after one book can hold another the library has ("Ready
+     * Player Two" holding Ready Player One): the request is not closed as it.
+     */
+    #[\PHPUnit\Framework\Attributes\TestWith(['The Loud Orchard', 'orchard.epub'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['The Quiet Orchard and Empire', 'orchard.epub'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['The Loud Orchard', null])]
+    public function test_a_file_that_is_another_library_book_waits_in_review(string $wanted, ?string $sameFile): void
+    {
+        config(['novarr.downloads.auto_approve' => true]);
+        // The very file, or only a book of the title the file gives itself.
+        $other = $sameFile !== null
+            ? app(BookLibrary::class)->import(EpubBuilder::epub3(), $sameFile, false, false)['novel']
+            : $this->book('The Quiet Orchard', 'Ada Wren');
+        $request = $this->wantedRequest($wanted);
+        $grab = $this->grab(['novel_request_id' => $request->id, 'status' => 'completed', 'completed_path' => 'Orchard', 'completed_at' => now()]);
+        $this->finishedEpub('Orchard');
+
+        app(DownloadPoller::class)->poll();
+
+        $request->refresh();
+        $this->assertTrue($request->isPending(), 'not closed as the other book, nor approved by itself');
+        $this->assertNull($request->novel_id);
+        $this->assertNotNull($request->upload_path);
+        $this->assertSame(1, Novel::where('medium', Novel::MEDIUM_BOOK)->count());
+        $this->assertSame(['imported', 'request', $request->id], [$grab->fresh()->status, $grab->fresh()->imported_type, $grab->fresh()->imported_id]);
+        $this->assertStringContainsString("The file says it is \u{201C}{$other->name}\u{201D}", DownloadEvent::where('event', DownloadEvent::IMPORTED)->sole()->message);
+        Mail::assertNotSent(RequestAvailable::class);
+    }
+
+    public function test_the_same_file_under_a_renamed_library_book_still_closes_the_request(): void
+    {
+        $existing = app(BookLibrary::class)->import(EpubBuilder::epub3(), 'orchard.epub', false, false)['novel'];
+        $existing->forceFill(['name' => 'Orchard, Book One', 'alternative_titles' => null])->save();
+        $request = $this->wantedRequest();
+        $this->grab(['novel_request_id' => $request->id, 'status' => 'completed', 'completed_path' => 'Orchard', 'completed_at' => now()]);
+        $this->finishedEpub('Orchard');
+
+        app(DownloadPoller::class)->poll();
+
+        $this->assertSame($existing->id, $request->fresh()->novel_id);
+        $this->assertNull($request->fresh()->upload_path);
+    }
+
     // --- A packed ebook download (App\Downloads\PackedEpub) ----------------------------------
 
     /** A finished download in the books inbox holding these zips (name => [member => bytes]). */
