@@ -7,6 +7,7 @@ use App\Audiobooks\AudiobookInbox;
 use App\Audiobooks\AudiobookLibrary;
 use App\Audiobooks\AudiobookMatcher;
 use App\Audiobooks\AudiobookNaming;
+use App\Audiobooks\AudiobookShelf;
 use App\Books\BookLibrary;
 use App\Books\BookSeries;
 use App\Books\CalibreImport;
@@ -255,6 +256,146 @@ class LibraryNamingTest extends TestCase
         $this->assertSame([], $naming->plan($linked));
         $own = $this->audiobook('Lost Stars: Journey to Star Wars', ['author' => 'Claudia Gray', 'novel_id' => $book->id, 'matched_by' => 'manual', 'matched_at' => now()]);
         $this->assertSame(['Lost Stars', 'Journey to Star Wars'], [$naming->plan($own)['title'] ?? null, $naming->plan($own)['series'] ?? null]);
+    }
+
+    /** [title, series, series_index] of $audiobook once named. */
+    private function named(Audiobook $audiobook): array
+    {
+        app(AudiobookNaming::class)->apply($audiobook);
+        $audiobook->refresh();
+        $this->assertSame([], app(AudiobookNaming::class)->plan($audiobook), 'a second run changes nothing');
+
+        return [$audiobook->title, $audiobook->series, $audiobook->series_index];
+    }
+
+    /** The series tiles of the owner's shelf: name => how many audiobooks. */
+    private function tiles(): array
+    {
+        $entries = AudiobookShelf::entries((new AudiobookShelf())->list(1, [], true));
+
+        return array_map('count', array_column(array_filter($entries, 'is_array'), 'ids', 'series'));
+    }
+
+    public function test_audibles_spelling_of_a_series_becomes_the_librarys(): void
+    {
+        $rowling = ['author' => 'J.K. Rowling'];
+        $corey = ['author' => 'James S. A. Corey'];
+        $stone = $this->book("Harry Potter and the Philosopher's Stone", $rowling + ['series' => 'Harry Potter', 'series_index' => 1]);
+        $wakes = $this->book('Leviathan Wakes', $corey + ['series' => 'Expanse', 'series_index' => 1]);
+        $this->audiobook("Harry Potter and the Philosopher's Stone", $rowling + ['novel_id' => $stone->id]);
+        $this->audiobook('Leviathan Wakes', $corey + ['novel_id' => $wakes->id]);
+
+        $goblet = $this->audiobook('Harry Potter and the Goblet of Fire', ['author' => 'J. K. Rowling', 'series' => 'Harry Potter (Narrated by Stephen Fry)', 'series_index' => 4]);
+        $this->assertSame(['Harry Potter and the Goblet of Fire', 'Harry Potter', 4.0], $this->named($goblet));
+        $caliban = $this->audiobook("Caliban's War", ['author' => 'James S.A. Corey', 'series' => 'The Expanse', 'series_index' => 2]);
+        $this->assertSame(["Caliban's War", 'Expanse', 2.0], $this->named($caliban));
+        // A publisher names no author: the one series of that name.
+        $gate = $this->audiobook("Abaddon's Gate", ['author' => 'GraphicAudio', 'series' => 'The Expanse', 'series_index' => 3]);
+        $this->assertSame('Expanse', $this->named($gate)[1]);
+
+        $this->assertEquals(['Harry Potter' => 2, 'Expanse' => 3], $this->tiles());
+    }
+
+    public function test_audiobooks_without_books_settle_on_one_spelling(): void
+    {
+        $one = $this->audiobook('Leviathan Wakes', ['author' => 'James S. A. Corey', 'series' => 'The Expanse', 'series_index' => 1]);
+        $two = $this->audiobook("Caliban's War", ['author' => 'James S. A. Corey', 'series' => 'Expanse', 'series_index' => 2]);
+
+        // Both planned at once: they never swap.
+        $this->artisan('library:titles --apply --kind=audiobooks')
+            ->expectsOutputToContain("audiobook #{$two->id}: Caliban's War · series The Expanse #2")
+            ->assertSuccessful();
+        $this->assertSame(['The Expanse', 'The Expanse'], [$one->fresh()->series, $two->fresh()->series]);
+        $this->assertSame(['The Expanse' => 2], $this->tiles());
+    }
+
+    public function test_different_series_stay_apart(): void
+    {
+        $this->book('Theft of Swords', ['author' => 'Michael J. Sullivan', 'series' => 'The Riyria Revelations', 'series_index' => 1]);
+        $this->book('Thrawn', ['author' => 'Timothy Zahn', 'series' => 'Star Wars: Thrawn', 'series_index' => 1]);
+        $this->book('Legacy', ['author' => 'Ada Wren', 'series' => 'Legacy', 'series_index' => 1]);
+        $this->book('Origins', ['author' => 'Bo Finch', 'series' => 'Echo', 'series_index' => 1]);
+        $this->book('Sounds', ['author' => 'Cy Heron', 'series' => 'Echo', 'series_index' => 1]);
+
+        foreach ([
+            ['The Crown Tower', 'Michael J. Sullivan', 'The Riyria Chronicles'],
+            ['Heir to the Empire', 'Timothy Zahn', 'Star Wars: The Thrawn Trilogy'],
+            ['Inheritance', 'Dee Marsh', 'The Legacy'],     // the same name, another author's
+            ['Whispers', 'GraphicAudio', 'The Echo'],       // nobody's name, and two authors have the series
+            ['Skyward', 'Brandon Sanderson', 'Skyward (UK)'], // a note that is not about the recording
+        ] as [$title, $author, $series]) {
+            $audiobook = $this->audiobook($title, ['author' => $author, 'series' => $series, 'series_index' => 1]);
+            $this->assertSame([], app(AudiobookNaming::class)->plan($audiobook), $series);
+        }
+    }
+
+    public function test_an_audiobook_shown_under_its_books_series_keeps_its_own_name_for_it(): void
+    {
+        $book = $this->book('Leviathan Wakes', ['author' => 'James S. A. Corey', 'series' => 'Expanse', 'series_index' => 1]);
+        $audiobook = $this->audiobook('Leviathan Wakes', ['author' => 'James S. A. Corey', 'series' => 'The Expanse', 'series_index' => 1, 'novel_id' => $book->id]);
+        $this->assertSame([], app(AudiobookNaming::class)->plan($audiobook));
+    }
+
+    public function test_a_series_is_respelled_even_when_the_plain_title_is_taken(): void
+    {
+        $this->book('Desire', ['author' => 'Cameron Milan', 'series' => 'Desire']);
+        $this->audiobook('Desire: A LitRPG Adventure', ['author' => 'Cameron Milan', 'series' => 'Desire', 'series_index' => 1]);
+        $two = $this->audiobook('Desire: A LitRPG Adventure (Volume 2)', ['author' => 'Cameron Milan', 'series' => 'The Desire']);
+        $this->assertSame(['series' => 'Desire'], app(AudiobookNaming::class)->plan($two));
+    }
+
+    public function test_initials_and_a_number_join_a_series_only_when_the_library_backs_it_up(): void
+    {
+        $this->book("Harry Potter and the Philosopher's Stone", ['author' => 'J.K. Rowling', 'series' => 'Harry Potter', 'series_index' => 1]);
+        $title = 'HP 02 Harry Potter and the Chamber of Secrets';
+        $rowling = ['author' => 'J. K. Rowling'];
+
+        $this->assertSame(['Harry Potter and the Chamber of Secrets', 'Harry Potter', 2.0], $this->named($this->audiobook($title, $rowling)));
+
+        $naming = app(AudiobookNaming::class);
+        $this->assertSame([], $naming->plan($this->audiobook($title, ['author' => null])), 'no author');
+        $this->assertSame([], $naming->plan($this->audiobook($title, ['author' => 'Ada Wren'])), 'another author');
+        $this->assertSame([], $naming->plan($this->audiobook('HP 02 The Casual Vacancy', $rowling)), 'nothing says it is in the series');
+        $this->assertSame([], $naming->plan($this->audiobook("HP 02 Harry Potter and the Philosopher's Stone", $rowling)), 'the library has it as number 1');
+        $this->assertSame([], $naming->plan($this->audiobook('XY 02 Harry Potter and the Goblet of Fire', $rowling)), 'other initials');
+    }
+
+    public function test_a_release_name_with_the_series_and_number_in_brackets_joins_the_series(): void
+    {
+        $this->book('Fourth Wing', ['author' => 'Rebecca Yarros', 'series' => 'The Empyrean', 'series_index' => 1]);
+        $title = 'Onyx Storm (Empyrean 03) by Rebecca Yarros 2025 m4b';
+
+        $onyx = $this->audiobook($title, ['author' => null]);
+        $this->assertSame(['Onyx Storm', 'The Empyrean', 3.0], $this->named($onyx));
+        $this->assertSame($title, $onyx->original_title);
+        $this->assertSame(['Iron Flame', 'The Empyrean', 2.0], $this->named($this->audiobook('Iron Flame (Empyrean 02)', ['author' => 'Rebecca Yarros'])));
+
+        $naming = app(AudiobookNaming::class);
+        foreach ([
+            ['Onyx Storm (Empyrean 03) by Ada Wren 2025 m4b', null],               // another author's
+            ['Onyx Storm (Empyrean 03) by Rebecca Yarros 2025 m4b', 'Ada Wren'],   // the two contradict
+            ['Onyx Storm (Empyrean 03)', null],                                    // nobody to check
+            ['Onyx Storm (Empyrean 03) sampler', 'Rebecca Yarros'],                // more than a release's tail
+            ['The Set (Empyrean 1-3) by Rebecca Yarros', null],                    // a bundle
+            ['Onyx Storm (Skyfall 03) by Rebecca Yarros 2025 m4b', null],          // no such series here
+        ] as [$other, $author]) {
+            $this->assertSame([], $naming->plan($this->audiobook($other, ['author' => $author])), $other);
+        }
+    }
+
+    public function test_a_publishers_recording_that_leads_with_the_series_and_number_joins_it(): void
+    {
+        $this->book('A Court of Mist and Fury', ['author' => 'Sarah J. Maas', 'series' => 'A Court of Thorns and Roses', 'series_index' => 2]);
+        $title = 'A Court of Thorns and Roses 4: A Court of Silver Flames 2 of 2';
+
+        $this->assertSame(['A Court of Silver Flames 2 of 2', 'A Court of Thorns and Roses', 4.0],
+            $this->named($this->audiobook($title, ['author' => 'Graphic Audio LLC.'])));
+
+        // A named author who is not the series'.
+        $this->assertSame([], app(AudiobookNaming::class)->plan($this->audiobook($title, ['author' => 'Ada Wren'])));
+        // A series name two authors have: nobody can tell which.
+        $this->book('Winter', ['author' => 'Ada Wren', 'series' => 'A Court of Thorns and Roses', 'series_index' => 1]);
+        $this->assertSame([], app(AudiobookNaming::class)->plan($this->audiobook($title, ['author' => 'Graphic Audio LLC.'])));
     }
 
     public function test_the_shelf_groups_an_audiobook_named_after_its_series_and_library_titles_lists_it(): void
