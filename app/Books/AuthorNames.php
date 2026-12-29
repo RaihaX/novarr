@@ -75,6 +75,30 @@ class AuthorNames
     }
 
     /**
+     * Do two author fields share a person whose name is written the other
+     * way round, the family name first ("Liu Cixin" / "Cixin Liu")? The
+     * same words, two or more, all of them. Not part of compatible(): two
+     * people can have each other's names ("James Henry" / "Henry James").
+     */
+    public static function turnedRound(?string $a, ?string $b): bool
+    {
+        $names = function (?string $field): array {
+            $out = [];
+            foreach (self::people((string) $field) as $person) {
+                $words = [...$person['given'], $person['surname']];
+                sort($words);
+                if (count($words) > 1) {
+                    $out[] = implode(' ', $words);
+                }
+            }
+
+            return $out;
+        };
+
+        return array_intersect($names($a), $names($b)) !== [];
+    }
+
+    /**
      * The people an author field may name, each [given names..., surname]
      * as lowercase ASCII words (initials one letter each). [] when it names
      * nobody comparable.

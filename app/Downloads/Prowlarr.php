@@ -98,7 +98,7 @@ class Prowlarr
             'author' => $wanted['author'] ?? null,
             'language' => $wanted['language'] ?? null,
             'graphic_novel' => !empty($wanted['graphic_novel']),
-        ] + array_intersect_key($wanted, array_flip(['series_index', 'number', 'number_kind', 'year'])));
+        ] + array_intersect_key($wanted, array_flip(['series', 'series_index', 'number', 'number_kind', 'year'])));
     }
 
     /**
