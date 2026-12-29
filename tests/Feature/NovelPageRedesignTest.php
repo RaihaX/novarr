@@ -93,7 +93,7 @@ class NovelPageRedesignTest extends TestCase
         // Needs review wins over Failed and still says why.
         $reviewRow = $this->row($html, $review->id);
         $this->assertStringContainsString('Needs review', $reviewRow);
-        $this->assertStringContainsString('The page loaded but contains no chapter text.', $reviewRow);
+        $this->assertStringContainsString('The source answered, but with no chapter text or page images.', $reviewRow);
 
         // The resume chapter (the first unread after the one read last) is
         // marked as the current one.

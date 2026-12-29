@@ -246,7 +246,7 @@ class ChapterScraper extends Command
             "fetch_failed" => $manga ? "The page list or an image could not be fetched." : "The chapter page could not be fetched.",
             "cloudflare" => "The source is answering with a Cloudflare challenge.",
             "rate_limited" => "The source is rate-limiting requests (HTTP 429/503) — try again later.",
-            "no_content" => $manga ? "The source lists no page images for this chapter." : "The page loaded but contains no chapter text.",
+            "no_content" => $manga ? "The source has no page images for this chapter." : "The page loaded but contains no chapter text.",
             "not_found" => "The source answers 404 for this chapter — it may have been removed or renumbered there.",
             "exception" => "The scraper hit an error while parsing the page (see the log).",
             "partial_pages" => "A page image was missing, not an image, or too large.",
@@ -1888,7 +1888,7 @@ class ChapterScraper extends Command
         }
 
         if ($manga && $noContent > 0) {
-            return "the source lists no page images for the pending chapters";
+            return "the source has no page images for the pending chapters";
         }
 
         if ($partialPages > 0) {

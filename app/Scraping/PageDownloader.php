@@ -26,9 +26,10 @@ use Illuminate\Support\Facades\Log;
  * too_few_pages, only with $minPages, carrying the listed page count):
  *   rate_limited  — the page list or an image answered 429/503
  *   not_found     — the source has no such chapter (404 on the page list)
- *   no_content    — the source lists no pages for it
+ *   no_content    — the source lists no pages for it, or lists them but
+ *                   answers the first with an empty body (its images are gone)
  *   fetch_failed  — the page list or an image could not be fetched at all
- *   partial_pages — an image was missing, not an image, or too big
+ *   partial_pages — an image was missing, empty, not an image, or too big
  *
  * After a failed image (other than a rate limit) the page list is asked for
  * once more — MangaDex's image servers rotate and an answer may have gone
@@ -147,7 +148,13 @@ class PageDownloader
             $reason = $ok ? $check['reason'] : (string) ($meta['reason'] ?? 'fetch_failed');
             $category = match ($reason) {
                 'rate_limited' => 'rate_limited',
-                'exception', 'http_5xx', 'empty_response' => 'fetch_failed',
+                'exception', 'http_5xx' => 'fetch_failed',
+                // The server answered, with nothing in it: Suwayomi passes a
+                // site's 404 for an image on as an empty 200. The site is up
+                // but no longer has the images, so this must not count as a
+                // blocked site (it would cool the whole source down and keep
+                // the chapter from being parked and filled elsewhere).
+                'empty_response' => $i === 0 ? 'no_content' : 'partial_pages',
                 default => 'partial_pages',
             };
 

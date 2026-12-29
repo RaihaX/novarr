@@ -154,6 +154,42 @@ class MangaDownloadTest extends TestCase
         $this->assertSame([], Storage::disk('manga')->allFiles());
     }
 
+    public function testAnEmptyFirstImageMeansTheSourceHasNoImages(): void
+    {
+        [, $chapter] = $this->manga();
+        // Suwayomi's answer for an image the site no longer has: 200, no body.
+        $fake = $this->fetcher([FakeFetcher::fail('empty_response', 200), 'mangadex/page.png', 'mangadex/page.png']);
+
+        $result = $this->download($chapter);
+
+        $this->assertFalse($result->ok);
+        $this->assertSame('no_content', $result->category);
+        $this->assertStringContainsString('page 1 of 3 failed (empty_response)', $result->message);
+        $this->assertSame(2, count(array_filter($fake->calls, fn($c) => $c['url'] === self::AT_HOME)), 'only after a fresh page list');
+        $this->assertSame([], $this->leftovers());
+    }
+
+    public function testAnEmptyLaterImageIsAMissingPage(): void
+    {
+        [, $chapter] = $this->manga();
+        $this->fetcher(['mangadex/page.png', FakeFetcher::fail('empty_response', 200), 'mangadex/page.png']);
+
+        $this->assertSame('partial_pages', $this->download($chapter)->category);
+        $this->assertSame(0, ChapterPage::count());
+    }
+
+    public function testAnUnreachableImageServerIsStillAFailedFetch(): void
+    {
+        foreach ([FakeFetcher::fail('exception', null), FakeFetcher::fail('http_5xx', 502)] as $failure) {
+            [, $chapter] = $this->manga();
+            $this->fetcher([$failure, 'mangadex/page.png', 'mangadex/page.png']);
+            $this->assertSame('fetch_failed', $this->download($chapter)->category);
+            NovelChapter::query()->forceDelete();
+            Novel::query()->forceDelete();
+            Group::query()->forceDelete();
+        }
+    }
+
     public function testThePageSizeCap(): void
     {
         [, $chapter] = $this->manga();
@@ -306,6 +342,24 @@ class MangaDownloadTest extends TestCase
         Carbon::setTestNow();
     }
 
+    public function testChaptersWithoutImagesAreParkedForTheFallbackAndDoNotCoolTheSourceDown(): void
+    {
+        [$novel, $first] = $this->manga();
+        foreach ([2, 3, 4] as $n) {
+            NovelChapter::create(['novel_id' => $novel->id, 'chapter' => $n, 'label' => "Chapter {$n}", 'url' => $first->url]);
+        }
+        $this->fetcher([FakeFetcher::fail('empty_response', 200), 'mangadex/page.png', 'mangadex/page.png']);
+        // The real downloader, without the waits.
+        $scraper = $this->scraper(fn(NovelChapter $chapter) => app(PageDownloader::class)->download($chapter));
+
+        Artisan::call('novel:chapter', ['novel' => $novel->id]);
+
+        $this->assertCount(3, $scraper->downloads, 'the content circuit ends the run');
+        $this->assertFalse(ChapterScraper::hostCoolingDown('mangadex.org'), 'other series on the source go on');
+        $this->assertSame(1, (int) $novel->refresh()->source_fail_streak);
+        $this->assertSame(3, \App\Scraping\MangaFallback::qualifyingQuery($novel)->count(), 'the fallback may fill them at once');
+    }
+
     public function testMangaRateLimitCoolsTheHostDown(): void
     {
         [$novel, $chapter] = $this->manga();
@@ -326,7 +380,7 @@ class MangaDownloadTest extends TestCase
             'some page images of the pending chapters could not be downloaded (missing, not an image, or too large)',
             ChapterScraper::summarizeScrapeIssue(['partial_pages' => 2], 250, true)
         );
-        $this->assertSame('the source lists no page images for the pending chapters', ChapterScraper::summarizeScrapeIssue(['no_content' => 1], 250, true));
+        $this->assertSame('the source has no page images for the pending chapters', ChapterScraper::summarizeScrapeIssue(['no_content' => 1], 250, true));
         $this->assertStringContainsString('no chapter text', ChapterScraper::summarizeScrapeIssue(['no_content' => 1], 250));
     }
 
