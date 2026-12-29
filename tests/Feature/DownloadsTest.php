@@ -1117,6 +1117,35 @@ class DownloadsTest extends TestCase
         $this->assertSame(1, collect(Http::recorded())->filter(fn($p) => str_contains($p[0]->url(), 'prowlarr.test/api/v1/search'))->count());
     }
 
+    public function test_the_choice_email_says_when_an_earlier_download_failed_and_counts_several_titles(): void
+    {
+        config(['novarr.downloads.auto_search' => true]);
+        $this->prowlarr = [$this->row('Ada Wren - The Quiet Orchard (retail) (epub)', ['protocol' => 'usenet'])];
+        $this->wantedRequest();
+        $grab = DownloadGrab::sole();
+        $grab->forceFill(['status' => DownloadGrab::STATUS_FAILED])->save();
+        $row = DownloadWanted::sole();
+        $row->forceFill(['needs_choice' => true, 'results_count' => 1, 'notified_at' => null, 'next_search_at' => now()->addDay()])->save();
+        // Its own request adds a row of its own: that one is replaced by $other.
+        config(['novarr.downloads.auto_search' => false]);
+        $second = $this->wantedRequest('Second Harvest');
+        DownloadWanted::where('novel_request_id', $second->id)->delete();
+        config(['novarr.downloads.auto_search' => true]);
+        $other = $row->replicate();
+        $other->forceFill(['novel_request_id' => $second->id])->save();
+
+        Artisan::call('downloads:search-wanted');
+
+        Mail::assertSent(AdminAlertMail::class, function ($m) {
+            $items = collect($m->details['items'] ?? [])->keyBy('title');
+
+            return $m->subjectLine === 'Found, but not downloaded: 2 titles'
+                && str_contains($m->details['intro'], 'Choose one for each')
+                && str_ends_with($items['The Quiet Orchard']['meta'], '1 copy found · an earlier download failed')
+                && !str_contains($items['Second Harvest']['meta'], 'failed');
+        });
+    }
+
     public function test_without_a_confident_result_it_waits_for_the_owner_who_is_told_once(): void
     {
         config(['novarr.downloads.auto_search' => true]);
@@ -1138,13 +1167,15 @@ class DownloadsTest extends TestCase
         Mail::assertSent(AdminAlertMail::class, 1);
         Mail::assertSent(AdminAlertMail::class, fn($m) => str_contains($m->body, '“The Quiet Orchard”') && str_ends_with((string) $m->url, '/downloads?tab=wanted'));
         // The email says nothing is downloaded yet (it is not "a download" that waits).
-        Mail::assertSent(AdminAlertMail::class, fn($m) => $m->details['heading'] === 'A wanted title needs your choice'
-            && str_starts_with($m->subjectLine, 'Not downloaded yet: pick a result') && str_starts_with($m->body, 'Nothing has been downloaded yet for')
-            && str_starts_with($m->details['intro'], 'Nothing has been downloaded for these yet.'));
+        Mail::assertSent(AdminAlertMail::class, fn($m) => $m->details['heading'] === 'Found, but not downloaded: The Quiet Orchard'
+            && $m->subjectLine === $m->details['heading'] && str_starts_with($m->body, 'Nothing is downloading yet for')
+            && str_contains($m->details['intro'], 'so nothing is downloading yet. Choose one and Novarr will download it.')
+            && $m->details['items'][0]['status'] === 'Not downloaded'
+            && str_ends_with($m->details['items'][0]['meta'], '3 copies found'));
         // So does its line on the Downloads page.
         $this->get(route('downloads.index'))->assertOk()->assertSee('Not downloaded yet: pick a result')
             ->assertSee('3 results found, none a clear match. Nothing downloaded yet.')->assertSee('Ebook · Ada Wren · asked for by ' . $this->reader->name);
-        Mail::assertSent(AdminAlertMail::class, fn($m) => $m->details['button'] === 'Pick a result' && count($m->details['items']) === 1
+        Mail::assertSent(AdminAlertMail::class, fn($m) => $m->details['button'] === 'Choose which copy to download' && count($m->details['items']) === 1
             && $m->details['items'][0]['title'] === 'The Quiet Orchard' && str_contains($m->render(), 'data-mail-item'));
 
         // The owner's manual grab overrides the profile.
