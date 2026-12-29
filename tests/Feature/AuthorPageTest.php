@@ -306,6 +306,27 @@ class AuthorPageTest extends TestCase
         $this->assertSame(['library' => ['Sea'], 'more' => [], 'minor' => []], $this->names());
     }
 
+    public function test_a_split_edition_of_a_series_listed_whole_is_left_out(): void
+    {
+        $this->book('Tide', 'Sea', 1);
+        $ocean = $this->series(20, 'Ocean', ['Tide', 'Undertow', 'Undertow, Part 1', 'Ebb, Part 1']);
+        $split = $this->series(21, 'Ocean (Split Volumes)', ['Tide (Split Volume), Part 1 of 2', 'Tide (Split Volume), Part 2 of 2', 'Undertow (Split Volume), Part 1 of 2']);
+        $this->catalogue([$ocean, $split]);
+
+        $page = AuthorPage::build('ada wren', true);
+        $this->assertSame(['Ocean'], array_column($page['more'], 'name'));
+        // A half of a book listed whole goes; one that is all there is of its book stays.
+        $this->assertSame(['Tide', 'Undertow', 'Ebb, Part 1'], array_column($page['more'][0]['entries'], 'title'));
+        $this->assertSame(['Undertow', 'Ebb, Part 1'], array_column(AuthorPage::toAdd($page['more'][0], 'Ada Wren'), 'title'));
+        $this->assertNull(AuthorPage::card($page, 21), 'and nothing can add it');
+
+        // A library that collects the parts keeps their list.
+        $this->book('Tide (Split Volume), Part 1 of 2');
+        AuthorWorks::forget();
+        $card = AuthorPage::card(AuthorPage::build('ada wren', true), 21);
+        $this->assertSame([1, 2], [$card['held'], $card['missing']]);
+    }
+
     public function test_a_book_the_library_holds_in_a_set_says_so_and_add_all_leaves_it_out(): void
     {
         // Filed under no series, so no series of the library stands for Hardcover's list.
