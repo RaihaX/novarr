@@ -125,7 +125,7 @@ class DownloadSearch
      * book link (RequestSearch::askLink()), so ReleaseRanking can tell book
      * 1 from book 6 of the series; null otherwise.
      *
-     * @return array{title: ?string, author: ?string, language: ?string, series_index?: mixed, isbn?: ?string}
+     * @return array{title: ?string, author: ?string, language: ?string, series?: ?string, series_index?: mixed, isbn?: ?string}
      */
     public static function wanted(?NovelRequest $request, ?Novel $novel): array
     {
@@ -144,6 +144,7 @@ class DownloadSearch
                 'title' => (string) $request->title,
                 'author' => $request->author,
                 'language' => \App\Books\Epub::languageCode($first['language'] ?? null),
+                'series' => $first['series'] ?? null,
                 'series_index' => $first['series_index'] ?? null,
                 'isbn' => $first['isbn'] ?? null,
                 'graphic_novel' => self::graphicNovel($request, null),
@@ -163,7 +164,7 @@ class DownloadSearch
             ];
         }
         if ($novel !== null) {
-            return ['title' => (string) $novel->name, 'author' => $novel->author, 'language' => null, 'series_index' => $novel->series_index, 'graphic_novel' => self::graphicNovel(null, $novel)];
+            return ['title' => (string) $novel->name, 'author' => $novel->author, 'language' => null, 'series' => $novel->series, 'series_index' => $novel->series_index, 'graphic_novel' => self::graphicNovel(null, $novel)];
         }
 
         return ['title' => null, 'author' => null, 'language' => null];

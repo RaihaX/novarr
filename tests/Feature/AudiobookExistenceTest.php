@@ -178,6 +178,9 @@ class AudiobookExistenceTest extends TestCase
             'under the pen name only' => [['us' => ['Jackers' => [self::product('Warstrider: Jackers', ['Ian Douglas'])]]], 'Jackers', 'William H. Keith Jr., Ian Douglas', true],
             'a middle initial' => [['us' => ["The Sorcerer's Ascension" => [self::product("The Sorcerer's Ascension", ['Brock Deskins'])]]], "The Sorcerer's Ascension", 'Brock E. Deskins', true],
             'an accent, and an illustrator listed' => [['us' => ['Dungeon' => [self::product('Dungeon', ['Fujino Omori', 'Suzuhito Yasuda - illustrator'])]]], 'Dungeon', 'Fujino Ōmori', true],
+            'the family name first' => [['us' => ['The Three-Body Problem' => [self::product('The Three-Body Problem', ['Cixin Liu', 'Ken Liu - translator'])]]], 'The Three-Body Problem', 'Liu Cixin, Ken Liu', true],
+            'the family name first, alone' => [['us' => ['The Three-Body Problem' => [self::product('The Three-Body Problem', ['Cixin Liu', 'Ken Liu - translator'])]]], 'The Three-Body Problem', 'Liu Cixin', true],
+            'the family name first, another person' => [['us' => ['The Three-Body Problem' => [self::product('The Three-Body Problem', ['Cixin Wang'])]]], 'The Three-Body Problem', 'Liu Cixin', false],
             'the same surname, another person' => [['us' => ['Warfare' => [self::product('Corporate Warfare', ['Shane Walker'])]]], 'Warfare', 'John Walker', false],
         ];
     }

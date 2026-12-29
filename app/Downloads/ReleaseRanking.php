@@ -26,6 +26,13 @@ use App\Support\Bytes;
  *   junk      "sample", "summary", "workbook", "study guide",
  *             "CliffsNotes"…: −40; an abridged audiobook: −20, an
  *             "unabridged" one: +5.
+ *   book      an audiobook release that names another book around the wanted
+ *             title (otherBook()): "The Road to Dune" or "Dune Messiah" for
+ *             "Dune": −15; "Red Rising 06 - Light Bringer" for "Red Rising",
+ *             as "Book 6" would be: −50 (−15 when the wanted number is
+ *             unknown).
+ *   part      an audiobook release that is one part or disc of the recording
+ *             (onePart(): "Part 2", "Disc 01"; not "Part 1-2"): −20.
  *   language  a language marker ("German", "FRENCH", "Hörbuch", "ITA"…)
  *             other than the book's language (English unless it says
  *             otherwise): −30; its own language's marker: +5.
@@ -107,6 +114,30 @@ final class ReleaseRanking
 
     private const STOP_WORDS = ['the', 'a', 'an', 'of', 'and', 'or', 'to', 'in', 'on', 'for'];
 
+    /**
+     * Words that may stand right beside the title in an audiobook release's
+     * name without being part of a longer title (otherBook()), besides the
+     * format, language and junk words, numbers, and the author's and the
+     * series' names.
+     */
+    private const BESIDE_TITLE = [
+        'by', 'read', 'reads', 'reader', 'narrated', 'narrator', 'narration', 'performed', 'written', 'author',
+        'unabridged', 'abridged', 'unabr', 'abr', 'audio', 'audiobook', 'audiobooks', 'audible', 'book', 'books', 'bk', 'novel', 'novella',
+        'retail', 'complete', 'full', 'cast', 'dramatized', 'dramatised', 'dramatization', 'adaptation', 'graphicaudio', 'graphic',
+        'edition', 'version', 'extended', 'illustrated', 'remastered', 'anniversary', 'special', 'deluxe',
+        'part', 'parts', 'pt', 'disc', 'discs', 'disk', 'disks', 'cd', 'cds', 'vol', 'volume', 'no', 'track', 'chapter', 'chapters',
+        'kbps', 'kbit', 'vbr', 'nmr', 'hq', 'aax', 'opus', 'ogg', 'yenc', 'nzb', 'rar', 'zip', 'req', 're', 'repost', 'attn',
+    ];
+
+    /** After the title, these say it names the series ("Red Rising Saga"), not the book. */
+    private const SERIES_WORDS = ['series', 'saga', 'trilogy', 'chronicles', 'cycle', 'sequence', 'universe', 'collection', 'omnibus', 'boxset', 'box'];
+
+    /** After a number, these say it counts something else than books ("64 kbps", "12 CDs", "02 of 190"). */
+    private const UNITS = ['of', 'kbps', 'kbit', 'kb', 'k', 'mb', 'gb', 'h', 'hr', 'hrs', 'hours', 'min', 'mins', 'cd', 'cds', 'disc', 'discs', 'disk', 'disks', 'parts', 'files', 'chapters', 'tracks'];
+
+    /** Numbers written as words. */
+    private const NUMBER_WORDS = ['one' => 1, 'two' => 2, 'three' => 3, 'four' => 4, 'five' => 5, 'six' => 6, 'seven' => 7, 'eight' => 8, 'nine' => 9, 'ten' => 10, 'eleven' => 11, 'twelve' => 12];
+
     /** Plausible sizes in bytes: [min, max]. */
     public const SIZES = [
         DownloadGrab::KIND_EBOOK => [100 * 1024, 100 * 1024 * 1024],
@@ -116,7 +147,7 @@ final class ReleaseRanking
 
     /**
      * @param  list<array>  $results  normalised Prowlarr results
-     * @param  array{kind: string, title: string, author?: ?string, language?: ?string}  $wanted
+     * @param  array{kind: string, title: string, author?: ?string, language?: ?string, series?: ?string, series_index?: mixed}  $wanted
      * @return list<array>  each result with score, format, why, warnings; best first
      */
     public static function rank(array $results, array $wanted): array
@@ -234,6 +265,20 @@ final class ReleaseRanking
                 $warnings[] = $why;
             }
         }
+        if ($kind === DownloadGrab::KIND_AUDIOBOOK) {
+            $beside = self::otherBook($releaseTitle, $wanted);
+            if ($beside['numbers'] !== []) {
+                $numbers = array_values(array_unique([...$numbers, ...$beside['numbers']], SORT_REGULAR));
+            } elseif ($beside['other']) {
+                $score -= 15;
+                $warnings[] = 'perhaps another book (a longer title)';
+            }
+            $part = self::onePart($releaseTitle, $wantedTitle);
+            if ($part !== null) {
+                $score -= 20;
+                $warnings[] = "only {$part}";
+            }
+        }
         if ($numbers !== []) {
             $index = isset($wanted['series_index']) && $wanted['series_index'] !== null && $wanted['series_index'] !== '' ? (float) $wanted['series_index'] : null;
             if ($index !== null && !in_array($index, $numbers, true)) {
@@ -326,6 +371,12 @@ final class ReleaseRanking
      */
     public static function words(string $text): array
     {
+        return preg_split('/[^\p{L}\p{N}]+/u', self::plain($text), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+    }
+
+    /** $text as words() compares it, before it is split: lower case, no accents, no apostrophes. */
+    private static function plain(string $text): string
+    {
         $text = mb_strtolower(html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         if (class_exists(\Normalizer::class)) {
             $decomposed = \Normalizer::normalize($text, \Normalizer::FORM_KD);
@@ -333,9 +384,161 @@ final class ReleaseRanking
                 $text = preg_replace('/\p{Mn}+/u', '', $decomposed) ?? $text;
             }
         }
-        $text = str_replace(["'", "\u{2019}"], '', $text);
 
-        return preg_split('/[^\p{L}\p{N}]+/u', $text, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        return str_replace(["'", "\u{2019}"], '', $text);
+    }
+
+    /**
+     * Does an audiobook release name another book wherever it has the
+     * wanted title? Looked at: the words right before and after it, up to
+     * the next " - ", bracket, quote or colon.
+     *
+     *   before  "The Road to Dune", "Children of Dune": a word that is not
+     *           the author's, the series', a number or BESIDE_TITLE.
+     *   after   "Dune Messiah": the same; "Red Rising Saga": the series;
+     *           "Red Rising 06 - Light Bringer": the series and the number
+     *           of its book (numbers), unless it is the wanted one's.
+     *
+     * One place where the title stands alone is enough for the book itself
+     * ("Red Rising Saga 01 - Red Rising"), and so is a name without the
+     * title in one piece (title_match judges that). A name without
+     * separators that puts the narrator or a subtitle after the title
+     * ("Dune.Scott.Brick.MP3") is doubted too: it waits for the owner's
+     * choice, while a wrong guess would be downloaded.
+     *
+     * @return array{other: bool, numbers: list<float>}
+     */
+    private static function otherBook(string $release, array $wanted): array
+    {
+        $none = ['other' => false, 'numbers' => []];
+        $title = self::words((string) ($wanted['title'] ?? ''));
+        while (count($title) > 1 && in_array($title[0], ['the', 'a', 'an'], true)) {
+            array_shift($title);
+        }
+        $release = self::plain($release);
+        if ($title === [] || !preg_match_all('/[\p{L}\p{N}]+/u', $release, $m, PREG_OFFSET_CAPTURE)) {
+            return $none;
+        }
+        $words = array_column($m[0], 0);
+        // A hyphen separates ("The Empyrean-Fourth Wing"), except in a name that has nothing else between its words.
+        $within = preg_match('/[\s._]/u', $release) ? '/^[\s._,]*$/u' : '/^[\s._,-]*$/u';
+        // $gaps[$i]: what is between word $i - 1 and word $i.
+        $gaps = [];
+        foreach ($m[0] as $i => [$word, $offset]) {
+            $end = $i > 0 ? $m[0][$i - 1][1] + strlen($m[0][$i - 1][0]) : 0;
+            $gaps[$i] = substr($release, $end, $offset - $end);
+        }
+        $joined = fn(int $i): bool => $i > 0 && isset($words[$i]) && preg_match($within, $gaps[$i]) === 1;
+        $names = array_flip([...self::words((string) ($wanted['author'] ?? '')), ...self::words((string) ($wanted['series'] ?? '')),
+            ...self::BESIDE_TITLE, ...self::JUNK_WORDS]);
+        $harmless = fn(string $w): bool => isset($names[$w]) || isset(self::FORMAT_WORDS[$w]) || isset(self::LANGUAGE_WORDS[$w]) || preg_match('/^(?:\d|(?:cd|dis[ck]|pt|part|vol)\d+$)/', $w) === 1;
+        $index = is_numeric($wanted['series_index'] ?? null) ? (float) $wanted['series_index'] : null;
+
+        $found = false;
+        $numbers = [];
+        $length = count($title);
+        for ($i = 0; $i + $length <= count($words); $i++) {
+            if (array_slice($words, $i, $length) !== $title) {
+                continue;
+            }
+            $found = true;
+
+            $before = $i;
+            while ($joined($before) && in_array($words[$before - 1], self::STOP_WORDS, true)) {
+                $before--;
+            }
+            if ($joined($before) && !$harmless($words[$before - 1]) && !in_array($words[$before - 1], self::SERIES_WORDS, true)) {
+                continue;
+            }
+
+            $after = $i + $length;
+            $number = self::numberAfterTitle($words, $gaps, $after);
+            if ($number !== null) {
+                if ($number === $index || ($index === null && $number <= 1)) {
+                    return $none;
+                }
+                $numbers[] = $number;
+                continue;
+            }
+            while ($joined($after) && in_array($words[$after], self::STOP_WORDS, true)) {
+                $after++;
+            }
+            if ($joined($after) && (in_array($words[$after], self::SERIES_WORDS, true) || !$harmless($words[$after]))) {
+                continue;
+            }
+
+            return $none;
+        }
+
+        return ['other' => $found, 'numbers' => array_values(array_unique($numbers, SORT_REGULAR))];
+    }
+
+    /**
+     * The book number written right after the title ("Red Rising 06",
+     * "Red Rising #6", "Red Rising - 06 - Light Bringer"), word $at of the
+     * name; null when there is none, or it counts something else (UNITS).
+     *
+     * @param  list<string>  $words
+     * @param  array<int, string>  $gaps  what is between word i - 1 and word i
+     */
+    private static function numberAfterTitle(array $words, array $gaps, int $at): ?float
+    {
+        if (!isset($words[$at]) || !preg_match('/^\d{1,2}$/', $words[$at]) || in_array($words[$at + 1] ?? '', self::UNITS, true)) {
+            return null;
+        }
+        // Set off by a dash, only when a title follows it the same way: a lone "- 03.mp3" is a file's number.
+        $dashed = '/^\s*[-\x{2013}\x{2014}]\s*$/u';
+        $close = preg_match('/^[\s._,#]*$/u', $gaps[$at]) === 1;
+        if (!$close && !(preg_match($dashed, $gaps[$at]) && preg_match($dashed, $gaps[$at + 1] ?? '') && !isset(self::FORMAT_WORDS[$words[$at + 1]]))) {
+            return null;
+        }
+
+        return (float) $words[$at];
+    }
+
+    /**
+     * The one part an audiobook release is ("part 2", "disc 1"), or null
+     * when it names none, or every part from the first ("Part 1-2",
+     * "Parts 1 & 2", "Part 1 + Part 2", "Part 1 of 1"). A wanted title that
+     * has a part itself ("Henry IV, Part 1") is never judged. Three digits
+     * number files, not parts.
+     */
+    public static function onePart(string $release, string $wantedTitle = ''): ?string
+    {
+        $number = '(\d{1,2}|' . implode('|', array_keys(self::NUMBER_WORDS)) . ')(?![\p{L}\p{N}])';
+        $label = '(?<![\p{L}\p{N}])(parts?|pt|dis[ck]s?|cds?)[\s._#-]*';
+        // A range: a tight hyphen ("Disc 1 - 05 Title" is a track), or a word or sign between the two.
+        $to = '(?:[-\x{2013}]|[\s._]*(?:&|\+|,)[\s._]*|[\s._]+(?:and|to|through)[\s._]+)(?:(?:parts?|pt|dis[ck]s?|cds?)[\s._#-]*)?';
+        $pattern = "/{$label}{$number}(?![\s._]*(?:kbps|kbit|kb)\b)((?:{$to}" . str_replace('(\d', '(?:\d', $number) . ")*)(?:[\s._]*of[\s._]*{$number})?/iu";
+        if (preg_match($pattern, self::plain($wantedTitle)) || !preg_match_all($pattern, self::plain($release), $m, PREG_SET_ORDER)) {
+            return null;
+        }
+        $value = fn(string $n): int => self::NUMBER_WORDS[$n] ?? (int) $n;
+        $has = [];
+        foreach ($m as $match) {
+            $first = $value($match[2]);
+            if ($first === 1 && isset($match[4]) && $value($match[4]) === 1) {
+                return null;
+            }
+            $last = $first;
+            if ($match[3] !== '') {
+                preg_match_all('/\d+|' . implode('|', array_keys(self::NUMBER_WORDS)) . '/u', $match[3], $more);
+                $last = max($first, ...array_map($value, $more[0]));
+            }
+            foreach (range($first, $last) as $n) {
+                $has[$n] = true;
+            }
+        }
+        if (count($has) > 1 && count($has) === max(array_keys($has)) && !isset($has[0])) {
+            return null;
+        }
+        $what = match (true) {
+            str_starts_with($m[0][1], 'p') => 'part',
+            str_starts_with($m[0][1], 'c') => 'CD',
+            default => 'disc',
+        };
+
+        return $what . ' ' . $value($m[0][2]);
     }
 
     /** The format a release name says, preferring the kind's own formats; null when it says none. */
@@ -426,7 +629,7 @@ final class ReleaseRanking
      */
     public static function bookNumbers(string $title): array
     {
-        $words = ['one' => 1, 'two' => 2, 'three' => 3, 'four' => 4, 'five' => 5, 'six' => 6, 'seven' => 7, 'eight' => 8, 'nine' => 9, 'ten' => 10, 'eleven' => 11, 'twelve' => 12];
+        $words = self::NUMBER_WORDS;
         $out = [];
         if (preg_match_all('/(?:\bbook|\bbk|\bvol(?:ume)?|#)\.?\s*(\d{1,2}(?:\.\d)?|' . implode('|', array_keys($words)) . ')\b/i', $title, $m)) {
             foreach ($m[1] as $n) {

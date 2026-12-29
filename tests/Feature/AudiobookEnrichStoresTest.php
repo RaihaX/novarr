@@ -211,6 +211,50 @@ class AudiobookEnrichStoresTest extends TestCase
         Http::assertSent(self::asked('uk'));
     }
 
+    /** Audible's products for "Fourth Wing", with their real lengths. */
+    private function fakeFourthWing(): void
+    {
+        $yarros = ['Rebecca Yarros'];
+        $english = self::product('B0BVD25SYT', 'Fourth Wing', 'Empyrean, Book 1', $yarros, 1322, ['narrators' => [['name' => 'Rebecca Soler'], ['name' => 'Teddy Hamilton']]]);
+        $italian = self::product('B0CM9PJ5G7', 'Fourth Wing (Italian Edition)', 'The Empyrean Series - Vol. 1', $yarros, 1247, ['narrators' => [['name' => 'Martina Levato']], 'language' => 'italian']);
+        $this->fakeStores(['us' => [
+            'Fourth Wing: Fourth Wing, Book 1' => [$english],
+            'Fourth Wing' => [$english, $italian],
+        ]]);
+    }
+
+    public function test_the_edition_by_the_files_narrator_is_preferred_to_a_nearer_length(): void
+    {
+        // 21 h files: 1 % from the Italian edition's length, 4.9 % from the English one's.
+        $this->fakeFourthWing();
+        $audiobook = self::audiobook(['title' => 'Fourth Wing', 'original_title' => 'Fourth Wing: Fourth Wing, Book 1', 'author' => 'Rebecca Yarros',
+            'narrator' => 'Rebecca Soler, Teddy Hamilton', 'duration_ms' => self::hours(21.0)]);
+
+        $result = app(AudiobookEnricher::class)->enrich($audiobook, ['title' => 'Fourth Wing: Fourth Wing, Book 1']);
+
+        $this->assertSame(['B0BVD25SYT', true, 'us'], [$result['asin'], $result['recording'], $result['region']]);
+        $audiobook->refresh();
+        $this->assertSame(['B0BVD25SYT', 'en'], [$audiobook->asin, $audiobook->language]);
+    }
+
+    public function test_a_narrator_no_edition_has_changes_nothing(): void
+    {
+        // The narrator tag is often a composer: the length decides, as before.
+        $this->fakeFourthWing();
+        $audiobook = self::audiobook(['title' => 'Fourth Wing', 'author' => 'Rebecca Yarros', 'narrator' => 'Some Composer', 'duration_ms' => self::hours(21.0)]);
+
+        $this->assertSame('B0CM9PJ5G7', app(AudiobookEnricher::class)->enrich($audiobook)['asin']);
+    }
+
+    public function test_an_edition_far_from_the_files_length_is_not_taken_for_its_narrator(): void
+    {
+        // 23 h files, 4.4 % and 9.7 % off: neither length agrees, so the narrator alone finds no recording.
+        $this->fakeFourthWing();
+        $audiobook = self::audiobook(['title' => 'Fourth Wing', 'author' => 'Rebecca Yarros', 'narrator' => 'Rebecca Soler', 'duration_ms' => self::hours(23.0)]);
+
+        $this->assertFalse(app(AudiobookEnricher::class)->enrich($audiobook)['matched']);
+    }
+
     public function test_a_failed_store_is_skipped(): void
     {
         // The UK store down (500): the AU store is still asked.

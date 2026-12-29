@@ -21,7 +21,8 @@ use App\DownloadGrab;
  *     pdf; audiobook: m4b, m4a, mp3, or no format named);
  *   - its size is known and plausible (ReleaseRanking::SIZES);
  *   - nothing is wrong with it (no ranking warning: sample, other
- *     language, abridged, unusual size, no seeders…) and none of
+ *     language, abridged, another book of the series, one part of an
+ *     audiobook, unusual size, no seeders…) and none of
  *     must_not_contain is in its name;
  *   - a torrent has at least min_seeders (2); a usenet post is not older
  *     than max_age_days (when set);

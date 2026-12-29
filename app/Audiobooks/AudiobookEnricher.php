@@ -5,6 +5,7 @@ namespace App\Audiobooks;
 use App\Audiobook;
 use App\AudiobookChapter;
 use App\Books\AppleBooks;
+use App\Books\AuthorNames;
 use App\Books\BookLookup;
 use App\Books\CatalogueHttp;
 use App\Services\CoverThumbnails;
@@ -36,7 +37,9 @@ use Illuminate\Support\Str;
  *            the same author, the lengths within ±1 %, and every significant
  *            word of one of its own titles in Audible's title or subtitle,
  *            one at least in the title ("The Rise and Fall, Book 1 - Nolyn"
- *            is "Nolyn"). All of that in the home store (Audible::region()).
+ *            is "Nolyn"). When the files name their narrator and the product
+ *            found is read by somebody else, an edition of the same book by
+ *            that narrator is taken instead (sameNarrator()). All of that in the home store (Audible::region()).
  *            When it finds no recording but knows the BOOK (workProduct():
  *            a product with the same title and author, both named, not an
  *            adaptation or a part, in the library's language or none), the
@@ -85,6 +88,13 @@ class AudiobookEnricher
 {
     /** Largest runtime difference (fraction) for Audible's chapters to be used. */
     public const CHAPTER_TOLERANCE = 0.02;
+
+    /**
+     * Largest runtime difference (fraction of the files' length) for the
+     * edition by the files' own narrator to be taken over one by another
+     * narrator (sameNarrator()).
+     */
+    public const NARRATOR_TOLERANCE = 0.10;
 
     /** Chapter titles that only number the parts ("Part 1", "Chapter 03", "Track 3", "CD 2", "01"). */
     public const PLACEHOLDER_TITLE = '/^\s*(?:(?:part|chapter|track|cd|disc|disk|file|kapitel|chapitre)\s*[-_#.]?\s*)?\d{1,4}\s*$/iu';
@@ -270,6 +280,9 @@ class AudiobookEnricher
             $product = $this->looseMatch(array_column($seen, 0), $this->ownTitles($audiobook, $title), $searchAuthor, $duration);
             $how = $product !== null ? 'loose' : null;
         }
+        if ($product !== null) {
+            $product = $this->sameNarrator($product, $seen, $audiobook->narrator, $searchAuthor, $duration);
+        }
         if ($product === null) {
             // An audiobook in another language than the library's is not the book the
             // home store lists in the library's: no work product, so no other store either.
@@ -295,6 +308,42 @@ class AudiobookEnricher
         }
 
         return [$this->withDetails($product, $region), true, $how, $region, true];
+    }
+
+    /**
+     * $product, or the edition the files' narrator reads when $product is
+     * read by somebody else: a length close to another edition's says less
+     * than a narrator who is named ("Fourth Wing" read by Rebecca Soler is
+     * not the Italian edition, whose length happens to be nearer). Of the
+     * products the searches returned: the same title (as the search that
+     * returned it) and author, a narrator in common with the files' tags,
+     * the length within NARRATOR_TOLERANCE when the files' is known; the
+     * nearest length wins. With no such edition $product stays: the tag
+     * read as the narrator is often the composer, who may be anybody.
+     *
+     * @param  list<array{0: array, 1: string, 2: bool}>  $seen
+     */
+    private function sameNarrator(array $product, array $seen, ?string $narrator, ?string $author, ?int $duration): array
+    {
+        $reads = fn(array $p): bool => AuthorNames::people(implode('; ', $p['narrators'])) !== []
+            && AuthorNames::compatible($narrator, implode('; ', $p['narrators']));
+        if (AuthorNames::people((string) $narrator) === [] || $product['narrators'] === [] || $reads($product)) {
+            return $product;
+        }
+        $best = null;
+        $nearest = null;
+        foreach ($seen as [$p, $candidate]) {
+            if (!$reads($p) || Audible::best([$p], AudiobookMatcher::cleanTitle($candidate), $author, $duration,
+                $duration !== null ? self::NARRATOR_TOLERANCE : null) === null) {
+                continue;
+            }
+            $off = $duration !== null ? abs($p['runtime_ms'] - $duration) : 0;
+            if ($nearest === null || $off < $nearest) {
+                [$best, $nearest] = [$p, $off];
+            }
+        }
+
+        return $best ?? $product;
     }
 
     /** Audnexus' record (fuller: the full-size image, the primary series) merged over a search's product. */

@@ -20,7 +20,9 @@ use App\Services\DuplicateSeries;
  * would hide the book. So it is asked by surname, one person at a time
  * (AuthorNames::people()), and a product counts when its authors do not
  * contradict the whole author field (AuthorNames::compatible(): the same
- * surname alone is not the same person), whatever its exact title ("The
+ * surname alone is not the same person) or name one of its people the other
+ * way round (AuthorNames::turnedRound(): "Liu Cixin" is Audible's "Cixin
+ * Liu"), whatever its exact title ("The
  * Final Empire", subtitle "Mistborn Book 1", is "Mistborn: The Final
  * Empire"). Without an author on either side (none given, "Unknown"), the
  * title must be the same. A podcast, or an edition in another language than
@@ -152,7 +154,9 @@ class AudiobookExistence
             return false;
         }
         if ($author !== null && $product['authors'] !== []) {
-            return AuthorNames::compatible($author, implode(', ', $product['authors']));
+            $theirs = implode(', ', $product['authors']);
+
+            return AuthorNames::compatible($author, $theirs) || AuthorNames::turnedRound($author, $theirs);
         }
         $names = [$product['title']];
         if ($product['subtitle'] !== null) {
