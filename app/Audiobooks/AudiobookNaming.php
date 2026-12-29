@@ -29,10 +29,20 @@ use App\Services\DuplicateSeries;
  *     stored reading order (BookSeriesInfo::entries) lists the title, or
  *     the author is one of the series' (librarySeriesIn()). Its number,
  *     when the title gives none, is the list's for that title (3.5), else
- *     none.
- *   - A series already set (Audible's, the tags'): never overwritten; its
- *     missing number is taken from the title when the title's series agrees
- *     (TitleNaming::seriesAgree()) or the title named only a number.
+ *     none. A publisher as author ("Graphic Audio LLC.") is enough when
+ *     the title leads with the series and a number ("A Court of Thorns and
+ *     Roses 4: …").
+ *   - Still none: the shorthand of release names, for a series the library
+ *     has (releaseTitle()): "Onyx Storm (Empyrean 03) by Rebecca Yarros
+ *     2025 m4b", "HP 02 Harry Potter and the Chamber of Secrets".
+ *   - Every series is spelled as the library spells it (LibrarySeries), so
+ *     one series is one tile: "The Expanse" becomes the books' "Expanse",
+ *     "Harry Potter (Narrated by Stephen Fry)" becomes "Harry Potter".
+ *     Left alone when the audiobook's book has a series: that one is shown.
+ *   - A series already set (Audible's, the tags') is never replaced by
+ *     another series, only respelled; its missing number is taken from the
+ *     title when the title's series agrees (TitleNaming::seriesAgree()) or
+ *     the title named only a number.
  *   - Never a number without a series.
  *   - Never two audiobooks by one author under one title: when another
  *     audiobook by the same author already has the plain title
@@ -46,11 +56,15 @@ use App\Services\DuplicateSeries;
  */
 class AudiobookNaming
 {
+    public function __construct(private LibrarySeries $library)
+    {
+    }
+
     /**
      * What apply() would change: column => new value (empty when the
      * audiobook is already named the library's way, or when $unique and
-     * the new title is another audiobook's by the same author). Saves
-     * nothing.
+     * the new title is another audiobook's by the same author; then only
+     * a respelled series is left). Saves nothing.
      *
      * @return array<string, mixed>
      */
@@ -58,13 +72,26 @@ class AudiobookNaming
     {
         $title = (string) $audiobook->title;
         $series = trim((string) $audiobook->series);
+        $shownByBook = trim((string) $audiobook->novel?->series) !== '';
+        $respelled = [];
+        if ($series !== '' && !$shownByBook) {
+            $spelling = $this->library->spelling($audiobook, $series, $audiobook->author);
+            // Lists group without case and spacing: such a difference splits nothing.
+            if (BookSeriesInfo::keyOf($spelling) !== BookSeriesInfo::keyOf($series)) {
+                $respelled = ['series' => mb_substr($spelling, 0, 255)];
+                $series = $spelling;
+            }
+        }
         $split = TitleNaming::split($title, $series !== '' ? $series : null);
         if ($series === '' && $split['series'] === null) {
             // The title names no series with a number: one the library already has?
-            $split = $this->librarySeriesIn($audiobook, $title) ?? $split;
+            $split = $this->librarySeriesIn($audiobook, $title) ?? $this->releaseTitle($audiobook, $title) ?? $split;
+        }
+        if ($series === '' && $split['series'] !== null && !$shownByBook) {
+            $split['series'] = $this->library->spelling($audiobook, $split['series'], $split['author'] ?? $audiobook->author);
         }
 
-        $changes = [];
+        $changes = $respelled;
         $plain = mb_substr($split['title'], 0, 255);
         if ($plain !== $title && $plain !== '') {
             $changes['title'] = $plain;
@@ -85,7 +112,7 @@ class AudiobookNaming
         }
 
         if ($unique && isset($changes['title']) && $this->titleTaken($audiobook, $changes['title'])) {
-            return [];
+            return $respelled;
         }
 
         return $changes;
@@ -117,21 +144,9 @@ class AudiobookNaming
         }
         $whole = DuplicateSeries::normalize($title);
 
-        $bookSeries = trim((string) $audiobook->novel?->series);
-        if ($bookSeries !== '') {
-            $rows = [['series' => $bookSeries, 'author' => $audiobook->author]];
-        } else {
-            $filled = fn($query) => $query->whereNotNull('series')->where('series', '!=', '');
-            $rows = array_merge(
-                $filled(Novel::query()->where('medium', Novel::MEDIUM_BOOK))->get(['series', 'author'])->toArray(),
-                $filled(Audiobook::query()->whereKeyNot($audiobook->getKey()))->get(['series', 'author'])->toArray(),
-                BookSeriesInfo::query()->get(['name as series', 'author'])->toArray(),
-            );
-        }
-
         // Per normalised name the title contains: its spelling (the first met), every spelling, its works' authors.
         $candidates = [];
-        foreach ($rows as $row) {
+        foreach ($this->seriesRows($audiobook) as $row) {
             $name = trim((string) $row['series']);
             $key = DuplicateSeries::normalize($name);
             if ($key === '' || $key === $whole || !str_contains($whole, $key)) {
@@ -149,7 +164,10 @@ class AudiobookNaming
                 continue;
             }
             $listed = $this->listed(array_keys($candidate['spellings']), $split['title']);
-            if (!$listed['found'] && !self::authorAmong($audiobook->author, array_merge($candidate['authors'], $listed['authors']))) {
+            $authors = array_merge($candidate['authors'], $listed['authors']);
+            if (!$listed['found'] && !self::authorAmong($audiobook->author, $authors)
+                && !(self::leadsWithNumber($title, $candidate['name'])
+                    && AudiobookEnricher::searchAuthor($audiobook->author) === null && LibrarySeries::oneAuthor($authors))) {
                 continue;
             }
 
@@ -160,10 +178,127 @@ class AudiobookNaming
     }
 
     /**
+     * The series $audiobook may be in, each with an author of it: its
+     * book's only, when that has one; else every book's, every other
+     * audiobook's and every stored list's.
+     *
+     * @return list<array{series: string, author: ?string}>
+     */
+    private function seriesRows(Audiobook $audiobook): array
+    {
+        $bookSeries = trim((string) $audiobook->novel?->series);
+        if ($bookSeries !== '') {
+            return [['series' => $bookSeries, 'author' => $audiobook->author]];
+        }
+        $filled = fn($query) => $query->whereNotNull('series')->where('series', '!=', '');
+
+        return array_merge(
+            $filled(Novel::query()->where('medium', Novel::MEDIUM_BOOK))->get(['series', 'author'])->toArray(),
+            $filled(Audiobook::query()->whereKeyNot($audiobook->getKey()))->get(['series', 'author'])->toArray(),
+            BookSeriesInfo::query()->get(['name as series', 'author'])->toArray(),
+        );
+    }
+
+    /** Does $title start with the series $name (two words or more) and a number, then a separator: "A Court of Thorns and Roses 4: …"? */
+    private static function leadsWithNumber(string $title, string $name): bool
+    {
+        return preg_match('/^(.+?)[\s,]+(?:(?:book|bk|vol|volume)\.?\s*|#\s*)?\d{1,3}(?:\.\d+)?(?::\s|\s+[-–]\s)/iu', $title, $m)
+            && preg_match('/\S\s+\S/u', trim($name))
+            && DuplicateSeries::normalize($m[1]) === DuplicateSeries::normalize($name);
+    }
+
+    /**
+     * $title read as the shorthand of release names, for a series the
+     * library has, or null:
+     *
+     *   - "Onyx Storm (Empyrean 03) by Rebecca Yarros 2025 m4b": the series
+     *     and a number in brackets, then at most "by" an author, a year and
+     *     formats. The author (the audiobook's, else the one after "by",
+     *     and the two may not contradict) is one of the series', or the
+     *     series has a work of that title.
+     *   - "HP 02 Harry Potter and the Chamber of Secrets": the initials of
+     *     the series' name (two words or more) and a number. Initials say
+     *     little, so the author must be one of the series', and what follows
+     *     must start with the series' name or be a work of it, and not one
+     *     with another number.
+     *
+     * Null too when more than one series fits.
+     *
+     * @return ?array{title: string, series: string, series_index: ?float, author: ?string}
+     */
+    private function releaseTitle(Audiobook $audiobook, string $title): ?array
+    {
+        $author = AudiobookEnricher::searchAuthor($audiobook->author);
+        $number = '(?<num>\d{1,3}(?:\.\d+)?)';
+        $initials = null;
+        if (preg_match('/^(?<title>.+?)\s*[(\[](?<series>[^()\[\]]*\p{L}[^()\[\]]*?)[\s,#]+(?:(?:book|bk|vol|volume)\.?\s*|#\s*)?' . $number . '\s*[)\]](?<tail>.*)$/iu', $title, $m)) {
+            $tail = preg_replace('/(?:\s+[(\[]?(?:(?:19|20)\d{2}|m4b|m4a|mp3|aac|flac|unabridged|audiobook)[)\]]?)+$/iu', '', $m['tail']) ?? $m['tail'];
+            if (trim($tail) !== '') {
+                $by = preg_match('/^\s*by\s+(\S.*)$/iu', $tail, $t) ? AudiobookEnricher::searchAuthor($t[1]) : null;
+                if ($by === null || !AuthorNames::compatible($author, $by)) {
+                    return null;
+                }
+                $author ??= $by;
+            }
+        } elseif (preg_match('/^(?<series>\p{Lu}{2,8})\s*#?' . $number . '\s*[-–:.]?\s+(?<title>\p{L}.+)$/u', $title, $m)) {
+            $initials = mb_strtolower($m['series']);
+        } else {
+            return null;
+        }
+        $plain = trim($m['title']);
+        $index = (float) $m['num'];
+
+        $candidates = [];
+        foreach ($this->seriesRows($audiobook) as $row) {
+            $name = trim((string) $row['series']);
+            $key = DuplicateSeries::normalize($name);
+            if ($key === '' || ($initials === null ? $key !== DuplicateSeries::normalize($m['series']) : !in_array($initials, self::initials($name), true))) {
+                continue;
+            }
+            $candidates[$key] ??= ['name' => $name, 'spellings' => [], 'authors' => []];
+            $candidates[$key]['spellings'][$name] = true;
+            $candidates[$key]['authors'][] = (string) ($row['author'] ?? '');
+        }
+
+        $found = [];
+        foreach ($candidates as $key => $candidate) {
+            $listed = $this->listed(array_map('strval', array_keys($candidate['spellings'])), $plain);
+            $byAuthor = self::authorAmong($author, array_merge($candidate['authors'], $listed['authors']));
+            $fits = $initials === null
+                ? $byAuthor || $listed['found']
+                : $byAuthor && ($listed['found'] || str_starts_with(DuplicateSeries::normalize($plain), (string) $key))
+                    && ($listed['number'] === null || $listed['number'] === $index);
+            if ($fits) {
+                $found[] = ['title' => $plain, 'series' => $candidate['name'], 'series_index' => $index, 'author' => $author];
+            }
+        }
+
+        return count($found) === 1 ? $found[0] : null;
+    }
+
+    /**
+     * The initials a series name of two words or more goes by, lower case,
+     * with and without a leading "The": "tsa" and "sa" for The Stormlight
+     * Archive.
+     *
+     * @return list<string>
+     */
+    private static function initials(string $name): array
+    {
+        $of = function (string $name): ?string {
+            $words = preg_split('/[^\p{L}\p{N}]+/u', str_replace(["'", "\u{2019}"], '', mb_strtolower($name)), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+            return count($words) >= 2 ? implode('', array_map(fn(string $w) => mb_substr($w, 0, 1), $words)) : null;
+        };
+
+        return array_values(array_filter([$of($name), $of(preg_replace('/^the\s+/iu', '', $name) ?? $name)]));
+    }
+
+    /**
      * What the stored reading orders (BookSeriesInfo::entries) of a series,
-     * under any of its $spellings, say of the work titled $title: found
-     * (it is on a list, titles compared normalised), its number there, and
-     * the authors the lists name.
+     * under any of its $spellings, and the library's books in it say of the
+     * work titled $title: found (titles compared normalised), its number
+     * there, and the authors the lists name.
      *
      * @param  list<string>  $spellings
      * @return array{found: bool, number: ?float, authors: list<string>}
@@ -182,6 +317,15 @@ class AudiobookNaming
                 if (!$out['found'] && $key !== '' && DuplicateSeries::normalize((string) ($entry['title'] ?? '')) === $key) {
                     $out['found'] = true;
                     $out['number'] = BookSeries::index($entry['position'] ?? null);
+                }
+            }
+        }
+        if (!$out['found'] && $key !== '') {
+            foreach (Novel::query()->where('medium', Novel::MEDIUM_BOOK)->whereIn('series', $spellings)->get(['name', 'series_index']) as $book) {
+                if (DuplicateSeries::normalize((string) $book->name) === $key) {
+                    $out['found'] = true;
+                    $out['number'] = BookSeries::index($book->series_index);
+                    break;
                 }
             }
         }

@@ -108,7 +108,7 @@ class AudiobookEnricher
     /** "Authors" that are not a person: placeholders and publishers (searchAuthor()). */
     public const NOT_AUTHORS = [
         'various', 'various artists', 'various authors', 'unknown', 'unknown artist', 'unknown author', 'n/a', 'none',
-        'graphicaudio', 'graphic audio', 'recorded books', 'audible', 'audible studios', 'full cast', 'full cast audio',
+        'graphicaudio', 'graphic audio', 'graphic audio llc', 'recorded books', 'audible', 'audible studios', 'full cast', 'full cast audio',
         'blackstone audio', 'blackstone publishing', 'tantor audio', 'tantor media', 'podium audio', 'brilliance audio',
         'harperaudio', 'harper audio', 'penguin audio', 'macmillan audio', 'hachette audio', 'random house audio',
         'simon & schuster audio', 'soundbooth theater', 'bbc audio', 'audiobook', 'audiobooks',

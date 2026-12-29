@@ -212,7 +212,7 @@ class LibraryTitlesCommand extends Command
             $line .= " \u{2192} {$changes['title']}";
         }
         if (array_key_exists('series', $changes) || array_key_exists('series_index', $changes)) {
-            $line .= ' · series ' . BookSeries::label($changes['series'] ?? $series, $changes['series_index'] ?? null);
+            $line .= ' · series ' . BookSeries::label($changes['series'] ?? $series, $changes['series_index'] ?? $index);
         } elseif (trim((string) $series) !== '') {
             $line .= ' · series ' . BookSeries::label($series, $index) . ' (unchanged)';
         }
