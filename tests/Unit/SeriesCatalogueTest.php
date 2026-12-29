@@ -238,6 +238,53 @@ class SeriesCatalogueTest extends TestCase
         $this->assertSame([0], $assigned[3]);
     }
 
+    /** Hardcover's list of Asimov's Foundation held two entries: a Russian and a Turkish edition. */
+    public function test_a_row_matched_by_number_only_shows_the_librarys_title(): void
+    {
+        $catalogue = [
+            ['position' => 2, 'title' => 'Основание и Империя', 'authors' => ['Isaac Asimov', 'А. Ганько'], 'year' => 1952],
+            ['position' => 4, 'title' => 'Galaksi Çöküyor', 'authors' => ['Isaac Asimov', 'Gönül Suveren'], 'year' => 1982],
+            ['position' => 8, 'title' => 'Bir Kitap', 'authors' => ['Isaac Asimov']],
+        ];
+        $units = [
+            self::work('Foundation', 'Isaac Asimov', 1.0),
+            self::work('Foundation and Empire', 'Isaac Asimov', 2.0),
+            self::work('Second Foundation', 'Isaac Asimov', 3.0),
+            self::work("Foundation's Edge", 'Isaac Asimov', 4.0),
+        ];
+        $this->assertSame([0, 1], SeriesPage::assign($catalogue, $units)[3]);
+
+        $entries = SeriesPage::entries($catalogue, $units, 'Foundation (Publication Order)');
+        // A book the library lacks keeps the catalogue's title: there is no other.
+        $this->assertSame(
+            ['Foundation', 'Foundation and Empire', 'Second Foundation', "Foundation's Edge", 'Bir Kitap'],
+            array_column($entries, 'title'),
+        );
+        $this->assertSame([null, 1952, null, 1982, null], array_column($entries, 'year'));
+
+        // The owner's own list keeps the titles they gave.
+        $this->assertSame('Galaksi Çöküyor', SeriesPage::entries($catalogue, $units, null, true, true)[3]['title']);
+    }
+
+    public function test_a_row_matched_by_number_only_shows_its_audiobooks_title_without_a_book(): void
+    {
+        $audiobook = new \App\Audiobook(['title' => 'The Desert Spear']);
+        $audiobook->id = 7;
+        $unit = ['novel' => null, 'audiobooks' => [$audiobook], 'titles' => ['The Desert Spear'], 'authors' => ['Peter V. Brett'], 'series_index' => 2.0];
+        $catalogue = [['position' => 2, 'title' => 'Копье пустыни', 'authors' => ['Peter V. Brett']]];
+
+        $this->assertSame(['The Desert Spear'], array_column(SeriesPage::entries($catalogue, [$unit], null, false), 'title'));
+    }
+
+    public function test_a_row_matched_by_title_keeps_the_catalogues_title(): void
+    {
+        $catalogue = [['position' => 2, 'title' => 'Starsight', 'authors' => ['Brandon Sanderson']]];
+        $units = [self::work('Starsight (Skyward Book 2)', 'Brandon Sanderson', 2.0)];
+
+        $this->assertSame([], SeriesPage::assign($catalogue, $units)[3]);
+        $this->assertSame(['Starsight'], array_column(SeriesPage::entries($catalogue, $units), 'title'));
+    }
+
     public function test_which_works_join_a_series(): void
     {
         $entries = SeriesCatalogue::readingOrder(self::fixture()[0]['book_series'], []);

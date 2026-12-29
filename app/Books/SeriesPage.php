@@ -48,6 +48,13 @@ use Illuminate\Support\Facades\Log;
  * An entry takes one book (a second one is listed on its own) and any
  * number of audiobooks.
  *
+ * A row matched by number only (rule 2) shows the library's title, not the
+ * entry's: Hardcover's list may hold only a translation there ("Galaksi
+ * Çöküyor" for the library's "Foundation's Edge"). Not when the library's
+ * only puts more in front of it ("Star Trek: Voyager - 001 - Caretaker" is
+ * shown as "Caretaker": numberedTitle()). An entry of the owner's own list
+ * (SeriesList) keeps the title the owner gave it.
+ *
  * A row the catalogue lists is numbered by the catalogue, unless the page
  * follows the library's numbering (followsLibraryNumbering()): the works
  * matched by title and numbered differently from their entries are at
@@ -132,7 +139,7 @@ final class SeriesPage
         $units = SeriesWorks::units($works['books'], $works['audiobooks']);
         // The name: the table's (the books' most common spelling), else the works' own.
         $shown = $info?->name ?? static::fallbackName($works);
-        $entries = static::entries(is_array($info?->entries) ? $info->entries : [], $units, (string) $shown, !$light);
+        $entries = static::entries(is_array($info?->entries) ? $info->entries : [], $units, (string) $shown, !$light, (bool) $info?->hasOwnersList());
 
         return [
             'key' => $key,
@@ -259,19 +266,22 @@ final class SeriesPage
      * works it does not list added: the page's rows in series order. A
      * catalogue row has the catalogue's position, or, when the page follows
      * the library's numbering, that of the first of its works with a number
-     * (Dune is 7, not 1) and none when there is no such work. Its title,
-     * authors, year and catalogue cover are the catalogue's either way.
+     * (Dune is 7, not 1) and none when there is no such work. Its authors,
+     * year and catalogue cover are the catalogue's either way; so is its
+     * title, unless its works were matched by their number only: then it is
+     * numberedTitle()'s (not on the owner's list: $ownersList).
      *
      * @param  list<array>  $catalogue  BookSeriesInfo::entries
      * @param  list<array>  $units  SeriesWorks::units()
      * @param  ?string  $series  the series' name: titles are matched without it (plainTitle())
      * @param  bool  $covers  false: the library's covers are not looked up (cover_url is the catalogue's)
+     * @param  bool  $ownersList  the catalogue's entries are the owner's own list (its titles are kept)
      * @return list<array>
      */
-    public static function entries(array $catalogue, array $units, ?string $series = null, bool $covers = true): array
+    public static function entries(array $catalogue, array $units, ?string $series = null, bool $covers = true, bool $ownersList = false): array
     {
         $catalogue = array_values(array_filter($catalogue, fn($e) => is_array($e) && trim((string) ($e['title'] ?? '')) !== ''));
-        [$assigned, $left, $librarysNumbers] = static::assign($catalogue, $units, $series);
+        [$assigned, $left, $librarysNumbers, $byNumber] = static::assign($catalogue, $units, $series);
 
         $entries = [];
         foreach ($catalogue as $i => $c) {
@@ -286,7 +296,7 @@ final class SeriesPage
             }
             $entries[] = static::entry(
                 $position,
-                trim((string) $c['title']),
+                !$ownersList && in_array($i, $byNumber, true) ? static::numberedTitle(static::unitTitle($works), trim((string) $c['title'])) : trim((string) $c['title']),
                 $authors,
                 is_numeric($c['year'] ?? null) ? (int) $c['year'] : null,
                 is_string($c['cover_url'] ?? null) ? $c['cover_url'] : null,
@@ -298,8 +308,7 @@ final class SeriesPage
         foreach ($left as $u) {
             $unit = $units[$u];
             $first = $unit['audiobooks'][0] ?? null;
-            $title = $unit['novel'] !== null ? (string) $unit['novel']->name : $first->displayTitle();
-            $entries[] = static::entry($unit['series_index'], $title, $unit['authors'], $first?->year ? (int) $first->year : null, null, [$unit], false, $covers);
+            $entries[] = static::entry($unit['series_index'], static::unitTitle([$unit]), $unit['authors'], $first?->year ? (int) $first->year : null, null, [$unit], false, $covers);
         }
 
         // Series order (SeriesCard::compare's): unnumbered first, then the number, then the title. Stable.
@@ -315,6 +324,34 @@ final class SeriesPage
         });
 
         return array_map(fn(int $i) => $entries[$i], $order);
+    }
+
+    /**
+     * The library's title of a row's works: its book's, else its first audiobook's.
+     *
+     * @param  non-empty-list<array>  $units
+     */
+    private static function unitTitle(array $units): string
+    {
+        foreach ($units as $unit) {
+            if ($unit['novel'] !== null) {
+                return (string) $unit['novel']->name;
+            }
+        }
+
+        return (string) $units[0]['audiobooks'][0]->displayTitle();
+    }
+
+    /**
+     * The title of a row matched by number only: the library's, unless it
+     * ends in the catalogue's whole title, which is then the same without
+     * what a library files it under. Pure.
+     */
+    private static function numberedTitle(string $ours, string $catalogues): string
+    {
+        $theirs = static::titleWords($catalogues);
+
+        return $theirs !== '' && str_ends_with(' ' . static::titleWords($ours), ' ' . $theirs) ? $catalogues : $ours;
     }
 
     /**
@@ -476,8 +513,9 @@ final class SeriesPage
      *
      * @param  list<array{title: string, authors?: list<string>, position?: mixed}>  $catalogue
      * @param  list<array{novel: ?Novel, titles: list<string>, authors: list<string>, series_index: ?float}>  $units
-     * @return array{0: array<int, list<int>>, 1: list<int>, 2: bool}
-     *   entry index => unit indexes; the units left over; follows the library's numbering
+     * @return array{0: array<int, list<int>>, 1: list<int>, 2: bool, 3: list<int>}
+     *   entry index => unit indexes; the units left over; follows the library's numbering;
+     *   the entries whose works were matched by their number only (rule 2)
      */
     public static function assign(array $catalogue, array $units, ?string $series = null): array
     {
@@ -561,6 +599,7 @@ final class SeriesPage
         }
         $byTitle = [$assigned, $left];
         $atTheirNumber = 0;
+        $byNumber = [];
         // 2. An entry no title matched: the work at its position.
         foreach ($catalogue as $i => $c) {
             $position = BookSeries::index($c['position'] ?? null);
@@ -580,6 +619,7 @@ final class SeriesPage
                     continue;
                 }
                 $assigned[$i][] = $u;
+                $byNumber[$i] = $i;
                 $hasBook[$i] = !empty($hasBook[$i]) || $unit['novel'] !== null;
                 unset($left[$k]);
                 $atTheirNumber++;
@@ -587,10 +627,10 @@ final class SeriesPage
         }
         // The library's numbering: the works are matched by title only, rule 2 is undone.
         if (static::followsLibraryNumbering($catalogue, $units, $byTitle[0], $unlisted, $atTheirNumber)) {
-            return [$byTitle[0], $byTitle[1], true];
+            return [$byTitle[0], $byTitle[1], true, []];
         }
 
-        return [$assigned, array_values($left), false];
+        return [$assigned, array_values($left), false, array_values($byNumber)];
     }
 
     /**
