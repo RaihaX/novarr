@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\DownloadGrab;
 use App\DownloadWanted;
 use App\Downloads\DownloadProfile;
 use App\Downloads\SearchBudget;
@@ -75,7 +76,12 @@ class SearchWantedCommand extends Command
         return self::SUCCESS;
     }
 
-    /** One email for the items that newly need the owner's choice. */
+    /**
+     * One email for the items that newly need the owner's choice. It says
+     * first that nothing is downloaded (it was read as a finished download),
+     * then what to do; an item whose last download failed says so, since the
+     * owner may remember that one starting.
+     */
     private function digest(AdminAlert $alert): void
     {
         $rows = DownloadWanted::where('monitored', true)->where('needs_choice', true)->whereNull('notified_at')->get();
@@ -85,31 +91,42 @@ class SearchWantedCommand extends Command
         $names = $rows->map(fn(DownloadWanted $r) => "\u{201C}{$r->title()}\u{201D}" . ($r->kind === 'audiobook' ? ' (audiobook)' : ''))->take(10)->implode(', ');
         $more = $rows->count() > 10 ? ' and ' . ($rows->count() - 10) . ' more' : '';
         $url = RequestNotifier::adminBase() . route('downloads.index', ['tab' => 'wanted'], false);
+        $one = $rows->count() === 1;
+        $heading = 'Found, but not downloaded: ' . ($one ? $rows->first()->title() : $rows->count() . ' titles');
         $alert->send(
-            'Not downloaded yet: pick a result (' . $rows->count() . ')',
-            "Nothing has been downloaded yet for {$names}{$more}: Novarr found results but no clear match to download by itself. Pick one on the Downloads page.",
+            $heading,
+            "Nothing is downloading yet for {$names}{$more}. Novarr found possible copies but was not sure which is right. Choose which copy to download on the Downloads page.",
             $url,
             [
                 'eyebrow' => 'Downloads',
-                'heading' => $rows->count() === 1 ? 'A wanted title needs your choice' : $rows->count() . ' wanted titles need your choice',
+                'heading' => $heading,
                 'tone' => 'warning',
-                'intro' => 'Nothing has been downloaded for these yet. Novarr found results but no clear match to download by itself. Pick the right result for each on the Downloads page.',
+                'intro' => $one
+                    ? 'Novarr searched and found possible copies, but was not sure which is right, so nothing is downloading yet. Choose one and Novarr will download it.'
+                    : 'Novarr searched and found possible copies of these, but was not sure which are right, so nothing is downloading yet. Choose one for each and Novarr will download it.',
                 'items' => $rows->take(10)->map(fn(DownloadWanted $r) => [
                     'title' => $r->title(),
                     'meta' => implode(' · ', array_filter([
                         match ($r->kind) { 'audiobook' => 'Audiobook', 'comic' => 'Comic', default => 'Book' },
                         $r->author(),
-                        (int) $r->results_count > 0 ? number_format((int) $r->results_count) . ' ' . ((int) $r->results_count === 1 ? 'result' : 'results') : null,
+                        (int) $r->results_count > 0 ? number_format((int) $r->results_count) . ' ' . ((int) $r->results_count === 1 ? 'copy found' : 'copies found') : null,
+                        self::lastDownloadFailed($r) ? 'an earlier download failed' : null,
                     ])),
-                    'status' => 'Pick one',
+                    'status' => 'Not downloaded',
                     'tone' => 'warning',
                     'cover' => self::coverOf($r),
                 ])->all(),
                 'more' => $rows->count() > 10 ? 'and ' . ($rows->count() - 10) . ' more on the Downloads page' : null,
-                'button' => 'Pick a result',
+                'button' => 'Choose which copy to download',
             ],
         );
         DownloadWanted::whereIn('id', $rows->pluck('id'))->update(['notified_at' => now()]);
+    }
+
+    /** Whether the newest download made for this row failed. */
+    private static function lastDownloadFailed(DownloadWanted $row): bool
+    {
+        return DownloadGrab::where('wanted_id', $row->id)->latest('id')->value('status') === DownloadGrab::STATUS_FAILED;
     }
 
     /** A wanted row's cover for the email: its book's, else its request's. */

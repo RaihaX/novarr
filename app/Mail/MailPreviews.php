@@ -78,18 +78,18 @@ final class MailPreviews
                 ],
             )),
             'alert-choice' => $p('Owner alerts', 'Downloads: need your choice', fn() => new AdminAlertMail(
-                'Not downloaded yet: pick a result (3)',
-                'Nothing has been downloaded yet for “Dune”, “Hyperion” (audiobook), “Piranesi”: Novarr found results but no clear match to download by itself. Pick one on the Downloads page.',
+                'Found, but not downloaded: 3 titles',
+                'Nothing is downloading yet for “Dune”, “Hyperion” (audiobook), “Piranesi”. Novarr found possible copies but was not sure which is right. Choose which copy to download on the Downloads page.',
                 "{$base}/downloads?tab=wanted",
                 [
-                    'eyebrow' => 'Downloads', 'heading' => '3 wanted titles need your choice', 'tone' => 'warning',
-                    'intro' => 'Nothing has been downloaded for these yet. Novarr found results but no clear match to download by itself. Pick the right result for each on the Downloads page.',
+                    'eyebrow' => 'Downloads', 'heading' => 'Found, but not downloaded: 3 titles', 'tone' => 'warning',
+                    'intro' => 'Novarr searched and found possible copies of these, but was not sure which are right, so nothing is downloading yet. Choose one for each and Novarr will download it.',
                     'items' => [
-                        ['title' => 'Dune', 'meta' => 'Book · Frank Herbert · 7 results', 'status' => 'Pick one', 'tone' => 'warning', 'cover' => self::cover('Dune', 35)],
-                        ['title' => 'Hyperion', 'meta' => 'Audiobook · Dan Simmons · 2 results', 'status' => 'Pick one', 'tone' => 'warning', 'cover' => self::cover('Hyperion', 200)],
-                        ['title' => 'Piranesi', 'meta' => 'Book · Susanna Clarke · 4 results', 'status' => 'Pick one', 'tone' => 'warning'],
+                        ['title' => 'Dune', 'meta' => 'Book · Frank Herbert · 7 copies found', 'status' => 'Not downloaded', 'tone' => 'warning', 'cover' => self::cover('Dune', 35)],
+                        ['title' => 'Hyperion', 'meta' => 'Audiobook · Dan Simmons · 2 copies found · an earlier download failed', 'status' => 'Not downloaded', 'tone' => 'warning', 'cover' => self::cover('Hyperion', 200)],
+                        ['title' => 'Piranesi', 'meta' => 'Book · Susanna Clarke · 4 copies found', 'status' => 'Not downloaded', 'tone' => 'warning'],
                     ],
-                    'button' => 'Pick a result',
+                    'button' => 'Choose which copy to download',
                 ],
             )),
             'alert-in-library' => $p('Owner alerts', 'Downloads: already in the library', fn() => new AdminAlertMail(
