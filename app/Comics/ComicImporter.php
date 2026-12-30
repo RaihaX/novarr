@@ -108,6 +108,14 @@ class ComicImporter
                 $ours ??= $reason;
 
                 continue;
+            } catch (\Throwable $e) {
+                // Nothing one comic does may stop the others behind it in the inbox.
+                report($e);
+                $reason = 'Novarr hit an unexpected error importing it: ' . mb_substr($e->getMessage(), 0, 200);
+                $result['failed'][] = ['name' => $unit['name'], 'path' => $unit['path'], 'reason' => $reason];
+                $ours ??= $reason;
+
+                continue;
             }
             $novel = $outcome['novel'];
             $touched[$novel->id] = $novel;

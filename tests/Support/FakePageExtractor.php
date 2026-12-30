@@ -11,6 +11,7 @@ use App\Comics\PageExtractor;
  *   FAKE:{n}            unpacks to n JPEG pages (tests/fixtures/mangadex/page.jpg)
  *   FAKE:{n}|{xml}      …and that ComicInfo.xml
  *   BAD:{reason}        cannot be read (ComicImportFailed with the reason)
+ *   CRASH:{message}     the extractor breaks (an exception nobody expects)
  *
  * Anything else (a real CBZ) goes to the real extractor. $calls lists the
  * files asked for; $missing makes missing() answer for every file.
@@ -32,6 +33,9 @@ class FakePageExtractor implements PageExtractor
         $bytes = (string) file_get_contents($file);
         if (str_starts_with($bytes, 'BAD:')) {
             throw new ComicImportFailed(substr($bytes, 4));
+        }
+        if (str_starts_with($bytes, 'CRASH:')) {
+            throw new \ErrorException(substr($bytes, 6));
         }
         if (!str_starts_with($bytes, 'FAKE:')) {
             (new \App\Comics\ShellPageExtractor())->extract($file, $directory);
