@@ -29,6 +29,8 @@ class ShellPageExtractor implements PageExtractor
     public const SEVENZIP = '7z';
     public const PDF = 'pdf';
 
+    private const ZIP_DAMAGED = 'The CBZ (ZIP) archive is damaged or incomplete.';
+
     private const NOT_WRITTEN = 'Novarr could not write the unpacked pages (is the disk full?).';
 
     /** RAR and 7z go through the shared unar / 7z runner (App\Support\ShellArchiveTool unless one is given). */
@@ -97,7 +99,7 @@ class ShellPageExtractor implements PageExtractor
     {
         $zip = new \ZipArchive();
         if ($zip->open($file, \ZipArchive::RDONLY) !== true) {
-            throw new ComicImportFailed('The CBZ (ZIP) archive is damaged or incomplete.');
+            throw new ComicImportFailed(self::ZIP_DAMAGED);
         }
         try {
             for ($i = 0; $i < $zip->numFiles; $i++) {
@@ -120,8 +122,12 @@ class ShellPageExtractor implements PageExtractor
                 try {
                     stream_copy_to_stream($stream, $out);
                 } catch (\ErrorException $e) {
-                    // A full disk is a PHP notice, which Laravel throws.
-                    throw self::couldNotWrite([['output' => $e->getMessage()]]) ? new ComicImportFailed(self::NOT_WRITTEN, false) : $e;
+                    // A full disk is a PHP notice and a damaged entry (its checksum
+                    // is wrong) a PHP warning, which Laravel throws.
+                    Log::info("Comics: could not unpack {$name} of {$file}: " . $e->getMessage());
+                    throw self::couldNotWrite([['output' => $e->getMessage()]])
+                        ? new ComicImportFailed(self::NOT_WRITTEN, false)
+                        : new ComicImportFailed(self::ZIP_DAMAGED);
                 } finally {
                     fclose($out);
                     fclose($stream);

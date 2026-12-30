@@ -291,6 +291,62 @@ class ComicsTest extends TestCase
         $this->assertStringContainsString('Not a comic archive', $reasons['Fake 001.cbz']);
     }
 
+    /** A CBZ whose archive opens but whose second page no longer matches its checksum. */
+    private function damagedCbz(string $relative): string
+    {
+        $path = ComicLibrary::inbox() . '/' . $relative;
+        File::ensureDirectoryExists(dirname($path));
+        $zip = new ZipArchive();
+        $zip->open($path, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+        $zip->addFromString('1.jpg', $this->page);
+        $zip->addFromString('2.jpg', 'DAMAGE-HERE' . $this->page);
+        $zip->setCompressionName('2.jpg', ZipArchive::CM_STORE);
+        $zip->close();
+        file_put_contents($path, str_replace('DAMAGE-HERE', 'damage-here', (string) file_get_contents($path)));
+
+        return $path;
+    }
+
+    public function test_a_cbz_with_a_damaged_page_goes_to_failed_and_the_comics_behind_it_are_imported(): void
+    {
+        $this->damagedCbz('Fables 141.cbz');
+        $this->cbz('Saga 001.cbz');
+
+        $counts = $this->scan();
+
+        $this->assertSame([1, 1], [$counts['imported'], $counts['failed']]);
+        $this->assertSame(['Saga'], Novel::where('medium', 'comic')->pluck('name')->all());
+        $failed = app(ComicInbox::class)->failed();
+        $this->assertSame('Fables 141.cbz', $failed[0]['name']);
+        $this->assertSame('The CBZ (ZIP) archive is damaged or incomplete.', $failed[0]['reason']);
+        $this->assertFileDoesNotExist(ComicLibrary::inbox() . '/Fables 141.cbz');
+    }
+
+    public function test_a_damaged_issue_in_a_folder_leaves_the_rest_of_the_folder_imported(): void
+    {
+        $this->damagedCbz('Fables/Fables 001.cbz');
+        $this->cbz('Fables/Fables 002.cbz');
+
+        $counts = $this->scan();
+
+        $this->assertSame([1, 0], [$counts['imported'], $counts['failed']]);
+        $this->assertSame(1, NovelChapter::count());
+        $failed = app(ComicInbox::class)->failed();
+        $this->assertCount(1, $failed);
+        $this->assertStringContainsString('Fables 001.cbz', $failed[0]['name']);
+    }
+
+    public function test_an_unexpected_error_in_one_comic_does_not_stop_the_scan(): void
+    {
+        $this->drop('Broken 001.cbr', 'CRASH:something nobody expected');
+        $this->cbz('Saga 001.cbz');
+
+        $counts = $this->scan();
+
+        $this->assertSame([1, 1], [$counts['imported'], $counts['failed']]);
+        $this->assertStringContainsString('something nobody expected', app(ComicInbox::class)->failed()[0]['reason']);
+    }
+
     public function test_an_entry_still_settling_or_copying_waits(): void
     {
         config(['novarr.comics.settle_seconds' => 120]);
