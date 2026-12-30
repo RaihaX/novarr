@@ -28,6 +28,12 @@ class ComicNameTest extends TestCase
             ['Saga.v01.2012.Digital.cbz', 'Saga', 1.0, null, 2012, null, false, null],
             ['Saga - Volume 2 (2013)', 'Saga', 2.0, null, 2013, null, false, null],
             ['Batman - The Killing Joke (1988).cbr', 'Batman - The Killing Joke', null, null, 1988, null, false, null],
+            // The number after a subtitle: zero-padded, or with its "(of N)".
+            ['Batman - The Long Halloween 05 (of 13) (1996) (digital-Empire).cbr', 'Batman - The Long Halloween', null, 5.0, 1996, null, false, null],
+            ['Batman - The Long Halloween 13 (of 13) (1997).cbr', 'Batman - The Long Halloween', null, 13.0, 1997, null, false, null],
+            ['Superman - Red Son 01 (of 03) (2011 Edition) (2003) (digital-Empire).cbr', 'Superman - Red Son', null, 1.0, 2003, null, false, null],
+            ['Y - The Last Man 007 (2003).cbr', 'Y - The Last Man', null, 7.0, 2003, null, false, null],
+            ['Blade Runner - Year 49 (2017).cbr', 'Blade Runner - Year 49', null, null, 2017, null, false, null],
             ['X-Men 097 (1997)', 'X-Men', null, 97.0, 1997, null, false, null],
             ['Something 1.5 (2019)', 'Something', null, 1.5, 2019, null, false, null],
             ['2000 AD 2100 (2018)', '2000 AD 2100', null, null, 2018, null, false, null],
