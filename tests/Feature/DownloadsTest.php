@@ -643,6 +643,122 @@ class DownloadsTest extends TestCase
         $this->assertSame(1, Novel::where('medium', Novel::MEDIUM_BOOK)->count());
     }
 
+    // --- A download holding several books (App\Downloads\EpubChoice) ------------------------
+
+    /** A series' ePubs in one download, by file name; the FIRST is made the largest. */
+    private function seriesDownload(string $folder, array $books): void
+    {
+        $dir = $this->tmp . '/books-inbox/' . $folder;
+        File::ensureDirectoryExists($dir);
+        $padding = 20000;
+        foreach ($books as $name => $epub) {
+            // Random text: it must not compress away.
+            copy(EpubBuilder::epub3($epub + ['isbn' => '', 'description' => bin2hex(random_bytes($padding))]), "{$dir}/{$name}");
+            $padding = max(1, intdiv($padding, 4));
+        }
+    }
+
+    private function seriesGrab(NovelRequest $request): DownloadGrab
+    {
+        config(['novarr.downloads.auto_approve' => true]);
+
+        return $this->grab(['novel_request_id' => $request->id, 'status' => 'completed', 'completed_path' => 'Series', 'completed_at' => now()]);
+    }
+
+    public function test_the_requested_book_is_taken_from_a_download_of_its_whole_series(): void
+    {
+        // The largest is in the library already: it must not close the request.
+        $other = $this->book('Oathbringer');
+        $request = $this->wantedRequest('Rhythm of War', 'Brandon Sanderson');
+        $grab = $this->seriesGrab($request);
+        $this->seriesDownload('Series', [
+            'Brandon Sanderson - [The Stormlight Archive 03] - Oathbringer.epub' => ['title' => 'Oathbringer', 'author' => 'Brandon Sanderson'],
+            'Brandon Sanderson - [The Stormlight Archive 04] - Rhythm of War.epub' => ['title' => 'Rhythm of War', 'author' => 'Brandon Sanderson'],
+            'Brandon Sanderson - [The Stormlight Archive 01] - The Way of Kings.epub' => ['title' => 'The Way of Kings', 'author' => 'Brandon Sanderson'],
+        ]);
+
+        $this->assertSame(DownloadGrab::STATUS_IMPORTED, app(BookDownloads::class)->import($grab));
+
+        $request->refresh();
+        $this->assertSame(NovelRequest::STATUS_APPROVED, $request->status);
+        $this->assertNotSame($other->id, $request->novel_id);
+        $this->assertSame('Rhythm of War', Novel::find($request->novel_id)->name);
+    }
+
+    #[TestWith(['Wind and Truth', 'Stormlight Archive 05 - Wind and Truth', 'b.epub', 'a part of its own title'])]
+    #[TestWith(['Wind and Truth', 'Wind and Truth: Book Five of the Stormlight Archive', 'b.epub', 'a title with a subtitle'])]
+    #[TestWith(['Wind and Truth', 'unknown', 'Brandon_Sanderson - [Stormlight 05] - Wind_and_Truth.epub', 'its file name'])]
+    public function test_a_book_of_several_is_known_by_its_title_or_file_name(string $wanted, string $title, string $file, string $by): void
+    {
+        $request = $this->wantedRequest($wanted, 'Brandon Sanderson');
+        $this->seriesDownload('Series', [
+            'a.epub' => ['title' => 'Oathbringer', 'author' => 'Brandon Sanderson'],
+            $file => ['title' => $title, 'author' => 'Brandon Sanderson'],
+        ]);
+
+        $choice = BookDownloads::chooseEpub($this->tmp . '/books-inbox/Series', $request);
+
+        $this->assertSame([$file, 2, false], [basename($choice->path), $choice->count, $choice->unsure], "known by {$by}");
+    }
+
+    public function test_the_exact_title_beats_a_book_that_only_starts_with_it_and_another_authors_is_never_taken(): void
+    {
+        $request = $this->wantedRequest('Dune', 'Frank Herbert');
+        $this->seriesDownload('Series', [
+            'x.epub' => ['title' => 'Dune', 'author' => 'Bo Lark'],
+            'y.epub' => ['title' => 'Dune: Messiah', 'author' => 'Frank Herbert'],
+            'z.epub' => ['title' => 'Dune', 'author' => 'Herbert, Frank'],
+        ]);
+
+        $this->assertSame('z.epub', basename(BookDownloads::chooseEpub($this->tmp . '/books-inbox/Series', $request)->path));
+    }
+
+    public function test_several_books_that_fit_equally_well_wait_for_the_owner(): void
+    {
+        $request = $this->wantedRequest('Mistborn', 'Brandon Sanderson');
+        $grab = $this->seriesGrab($request);
+        $this->seriesDownload('Series', [
+            'a.epub' => ['title' => 'Mistborn: The Well of Ascension', 'author' => 'Brandon Sanderson'],
+            'b.epub' => ['title' => 'Mistborn: The Final Empire', 'author' => 'Brandon Sanderson'],
+        ]);
+
+        app(BookDownloads::class)->import($grab);
+
+        $this->assertTrue($request->fresh()->isPending(), 'a guess is never added by itself');
+        $this->assertNotNull($request->fresh()->upload_path, 'the owner checks it');
+        $this->assertSame(0, Novel::where('medium', Novel::MEDIUM_BOOK)->count());
+    }
+
+    public function test_a_guess_that_is_a_library_book_fails_the_download_and_leaves_the_request_open(): void
+    {
+        $this->book('Oathbringer');
+        $request = $this->wantedRequest('Rhythm of War', 'Brandon Sanderson');
+        $grab = $this->seriesGrab($request);
+        $this->seriesDownload('Series', [
+            'a.epub' => ['title' => 'Oathbringer', 'author' => 'Brandon Sanderson'],
+            'b.epub' => ['title' => 'The Way of Kings', 'author' => 'Brandon Sanderson'],
+        ]);
+
+        $this->assertSame(DownloadGrab::STATUS_FAILED, app(BookDownloads::class)->import($grab));
+
+        $this->assertStringContainsString('holds 2 books, and none is clearly “Rhythm of War”', $grab->fresh()->error);
+        $this->assertTrue($request->fresh()->isPending());
+        $this->assertNull($request->fresh()->novel_id);
+    }
+
+    public function test_the_requested_book_is_taken_from_a_zip_of_several(): void
+    {
+        $request = $this->wantedRequest('The Crown Tower', 'Michael J. Sullivan');
+        $grab = $this->seriesGrab($request);
+        $make = fn (string $title, int $padding) => file_get_contents(EpubBuilder::epub3(['title' => $title, 'author' => 'Michael J. Sullivan', 'isbn' => '', 'description' => bin2hex(random_bytes($padding))]));
+        $this->packedDownload('Series', ['Riyria.zip' => ['Dulgath.epub' => $make('The Death of Dulgath', 20000), 'Crown.epub' => $make('The Crown Tower', 10)]]);
+
+        app(BookDownloads::class)->import($grab);
+
+        $this->assertSame('The Crown Tower', Novel::find($request->fresh()->novel_id)?->name);
+        $this->assertNoWorkFolder();
+    }
+
     // --- A packed ebook download (App\Downloads\PackedEpub) ----------------------------------
 
     /** A finished download in the books inbox holding these zips (name => [member => bytes]). */
@@ -810,7 +926,7 @@ class DownloadsTest extends TestCase
     public function test_a_loose_epub_never_asks_for_a_packed_one(): void
     {
         $this->app->instance(PackedEpub::class, new class(new FakeArchiveTool()) extends PackedEpub {
-            public function find(string $path): ?array
+            public function find(string $path, ?NovelRequest $wanted = null): ?array
             {
                 throw new \LogicException('PackedEpub was asked');
             }
