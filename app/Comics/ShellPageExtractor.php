@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Process;
  *
  *   ZIP  (PK..)       ZipArchive, built in (.cbz)
  *   TAR  (ustar)      PharData, built in (.cbt)
- *   RAR  (Rar!)       unar, else 7z (.cbr)    App\Support\ShellArchiveTool,
+ *   RAR  (Rar!)       unrar, unar, 7z (.cbr)  App\Support\ShellArchiveTool,
  *   7z   (7z¼¯)       7z, else unar (.cb7)    shared with packed ebook downloads
  *   PDF  (%PDF)       pdftoppm -jpeg -r {pdf_dpi} (150): one JPEG a page
  *
@@ -33,7 +33,7 @@ class ShellPageExtractor implements PageExtractor
 
     private const NOT_WRITTEN = 'Novarr could not write the unpacked pages (is the disk full?).';
 
-    /** RAR and 7z go through the shared unar / 7z runner (App\Support\ShellArchiveTool unless one is given). */
+    /** RAR and 7z go through the shared unrar / unar / 7z runner (App\Support\ShellArchiveTool unless one is given). */
     public function __construct(private ?ArchiveTool $tools = null)
     {
         $this->tools ??= new ShellArchiveTool();
