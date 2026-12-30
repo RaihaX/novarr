@@ -80,15 +80,19 @@ class BookUploads
      * catalogues are searched for the requested book, so the review page
      * opens with it as the first match.
      *
+     * $evenIfInLibrary: also a file that is, or calls itself, a book the
+     * library has: a download that turned out to be another book waits in
+     * review (App\Downloads\BookDownloads) instead of being refused.
+     *
      * @throws EpubException   not a readable ePub, or nothing to read in it
      * @throws RequestRefused  not a pending wanted book / the file is already in the library or waiting
      */
-    public function attach(NovelRequest $request, string $file, string $originalName): NovelRequest
+    public function attach(NovelRequest $request, string $file, string $originalName, bool $evenIfInLibrary = false): NovelRequest
     {
         if (!$request->isPending() || !$request->isWantedBook()) {
             throw new RequestRefused(409, 'This request already has its ePub, or is no longer waiting.', 'not_wanted');
         }
-        $parked = $this->park($file, $originalName);
+        $parked = $this->park($file, $originalName, $evenIfInLibrary);
         // What the reader asked for, with the series / ISBN a pasted book link gave (its first candidate).
         $asked = (array) ($request->candidateList()[0] ?? []);
         $meta = $parked['meta'] + ['requested' => ['title' => $request->title, 'author' => $request->author]
@@ -122,9 +126,9 @@ class BookUploads
      * @return array{relative: string, target: string, metadata: array, meta: array}
      *
      * @throws EpubException
-     * @throws RequestRefused  already in the library / the same file already waiting
+     * @throws RequestRefused  already in the library (unless $evenIfInLibrary) / the same file already waiting
      */
-    private function park(string $file, string $originalName): array
+    private function park(string $file, string $originalName, bool $evenIfInLibrary = false): array
     {
         $epub = Epub::open($file);
         try {
@@ -143,7 +147,7 @@ class BookUploads
         }
 
         $sha1 = sha1_file($file);
-        $inLibrary = Novel::where('translator_url', BookLibrary::urlFor($sha1))->first();
+        $inLibrary = $evenIfInLibrary ? null : Novel::where('translator_url', BookLibrary::urlFor($sha1))->first();
         if ($inLibrary !== null) {
             throw new RequestRefused(409, "This book is already in the library: {$inLibrary->name}.", 'in_library', ['novel_id' => (int) $inLibrary->id]);
         }
@@ -155,7 +159,7 @@ class BookUploads
             throw new RequestRefused(409, "This file is already waiting to be checked ({$waiting->title}).", 'already_requested', ['request_id' => (int) $waiting->id]);
         }
         // Another file of a book the library has (same title and author): say so now.
-        $existing = BookLibrary::existing($metadata['title'] ?: BookLibrary::titleFromFilename($originalName), implode(', ', (array) $metadata['authors']));
+        $existing = $evenIfInLibrary ? null : BookLibrary::existing($metadata['title'] ?: BookLibrary::titleFromFilename($originalName), implode(', ', (array) $metadata['authors']));
         if ($existing !== null) {
             throw new RequestRefused(409, self::inLibraryMessage($existing), 'in_library', ['novel_id' => (int) $existing->id]);
         }
