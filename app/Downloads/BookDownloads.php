@@ -24,7 +24,10 @@ use Illuminate\Support\Facades\Log;
  * inbox (novarr.books.download_inbox) into the library or the review queue:
  *
  *   1. the ePub in the download: the entry itself when it is one, else the
- *      largest .epub in its folder (any depth), samples ignored. None: a
+ *      only .epub in its folder (any depth), samples ignored. Of several, the
+ *      one that is the wanted book by its own title, author or file name
+ *      (App\Downloads\EpubChoice), else the largest; that guess is never
+ *      added, nor the request closed as it, without the owner. None: a
  *      packed download (scene releases: zips of a split RAR holding the
  *      ePub) is unpacked by App\Downloads\PackedEpub into a work folder of
  *      its own (the download is never written to) and its ePub taken the
@@ -87,13 +90,15 @@ class BookDownloads
             return DownloadGrab::STATUS_COMPLETED;
         }
 
-        $epub = self::findEpub($path);
-        if ($epub !== null) {
-            return $this->take($grab, $path, $epub, basename($epub));
+        $request = $grab->novel_request_id ? NovelRequest::find($grab->novel_request_id) : null;
+        $wanted = $request !== null && $request->isPending() && $request->isWantedBook() ? $request : null;
+        $choice = self::chooseEpub($path, $wanted);
+        if ($choice !== null) {
+            return $this->take($grab, $path, $choice, basename($choice->path), $wanted);
         }
 
         // No loose ePub: perhaps a packed one.
-        $packed = $this->packed->find($path);
+        $packed = $this->packed->find($path, $wanted);
         if ($packed === null) {
             $has = self::listing($path);
             $grab->fail('There is no ePub in this download' . ($has !== '' ? " (it has {$has})." : '.'));
@@ -111,20 +116,25 @@ class BookDownloads
             Log::info("Downloads: grab {$grab->id}: {$note}");
             DownloadEvent::log(DownloadEvent::UNPACKED, $grab->title, $note, $grab);
 
-            return $this->take($grab, $path, $packed['epub'], self::packedName($grab, $packed['epub']));
+            // The same choice find() made. One of several keeps its own name: the grab's may name them all.
+            $choice = self::chooseEpub($packed['workdir'], $wanted);
+            $name = $choice->count > 1 ? basename($choice->path) : self::packedName($grab, $choice->path);
+
+            return $this->take($grab, $path, $choice, $name, $wanted);
         } finally {
             $this->packed->discard($packed['workdir']);
         }
     }
 
     /**
-     * Steps 2 to 4 for the download's ePub ($epub; $fileName is the name the
-     * review page shows, and the title when the ePub has none).
+     * Steps 2 to 4 for the download's ePub ($fileName is the name the review
+     * page shows, and the title when the ePub has none; $request the wanted
+     * book it is for, null when there is none, or no longer).
      */
-    private function take(DownloadGrab $grab, string $path, string $epub, string $fileName): string
+    private function take(DownloadGrab $grab, string $path, EpubChoice $choice, string $fileName, ?NovelRequest $request): string
     {
-        $request = $grab->novel_request_id ? NovelRequest::find($grab->novel_request_id) : null;
-        $wanted = $request !== null && $request->isPending() && $request->isWantedBook();
+        $epub = $choice->path;
+        $wanted = $request !== null;
         $owner = $this->owner($grab);
         $other = null;   // the library's book the file is, when that is not the one asked for
 
@@ -137,7 +147,8 @@ class BookDownloads
                     $result = $this->uploads->attach($request, $epub, $fileName);
                 } catch (RequestRefused $e) {
                     $other = $e->errorCode === 'in_library' ? Novel::find((int) ($e->extra['novel_id'] ?? 0)) : null;
-                    if ($other === null) {
+                    // A guess among several books is not worth the owner's look: the download fails (below).
+                    if ($other === null || $choice->unsure) {
                         throw $e;
                     }
                     // The file is a book the library has, but the library has none by the request's title.
@@ -154,6 +165,12 @@ class BookDownloads
 
             return DownloadGrab::STATUS_FAILED;
         } catch (RequestRefused $e) {
+            // A guess among several books says nothing about the one they asked for.
+            if ($wanted && $choice->unsure) {
+                $grab->fail("This download holds {$choice->count} books, and none is clearly \u{201C}{$request->title}\u{201D} (it has " . self::listing($path) . ').');
+
+                return DownloadGrab::STATUS_FAILED;
+            }
             $grab->fail($e->getMessage());
 
             return DownloadGrab::STATUS_FAILED;
@@ -169,7 +186,7 @@ class BookDownloads
         $reviewUrl = RequestNotifier::adminBase() . route('books.review', $result->id, false);
 
         // A clear match to the wanted book: added at once.
-        if ($wanted && $other === null && DownloadProfile::autoApprove() && self::clearMatch($result)) {
+        if ($wanted && $other === null && !$choice->unsure && DownloadProfile::autoApprove() && self::clearMatch($result)) {
             try {
                 $novel = $this->uploads->approve($result, $owner, self::details($result));
                 $this->done($grab, DownloadGrab::IMPORTED_BOOK, (int) $novel->id, null);
@@ -355,26 +372,33 @@ class BookDownloads
         }
     }
 
-    /** The download's ePub: the entry itself, else its largest .epub (not a sample); null when it has none. */
-    public static function findEpub(string $path): ?string
+    /** The download's ePub: the entry itself, else the one of its folder that is the wanted book (EpubChoice); null when it has none. */
+    public static function chooseEpub(string $path, ?NovelRequest $wanted = null): ?EpubChoice
+    {
+        return EpubChoice::among(self::epubs($path), $wanted);
+    }
+
+    /**
+     * The download's ePubs, largest first (samples and dot-files left out).
+     *
+     * @return list<string>
+     */
+    private static function epubs(string $path): array
     {
         if (is_file($path)) {
-            return strtolower(pathinfo($path, PATHINFO_EXTENSION)) === 'epub' ? $path : null;
+            return strtolower(pathinfo($path, PATHINFO_EXTENSION)) === 'epub' ? [$path] : [];
         }
-        $best = null;
-        $bestSize = -1;
+        $sizes = [];
         foreach (self::files($path) as $file) {
             $base = $file->getFilename();
             if (strtolower($file->getExtension()) !== 'epub' || str_starts_with($base, '.') || preg_match('/\bsample\b/i', str_replace(['.', '_', '-'], ' ', $base))) {
                 continue;
             }
-            if ($file->getSize() > $bestSize) {
-                $best = $file->getPathname();
-                $bestSize = $file->getSize();
-            }
+            $sizes[$file->getPathname()] = $file->getSize();
         }
+        arsort($sizes);
 
-        return $best;
+        return array_map('strval', array_keys($sizes));
     }
 
     /**

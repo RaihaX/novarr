@@ -3,6 +3,7 @@
 namespace App\Downloads;
 
 use App\Comics\ShellPageExtractor;
+use App\NovelRequest;
 use App\Support\ArchiveTool;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Support\Facades\File;
@@ -30,8 +31,9 @@ use Illuminate\Support\Facades\Log;
  *      the shared unar / 7z runner (App\Support\ArchiveTool) on each first
  *      volume, into out/<n>. Only when the zips gave no ePub of their own.
  *      One level only: a zip in a zip, a RAR in a RAR, is not followed;
- *   3. the ePub: BookDownloads::findEpub() of the work folder (the largest,
- *      samples and links ignored), exactly as for a loose one.
+ *   3. the ePub: BookDownloads::chooseEpub() of the work folder (the wanted
+ *      book's, else the largest; samples and links ignored), exactly as for
+ *      a loose one.
  *
  * Nothing is thrown for a bad archive: what went wrong is the result's
  * problem, in one plain sentence (and the detail in the log), and local says
@@ -64,7 +66,7 @@ class PackedEpub
 
     /**
      * The ePub packed in the download at $path (a file or a folder of the
-     * books inbox).
+     * books inbox); of several, the one that is $wanted (EpubChoice).
      *
      * @return array{epub: ?string, workdir: string, from: string, problem: ?string, local: bool}|null
      *   null: the download holds no archive at all. epub: the ePub found
@@ -73,7 +75,7 @@ class PackedEpub
      *   (x.rar)"); local: the problem is the server's (no room, no tool),
      *   not the archive's. The caller discard()s workdir.
      */
-    public function find(string $path): ?array
+    public function find(string $path, ?NovelRequest $wanted = null): ?array
     {
         $archives = self::archives($path);
         if ($archives === []) {
@@ -93,7 +95,7 @@ class PackedEpub
         }
 
         try {
-            return $this->unpack($path, $archives, $workdir, $result);
+            return $this->unpack($path, $archives, $workdir, $result, $wanted);
         } catch (\Throwable $e) {
             // Never thrown at the caller: a bad archive is a problem like any other.
             Log::warning("Downloads: unpacking {$path} failed: " . $e->getMessage(), ['exception' => $e]);
@@ -136,7 +138,7 @@ class PackedEpub
      *
      * @param list<string> $archives
      */
-    private function unpack(string $path, array $archives, string $workdir, array $result): array
+    private function unpack(string $path, array $archives, string $workdir, array $result, ?NovelRequest $wanted): array
     {
         $volumes = $workdir . '/volumes';
         $zips = array_values(array_filter($archives, fn (string $file) => self::kindOf($file) === 'zip'));
@@ -149,7 +151,7 @@ class PackedEpub
         if ($problem === self::TOO_LARGE) {
             return ['problem' => $problem] + $result;
         }
-        $epub = BookDownloads::findEpub($workdir);
+        $epub = BookDownloads::chooseEpub($workdir, $wanted)?->path;
         if ($epub !== null) {
             return ['epub' => $epub, 'from' => basename($origin[basename($epub)] ?? $epub), 'problem' => null] + $result;
         }
@@ -198,15 +200,14 @@ class PackedEpub
                 $problem ??= !$ran['tried'] ? self::NO_TOOL : self::toolProblem($ran['failures']);
                 continue;
             }
-            $epub = BookDownloads::findEpub($out);
-            if ($epub !== null) {
-                // The largest of all the sets' ePubs is chosen below; remember where each came from.
+            if (BookDownloads::chooseEpub($out) !== null) {
+                // One of all the sets' ePubs is chosen below; remember where each came from.
                 $origin['out/' . $run] = self::describeSet($set, $origin);
             }
         }
 
         // Step 3: the ePub, as for a loose one.
-        $epub = BookDownloads::findEpub($workdir);
+        $epub = BookDownloads::chooseEpub($workdir, $wanted)?->path;
         if ($epub !== null) {
             $relative = substr($epub, strlen($workdir) + 1);
             $from = preg_match('#^(out/\d+)/#', $relative, $m) ? ($origin[$m[1]] ?? $result['from']) : $result['from'];

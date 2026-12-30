@@ -90,6 +90,8 @@ final class ComicName
                 self::flags($g, $out);
             }
         }
+        // "05 (of 13)": the number before it is an issue's.
+        $ofIssues = preg_match('/\d\s*[\(\[]\s*of\s+\d+\s*[\)\]]/iu', $base) === 1;
         $main = trim(preg_replace('/[\(\[\{][^\)\]\}]*[\)\]\}]/u', ' ', $base) ?? $base);
 
         // Edition words in the name itself.
@@ -157,6 +159,13 @@ final class ComicName
                 $rest = trim(preg_replace('/^(?:-|–|—|:)\s*/u', '', $m[2]) ?? '');
                 $title = $rest !== '' ? $rest : null;
                 $tail = null;
+            } elseif ($tail !== null && preg_match('/^(.*\S)\s+#?(\d{2,3}(?:\.\d{1,2})?)$/u', $tail, $m)
+                && ($m[2][0] === '0' || $ofIssues)) {
+                // "Batman - The Long Halloween 05 (of 13)": the number after the
+                // subtitle, which is part of the series' name. Only a zero-padded
+                // number or one followed by "(of 13)" ("Blade Runner - Year 49" keeps it).
+                $out['issue'] = (float) $m[2];
+                $tail = $m[1];
             }
         }
         if ($tail !== null) {

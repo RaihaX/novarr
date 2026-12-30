@@ -34,7 +34,9 @@ use Illuminate\Database\Eloquent\Collection;
  * strictly), over the author's works (AuthorWorks), in any series or none.
  * A box set (`compilation`) and a book without a place in the series are
  * listed only when the library has them: a set's books are listed one by
- * one, and neither is asked for unseen.
+ * one, and neither is asked for unseen. So is a part of a book that can be
+ * had whole, and a series that is only the split edition of another
+ * (SplitEditions: "Crescent City (Split Volumes)").
  * A book the library lacks by itself but holds in a set of that series
  * (CatalogueMatch::setHolding(): "Dungeon Life Omnibus (1-3)" for books 1
  * to 3) stays not in the library, and says so (`in_set`): "Add all" leaves
@@ -90,13 +92,20 @@ final class AuthorPage
             $titles = array_merge([], ...array_map(fn(array $s) => array_column($s['entries'], 'title'), $listed));
             // The author's works are their Hardcover record's too, whatever it calls them (AuthorCatalogue::unitsUnder()).
             $match = new CatalogueMatch(AuthorCatalogue::unitsUnder($author['units'], $row->hardcover_name), [...$author['series'], ...array_column($listed, 'name')], $titles);
+            $split = new SplitEditions($author['units'], $author['series'], $listed);
             $wanted = $forOwner ? OwnerAdd::open() : [];
             $cards = [];
             foreach ($listed as $series) {
                 $units = $match->findAll($series['entries']);
-                // A box set the library lacks is not listed (its books are, one by one), nor is a book without a place.
+                // The split edition of a series listed whole is not listed, unless the library collects its parts.
+                if ($split->isEdition($series) && array_filter($units, [SplitEditions::class, 'isHeldPart']) === []) {
+                    continue;
+                }
+                // A box set the library lacks is not listed (its books are, one by one), nor is a book without a place,
+                // nor one half of a book that can be had whole.
                 $listed = array_filter($series['entries'], fn(array $entry, int $i) => $units[$i] !== null
-                    || (empty($entry['compilation']) && ($entry['position'] ?? null) !== null), ARRAY_FILTER_USE_BOTH);
+                    || (empty($entry['compilation']) && ($entry['position'] ?? null) !== null
+                        && ($split->isEdition($series) || !$split->isPart((string) $entry['title']))), ARRAY_FILTER_USE_BOTH);
                 if ($listed === []) {
                     continue;
                 }
