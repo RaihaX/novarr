@@ -5,33 +5,49 @@ namespace App\Support;
 use Illuminate\Support\Facades\Process;
 
 /**
- * The real ArchiveTool: unar and 7z, as config('novarr.comics.unar') and
- * config('novarr.comics.sevenzip') name them (NOVARR_UNAR, NOVARR_7Z). Each
- * is run with an argument list (no shell), with the timeout it is given.
+ * The real ArchiveTool: unrar, unar and 7z, as config('novarr.comics.unrar'),
+ * config('novarr.comics.unar') and config('novarr.comics.sevenzip') name them
+ * (NOVARR_UNRAR, NOVARR_UNAR, NOVARR_7Z). Each is run with an argument list
+ * (no shell), with the timeout it is given.
+ *
+ * unrar (RARLAB's own) is asked first for a RAR: unar and Debian's 7z cannot
+ * unpack many RAR5 files. The free "unrar-free" does not take its switches;
+ * it fails, and the next tool is asked.
  */
 class ShellArchiveTool implements ArchiveTool
 {
     public function available(string $kind): bool
     {
-        return self::have($this->unar()) || self::have($this->sevenZip());
+        foreach (self::toolsFor($kind) as $tool) {
+            if (self::have($this->binary($tool))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function unpack(string $file, string $kind, string $directory, int $timeout): array
     {
-        $tools = $kind === self::RAR ? ['unar', '7z'] : ['7z', 'unar'];
         $tried = false;
         $failures = [];
-        foreach ($tools as $tool) {
-            $binary = $tool === 'unar' ? $this->unar() : $this->sevenZip();
+        foreach (self::toolsFor($kind) as $tool) {
+            $binary = $this->binary($tool);
             if (!self::have($binary)) {
                 continue;
             }
             $tried = true;
-            // unar: -o where, -D no folder of its own, -f overwrite, -q quiet; 7z: x keeps paths.
-            $command = $tool === 'unar'
-                ? [$binary, '-q', '-f', '-D', '-o', $directory, $file]
-                : [$binary, 'x', '-y', '-bd', '-o' . $directory, $file];
-            $result = Process::timeout($timeout)->run($command);
+            $command = match ($tool) {
+                // x keeps paths, -o+ overwrite, -p- never ask for a password,
+                // -idq errors only; the folder is told by its closing slash.
+                'unrar' => [$binary, 'x', '-y', '-o+', '-p-', '-idq', '--', $file, rtrim($directory, '/') . '/'],
+                // -o where, -D no folder of its own, -f overwrite, -q quiet.
+                'unar' => [$binary, '-q', '-f', '-D', '-o', $directory, $file],
+                // x keeps paths.
+                '7z' => [$binary, 'x', '-y', '-bd', '-o' . $directory, $file],
+            };
+            // A UTF-8 locale: unrar writes names with accents through it.
+            $result = Process::timeout($timeout)->env($tool === 'unrar' ? ['LC_ALL' => 'C.UTF-8'] : [])->run($command);
             if ($result->successful()) {
                 return ['tried' => true, 'ok' => true, 'tool' => $tool, 'failures' => $failures];
             }
@@ -60,13 +76,18 @@ class ShellArchiveTool implements ArchiveTool
         return $found[$binary];
     }
 
-    private function unar(): string
+    /** The tools for a kind, the best first. @return list<string> */
+    private static function toolsFor(string $kind): array
     {
-        return (string) config('novarr.comics.unar', 'unar');
+        return $kind === self::RAR ? ['unrar', 'unar', '7z'] : ['7z', 'unar'];
     }
 
-    private function sevenZip(): string
+    private function binary(string $tool): string
     {
-        return (string) config('novarr.comics.sevenzip', '7z');
+        return (string) match ($tool) {
+            'unrar' => config('novarr.comics.unrar', 'unrar'),
+            'unar' => config('novarr.comics.unar', 'unar'),
+            '7z' => config('novarr.comics.sevenzip', '7z'),
+        };
     }
 }

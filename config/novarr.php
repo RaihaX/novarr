@@ -288,9 +288,10 @@ return [
     |                 read goes to {inbox}/_failed with a .reason.txt.
     | settle_seconds  imported once unchanged for this long (a copy may still
     |                 be running); 0 = at once.
-    | unar / lsar / sevenzip / pdftoppm   the binaries for CBR/CB7 (unar,
-    |                 then 7z) and PDF (pdftoppm, at pdf_dpi). CBZ and CBT
-    |                 need none.
+    | unrar / unar / sevenzip / pdftoppm   the binaries for CBR (unrar, then
+    |                 unar, then 7z), CB7 (7z, then unar) and PDF (pdftoppm,
+    |                 at pdf_dpi). CBZ and CBT need none. Many newer (RAR5)
+    |                 files open with unrar only.
     | max_page_mb     a page image larger than this is refused.
     | upload_max_mb   the owner's "Upload issues" / "Upload a comic": the
     |                 largest one file may be (sent in chunks into the inbox).
@@ -326,6 +327,7 @@ return [
             ? storage_path('app/comics-inbox')
             : (str_starts_with($comicsInbox, '/') ? $comicsInbox : base_path($comicsInbox)),
         'settle_seconds' => (int) env('NOVARR_COMICS_SETTLE_SECONDS', 120),
+        'unrar' => (string) env('NOVARR_UNRAR', 'unrar') ?: 'unrar',
         'unar' => (string) env('NOVARR_UNAR', 'unar') ?: 'unar',
         'sevenzip' => (string) env('NOVARR_7Z', '7z') ?: '7z',
         'pdftoppm' => (string) env('NOVARR_PDFTOPPM', 'pdftoppm') ?: 'pdftoppm',

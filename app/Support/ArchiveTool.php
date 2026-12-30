@@ -3,7 +3,7 @@
 namespace App\Support;
 
 /**
- * The server's RAR / 7z unpackers (unar, 7z), for comics (CBR / CB7,
+ * The server's RAR / 7z unpackers (unrar, unar, 7z), for comics (CBR / CB7,
  * App\Comics\ShellPageExtractor) and packed ebook downloads
  * (App\Downloads\PackedEpub). The archive is only read, never moved or
  * changed (a torrent's stays seeding).
@@ -20,7 +20,7 @@ interface ArchiveTool
 
     /**
      * Unpack $file (a RAR's first volume, or a 7z) into $directory with the
-     * tools for its kind, in order (RAR: unar, then 7z; 7z: 7z, then unar),
+     * tools for its kind, in order (RAR: unrar, unar, then 7z; 7z: 7z, then unar),
      * until one succeeds.
      *
      * @return array{tried: bool, ok: bool, tool: ?string, failures: list<array{tool: string, output: string}>}

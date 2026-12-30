@@ -234,9 +234,9 @@ class AppServiceProvider extends ServiceProvider
 
         // Audiobooks read their files through ffprobe / ffmpeg (tests bind a fake).
         $this->app->bind(\App\Audiobooks\AudioProbe::class, \App\Audiobooks\FfmpegProbe::class);
-        // Comics are unpacked with ZipArchive / PharData / unar / 7z / pdftoppm (tests bind a fake).
+        // Comics are unpacked with ZipArchive / PharData / unrar / unar / 7z / pdftoppm (tests bind a fake).
         $this->app->bind(\App\Comics\PageExtractor::class, \App\Comics\ShellPageExtractor::class);
-        // RAR / 7z (comics, packed ebook downloads) are unpacked with unar / 7z (tests bind a fake).
+        // RAR / 7z (comics, packed ebook downloads) are unpacked with unrar / unar / 7z (tests bind a fake).
         $this->app->bind(\App\Support\ArchiveTool::class, \App\Support\ShellArchiveTool::class);
 
         // How a reader-request search asks its sources: lanes in parallel
