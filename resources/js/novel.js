@@ -276,10 +276,12 @@ class ChapterList {
         // Set aside by the manga fallback (no source has it): calm, not failed.
         const unavailable = !c.downloaded && !!c.unavailable;
         const cls = `chapter-row is-${unavailable ? 'unavailable' : c.state}${c.read ? ' is-read' : ''}${current ? ' is-current' : ''}`;
-        const title = c.downloaded
+        // `pages` without `downloaded`: waiting for a new download, still
+        // readable from the old pages (NovelChapter::isReadable()).
+        const title = c.downloaded || c.pages
             ? `<a href="${esc(href)}" class="chapter-link">${esc(limit(c.label))}</a>`
             : `<span class="chapter-label">${esc(limit(c.label))}</span>`;
-        // Manga: a downloaded chapter's page count (null for text).
+        // Manga: the page count of the pages on disk (null for text).
         const pages = c.pages
             ? ` <span class="ch-pages text-muted small ms-1">${c.pages} ${c.pages === 1 ? 'page' : 'pages'}</span>`
             : '';

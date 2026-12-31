@@ -137,11 +137,19 @@ $oneServer(Schedule::command('novel:email-summary --stalled-only')
 // Backups (config/backup.php): database dump + storage/app, zipped to the
 // BACKUP_DISK disk. Clean first so the run never counts against a full disk.
 // The package sends no notifications itself; a failed run is logged (the
-// command also report()s the exception) and posted to the notification
-// webhook, when one is set.
+// command also report()s the exception) and told to the owner (webhook and
+// email, App\Services\AdminAlert).
 $backupFailed = fn (string $task) => function () use ($task) {
     \Illuminate\Support\Facades\Log::error("Scheduled {$task} failed; see the log above for the cause.");
-    notify_webhook("Novarr: scheduled {$task} failed. Check storage/logs on the server.");
+    try {
+        app(\App\Services\AdminAlert::class)->send('Novarr backup failed', "Scheduled {$task} failed. Check storage/logs on the server.", null, [
+            'eyebrow' => 'Backups',
+            'tone' => 'danger',
+        ]);
+    } catch (\Throwable $e) {
+        // A backup can fail because the database is down, which the alert needs too.
+        report($e);
+    }
 };
 
 $oneServer(Schedule::command('backup:clean')
@@ -164,6 +172,14 @@ $oneServer(Schedule::command('queue:prune-failed --hours=336')
     ->dailyAt('04:05')
     ->name('prune_failed_jobs')
     ->withoutOverlapping(30));
+
+// Queue health: tell the owner (webhook + email, once per incident) when a
+// job has waited too long. A scheduler that stopped cannot report itself:
+// that is what the probe /api/health/background is for.
+$oneServer(Schedule::command('queue:health-check --alert --max-age=' . \App\Services\BackgroundHealth::queueMaxAge())
+    ->everyTenMinutes()
+    ->name('queue_health_check')
+    ->withoutOverlapping(10));
 
 // Reader requests: an approved request becomes "available" once its series
 // has a downloaded chapter, and the requester is told (once). Also prunes
@@ -213,12 +229,21 @@ $oneServer(Schedule::command('sources:health-check --prune')
 
 // Storage usage (Health → Storage): walk the manga pages, covers, ePubs,
 // backups and logs and size the database, once a day after the backup and
-// cover jobs. Tells the admin once when free space first drops under
-// novarr.storage.low_free_percent.
+// cover jobs. Tells the admin when free space first drops under
+// novarr.storage.low_free_percent or critical_free_percent, then weekly.
 $oneServer(Schedule::command('storage:measure')
     ->dailyAt('05:10')
     ->name('storage_measure')
     ->withoutOverlapping(180)
+    ->runInBackground());
+
+// The Trash: remove series deleted more than novarr.trash_purge_days days ago
+// for good. Off by default (0 = deleted series stay until the owner removes them).
+$oneServer(Schedule::command('novel:purge-deleted')
+    ->dailyAt('04:50')
+    ->when(fn() => (int) config('novarr.trash_purge_days', 0) > 0)
+    ->name('purge_deleted_series')
+    ->withoutOverlapping(240)
     ->runInBackground());
 
 // Sign-in history (Settings → Users → Sign-in history): drop entries older

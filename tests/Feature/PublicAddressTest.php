@@ -547,13 +547,51 @@ class PublicAddressTest extends TestCase
 
     // ---- Trusted proxies -----------------------------------------------------------
 
+    /** TRUSTED_PROXIES=$value, as the app starts with it (only the config is set, the app applies it). */
+    private function trustProxies(?string $value): void
+    {
+        TrustProxies::flushState();
+        config(['novarr.trusted_proxies' => $value]);
+        (new \App\Providers\AppServiceProvider($this->app))->boot();
+    }
+
+    /** What $request->ip() is for a request from $from that says it is forwarded for 203.0.113.99. */
+    private function ipSeenFrom(string $from): string
+    {
+        RouteFacade::get('/api/health/ip-seen', fn(Request $request) => $request->ip());
+
+        return $this->withServerVariables(['REMOTE_ADDR' => $from])
+            ->withHeaders(['X-Forwarded-For' => '203.0.113.99'])
+            ->get(self::LAN . '/api/health/ip-seen')->assertOk()->getContent();
+    }
+
+    public function test_the_trusted_proxies_setting_decides_whose_forwarded_address_counts(): void
+    {
+        $this->trustProxies(self::CONNECTOR);
+        $this->assertSame('198.51.100.40', $this->ipSeenFrom('198.51.100.40'), 'a forged header is ignored');
+        $this->assertSame('203.0.113.99', $this->ipSeenFrom(self::CONNECTOR));
+
+        // A list, with spaces and a range.
+        $this->trustProxies(' 127.0.0.1 , ' . self::CONNECTOR . ', 10.0.0.0/8,');
+        $this->assertSame('203.0.113.99', $this->ipSeenFrom('127.0.0.1'));
+        $this->assertSame('203.0.113.99', $this->ipSeenFrom(self::CONNECTOR));
+        $this->assertSame('203.0.113.99', $this->ipSeenFrom('10.1.2.3'));
+        $this->assertSame('198.51.100.40', $this->ipSeenFrom('198.51.100.40'));
+    }
+
+    public function test_by_default_whoever_connects_is_the_trusted_proxy(): void
+    {
+        // As the app itself started (nothing re-applied), then set, then empty.
+        $this->assertSame('203.0.113.99', $this->ipSeenFrom('198.51.100.40'));
+        foreach (['*', '', null] as $value) {
+            $this->trustProxies($value);
+            $this->assertSame('203.0.113.99', $this->ipSeenFrom('198.51.100.40'), var_export($value, true));
+        }
+    }
+
     public function test_forwarded_headers_are_used_only_from_the_trusted_connector(): void
     {
-        // TRUSTED_PROXIES=192.168.1.50. The kernel applies bootstrap/app.php's
-        // middleware config (TrustProxies::at(env…)) when it is first made:
-        // make it first, then narrow the list.
-        $this->app->make(\Illuminate\Contracts\Http\Kernel::class);
-        TrustProxies::at([self::CONNECTOR]);
+        $this->trustProxies(self::CONNECTOR);
         $this->enableSignIn();
         $this->configurePublic();
 

@@ -50,6 +50,7 @@
             <span class="cmd-label">Measure now</span>
             <span class="cmd-spinner d-none"><span class="spinner-border spinner-border-sm me-1"></span>Measuring</span>
         </button>
+        <a href="{{ route('trash.index') }}" class="btn btn-secondary" id="trashLink">Trash</a>
         <a href="{{ route('health.index') }}" class="btn btn-secondary">Back to Health</a>
     </div>
 </div>
@@ -62,7 +63,7 @@
         Never measured.
     @endif
     Measured daily at 05:10 — walking every manga page and sizing every series takes a while, so this page shows the last measurement.
-    Soft-deleted series and chapters are included: their files and text stay on disk until they are deleted for good.
+    Soft-deleted series and chapters are included: their files and text stay on disk until they are deleted for good (series: in the <a href="{{ route('trash.index') }}">Trash</a>).
 </p>
 
 @if(!$report)

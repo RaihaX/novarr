@@ -43,7 +43,7 @@ class NovelChapterController extends Controller
         if ($chapter->novel?->hasPages()) {
             return view('chapters.manga', [
                 'chapter' => $chapter,
-                'pages' => $chapter->status ? $chapter->pages()->get(['page', 'width', 'height']) : collect(),
+                'pages' => $chapter->isReadable() ? $chapter->pages()->get(['page', 'width', 'height']) : collect(),
             ]);
         }
         $chapter->load('text');

@@ -16,8 +16,10 @@ use Illuminate\Support\Facades\Log;
  *   tmp       {root}/.tmp/{entry} last modified more than
  *             StorageUsage::TMP_STALE_HOURS ago (an unfinished download)
  *
- * Soft-deleted series and chapters are never leftovers (they can be restored
- * from the Trash). The disk is scanned afresh (never a stored measurement),
+ * Soft-deleted series and chapters are never leftovers: a deleted series can
+ * be restored from the Trash, and only the Trash (or `novel:purge-deleted`)
+ * removes it for good (App\Services\SeriesTrash). The disk is scanned afresh
+ * (never a stored measurement),
  * and every candidate is checked again immediately before it is deleted: its
  * row (soft-deleted included), its place and name, its age, and that it is
  * not a symlink. Symlinks are never followed: a symlinked candidate is

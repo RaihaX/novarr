@@ -13,7 +13,6 @@ use App\Scraping\PageDownloader;
 use App\Services\Discover;
 use App\Services\DuplicateSeries;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 
@@ -418,7 +417,7 @@ class ComicImporter
         $chapter->save();
 
         try {
-            $this->writePages($novel, $chapter, $pages, $copy);
+            $this->writePages($chapter, $pages, $copy);
         } catch (ComicImportFailed $e) {
             $chapter->forceDelete();
             throw $e;
@@ -434,13 +433,12 @@ class ComicImporter
      * (ChapterScraper::updateMangaChapter(): status, page count, download
      * date, retry state and unavailable_until cleared), with filled_from /
      * filled_at saying where the pages came from. Its label, number and url
-     * stay. All or nothing: a failure leaves the row pending, no pages.
+     * stay. All or nothing: a failure leaves the row pending, with the pages
+     * it had (a moved chapter keeps its old ones until it is downloaded again).
      */
     private function fill(Novel $novel, NovelChapter $chapter, array $pages, bool $copy, string $origin): NovelChapter
     {
-        // Pages of an earlier, partial attempt from its reader site.
-        ChapterPage::purgeChapter($chapter);
-        $this->writePages($novel, $chapter, $pages, $copy);
+        $this->writePages($chapter, $pages, $copy);
         $chapter->forceFill(['filled_from' => $origin, 'filled_at' => now()]);
         ChapterScraper::updateMangaChapter($chapter, count($pages));
         Log::info('Comics: filled a pending issue', ['novel' => $novel->id, 'chapter' => $chapter->id, 'label' => $chapter->label, 'from' => $origin]);
@@ -486,16 +484,19 @@ class ComicImporter
                 fn($q) => $q->where(fn($r) => $r->whereNull('unique_id')->orWhere(fn($s) => $s->where('unique_id', 'not like', 'comic:v:%')->where('unique_id', 'not like', 'comic:t:%'))));
     }
 
-    /** The pages into the chapter's folder and its ChapterPage rows, all or nothing (no pages left behind on failure). */
-    private function writePages(Novel $novel, NovelChapter $chapter, array $pages, bool $copy): void
+    /**
+     * The pages into the chapter's folder and its ChapterPage rows, all or
+     * nothing: written to a scratch directory first, then swapped in as a
+     * download's are, so a failure leaves the pages the chapter had (if any).
+     */
+    private function writePages(NovelChapter $chapter, array $pages, bool $copy): void
     {
         $root = rtrim(ChapterPage::disk()->path(''), '/');
-        $relative = ChapterPage::chapterDirectory((int) $novel->id, (int) $chapter->id);
-        $dir = $root . '/' . $relative;
+        $scratch = '.tmp/import-' . $chapter->id . '-' . bin2hex(random_bytes(6));
+        $dir = $root . '/' . $scratch;
         try {
             File::ensureDirectoryExists($dir, 0775);
             $rows = [];
-            $now = now();
             foreach ($pages as $i => $page) {
                 $file = ChapterPage::fileName($i + 1, $page['ext']);
                 $target = $dir . '/' . $file;
@@ -504,25 +505,19 @@ class ComicImporter
                     throw new ComicImportFailed('Novarr could not write the pages onto the manga disk (is it full or read-only?).', false);
                 }
                 $rows[] = [
-                    'novel_chapter_id' => $chapter->id,
                     'page' => $i + 1,
-                    'path' => $relative . '/' . $file,
+                    'file' => $file,
                     'mime' => $page['mime'],
                     'width' => $page['width'],
                     'height' => $page['height'],
                     'bytes' => $page['bytes'],
-                    'created_at' => $now,
-                    'updated_at' => $now,
                 ];
             }
-            DB::transaction(function () use ($rows) {
-                foreach (array_chunk($rows, 200) as $batch) {
-                    ChapterPage::insert($batch);
-                }
-            });
+            app(PageDownloader::class)->replace($chapter, $root, $scratch, $rows);
         } catch (\Throwable $e) {
-            ChapterPage::purgeChapter($chapter);
             throw $e instanceof ComicImportFailed ? $e : new ComicImportFailed('The pages could not be stored: ' . $e->getMessage(), false);
+        } finally {
+            PageDownloader::removeTree($dir);
         }
     }
 

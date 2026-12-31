@@ -4,6 +4,8 @@ namespace App\Console\Commands;
 
 use App\Books\CalibreImport;
 use App\Books\CalibreWeb;
+use App\Services\AdminAlert;
+use App\Services\Requests\RequestNotifier;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
 
@@ -11,9 +13,13 @@ use Illuminate\Support\Facades\Cache;
  * Import books from the owner's Calibre-Web (App\Books\CalibreImport).
  *
  *   books:calibre-import            books added to Calibre since the last run
- *                                   (the first run only sets the starting point)
+ *                                   (the first run only sets the starting point),
+ *                                   and the ones that failed before, up to
+ *                                   CalibreImport::MAX_ATTEMPTS tries (then the
+ *                                   owner is told once)
  *   books:calibre-import --all      the whole library (English ePubs; skips what is in)
- *   books:calibre-import --limit=N  stop after N imports
+ *   books:calibre-import --limit=N  stop after N imports (oldest first; the
+ *                                   rest are left for the next run)
  *   books:calibre-import --dry-run  list, import nothing
  *
  * After a run that imported something, the series inference runs over the
@@ -71,6 +77,17 @@ class CalibreImportCommand extends Command
             $this->info('Starting point set: books added to Calibre from now on are imported. Use --all for the whole library.');
         }
         $this->info("Imported {$counts['imported']}, skipped {$counts['skipped']}, failed {$counts['failed']}.");
+
+        if ($counts['gave_up'] !== []) {
+            $message = 'These Calibre books failed to import ' . CalibreImport::MAX_ATTEMPTS . ' times and are not tried again: '
+                . implode(', ', $counts['gave_up']) . '. The reason is in the log; import them by hand from the Calibre page.';
+            $this->warn($message);
+            app(AdminAlert::class)->send('Calibre books not imported', $message, RequestNotifier::adminBase() . route('books.calibre', [], false), [
+                'eyebrow' => 'Books',
+                'tone' => 'warning',
+                'button' => 'Open Calibre',
+            ]);
+        }
 
         // Each book was grouped with its author's books as it arrived; one
         // pass over the whole library catches authors written differently.

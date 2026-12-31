@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\BackgroundHealth;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -78,6 +79,22 @@ class HealthController extends Controller
         }
 
         return $this->single('cache', $health);
+    }
+
+    /**
+     * Whether the scheduler, the queue and the nightly backup are keeping up
+     * (App\Services\BackgroundHealth), for an uptime monitor outside this
+     * machine. On its own path: index() is what Docker restarts on.
+     */
+    public function background(BackgroundHealth $background): JsonResponse
+    {
+        $report = $background->report();
+
+        return response()->json([
+            'status' => $report['healthy'] ? 'healthy' : 'unhealthy',
+            'timestamp' => now()->toIso8601String(),
+            'checks' => $report['checks'],
+        ], $report['healthy'] ? 200 : 503);
     }
 
     /**

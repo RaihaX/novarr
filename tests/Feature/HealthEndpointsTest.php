@@ -6,12 +6,15 @@ use App\Console\Commands\QueueHealthCheck;
 use App\Http\Controllers\HealthController;
 use App\Novel;
 use App\NovelChapter;
+use App\Services\AdminAlert;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 /**
@@ -72,6 +75,100 @@ class HealthEndpointsTest extends TestCase
 
         $response->assertJsonPath('details', ['status' => 'unhealthy']);
         $this->assertStringNotContainsString('hunter2', $response->getContent());
+    }
+
+    // ---- /api/health/background: the scheduler, the queue and the nightly backup ----
+
+    private function allWell(): void
+    {
+        $this->travelTo('2026-12-30 12:00:00');
+        Storage::fake('local');
+        config([
+            'queue.default' => 'database',
+            'backup.backup.name' => 'Novarr',
+            'backup.backup.destination.disks' => ['local'],
+        ]);
+        Cache::put('scheduler_last_run', now()->subSeconds(40)->toDateTimeString());
+        Storage::disk('local')->put('Novarr/2026-12-29-03-45-00.zip', 'x');
+        Storage::disk('local')->put('Novarr/2026-12-30-03-45-00.zip', 'x');
+    }
+
+    public function test_the_background_probe_is_healthy_and_says_only_ages(): void
+    {
+        $this->allWell();
+        $this->pushJob('commands', now()->subMinutes(5)->getTimestamp());
+
+        $response = $this->getJson('/api/health/background')->assertOk();
+
+        $this->assertSame([
+            'status' => 'healthy',
+            'timestamp' => now()->toIso8601String(),
+            'checks' => [
+                'scheduler' => ['status' => 'ok', 'age_seconds' => 40],
+                'queue' => ['status' => 'ok', 'oldest_waiting_minutes' => 5],
+                'backup' => ['status' => 'ok', 'age_hours' => 8.3],
+            ],
+        ], $response->json());
+    }
+
+    public function test_the_background_probe_is_503_when_the_scheduler_stopped(): void
+    {
+        $this->allWell();
+        Cache::put('scheduler_last_run', now()->subMinutes(6)->toDateTimeString());
+
+        $this->getJson('/api/health/background')->assertStatus(503)
+            ->assertJsonPath('status', 'unhealthy')
+            ->assertJsonPath('checks.scheduler', ['status' => 'stale', 'age_seconds' => 360])
+            ->assertJsonPath('checks.queue.status', 'ok');
+
+        config(['novarr.health.scheduler_max_age_minutes' => 10]);
+        $this->getJson('/api/health/background')->assertOk();
+
+        Cache::forget('scheduler_last_run');
+        $this->getJson('/api/health/background')->assertStatus(503)
+            ->assertJsonPath('checks.scheduler', ['status' => 'stale', 'age_seconds' => null]);
+
+        // What Docker and the apps ask is not changed by it.
+        $this->getJson('/api/health')->assertOk();
+    }
+
+    public function test_the_background_probe_is_503_when_a_job_waits_too_long(): void
+    {
+        $this->allWell();
+        $this->pushJob('default', now()->subMinutes(91)->getTimestamp());
+
+        $this->getJson('/api/health/background')->assertStatus(503)
+            ->assertJsonPath('checks.queue', ['status' => 'stale', 'oldest_waiting_minutes' => 91])
+            ->assertJsonPath('checks.scheduler.status', 'ok');
+    }
+
+    public function test_the_background_probe_is_503_without_a_recent_backup(): void
+    {
+        $this->allWell();
+        $this->travelTo('2026-12-31 12:00:00');
+        Cache::put('scheduler_last_run', now()->toDateTimeString());
+        $this->getJson('/api/health/background')->assertStatus(503)->assertJsonPath('checks.backup.status', 'stale');
+
+        Cache::forget('health_newest_backup');
+        Storage::disk('local')->deleteDirectory('Novarr');
+        $this->getJson('/api/health/background')->assertStatus(503)
+            ->assertJsonPath('checks.backup', ['status' => 'stale', 'age_hours' => null]);
+
+        // Turned off, or only kept elsewhere: not checked.
+        config(['novarr.health.backup_max_age_hours' => 0]);
+        $this->getJson('/api/health/background')->assertOk()->assertJsonPath('checks.backup.status', 'skipped');
+        config(['novarr.health.backup_max_age_hours' => 30, 'backup.backup.destination.disks' => ['s3']]);
+        $this->getJson('/api/health/background')->assertOk()->assertJsonPath('checks.backup.status', 'skipped');
+    }
+
+    public function test_the_background_probe_hides_why_a_check_cannot_be_made(): void
+    {
+        $this->allWell();
+        config(['queue.connections.database.table' => 'secret_table']);
+
+        $response = $this->getJson('/api/health/background')->assertStatus(503)
+            ->assertJsonPath('checks.queue', ['status' => 'stale', 'oldest_waiting_minutes' => null]);
+        $this->assertStringNotContainsString('secret_table', $response->getContent());
     }
 
     // ---- L6: /health queue depth ----
@@ -141,6 +238,79 @@ class HealthEndpointsTest extends TestCase
         $this->artisan('queue:health-check')
             ->expectsOutputToContain('Scheduler heartbeat is 10 min old')
             ->assertExitCode(QueueHealthCheck::FAILURE);
+    }
+
+    /** @return object{sent: string[]} the subjects sent */
+    private function captureAlerts(): object
+    {
+        $alert = new class extends AdminAlert {
+            public array $sent = [];
+
+            public function send(string $subject, string $message, ?string $url = null, array $mail = []): array
+            {
+                $this->sent[] = $subject;
+
+                return ['webhook' => true, 'email' => true];
+            }
+        };
+        $this->app->instance(AdminAlert::class, $alert);
+
+        return $alert;
+    }
+
+    public function test_a_stuck_queue_is_told_once_per_incident(): void
+    {
+        config(['queue.default' => 'database']);
+        $alert = $this->captureAlerts();
+        Cache::put('scheduler_last_run', now()->toDateTimeString());
+        $this->pushJob('default', now()->subMinutes(200)->getTimestamp());
+
+        // Docker's healthcheck runs it without --alert.
+        $this->artisan('queue:health-check')->assertFailed();
+        $this->assertSame([], $alert->sent);
+
+        $this->artisan('queue:health-check', ['--alert' => true])->assertFailed();
+        $this->artisan('queue:health-check', ['--alert' => true])->assertFailed();
+        $this->assertSame(['Background work is stuck'], $alert->sent);
+
+        DB::table('jobs')->delete();
+        $this->artisan('queue:health-check', ['--alert' => true])->assertSuccessful();
+        $this->artisan('queue:health-check', ['--alert' => true])->assertSuccessful();
+        $this->assertSame(['Background work is stuck', 'Background work is running again'], $alert->sent);
+
+        $this->pushJob('default', now()->subMinutes(200)->getTimestamp());
+        $this->artisan('queue:health-check', ['--alert' => true])->assertFailed();
+        $this->assertCount(3, $alert->sent);
+    }
+
+    private function scheduled(string $name): \Illuminate\Console\Scheduling\Event
+    {
+        $this->app->make(\Illuminate\Contracts\Console\Kernel::class)->all(); // loads routes/console.php
+
+        return collect($this->app->make(Schedule::class)->events())->firstWhere('description', $name);
+    }
+
+    public function test_the_queue_check_is_scheduled_with_its_alert(): void
+    {
+        $event = $this->scheduled('queue_health_check');
+
+        $this->assertSame('*/10 * * * *', $event->expression);
+        $this->assertStringContainsString('queue:health-check --alert --max-age=90', $event->command);
+        $this->assertTrue($event->withoutOverlapping);
+    }
+
+    public function test_a_failed_backup_is_told_to_the_owner(): void
+    {
+        $alert = $this->captureAlerts();
+
+        foreach (['backup_run', 'backup_clean'] as $name) {
+            $event = $this->scheduled($name);
+            $event->finish($this->app, 0);
+            $this->assertSame([], $alert->sent);
+            $event->finish($this->app, 1);
+            $this->assertSame(['Novarr backup failed'], $alert->sent);
+            $alert->sent = [];
+        }
     }
 
     // ---- M15: one CSRF exception list, no duplicated web middleware ----

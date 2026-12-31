@@ -426,33 +426,130 @@ class MangaDownloadTest extends TestCase
         Storage::disk('manga')->assertMissing("{$novel->id}/{$chapter->id}/001.png");
     }
 
-    public function testAChapterMovedToANewUrlLosesItsPages(): void
+    // ---- a chapter whose page moved at the source ------------------------------
+
+    private const MOVED_UUID = '6d04ccd5-14be-41c9-910f-28522e93721c';
+
+    /** Chapter 1 downloaded (three PNG pages), five more pending: one move is no mass migration. */
+    private function downloadedManga(): array
     {
         [$novel, $chapter] = $this->manga();
         $this->fetcher(['mangadex/page.png', 'mangadex/page.png', 'mangadex/page.png']);
-        $this->download($chapter);
-        $chapter->forceFill(['status' => 1, 'page_count' => 3])->save();
-        $suffixes = [2 => 'd', 3 => 'e', 4 => 'f', 5 => '20', 6 => '21'];
-        foreach ($suffixes as $n => $suffix) {
-            NovelChapter::create(['novel_id' => $novel->id, 'chapter' => $n, 'label' => "Chapter {$n}", 'url' => 'https://mangadex.org/chapter/6d04ccd5-14be-41c9-910f-28522e9372' . str_pad($suffix, 2, '1', STR_PAD_LEFT)]);
+        $this->assertTrue($this->download($chapter)->ok);
+        ChapterScraper::updateMangaChapter($chapter, 3);
+        foreach (range(2, 6) as $n) {
+            NovelChapter::create(['novel_id' => $novel->id, 'chapter' => $n, 'label' => "Chapter {$n}", 'url' => $this->chapterUrl($n)]);
         }
 
+        return [$novel, $chapter->refresh()];
+    }
+
+    private function chapterUrl(int $n): string
+    {
+        return "https://mangadex.org/chapter/6d04ccd5-14be-41c9-910f-28522e93730{$n}";
+    }
+
+    /** The source's list again, chapter 1 under a new address. */
+    private function syncWithChapterOneMoved(Novel $novel): array
+    {
         $command = new \App\Console\Commands\NovelScraper();
         $command->setLaravel($this->app);
         $command->setOutput(new \Illuminate\Console\OutputStyle(new \Symfony\Component\Console\Input\ArrayInput([]), new \Symfony\Component\Console\Output\NullOutput()));
-        $command->syncTableOfContents($novel->fresh(), [
-            ['label' => 'Chapter 1', 'url' => 'https://mangadex.org/chapter/6d04ccd5-14be-41c9-910f-28522e93721c', 'chapter' => '1', 'book' => 0],
-            ['label' => 'Chapter 2', 'url' => 'https://mangadex.org/chapter/6d04ccd5-14be-41c9-910f-28522e93721d', 'chapter' => '2', 'book' => 0],
-            ['label' => 'Chapter 3', 'url' => 'https://mangadex.org/chapter/6d04ccd5-14be-41c9-910f-28522e93721e', 'chapter' => '3', 'book' => 0],
-            ['label' => 'Chapter 4', 'url' => 'https://mangadex.org/chapter/6d04ccd5-14be-41c9-910f-28522e93721f', 'chapter' => '4', 'book' => 0],
-            ['label' => 'Chapter 5', 'url' => 'https://mangadex.org/chapter/6d04ccd5-14be-41c9-910f-28522e937220', 'chapter' => '5', 'book' => 0],
-            ['label' => 'Chapter 6', 'url' => 'https://mangadex.org/chapter/6d04ccd5-14be-41c9-910f-28522e937221', 'chapter' => '6', 'book' => 0],
-        ]);
+        $toc = [['label' => 'Chapter 1', 'url' => 'https://mangadex.org/chapter/' . self::MOVED_UUID, 'chapter' => '1', 'book' => 0]];
+        foreach (range(2, 6) as $n) {
+            $toc[] = ['label' => "Chapter {$n}", 'url' => $this->chapterUrl($n), 'chapter' => (string) $n, 'book' => 0];
+        }
+
+        return $command->syncTableOfContents($novel->fresh(), $toc);
+    }
+
+    /** The moved chapter's page list on MangaDex answers with these images. */
+    private function movedFetcher(array $images): void
+    {
+        $this->app->instance(Fetcher::class, new FakeFetcher(
+            ['https://api.mangadex.org/at-home/server/' . self::MOVED_UUID => 'mangadex/at-home.json'] + array_combine($this->pageUrls, $images)
+        ));
+    }
+
+    private function assertOldPagesKept(Novel $novel, NovelChapter $chapter): void
+    {
+        $files = ["{$novel->id}/{$chapter->id}/001.png", "{$novel->id}/{$chapter->id}/002.png", "{$novel->id}/{$chapter->id}/003.png"];
+        $this->assertSame($files, ChapterPage::where('novel_chapter_id', $chapter->id)->orderBy('page')->pluck('path')->all());
+        $this->assertSame($files, Storage::disk('manga')->files("{$novel->id}/{$chapter->id}"));
+        $this->assertSame(3, $chapter->fresh()->page_count);
+    }
+
+    public function testAChapterMovedToANewUrlKeepsItsPagesUntilTheNewOnesAreHere(): void
+    {
+        [$novel, $chapter] = $this->downloadedManga();
+
+        $this->syncWithChapterOneMoved($novel);
 
         $chapter->refresh();
         $this->assertFalse($chapter->status, 'queued for re-download');
-        $this->assertNull($chapter->page_count);
-        $this->assertSame(0, ChapterPage::where('novel_chapter_id', $chapter->id)->count());
-        Storage::disk('manga')->assertMissing("{$novel->id}/{$chapter->id}/001.png");
+        $this->assertStringEndsWith(self::MOVED_UUID, $chapter->url);
+        $this->assertOldPagesKept($novel, $chapter);
+
+        $this->movedFetcher(['mangadex/page.jpg', 'mangadex/page.jpg', 'mangadex/page.jpg']);
+        $this->assertSame(0, Artisan::call('novel:chapter', ['--chapter' => $chapter->id]));
+
+        $this->assertTrue($chapter->refresh()->status);
+        $files = ["{$novel->id}/{$chapter->id}/001.jpg", "{$novel->id}/{$chapter->id}/002.jpg", "{$novel->id}/{$chapter->id}/003.jpg"];
+        $this->assertSame($files, ChapterPage::where('novel_chapter_id', $chapter->id)->orderBy('page')->pluck('path')->all());
+        $this->assertSame($files, Storage::disk('manga')->files("{$novel->id}/{$chapter->id}"));
+        $this->assertSame([], $this->leftovers());
+    }
+
+    public function testAMovedChapterWhoseNewDownloadFailsKeepsItsOldPages(): void
+    {
+        [$novel, $chapter] = $this->downloadedManga();
+        $this->syncWithChapterOneMoved($novel);
+
+        $this->movedFetcher(['mangadex/page.jpg', FakeFetcher::fail('http_404', 404), 'mangadex/page.jpg']);
+        $this->assertSame(1, Artisan::call('novel:chapter', ['--chapter' => $chapter->id]));
+
+        $chapter->refresh();
+        $this->assertFalse($chapter->status, 'still waiting for its new pages');
+        $this->assertSame('partial_pages', $chapter->last_failure_reason);
+        $this->assertOldPagesKept($novel, $chapter);
+        $this->assertSame([], $this->leftovers());
+    }
+
+    public function testAMovedChapterStaysReadableFromItsOldPages(): void
+    {
+        [$novel, $chapter] = $this->downloadedManga();
+        $before = NovelChapter::create(['novel_id' => $novel->id, 'chapter' => 0.5, 'label' => 'Chapter 0.5', 'url' => $this->chapterUrl(9), 'sort_key' => 0.5]);
+        $this->syncWithChapterOneMoved($novel);
+        $pending = NovelChapter::where('novel_id', $novel->id)->where('chapter', 2)->sole();
+
+        foreach ([route('chapters.pages', $chapter->id), "/api/v1/chapters/{$chapter->id}/pages"] as $url) {
+            $json = $this->getJson($url)->assertOk()->json();
+            $this->assertCount(3, $json['pages']);
+            $this->assertSame(3, $json['chapter']['page_count']);
+            $this->assertFalse($json['next']['downloaded'], 'chapter 2 has no pages at all');
+        }
+        $this->get(route('chapters.page', ['id' => $chapter->id, 'page' => 1]))->assertOk();
+        $this->get(route('chapters.show', $chapter->id))->assertOk()->assertSee('alt="Page 3"', false);
+        $this->get("/api/v1/chapters/{$chapter->id}/cbz")->assertOk();
+        $this->assertTrue($this->getJson(route('chapters.pages', $before->id))->json('next.downloaded'), 'the reader may go on to it');
+        $this->get(route('novels.show', $novel->id))->assertOk()
+            ->assertSee('href="' . route('chapters.show', $chapter->id) . '" class="chapter-link"', false)
+            ->assertDontSee('href="' . route('chapters.show', $pending->id) . '" class="chapter-link"', false);
+    }
+
+    public function testAChapterFilledFromAnotherSourceKeepsItsPagesWhenItsUrlMoves(): void
+    {
+        [$novel, $chapter] = $this->downloadedManga();
+        $chapter->forceFill(['filled_from' => 'Another Source', 'filled_at' => now()])->save();
+
+        $this->syncWithChapterOneMoved($novel);
+
+        $chapter->refresh();
+        $this->assertTrue($chapter->status, 'not queued: these pages were never the moved page\'s');
+        $this->assertSame('Another Source', $chapter->filled_from);
+        $this->assertStringEndsWith(self::MOVED_UUID, $chapter->url, 'the new address is taken, so the next run knows the row');
+        $this->assertOldPagesKept($novel, $chapter);
+        $this->assertSame(0, $this->syncWithChapterOneMoved($novel)['created']);
+        $this->assertSame(6, NovelChapter::where('novel_id', $novel->id)->count());
     }
 }

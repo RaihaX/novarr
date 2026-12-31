@@ -49,7 +49,8 @@ end
 Epub.fileName = function(_unused, name) return ChapterDoc.epubFileName(name) end
 
 -- Streams url into a file (make_sink opens it, once per attempt) with the
--- EPUB timeouts, through the session (address in use, proxy). Returns code, headers or nil, err.
+-- EPUB timeouts, through the session (address in use, proxy). Returns code, headers,
+-- whether a redirect lost the token (http_client.lua), or nil, err.
 -- The EPUB endpoint needs the account's token (auth.lua): sent only to this server's addresses.
 local function fetchTo(session, url, make_sink)
     if Api.isOffline() then return nil, "simulated offline" end
@@ -60,7 +61,7 @@ local function fetchTo(session, url, make_sink)
         block_timeout = Epub.BLOCK_TIMEOUT, total_timeout = Epub.TOTAL_TIMEOUT,
     }, make_sink)
     if not res then return nil, tostring(err) end
-    return res.status, res.headers
+    return res.status, res.headers, res.credentials_dropped
 end
 
 local function header(h, name)
@@ -185,7 +186,7 @@ function Epub.fetchFile(session, novel_id, novel_name, epub)
     local socketutil = require("socketutil")
     local closer = UI.loading(size and T(_("Downloading EPUB (%1)…"), Model.formatBytes(size)) or _("Downloading EPUB…"))
     local first = true
-    local code, headers = fetchTo(session, url, function()
+    local code, headers, token_dropped = fetchTo(session, url, function()
         -- A retry on the other server address starts the file again.
         if not first then
             pcall(function() fh:close() end)
@@ -203,7 +204,7 @@ function Epub.fetchFile(session, novel_id, novel_name, epub)
         logger.warn("Novarr: EPUB download failed", code, got, size)
         if code == 404 then
             UI.info(_("The EPUB disappeared from the server before it could be downloaded. Try again."))
-        elseif code == 401 then
+        elseif code == 401 and not token_dropped then
             -- Signed out by the server: as for any API request (auth.lua).
             local e = Api.err("unauthenticated", 401)
             session:onUnauthenticated(e)

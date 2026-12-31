@@ -489,15 +489,7 @@ class BookLibrary
     /** Remove a book entirely (row, chapters and their text, file). */
     public function forget(Novel $novel): void
     {
-        DB::transaction(function () use ($novel) {
-            $ids = NovelChapter::withTrashed()->where('novel_id', $novel->id)->pluck('id');
-            foreach ($ids->chunk(500) as $chunk) {
-                \App\ChapterText::whereIn('novel_chapter_id', $chunk)->delete();
-                NovelChapter::withTrashed()->whereIn('id', $chunk)->forceDelete();
-            }
-            $novel->tags()->detach();
-            $novel->forceDelete();
-        });
+        DB::transaction(fn() => app(\App\Services\SeriesTrash::class)->erase($novel));
         @unlink(self::path($novel));
     }
 

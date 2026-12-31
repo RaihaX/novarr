@@ -241,6 +241,34 @@ T.it("Api: portal on home, second address not answering -> the portal's answer a
     T.eq(#log, 2)
 end)
 
+T.it("Api: a router's 404 page with no other address to use is 'not reachable', never Novarr's 404", function()
+    local function client(o)
+        local a, clock, up, probes = make(o)
+        local n = 0
+        return Api.new({ base_url = HOME, router = a, transport = function()
+            n = n + 1
+            return { status = 404, headers = {}, body = "<html>404 Not Found</html>" }
+        end }), probes, function() return n end, clock, up
+    end
+    local write = { kind = "progress", chapter_id = 5, progress = 40 }
+    -- The second address is down; then the failover pause (no probe at all).
+    local c, probes, count = client({})
+    for i = 1, 2 do
+        local ok, e = c:sendWrite(write, 0)
+        T.eq(ok, nil)
+        T.eq({ e.kind, e.status }, { "server", 404 }, "write " .. i)
+        T.truthy(Api.isRetryable(e))
+        T.eq(#probes, 1)
+        T.eq(count(), i, "not sent again")
+    end
+    -- One address only; both addresses answered by the router.
+    for _, o in ipairs({ { away = false }, { up = { [AWAY] = true } } }) do
+        local _ok, e = client(o):sendWrite(write, 0)
+        T.eq(e.kind, "server")
+        T.truthy(Api.isRetryable(e))
+    end
+end)
+
 T.it("Api: one address only: a portal's answer never probes anything", function()
     local client, log, _a, probes = portalApi({ away = false, answers = { [HOME] = "portal" } })
     local _d, e = client:novels()

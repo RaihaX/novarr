@@ -53,6 +53,7 @@ class StorageUsageTest extends TestCase
             'backup.backup.name' => 'Novarr',
             'backup.backup.destination.disks' => ['local'],
             'novarr.storage.low_free_percent' => 0, // nothing is "low" unless a test says so
+            'novarr.storage.critical_free_percent' => 0,
         ]);
     }
 
@@ -441,6 +442,54 @@ class StorageUsageTest extends TestCase
         $this->app->instance(AdminAlert::class, $alert);
 
         return $alert;
+    }
+
+    public function test_the_low_space_alert_is_repeated_weekly_while_it_stays_low(): void
+    {
+        $alert = $this->captureAlerts();
+        config(['novarr.storage.low_free_percent' => 100]);
+
+        $sent = [];
+        for ($day = 0; $day <= 15; $day++) {
+            // A few minutes earlier or later each day, as the real run is.
+            Carbon::setTestNow(Carbon::parse('2026-11-20 05:10:00')->addDays($day)->subMinutes($day));
+            $this->artisan('storage:measure')->assertExitCode(0);
+            $sent[] = count($alert->sent);
+        }
+
+        $this->assertSame([1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 3, 3], $sent);
+    }
+
+    public function test_a_critically_low_disk_is_told_at_once_then_weekly(): void
+    {
+        $alert = $this->captureAlerts();
+        config(['novarr.storage.low_free_percent' => 100]);
+        $this->artisan('storage:measure')->assertExitCode(0);
+        $this->assertCount(1, $alert->sent);
+
+        // An hour after the low alert, a disk drops under the critical level.
+        Carbon::setTestNow('2026-11-20 06:10:00');
+        config(['novarr.storage.critical_free_percent' => 100]);
+        $this->artisan('storage:measure')->assertExitCode(0);
+        $this->assertCount(2, $alert->sent);
+        $this->assertSame('Disk space critically low', $alert->sent[1]['subject']);
+        $this->assertSame('danger', $alert->sent[1]['mail']['tone']);
+
+        // Neither the critical nor the low alert again on the next days, also when it hovers around the limit.
+        Carbon::setTestNow('2026-11-20 07:10:00');
+        config(['novarr.storage.critical_free_percent' => 0]);
+        $this->artisan('storage:measure')->assertExitCode(0);
+        config(['novarr.storage.critical_free_percent' => 100]);
+        foreach (['2026-11-20 08:10:00', '2026-11-21 05:10:00', '2026-11-26 05:10:00'] as $time) {
+            Carbon::setTestNow($time);
+            $this->artisan('storage:measure')->assertExitCode(0);
+        }
+        $this->assertCount(2, $alert->sent);
+
+        Carbon::setTestNow('2026-11-27 06:10:00');
+        $this->artisan('storage:measure')->assertExitCode(0);
+        $this->assertCount(3, $alert->sent);
+        $this->assertSame('Disk space critically low', $alert->sent[2]['subject']);
     }
 
     public function test_the_low_space_alert_fires_once_on_the_transition(): void

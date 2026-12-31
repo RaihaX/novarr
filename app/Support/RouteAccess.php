@@ -68,6 +68,7 @@ final class RouteAccess
         'api.health',
         'api.health.db',
         'api.health.cache',
+        'api.health.background',
         'api.ping',
         // Native clients: discovery, password sign-in, device pairing
         'api.v1.meta',
@@ -254,6 +255,8 @@ final class RouteAccess
         'health.index', 'health.job', 'health.retry', 'health.retry_all', 'health.forget', 'health.flush',
         'health.sources',
         'health.storage',
+        // Deleted series: restore, delete permanently
+        'trash.index', 'trash.restore', 'trash.destroy',
         'logs.index', 'logs.tail', 'logs.clear', 'logs.download', 'logs.destroy', 'logs.show',
         'novels.create', 'novels.discover', 'novels.discover.browse', 'novels.discover.audiobooks', 'novels.discover.audiobooks.store', 'novels.store', 'novels.edit', 'novels.update',
         'novels.destroy', 'novels.toggle_pause', 'novels.toggle_frequent', 'novels.toggle_complete',

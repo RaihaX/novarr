@@ -18,6 +18,7 @@ local function setup(responses)
         table.insert(sent, req)
         local r = responses[#sent]
         if r == "offline" then return nil, "timeout" end
+        if type(r) == "table" then return { status = r[1], headers = {}, body = r[2] } end
         return { status = r, headers = {}, body = r == 200 and '{"success":true}' or '{"message":"x"}' }
     end })
     return { api = api, queue = queue, store = store, now = now }, clock, sent, root
@@ -63,6 +64,33 @@ T.it("a 500 is retried later, not dropped", function()
     local r = Sync.flush(ctx)
     T.eq(r.remaining, 1)
     T.eq(r.dropped, 0)
+end)
+
+T.it("a router's 4xx page (another Wi-Fi) drops nothing: every write stays, the overlay is not marked sent", function()
+    for _, status in ipairs({ 400, 404, 405, 422 }) do
+        local ctx, _, sent = setup({ { status, "<html>Router</html>" }, 200, 200 })
+        ctx.store:setOverlay(1, 1, { progress = 50 })
+        for i = 1, 2 do ctx.queue:enqueue({ kind = "progress", chapter_id = i, novel_id = 1, progress = 50 }) end
+        local r = Sync.flush(ctx)
+        T.eq({ r.sent, r.dropped, r.remaining, r.stalled }, { 0, 0, 2, true }, status)
+        T.eq(r.error.kind, "server", status)
+        T.eq(#sent, 1, "stops at the first one")
+        T.eq(#ctx.store:loadQueue(), 2)
+        T.eq(ctx.store:getOverlay(1)["1"].sent_at, nil)
+        -- Back on the home Wi-Fi: both arrive.
+        T.eq(Sync.flush(ctx).sent, 2, status)
+    end
+end)
+
+T.it("408, 425 and 429 are retried later, also with Novarr's JSON", function()
+    for _, status in ipairs({ 408, 425, 429 }) do
+        for _, body in ipairs({ '{"message":"Too Many Attempts."}', "<html>Slow down</html>" }) do
+            local ctx = setup({ { status, body } })
+            ctx.queue:enqueue({ kind = "set_read", chapter_id = 1, novel_id = 1, read = true })
+            local r = Sync.flush(ctx)
+            T.eq({ r.dropped, r.remaining, r.stalled }, { 0, 1, true }, status)
+        end
+    end
 end)
 
 T.it("max_entries limits one quiet flush", function()

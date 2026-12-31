@@ -75,7 +75,11 @@ function Store:readFile(path)
     return data
 end
 
---- Writes data atomically (temp file + rename). Returns true or nil, err.
+--[[--
+Writes data atomically (temp file + rename). Returns true or nil, err. On a
+full disk the error may come only from flush or close: the temp file is then
+cut short and must not replace the good one.
+]]
 function Store:writeFile(path, data)
     local ok, err = self:mkdirs(dirname(path))
     if not ok then return nil, err end
@@ -85,13 +89,13 @@ function Store:writeFile(path, data)
     if not f then return nil, err end
     local wrote
     wrote, err = f:write(data)
+    if wrote then wrote, err = f:flush() end
+    local closed, cerr = f:close()
+    if wrote and not closed then wrote, err = nil, cerr end
     if not wrote then
-        f:close()
         os.remove(tmp)
         return nil, err
     end
-    f:flush()
-    f:close()
     local renamed
     renamed, err = os.rename(tmp, path)
     if not renamed then

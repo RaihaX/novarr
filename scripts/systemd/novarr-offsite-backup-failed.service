@@ -1,0 +1,14 @@
+# Started by novarr-offsite-backup.service's OnFailure=: tells the backup monitor, as the script's
+# own ping_monitor does (NOVARR_BACKUP_PING_URL in Novarr's .env; unset = nothing to do). The script
+# has usually told it already; a second /fail changes nothing.
+[Unit]
+Description=Tell the backup monitor that Novarr's offsite backup failed
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+TimeoutStartSec=60
+# $$ is a $ for the shell, %% a % (systemd reads both first). The address goes to curl on stdin,
+# so it is not in the process list or the journal.
+ExecStart=/bin/sh -c 'url=$$(sed -n "s/^NOVARR_BACKUP_PING_URL=//p" /var/www/novarr/.env | tail -n 1 | tr -d "\\"\\047\\r"); [ -n "$$url" ] || exit 0; printf "url = \\"%%s\\"\\n" "$${url%%/}/fail" | curl -K - -fsS --max-time 10 --retry 2 -o /dev/null >/dev/null 2>&1 || echo "the backup monitor could not be reached"'

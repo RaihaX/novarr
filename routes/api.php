@@ -27,6 +27,7 @@ use App\Http\Controllers\NovelChapterController;
 Route::get('/health', [HealthController::class, 'index'])->name('api.health');
 Route::get('/health/db', [HealthController::class, 'database'])->name('api.health.db');
 Route::get('/health/cache', [HealthController::class, 'cache'])->name('api.health.cache');
+Route::get('/health/background', [HealthController::class, 'background'])->name('api.health.background');
 Route::get('/ping', [HealthController::class, 'ping'])->name('api.ping');
 
 /*

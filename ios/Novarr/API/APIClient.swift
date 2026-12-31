@@ -30,17 +30,24 @@ struct APIClient: Sendable {
 
     /// Verifies the server: it must say it is Novarr and speak a supported API version.
     func meta() async throws -> ServerMeta {
-        let meta: ServerMeta
-        do {
-            // Public: never carries the token.
-            meta = try await get("meta", as: ServerMeta.self, timeout: 10, authenticated: false)
-        } catch let error as APIError {
-            switch error {
-            // An HTML page, a 404 or anything unparseable means "not Novarr".
-            case .decoding, .http(404, _): throw APIError.notNovarr
-            default: throw error
-            }
+        let (http, data) = try await response(to: metaRequest())
+        return try readMeta(http, data)
+    }
+
+    /// Public: never carries the token.
+    func metaRequest(fresh: Bool = false) -> URLRequest {
+        makeRequest("GET", "meta", timeout: 10, fresh: fresh, authenticated: false)
+    }
+
+    /// What the answer to `metaRequest` says, or why it isn't a server the app can use.
+    func readMeta(_ http: HTTPURLResponse, _ data: Data) throws -> ServerMeta {
+        // An HTML page, a 404 or anything unparseable means "not Novarr".
+        if http.statusCode == 404 { throw APIError.notNovarr }
+        guard (200..<300).contains(http.statusCode) else {
+            throw APIError.http(status: http.statusCode,
+                                message: (try? JSONDecoder().decode(ErrorBody.self, from: data))?.message)
         }
+        guard let meta = try? decode(ServerMeta.self, from: data) else { throw APIError.notNovarr }
         guard meta.app.lowercased() == "novarr" else { throw APIError.notNovarr }
         guard meta.apiVersion >= Self.minimumAPIVersion else {
             throw APIError.apiTooOld(serverVersion: meta.apiVersion, required: Self.minimumAPIVersion)

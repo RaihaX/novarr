@@ -94,3 +94,82 @@ T.it("shouldFollow: redirect codes, GET/HEAD only, never with a body", function(
     T.falsy(H.shouldFollow(302, "GET", false, nil))
     T.falsy(H.shouldFollow(302, "GET", false, " "))
 end)
+
+-- Redirects and credentials: request() over fake socket modules (answers by
+-- URL: {code, location}). Returns the result and the headers of each hop.
+local function redirected(start, answers, headers)
+    local hops = {}
+    local function send(reqt)
+        table.insert(hops, { url = reqt.url, headers = reqt.headers })
+        local a = answers[reqt.url] or { 200 }
+        return 1, a[1], { location = a[2] }, "HTTP/1.1 " .. a[1]
+    end
+    local fakes = {
+        ["socketutil"] = { set_timeout = function() end, reset_timeout = function() end },
+        ["socket.http"] = { request = send },
+        ["ssl.https"] = { request = send },
+        ["ltn12"] = { source = {} },
+    }
+    local saved = {}
+    for name, m in pairs(fakes) do
+        saved[name] = package.loaded[name]
+        package.loaded[name] = m
+    end
+    local ok, res, err = pcall(H.request, { url = start, headers = headers })
+    for name in pairs(fakes) do package.loaded[name] = saved[name] end
+    T.truthy(ok, tostring(res))
+    T.truthy(res, tostring(err))
+    return res, hops
+end
+
+local function credentials()
+    return { ["Authorization"] = "Bearer t", ["X-Novarr-Device"] = "k_12345678",
+        ["X-Novarr-Device-Name"] = "Kindle", ["Accept"] = "application/json" }
+end
+
+T.it("redirect on the same origin keeps the token and the device headers", function()
+    local res, hops = redirected("http://h:80/a", { ["http://h:80/a"] = { 302, "/b" }, ["http://h/b"] = { 301, "http://H/c" } }, credentials())
+    T.eq(#hops, 3)
+    for i = 1, 3 do T.eq(hops[i].headers, credentials(), "hop " .. i) end
+    T.eq(res.credentials_dropped, nil)
+end)
+
+T.it("redirect to another origin (host, port or scheme) loses them", function()
+    for _i, to in ipairs({ "https://other/b", "https://h:8443/b", "http://h/b" }) do
+        local given = credentials()
+        local res, hops = redirected("https://h/a", { ["https://h/a"] = { 302, to } }, given)
+        T.eq(#hops, 2, to)
+        T.eq(hops[1].headers, credentials(), to)
+        T.eq(hops[2].headers, { ["Accept"] = "application/json" }, to)
+        T.eq(res.credentials_dropped, true, to)
+        T.eq(given, credentials(), "the caller's table is untouched")
+    end
+end)
+
+T.it("the same host going from http to https keeps them (usual ports only)", function()
+    local res, hops = redirected("http://h/a", { ["http://h/a"] = { 301, "https://h/a" } }, credentials())
+    T.eq(#hops, 2)
+    T.eq(hops[2].headers, credentials())
+    T.eq(res.credentials_dropped, nil)
+    T.eq(H.keepsCredentials("http://h/a", "https://H:443/b"), true)
+    for _i, to in ipairs({ "https://h:8443/a", "https://other/a" }) do
+        T.eq(H.keepsCredentials("http://h/a", to), false, to)
+    end
+    T.eq(H.keepsCredentials("http://h:8000/a", "https://h/a"), false)
+    T.eq(H.keepsCredentials("https://h/a", "http://h/a"), false)
+end)
+
+T.it("once lost they stay lost, also when a later redirect leads back", function()
+    local _res, hops = redirected("https://h/a", { ["https://h/a"] = { 302, "https://other/b" },
+        ["https://other/b"] = { 302, "https://h/c" } }, credentials())
+    T.eq(hops[3].url, "https://h/c")
+    T.eq(hops[3].headers, { ["Accept"] = "application/json" })
+end)
+
+T.it("a redirect without credentials to lose is not marked; header names in any case", function()
+    local res = redirected("https://h/a", { ["https://h/a"] = { 302, "https://cdn/b" } }, { ["Accept"] = "image/jpeg" })
+    T.eq(res.credentials_dropped, nil)
+    local out, dropped = H.withoutCredentials({ authorization = "x", ["x-novarr-device"] = "y", ["User-Agent"] = "z" })
+    T.eq(out, { ["User-Agent"] = "z" })
+    T.eq(dropped, true)
+end)

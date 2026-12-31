@@ -103,6 +103,28 @@ class NovelChapter extends Model
     }
 
     /**
+     * Can the reader open it now? Downloaded, or a manga chapter waiting for
+     * a new download (its page moved at the source, NovelScraper) that still
+     * has the pages of its last one: page_count is only set once every page
+     * is stored, and only a new download replaces them. Needs `status` and
+     * `page_count`.
+     */
+    public function isReadable(): bool
+    {
+        return (bool) $this->status || (int) $this->page_count > 0;
+    }
+
+    /**
+     * The chapter holds the pages of an imported comic file
+     * (App\Comics\ComicImporter: unique_id "comic:…"), not of its series'
+     * reader site. The file is gone, so nothing can bring them back.
+     */
+    public function isImportedComic(): bool
+    {
+        return (bool) $this->status && str_starts_with((string) $this->unique_id, 'comic:');
+    }
+
+    /**
      * Raw body text from chapter_texts, memoised on the relation so repeated
      * access doesn't re-query. Eager-load `text` in loops.
      */

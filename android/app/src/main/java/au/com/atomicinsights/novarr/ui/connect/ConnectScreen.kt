@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -52,7 +55,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import au.com.atomicinsights.novarr.api.ApiClient
+import au.com.atomicinsights.novarr.R
 import au.com.atomicinsights.novarr.api.ApiError
 import au.com.atomicinsights.novarr.api.ServerUrl
 import au.com.atomicinsights.novarr.ui.components.LocalApp
@@ -67,23 +70,34 @@ fun ConnectScreen(initialSetup: Boolean, onDone: () -> Unit) {
     var address by rememberSaveable { mutableStateOf(app.currentServer ?: au.com.atomicinsights.novarr.BuildConfig.DEFAULT_SERVER) }
     var checking by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    /** Found, but over plain http on the internet: waits for the reader's answer. */
+    var unencrypted by remember { mutableStateOf<ServerCheck.Result.Found?>(null) }
+    val badCertificate = stringResource(R.string.connect_bad_certificate)
     val focus = remember { FocusRequester() }
+
+    suspend fun connect(found: ServerCheck.Result.Found) {
+        address = found.url
+        app.connect(found.url, found.meta).join()
+        onDone()
+    }
 
     fun verify() {
         if (checking) return
         error = null
-        val url = ServerUrl.normalize(address)
-        if (url == null) {
+        val candidates = ServerUrl.candidates(address)
+        if (candidates.isEmpty()) {
             error = ApiError.InvalidServerUrl.userMessage
             return
         }
-        address = url
+        // With two to try, what was typed stays until one of them answers.
+        candidates.singleOrNull()?.let { address = it }
         checking = true
         scope.launch {
             try {
-                val meta = ApiClient(url, app.http).meta()
-                app.connect(url, meta).join()
-                onDone()
+                when (val result = ServerCheck.find(address, app.http)) {
+                    is ServerCheck.Result.Found -> if (result.unencrypted) unencrypted = result else connect(result)
+                    is ServerCheck.Result.Failed -> error = if (result.badCertificate) badCertificate else result.error.userMessage
+                }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 error = ApiError.from(e).userMessage
@@ -91,6 +105,22 @@ fun ConnectScreen(initialSetup: Boolean, onDone: () -> Unit) {
                 checking = false
             }
         }
+    }
+
+    unencrypted?.let { found ->
+        AlertDialog(
+            onDismissRequest = { unencrypted = null },
+            title = { Text(stringResource(R.string.connect_unencrypted_title)) },
+            text = { Text(stringResource(R.string.connect_unencrypted_text)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    unencrypted = null
+                    checking = true
+                    scope.launch { try { connect(found) } finally { checking = false } }
+                }) { Text(stringResource(R.string.connect_unencrypted_continue), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { unencrypted = null }) { Text(stringResource(R.string.connect_unencrypted_back)) } },
+        )
     }
 
     LaunchedEffect(Unit) { if (initialSetup) runCatching { focus.requestFocus() } }
@@ -141,7 +171,7 @@ fun ConnectScreen(initialSetup: Boolean, onDone: () -> Unit) {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
                     keyboardActions = KeyboardActions(onGo = { verify() }),
                     supportingText = {
-                        Text("Your server's LAN address, or its address on Tailscale. “http://” is added if you leave it out.")
+                        Text("Your server's LAN address, its address on Tailscale, or its public address. You can leave out “http://” or “https://”.")
                     },
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 )

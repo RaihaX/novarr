@@ -198,6 +198,11 @@ export function humanLength(ms) {
  * or (almost) at the end.
  */
 export function resumePosition(serverProgress, localSave, durationMs) {
+    return resumePlace(serverProgress, localSave, durationMs).pos;
+}
+
+/** resumePosition() with the time that place was reached: {pos, at} (at in ms, 0 when nothing is saved). */
+export function resumePlace(serverProgress, localSave, durationMs) {
     const server = serverProgress && Number.isFinite(Number(serverProgress.position_ms))
         ? { pos: num(serverProgress.position_ms), at: Date.parse(serverProgress.updated_at || '') || 0, finished: !!serverProgress.finished }
         : null;
@@ -206,9 +211,10 @@ export function resumePosition(serverProgress, localSave, durationMs) {
         : null;
     let pick = server;
     if (local && (!server || local.at > server.at)) pick = local;
-    if (!pick || pick.finished) return 0;
+    if (!pick) return { pos: 0, at: 0 };
     const pos = clampPosition(pick.pos, durationMs);
-    return num(durationMs) > 0 && num(durationMs) - pos <= NEAR_END_MS ? 0 : pos;
+    const over = pick.finished || (num(durationMs) > 0 && num(durationMs) - pos <= NEAR_END_MS);
+    return { pos: over ? 0 : pos, at: pick.at };
 }
 
 /** The PUT /api/v1/audiobooks/{id}/progress body (played_ms: playedTake()'s `sent`, left out when not given). */
@@ -218,6 +224,89 @@ export function progressBody(positionMs, speed, finished, recordedAt, playedMs) 
     if (recordedAt) body.recorded_at = new Date(recordedAt).toISOString();
     if (playedMs !== undefined && playedMs !== null) body.played_ms = Math.max(0, Math.min(MAX_PLAYED_MS, Math.floor(num(playedMs))));
     return body;
+}
+
+// --- What to save, and with what time --------------------------------------
+//
+// The server keeps the place with the newest recorded_at, so a place must
+// carry the time it was REACHED: a tab left paused for an hour and then
+// hidden would otherwise beat what a phone saved in that hour. And nothing
+// is sent unless there is something the server has not acknowledged.
+//   place  {pos, at}: where the reader is and when they got there
+//   log    {saved: {pos, finished, speed}, sent, acked}: what the server
+//          last acknowledged, and the numbers of the last save sent and the
+//          last one acknowledged. sent > acked: a save is out, failed, or
+//          went with the page; its outcome is unknown, so it is sent again
+//          (the same place at the same time: harmless when it had arrived).
+
+/** Places closer than this are the same place. */
+export const SAME_PLACE_MS = 1000;
+
+/** The place after the reader got to $positionMs at $nowMs (playing on, a seek); not moved: the time stays. */
+export function placeReached(place, positionMs, nowMs) {
+    const pos = Math.round(num(positionMs));
+    return place && place.pos === pos ? place : { pos, at: num(nowMs) };
+}
+
+/**
+ * The place once a pause is heard of. Playing on has kept the place up to
+ * date (timeupdate, about 4 times a second), so its time is when the audio
+ * stopped, give or take that; a laptop that slept through the pause hears
+ * of it hours later, and must not claim the place was reached then.
+ */
+export function placePaused(place, positionMs, nowMs) {
+    return place && Math.abs(num(positionMs) - place.pos) < SAME_PLACE_MS ? place : placeReached(place, positionMs, nowMs);
+}
+
+/** A log whose $state ({pos, finished, speed}) is what the server has. $previous: the log it replaces, whose answers still out no longer count. */
+export function saveLog(state, previous = null) {
+    const sent = previous ? previous.sent : 0;
+    return { saved: { ...state }, sent, acked: sent };
+}
+
+/** The log once one more save goes out; its number is the new log's `sent`. */
+export function saveSent(log) {
+    return { ...log, sent: log.sent + 1 };
+}
+
+/**
+ * The log after save number $id, which carried $state, was answered 2xx
+ * (`stale` included: the server has a newer place and this one is settled).
+ * An answer older than one already in changes nothing. A failed or missing
+ * answer is simply never passed here.
+ */
+export function saveAcked(log, id, state) {
+    return id > log.acked ? { ...log, saved: { ...state }, acked: id } : log;
+}
+
+/** Whether $state ({pos, finished, speed}) holds anything the server has not acknowledged. */
+export function placeUnsaved(log, state) {
+    return log.sent > log.acked
+        || Math.abs(num(state.pos) - num(log.saved.pos)) >= SAME_PLACE_MS
+        || !!state.finished !== !!log.saved.finished
+        || Math.abs(num(state.speed) - num(log.saved.speed)) > 0.001;
+}
+
+/**
+ * The recorded_at (ms) to save $state with, or null: nothing to send.
+ * $touched: the reader played or moved on this page. $playedMs: played time
+ * not sent yet (playedTake()'s `sent`). The time is always the place's own,
+ * also when only the speed changed: that must not make an old place new.
+ */
+export function saveTime({ touched, log, state, place, playedMs = 0 }) {
+    if (!touched || !place || !place.at) return null;
+    return placeUnsaved(log, state) || num(playedMs) > 0 ? place.at : null;
+}
+
+/**
+ * Whether the server's progress is a newer place than this page's, saved by
+ * another device. $knownAt: the updated_at (ms) of the last progress this
+ * page loaded or had applied, in the server's time, so this device's clock
+ * does not matter; a place of ours not saved yet must be older too.
+ */
+export function serverPlaceNewer(progress, { knownAt, unsaved, placeAt }) {
+    const at = Date.parse(progress?.updated_at || '') || 0;
+    return at > num(knownAt) && (!unsaved || at > num(placeAt));
 }
 
 /** Shown when the server refuses to save the place. */

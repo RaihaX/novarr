@@ -649,6 +649,11 @@ return [
         'contact' => (static fn($v) => is_string($v) && trim($v) !== '' ? trim($v) : null)(env('NOVARR_PRIVACY_CONTACT')),
     ],
 
+    // Proxies whose X-Forwarded-* headers count: "*" (whoever connects
+    // directly) or comma-separated IPs/CIDRs. Applied by
+    // App\Providers\AppServiceProvider::bootTrustedProxies().
+    'trusted_proxies' => env('TRUSTED_PROXIES', '*'),
+
     'flaresolverr_url' => env('FLARESOLVERR_URL', 'http://192.168.1.41:8191/v1'),
     // Verify TLS certificates on every scraper request (App\Scraping\Fetcher).
     // Only turn off for a source with a broken certificate chain.
@@ -885,6 +890,36 @@ return [
     ],
 
     /*
+    |--------------------------------------------------------------------------
+    | Comic archives (GET /api/v1/chapters/{id}/cbz, App\Support\CbzCache)
+    |--------------------------------------------------------------------------
+    |
+    | A chapter's pages as a CBZ for the KOReader plugin, built in the web
+    | request and kept in storage/app/cbz-cache (7 days unused at most).
+    |
+    | builds_at_once      archives built at the same time, all readers together.
+    | build_wait_seconds  how long a request waits for its turn before it is
+    |                     answered 503 (the plugin gives up after 20 seconds
+    |                     without an answer, the build itself included).
+    | builds_per_minute   per reader; archives already built are not counted.
+    | cache_max_mb        the folder's size cap: above it the archives unused
+    |                     for longest go first. 0 = no cap.
+    | min_free_mb         nothing is built with less free disk space than
+    |                     this. 0 = not checked.
+    | max_megapixels      a page with more pixels goes in as it is, neither
+    |                     scaled nor greyed (decoding takes 4 bytes a pixel).
+    |
+    */
+    'cbz' => [
+        'builds_at_once' => (int) env('NOVARR_CBZ_BUILDS_AT_ONCE', 2),
+        'build_wait_seconds' => (int) env('NOVARR_CBZ_BUILD_WAIT_SECONDS', 10),
+        'builds_per_minute' => (int) env('NOVARR_CBZ_BUILDS_PER_MINUTE', 60),
+        'cache_max_mb' => (int) env('NOVARR_CBZ_CACHE_MAX_MB', 2048),
+        'min_free_mb' => (int) env('NOVARR_CBZ_MIN_FREE_MB', 512),
+        'max_megapixels' => (float) env('NOVARR_CBZ_MAX_MEGAPIXELS', 60),
+    ],
+
+    /*
     | Hosts whose Discover covers are served through Novarr
     | (discover.cover) because the host refuses hotlinked images.
     */
@@ -1042,14 +1077,31 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Trash (App\Services\SeriesTrash, System → Trash)
+    |--------------------------------------------------------------------------
+    |
+    | trash_purge_days: deleted series are removed for good (files, chapters,
+    | reading history) this many days after they were deleted, daily by
+    | novel:purge-deleted. NOVARR_TRASH_PURGE_DAYS, default 0 = never: they
+    | stay in the Trash until the owner removes them.
+    |
+    */
+    'trash_purge_days' => max(0, (int) env('NOVARR_TRASH_PURGE_DAYS', 0)),
+
+    /*
+    |--------------------------------------------------------------------------
     | Storage usage (App\Services\StorageUsage, Health → Storage)
     |--------------------------------------------------------------------------
     |
     | storage:measure (daily) records where the disk goes. low_free_percent:
     | a volume with less free space than this (percent of its size) shows a
-    | warning, and the admin is told once when a measurement first finds it
-    | (not again within 24 hours). The Unraid Download share (the download
-    | inboxes' NFS mount) is one of those volumes.
+    | warning, and the admin is told when a measurement first finds it (not
+    | again within 24 hours) and weekly while it stays low. The Unraid
+    | Download share (the download inboxes' NFS mount) is one of those
+    | volumes.
+    |
+    | critical_free_percent  a volume that drops under this is told at once,
+    |                     whatever was told before (0 = off).
     |
     | share_walk_seconds  how long the download inboxes' walk may take (NFS
     |                     can be slow); past it the figure is marked partial.
@@ -1060,8 +1112,30 @@ return [
     */
     'storage' => [
         'low_free_percent' => (float) env('NOVARR_STORAGE_LOW_FREE_PERCENT', 10),
+        'critical_free_percent' => (float) env('NOVARR_STORAGE_CRITICAL_FREE_PERCENT', 3),
         'share_walk_seconds' => (float) env('NOVARR_STORAGE_SHARE_WALK_SECONDS', 120),
         'share_external' => env('NOVARR_STORAGE_SHARE_EXTERNAL'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Background health (App\Services\BackgroundHealth)
+    |--------------------------------------------------------------------------
+    |
+    | GET /api/health/background answers 503 when one of these is exceeded:
+    | point an uptime monitor outside this machine at it.
+    |
+    | scheduler_max_age_minutes  since the scheduler last ran (it runs every minute).
+    | queue_max_age_minutes      a job's wait; also when queue:health-check tells the
+    |                            owner. Above the 60 minutes one job may run.
+    | backup_max_age_hours       of the newest nightly backup on a local disk; no
+    |                            backup at all counts as too old (0 = not checked).
+    |
+    */
+    'health' => [
+        'scheduler_max_age_minutes' => (int) env('NOVARR_HEALTH_SCHEDULER_MAX_AGE_MINUTES', 5),
+        'queue_max_age_minutes' => (int) env('NOVARR_HEALTH_QUEUE_MAX_AGE_MINUTES', 90),
+        'backup_max_age_hours' => (float) env('NOVARR_HEALTH_BACKUP_MAX_AGE_HOURS', 30),
     ],
 
     /*

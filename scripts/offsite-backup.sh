@@ -14,6 +14,12 @@
 #
 # Repository  sftp:hetzner-backup:novarr  (ssh alias in /root/.ssh/config: u732311, port 23)
 # Passphrase  /root/.restic-hetzner.pass (also in the owner's password manager)
+#
+# Told when it goes wrong: the owner by email (through Novarr, so not when Novarr or its database
+# is what failed), and a monitor that needs neither: with NOVARR_BACKUP_PING_URL set (environment,
+# or Novarr's .env; a healthchecks.io check, say) that address is requested after a clean run and
+# <address>/fail after a failed one. No request at all is what tells the monitor the machine is off.
+# Exit codes: 0 clean, 1 failed, 2 backed up but the old snapshots could not be tidied.
 
 set -uo pipefail
 
@@ -26,21 +32,43 @@ LOG=/var/log/novarr-offsite-backup.log
 METRICS_DIR=/var/lib/prometheus/node-exporter
 START=$(date +%s)
 
+WARNINGS=""
+PING_URL=${NOVARR_BACKUP_PING_URL:-$(sed -n 's/^NOVARR_BACKUP_PING_URL=//p' "$APP/.env" 2>/dev/null | tail -n 1 | tr -d "\"'\r")}
+
 log() { echo "$(date -Is) $*" | tee -a "$LOG"; }
 
-# Failure email to the owner through Novarr's own mailer (the address is never in this file).
-fail() {
-  log "FAILED: $1"
+# Tell the monitor: "" = clean, "/fail" = not. The address is a secret: it goes to curl on stdin
+# (not in the process list) and never to the log. A monitor that is down fails nothing.
+ping_monitor() {
+  [ -n "$PING_URL" ] || return 0
+  printf 'url = "%s"\n' "${PING_URL%/}$1" | curl -K - -fsS --max-time 10 --retry 2 -o /dev/null >/dev/null 2>&1 \
+    || log "the backup monitor could not be reached"
+}
+
+# Email to the owner through Novarr's own mailer (the address is never in this file): $1 subject, $2 text.
+mail_owner() {
   sudo -u www-data HOME=/tmp php "$APP/artisan" tinker --execute='
     $owner = App\User::find(App\Support\CurrentReader::ownerId());
     if ($owner && $owner->email) {
         Illuminate\Support\Facades\Mail::raw(
-            "Novarr'"'"'s offsite backup to Hetzner failed: '"${1//\"/}"'\n\nLog: '"$LOG"' on the Novarr server.",
-            fn ($m) => $m->to($owner->email)->subject("Novarr backup failed")
+            "'"${2//\"/}"'\n\nLog: '"$LOG"' on the Novarr server.",
+            fn ($m) => $m->to($owner->email)->subject("'"$1"'")
         );
     }' >/dev/null 2>&1 || true
+}
+
+fail() {
+  log "FAILED: $1"
+  ping_monitor /fail
+  mail_owner "Novarr backup failed" "Novarr's offsite backup to Hetzner failed: $1${WARNINGS:+ (before that: $WARNINGS)}"
   write_metrics 0
   exit 1
+}
+
+# Something went wrong after the snapshot was saved: the run goes on and is reported at the end.
+warn() {
+  log "WARNING: $1"
+  WARNINGS="${WARNINGS:+$WARNINGS; }$1"
 }
 
 write_metrics() {
@@ -103,12 +131,21 @@ else
 fi
 
 # ---- retention: 7 daily, 4 weekly, 6 monthly; prune on Sundays ------------------
-restic forget --host novarr --keep-daily 7 --keep-weekly 4 --keep-monthly 6 >>"$LOG" 2>&1 || log "forget failed"
+restic forget --host novarr --keep-daily 7 --keep-weekly 4 --keep-monthly 6 >>"$LOG" 2>&1 || warn "old snapshots could not be removed (restic forget)"
 if [ "$(date +%u)" = 7 ]; then
-  restic prune --max-unused 10% >>"$LOG" 2>&1 || log "prune failed"
+  restic prune --max-unused 10% >>"$LOG" 2>&1 || warn "unused data could not be freed (restic prune)"
   restic check --read-data-subset=2% >>"$LOG" 2>&1 || fail "the weekly integrity check failed"
-  log "pruned and checked"
+  log "prune and check finished"
 fi
 
+if [ -n "$WARNINGS" ]; then
+  ping_monitor /fail
+  mail_owner "Novarr backup warning" "Novarr's offsite backup to Hetzner was saved, but: $WARNINGS. Left alone, the Storage Box fills up."
+  write_metrics 0
+  log "=== done with warnings in $(( ($(date +%s) - START) / 60 ))m ==="
+  exit 2
+fi
+
+ping_monitor ""
 write_metrics 1
 log "=== done in $(( ($(date +%s) - START) / 60 ))m ==="
