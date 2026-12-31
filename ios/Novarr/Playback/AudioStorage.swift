@@ -22,6 +22,8 @@ struct AudioStorage: Sendable, Equatable {
 
     var listeningFile: URL { root.appending(path: ListeningStore.fileName) }
     var uploadsFile: URL { root.appending(path: AudiobookUploadStore.fileName) }
+    /// The audiobook downloads asked for and not finished (`AudiobookDownloads`).
+    var wantedDownloadsFile: URL { root.appending(path: "wanted-downloads.json") }
     var downloadsDirectory: URL { root.appending(path: "downloads", directoryHint: .isDirectory) }
 
     /// Audiobook `id`'s downloaded parts (and its manifest).

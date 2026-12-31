@@ -13,6 +13,7 @@ import os
 ///   novels/<id>/content/<chapterId>.manga/ a manga chapter: page images
 ///       named by page number, and pages.json (written last: its presence
 ///       marks the chapter complete)
+///   wanted-chapters.json the chapter downloads asked for and not finished
 actor OfflineStore {
     enum Key: Sendable {
         case novels, home, novel(Int), chapters(Int), highlights(Int)
@@ -216,6 +217,67 @@ actor OfflineStore {
             }
             return nil
         })
+    }
+
+    // MARK: Wanted downloads
+
+    /// A series' chapters asked for and not saved yet (`DownloadManager`).
+    struct WantedChapters: Codable, Sendable, Equatable {
+        var chapters: [Int]
+        var manga: Bool
+    }
+
+    static let wantedFileName = "wanted-chapters.json"
+    private var wantedURL: URL { root.appending(path: Self.wantedFileName) }
+
+    /// Nil when there is a list but it can't be read now (before the first unlock).
+    func wantedChapters() -> [Int: WantedChapters]? {
+        guard FileManager.default.fileExists(atPath: wantedURL.path) else { return [:] }
+        guard let data = try? Data(contentsOf: wantedURL) else { return nil }
+        return (try? JSONCoding.decoder().decode([Int: WantedChapters].self, from: data)) ?? [:]
+    }
+
+    /// Asked for: added to what is wanted of the series already.
+    func want(novelId: Int, chapterIds: [Int], manga: Bool) {
+        guard var all = wantedChapters() else { return }
+        let before = all[novelId]?.chapters ?? []
+        let known = Set(before)
+        all[novelId] = WantedChapters(chapters: before + chapterIds.filter { !known.contains($0) }, manga: manga)
+        write(all, to: wantedURL)
+    }
+
+    /// Saved, refused or cancelled (nil: the whole series): not wanted any
+    /// more, and what was saved of an unfinished one is deleted.
+    func settle(novelId: Int, chapterIds: [Int]? = nil) {
+        guard var all = wantedChapters() else { return }
+        if var entry = all[novelId] {
+            let settled = chapterIds.map(Set.init)
+            entry.chapters = settled.map { ids in entry.chapters.filter { !ids.contains($0) } } ?? []
+            all[novelId] = entry.chapters.isEmpty ? nil : entry
+            write(all, to: wantedURL)
+        }
+        removePartialChapters(novelId: novelId, wanted: all)
+    }
+
+    /// Deletes the pages of manga chapters that will never be finished:
+    /// without their index, and not wanted. No screen shows them.
+    func sweepPartialChapters() {
+        guard let wanted = wantedChapters() else { return }
+        let novels = root.appending(path: "novels", directoryHint: .isDirectory)
+        for id in ((try? FileManager.default.contentsOfDirectory(atPath: novels.path)) ?? []).compactMap(Int.init) {
+            removePartialChapters(novelId: id, wanted: wanted)
+        }
+    }
+
+    private func removePartialChapters(novelId: Int, wanted: [Int: WantedChapters]) {
+        let fm = FileManager.default
+        let directory = contentDirectory(novelId: novelId)
+        let kept = Set(wanted[novelId]?.chapters ?? [])
+        for name in (try? fm.contentsOfDirectory(atPath: directory.path)) ?? [] where name.hasSuffix(".manga") {
+            guard let id = Int(name.dropLast(6)), !kept.contains(id),
+                  !fm.fileExists(atPath: mangaIndexURL(chapterId: id, novelId: novelId).path) else { continue }
+            try? fm.removeItem(at: directory.appending(path: name))
+        }
     }
 
     func removeChapters(novelId: Int) {

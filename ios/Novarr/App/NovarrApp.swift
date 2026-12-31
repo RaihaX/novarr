@@ -11,6 +11,7 @@ struct NovarrApp: App {
         // Before launch finishes: the app-refresh task and notification taps.
         BackgroundRefresh.register()
         NotificationDelegate.install()
+        Task.detached(priority: .utility) { IncomingFiles.sweepLeftovers() }
         let app = AppModel()
         _app = State(initialValue: app)
         // The Continue widget and the Shortcuts actions (also when iOS starts the app in the background).

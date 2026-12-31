@@ -1026,6 +1026,12 @@ class Requests
      * request's author does not contradict the book's); null when the
      * library does not have it.
      *
+     * Among books a candidate counts only when its title can be the
+     * requested one (DuplicateSeries::sameBookTitle()): a catalogue asked for
+     * a title it does not have answers with the author's other books. The
+     * other media keep every candidate, since a series is often listed under
+     * a translated title.
+     *
      * @return ?array{id: int, by: string}
      */
     private function libraryMatch(array $fields, string $medium, ?array $library = null): ?array
@@ -1035,6 +1041,10 @@ class Requests
         // Under the name given, then under the author's other one (namesOf()): the library may spell them as Hardcover does not.
         foreach ($author !== null && $medium === Novel::MEDIUM_BOOK ? $this->namesOf($author) : [$author] as $name) {
             foreach ((array) ($fields['candidates'] ?? []) as $candidate) {
+                if ($medium === Novel::MEDIUM_BOOK
+                    && !DuplicateSeries::sameBookTitle((string) $fields['title'], (string) $candidate['title'], isset($candidate['series']) ? (string) $candidate['series'] : null)) {
+                    continue;
+                }
                 $match = $this->discover->libraryMatch(['name' => $candidate['title'], 'url' => $candidate['url'], 'author' => $name], $library, $medium);
                 if ($match !== null) {
                     return $match;

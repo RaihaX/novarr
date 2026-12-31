@@ -6,9 +6,6 @@
 
 import { api, messageOf } from '../api.js';
 
-const POLL_MS = 3000;
-const GIVE_UP_MS = 30 * 60 * 1000;
-
 export function initCheckNew(ctx) {
     const { signal } = ctx;
     const buttons = [...document.querySelectorAll('[data-check-novel]')];
@@ -31,22 +28,15 @@ export function initCheckNew(ctx) {
         const N = window.Novarr;
         const url = `/api/v1/novels/${novelId}/check`;
         try {
-            let res = await api('POST', url);
+            const res = await api('POST', url);
             if (!res.ok) throw new Error(messageOf(res, 'Could not start the check'));
             let check = res.data.check || {};
-            const deadline = Date.now() + GIVE_UP_MS;
-            while (check.status === 'running' && Date.now() < deadline) {
-                await new Promise((r) => setTimeout(r, POLL_MS));
-                if (signal.aborted) return;   // left the page; the check carries on server-side
-                res = await api('GET', url);
-                if (!res.ok) throw new Error(messageOf(res, 'Could not read the check'));
-                check = res.data.check || {};
-            }
-            if (signal.aborted) return;
+            if (signal.aborted) return;   // left the page; the check carries on server-side
+            if (check.status === 'running') check = await N.followState(url, 'check', ['running'], { signal });
             if (check.status === 'done') {
-                N?.showToast(check.message || 'Checked for new chapters.', 'success');
-                // Reload this chapter: the next one may be downloaded now.
-                N?.softRefresh?.(1200);
+                // The next chapter may be downloaded now; a reader page is
+                // never reloaded by itself, so the toast offers it.
+                N?.softRefresh?.(0, { message: check.message || 'Checked for new chapters.' });
             } else {
                 N?.showToast(check.message || 'The check did not finish. Try again later.', 'danger');
             }

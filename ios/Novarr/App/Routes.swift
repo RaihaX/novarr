@@ -70,7 +70,7 @@ enum StartOn: String, CaseIterable, Identifiable, Sendable {
 }
 
 /// Files handed to the app by Files or the Share sheet ("Open in Novarr"),
-/// copied into the app; ePubs go to the book upload, audio to the audiobook upload.
+/// taken into the app; ePubs go to the book upload, audio to the audiobook upload.
 struct IncomingFiles: Identifiable, Hashable {
     enum Kind: Hashable { case books, audio }
     var id = UUID()
@@ -79,24 +79,54 @@ struct IncomingFiles: Identifiable, Hashable {
 
     static let audioExtensions: Set<String> = ["m4b", "m4a", "mp4", "mp3", "aac", "ogg", "opus", "flac"]
 
-    /// Copies an opened file into Caches/Incoming (the Inbox copy may be
-    /// removed by the system) and says what it is; nil for anything else.
-    static func receive(_ url: URL) -> IncomingFiles? {
+    /// Takes an opened file into Caches/Incoming and says what it is; nil for
+    /// anything else. iOS hands a file over as a copy in Documents/Inbox that
+    /// the app has to delete: that one is moved, or removed when it can't be
+    /// used. A file from anywhere else is copied, and stays as it is.
+    static func receive(_ url: URL, documents: URL = .documentsDirectory, caches: URL = .cachesDirectory) -> IncomingFiles? {
+        let inbox = isInInbox(url, documents: documents)
+        // Moved away by now, unless something went wrong.
+        defer { if inbox { try? FileManager.default.removeItem(at: url) } }
         let ext = url.pathExtension.lowercased()
         let kind: Kind
         if ext == "epub" { kind = .books } else if audioExtensions.contains(ext) { kind = .audio } else { return nil }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let fm = FileManager.default
-        let folder = (fm.urls(for: .cachesDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory)
-            .appending(path: "Incoming/\(UUID().uuidString)", directoryHint: .isDirectory)
+        let folder = caches.appending(path: "Incoming/\(UUID().uuidString)", directoryHint: .isDirectory)
         do {
             try fm.createDirectory(at: folder, withIntermediateDirectories: true)
             let copy = folder.appending(path: url.lastPathComponent)
-            try fm.copyItem(at: url, to: copy)
+            if inbox { try fm.moveItem(at: url, to: copy) } else { try fm.copyItem(at: url, to: copy) }
             return IncomingFiles(kind: kind, files: [copy])
         } catch {
+            try? fm.removeItem(at: folder)
             return nil
+        }
+    }
+
+    private static func isInInbox(_ url: URL, documents: URL) -> Bool {
+        guard url.isFileURL else { return false }
+        let inbox = documents.appending(path: "Inbox").resolvingSymlinksInPath().path
+        return url.resolvingSymlinksInPath().path.hasPrefix(inbox + "/")
+    }
+
+    /// Younger files are left alone at launch: the app may have been started to open one.
+    static let leftoverAge: TimeInterval = 60 * 60
+
+    /// At launch: deletes opened files that were never taken in (opened while
+    /// signed out, or before the app removed them itself) and copies whose
+    /// upload never started.
+    static func sweepLeftovers(documents: URL = .documentsDirectory, caches: URL = .cachesDirectory, now: Date = Date()) {
+        let fm = FileManager.default
+        for folder in [documents.appending(path: "Inbox"), caches.appending(path: "Incoming")] {
+            // The change date is when the file got here; its modification date can be the original's.
+            let key = URLResourceKey.attributeModificationDateKey
+            for url in (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [key])) ?? [] {
+                guard let arrived = try? url.resourceValues(forKeys: [key]).attributeModificationDate,
+                      now.timeIntervalSince(arrived) > leftoverAge else { continue }
+                try? fm.removeItem(at: url)
+            }
         }
     }
 }

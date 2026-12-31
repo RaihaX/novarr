@@ -13,6 +13,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\Mime\Email;
@@ -136,6 +137,61 @@ class BookInboxTest extends TestCase
         $raw = $this->email('Sam via list <noreply@forwarder.test>', ['a.epub' => EpubBuilder::epub3()])->toString();
 
         $this->inbox($raw, self::SECRET, 'sam@example.test')->assertOk()->assertJsonCount(1, 'sent');
+    }
+
+    /** Cloudflare's header (or a forger's) put above an email's own. */
+    private function authenticated(string $raw, string ...$results): string
+    {
+        return implode('', array_map(fn($r) => "Authentication-Results: {$r}\r\n", $results)) . $raw;
+    }
+
+    public function test_with_require_auth_only_a_from_address_that_passed_dmarc_is_taken(): void
+    {
+        config(['novarr.books.inbox.require_auth' => true]);
+        $raw = $this->email('sam@example.test', ['a.epub' => EpubBuilder::epub3()])->toString();
+        $cloudflare = 'mx.cloudflare.net; ';
+
+        $refused = [
+            'no result at all' => $raw,
+            'dmarc failed' => $this->authenticated($raw, $cloudflare . 'spf=pass smtp.mailfrom=evil.test; dmarc=fail header.from=example.test'),
+            'no DMARC policy' => $this->authenticated($raw, $cloudflare . 'dkim=pass header.d=evil.test; dmarc=none'),
+            'another server\'s result' => $this->authenticated($raw, 'mx.evil.test; dmarc=pass'),
+            'a forged second header' => $this->authenticated($raw, $cloudflare . 'dmarc=fail', $cloudflare . 'dmarc=pass'),
+            'a forged header below an unknown one' => $this->authenticated($raw, 'mx.evil.test; dmarc=fail', $cloudflare . 'dmarc=pass'),
+            'a pass inside a quote' => $this->authenticated($raw, $cloudflare . 'spf=pass smtp.mailfrom="x; dmarc=pass; y"@evil.test'),
+            'a pass inside a comment' => $this->authenticated($raw, $cloudflare . 'spf=none (domain of x; dmarc=pass; y); dkim=none'),
+            'two results that disagree' => $this->authenticated($raw, $cloudflare . 'dmarc=pass; dmarc=fail'),
+            'an open comment' => $this->authenticated($raw, $cloudflare . 'dmarc=pass (oops'),
+            'a pass for another domain' => $this->authenticated($raw, $cloudflare . 'dmarc=pass header.from=evil.test'),
+            'two From headers' => $this->authenticated("From: x@evil.test\r\n" . $raw, $cloudflare . 'dmarc=pass'),
+        ];
+        foreach ($refused as $why => $email) {
+            $response = $this->inbox($email, self::SECRET, 'sam@example.test');
+            $this->assertSame([422, BookInbox::UNVERIFIED_SENDER], [$response->status(), $response->json('code')], $why);
+        }
+        $this->assertSame(0, NovelRequest::count());
+        Mail::assertNothingSent();
+
+        $this->inbox($this->authenticated($raw, $cloudflare . "dkim=pass header.d=example.test header.s=s1;\r\n dmarc=pass header.from=example.test policy.dmarc=none;\r\n spf=pass (mx.cloudflare.net: domain of sam@example.test designates 192.0.2.1 as permitted sender) smtp.mailfrom=sam@example.test"))
+            ->assertOk()->assertJsonCount(1, 'sent');
+    }
+
+    public function test_with_require_auth_a_verified_stranger_is_not_a_reader_by_the_envelope(): void
+    {
+        config(['novarr.books.inbox.require_auth' => true]);
+        $raw = $this->authenticated($this->email('x@evil.test', ['a.epub' => EpubBuilder::epub3()])->toString(), 'mx.cloudflare.net; dmarc=pass');
+
+        $this->inbox($raw, self::SECRET, 'sam@example.test')->assertStatus(422)->assertJsonPath('code', BookInbox::UNKNOWN_SENDER);
+    }
+
+    public function test_without_require_auth_an_unverified_email_is_still_taken(): void
+    {
+        $raw = $this->authenticated($this->email('sam@example.test', ['a.epub' => EpubBuilder::epub3()])->toString(), 'mx.cloudflare.net; dmarc=fail');
+        Log::spy();
+
+        $this->inbox($raw)->assertOk()->assertJsonCount(1, 'sent');
+        // The owner is told what the switch would have done.
+        Log::shouldHaveReceived('warning')->once()->withArgs(fn($text, $context) => str_contains($text, 'would be refused') && $context['dmarc'] === 'fail');
     }
 
     public function test_wrong_secret_and_inbox_off(): void

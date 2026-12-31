@@ -85,6 +85,13 @@
                 <form method="POST" action="{{ route('books.review.use_existing', $book->id) }}" class="d-inline">
                     @csrf
                     <input type="hidden" name="novel_id" value="{{ $existing->id }}">
+                    @if($confirmExisting)
+                        <div class="alert alert-warning mb-2" role="note">This file says it is “{{ $otherBook['file'] }}”, but the request is for “{{ $otherBook['requested'] }}”.</div>
+                        <label class="form-check mb-2">
+                            <input type="checkbox" name="confirm_other_book" value="1" class="form-check-input">
+                            <span class="form-check-label">“{{ $existing->name }}” is the book they asked for</span>
+                        </label>
+                    @endif
                     <button type="submit" class="btn btn-primary btn-sm">It’s this one: mark the request ready</button>
                 </form>
                 <a href="{{ route('novels.show', $existing->id) }}" class="btn btn-ghost btn-sm">Open it</a>
@@ -246,6 +253,13 @@
                         <label class="form-check">
                             <input type="checkbox" name="force" value="1" class="form-check-input">
                             <span class="form-check-label">It is a different book (or edition): add it anyway</span>
+                        </label>
+                    @endif
+                    @if($otherBook)
+                        <div class="alert alert-warning mb-2" role="note">This file says it is “{{ $otherBook['file'] }}”, but the request is for “{{ $otherBook['requested'] }}”.</div>
+                        <label class="form-check">
+                            <input type="checkbox" name="confirm_other_book" value="1" class="form-check-input" @checked(old('confirm_other_book'))>
+                            <span class="form-check-label">It is the right book for this request</span>
                         </label>
                     @endif
                     <button type="submit" class="btn btn-primary book-decide-add">Add to the library</button>

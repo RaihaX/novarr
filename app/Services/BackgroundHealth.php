@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\LongQueue;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -21,7 +22,7 @@ use Throwable;
  */
 class BackgroundHealth
 {
-    /** The queues the scheduled worker drains, in priority order. */
+    /** The queues every worker drains, in priority order (queues() adds the long jobs' own). */
     public const QUEUES = ['commands', 'default'];
 
     public const OK = 'ok';
@@ -32,6 +33,12 @@ class BackgroundHealth
 
     /** The newest backup's time, kept this long: the probe is public and lists a folder for it. */
     private const BACKUP_CACHE_SECONDS = 300;
+
+    /** @return list<string> every queue Novarr puts jobs on: QUEUES, and the long jobs' when they have one (LongQueue) */
+    public static function queues(): array
+    {
+        return LongQueue::isSeparate() ? [...self::QUEUES, LongQueue::name()] : self::QUEUES;
+    }
 
     /** When the scheduler last ran; null when it never did (or the cache was cleared). */
     public function schedulerLastRun(): ?Carbon
@@ -118,7 +125,7 @@ class BackgroundHealth
     {
         $connection = (string) config('queue.default');
         $ages = array_filter(
-            array_map(fn($queue) => $this->oldestPendingAgeMinutes($connection, $queue), self::QUEUES),
+            array_map(fn($queue) => $this->oldestPendingAgeMinutes($connection, $queue), self::queues()),
             fn($age) => $age !== null,
         );
         $oldest = $ages === [] ? null : max($ages);

@@ -37,6 +37,7 @@ import okio.source
 import au.com.atomicinsights.novarr.domain.AudiobookUploads
 import au.com.atomicinsights.novarr.domain.PlayedTime
 import au.com.atomicinsights.novarr.domain.QueuedReply
+import au.com.atomicinsights.novarr.domain.SignedOutReply
 import au.com.atomicinsights.novarr.store.WriteKind
 
 /**
@@ -53,7 +54,8 @@ class ApiClient(
     token: String? = null,
     /**
      * Called with the token that was rejected when an authenticated request
-     * gets 401, so the app can forget it and ask for a sign-in.
+     * gets 401 from Novarr itself ([SignedOutReply]), so the app can forget
+     * it and ask for a sign-in.
      */
     private val onUnauthorized: ((rejectedToken: String?) -> Unit)? = null,
 ) {
@@ -918,8 +920,14 @@ class ApiClient(
         }
         val status = reply.status
         if (status !in 200..299) {
-            if (status == 401 && reportUnauthorized) onUnauthorized?.invoke(token)
             val json = errorBody(reply.body)
+            if (status == 401 && reportUnauthorized) {
+                if (!SignedOutReply.isNovarrs(reply.contentType, jsonObject = json != null, tokenDropped = reply.tokenDropped)) {
+                    // A sign-in page or a proxy's own password: the server was not reached.
+                    throw ApiError.Unreachable("Something other than Novarr answered (HTTP 401, ${reply.contentType ?: "no type"})")
+                }
+                onUnauthorized?.invoke(token)
+            }
             throw ApiError.Http(
                 status,
                 json?.get("message").stringOrNull(),
@@ -1034,7 +1042,14 @@ private class CountingBody(private val delegate: RequestBody, private val onProg
 /** Ids as a JSON array of numbers (the bulk endpoints' bodies). */
 private fun List<Int>.toJsonArray(): JsonArray = JsonArray(map { JsonPrimitive(it) })
 
-private class Reply(val status: Int, val body: String, val retryAfter: String?, val contentType: String?)
+private class Reply(
+    val status: Int,
+    val body: String,
+    val retryAfter: String?,
+    val contentType: String?,
+    /** A redirect to another address answered: OkHttp takes the token off the request there. */
+    val tokenDropped: Boolean,
+)
 
 /** This device couldn't write a downloaded file (not the network's fault, so not an IOException). */
 class LocalFileException(cause: IOException) : Exception(cause)
@@ -1055,7 +1070,15 @@ private suspend fun Call.await(read: (Response) -> String): Reply = suspendCance
 
         override fun onResponse(call: Call, response: Response) {
             val result = try {
-                response.use { Reply(it.code, read(it), it.header("Retry-After"), it.header("Content-Type") ?: it.body.contentType()?.toString()) }
+                response.use {
+                    Reply(
+                        it.code,
+                        read(it),
+                        it.header("Retry-After"),
+                        it.header("Content-Type") ?: it.body.contentType()?.toString(),
+                        tokenDropped = call.request().header(ApiClient.AUTHORIZATION) != null && it.request.header(ApiClient.AUTHORIZATION) == null,
+                    )
+                }
             } catch (e: Exception) {
                 cont.resumeWithException(e)
                 return

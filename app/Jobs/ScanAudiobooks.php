@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Support\LongQueue;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -10,9 +11,10 @@ use Illuminate\Support\Facades\Artisan;
 
 /**
  * "Scan now" from the Audiobooks page / POST /api/v1/audiobooks/scan:
- * `audiobooks:scan` on the commands queue (drained every minute by the
- * scheduler). The scan takes its own lock, so it never runs twice at once
- * with the scheduled one. Entries still settling wait for a later scan.
+ * `audiobooks:scan` on the long jobs' queue (App\Support\LongQueue: `commands`
+ * unless set; drained every minute by the scheduler). The scan takes its own
+ * lock, so it never runs twice at once with the scheduled one. Entries still
+ * settling wait for a later scan.
  */
 class ScanAudiobooks implements ShouldQueue
 {
@@ -24,7 +26,7 @@ class ScanAudiobooks implements ShouldQueue
 
     public function __construct()
     {
-        $this->onQueue('commands');
+        $this->onQueue(LongQueue::name());
     }
 
     public function handle(): void

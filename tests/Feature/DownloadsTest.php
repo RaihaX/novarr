@@ -33,6 +33,7 @@ use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -601,6 +602,88 @@ class DownloadsTest extends TestCase
         $this->assertTrue(DownloadEvent::where('event', DownloadEvent::AUTO_APPROVED)->exists());
     }
 
+    /** Two clear matches, the first of which breaks while it is added: the second is still added. */
+    public function test_a_book_that_breaks_while_it_is_added_waits_in_review_and_the_next_one_is_added(): void
+    {
+        config(['novarr.downloads.auto_approve' => true]);
+        Log::spy();
+        $first = $this->wantedRequest();
+        $broken = $this->grab(['novel_request_id' => $first->id, 'status' => 'completed', 'completed_path' => 'Orchard', 'completed_at' => now()]);
+        $this->finishedEpub('Orchard');
+        $second = $this->wantedRequest('The Loud Meadow', 'Bo Lark');
+        $fine = $this->grab(['novel_request_id' => $second->id, 'guid' => 'g-2', 'client_ref' => '102', 'title' => 'Bo.Lark-The.Loud.Meadow', 'status' => 'completed', 'completed_path' => 'Meadow', 'completed_at' => now()]);
+        $this->finishedEpub('Meadow', ['title' => 'The Loud Meadow', 'author' => 'Bo Lark']);
+        // As a lock that is not given in time, or a database error, does.
+        Novel::creating(fn(Novel $n) => $n->name === 'The Quiet Orchard' ? throw new \RuntimeException('the library is locked') : null);
+
+        $counts = app(DownloadPoller::class)->poll();
+        app(DownloadPoller::class)->poll();
+
+        $this->assertSame([2, 0], [$counts['imported'], $counts['failed']]);
+        $this->assertNotNull(Cache::get(DownloadPoller::LAST_POLL_KEY));
+        $this->assertSame('The Loud Meadow', Novel::where('medium', Novel::MEDIUM_BOOK)->sole()->name);
+        $this->assertSame('approved', $second->fresh()->status);
+        $this->assertSame('book', $fine->fresh()->imported_type);
+        // The broken one is in review, its file safe, and the owner told once why.
+        $this->assertTrue($first->fresh()->isPending());
+        $this->assertFileExists(\App\Books\BookUploads::pendingPath($first->fresh()));
+        $this->assertSame(['imported', 'request'], [$broken->fresh()->status, $broken->fresh()->imported_type]);
+        $told = Mail::sent(AdminAlertMail::class, fn($m) => str_contains($m->body, 'The Quiet Orchard'));
+        $this->assertCount(1, $told);
+        $this->assertStringContainsString('an error stopped it being added automatically (the library is locked)', $told->first()->body);
+        $this->assertStringEndsWith("/books/review/{$first->id}", (string) $told->first()->url);
+        Log::shouldHaveReceived('error')->withArgs(fn($message) => str_contains($message, 'the library is locked'))->once();
+    }
+
+    public function test_a_book_added_before_a_later_step_broke_is_not_sent_to_review(): void
+    {
+        config(['novarr.downloads.auto_approve' => true]);
+        $request = $this->wantedRequest();
+        $grab = $this->grab(['novel_request_id' => $request->id, 'status' => 'completed', 'completed_path' => 'Orchard', 'completed_at' => now()]);
+        $this->finishedEpub('Orchard');
+        $broke = false;
+        DownloadGrab::saving(function (DownloadGrab $g) use (&$broke) {
+            if ($g->imported_type === DownloadGrab::IMPORTED_BOOK && !$broke) {
+                $broke = true;
+                throw new \RuntimeException('database is locked');
+            }
+        });
+
+        app(DownloadPoller::class)->poll();
+
+        $this->assertTrue($broke);
+
+        $novel = Novel::where('medium', Novel::MEDIUM_BOOK)->sole();
+        $this->assertSame(['imported', 'book', $novel->id], [$grab->fresh()->status, $grab->fresh()->imported_type, $grab->fresh()->imported_id]);
+        $this->assertSame(['Added with a problem'], Mail::sent(AdminAlertMail::class)->map(fn($m) => $m->details['heading'])->values()->all());
+    }
+
+    /** Anything else that throws: that grab fails (its release not blamed), the owner is told once, the rest go on. */
+    public function test_one_download_that_throws_does_not_stop_the_poll(): void
+    {
+        $bad = $this->grab(['status' => 'completed', 'completed_path' => 'Broken', 'completed_at' => now(), 'title' => 'Broken One']);
+        File::ensureDirectoryExists($this->tmp . '/books-inbox/Broken');
+        $good = $this->grab(['status' => 'completed', 'completed_path' => 'Orchard', 'completed_at' => now(), 'guid' => 'g-2', 'client_ref' => '102']);
+        $this->finishedEpub('Orchard');
+        $this->app->bind(PackedEpub::class, fn() => new class(app(ArchiveTool::class)) extends PackedEpub {
+            public function find(string $path, ?NovelRequest $wanted = null): ?array
+            {
+                throw new \RuntimeException('no entropy');
+            }
+        });
+
+        $counts = app(DownloadPoller::class)->poll();
+        app(DownloadPoller::class)->poll();
+
+        $this->assertSame([1, 1], [$counts['imported'], $counts['failed']]);
+        $this->assertStringContainsString('no entropy', $counts['problems'][0]);
+        $this->assertSame('imported', $good->fresh()->status);
+        $this->assertSame('failed', $bad->fresh()->status);
+        $this->assertSame(0, DownloadBlock::count());
+        $this->assertDirectoryExists($this->tmp . '/books-inbox/Broken');
+        $this->assertCount(1, Mail::sent(AdminAlertMail::class, fn($m) => str_contains($m->body, 'Broken One')));
+    }
+
     public function test_an_automatically_added_book_keeps_the_series_its_request_knew(): void
     {
         $request = $this->wantedRequest();
@@ -1101,6 +1184,60 @@ class DownloadsTest extends TestCase
         // A tidied download is logged under its grab (History shows it in that release's timeline).
         $retired = DownloadGrab::where('completed_path', 'Retired Book')->sole();
         $this->assertSame($retired->id, DownloadEvent::where('event', DownloadEvent::TIDIED)->where('title', 'Retired Book')->sole()->grab_id);
+    }
+
+    public function test_the_tidy_up_keeps_a_download_that_failed_on_novarrs_side_for_a_while(): void
+    {
+        $books = \App\Downloads\Downloads::booksInbox();
+        $failed = function (string $name, string $error, bool $releaseAtFault, array $extra = []) use ($books): DownloadGrab {
+            File::ensureDirectoryExists("{$books}/{$name}");
+            file_put_contents("{$books}/{$name}/book.epub", 'x');
+
+            return $this->grab($extra + ['title' => $name, 'guid' => $name, 'status' => 'completed', 'completed_path' => $name])->fail($error, $releaseAtFault);
+        };
+        $failed('Bad Release', 'The ePub could not be read.', true);
+        $failed('Disk Full', 'No space left on device', false);
+        // Another grab of a release that is blocklisted already: this failure was not the release's.
+        $failed('Second Try', 'No space left on device', false, ['title' => 'Bad Release']);
+        // Its release was at fault once; then an import by hand failed on a full disk.
+        $failed('By Hand', 'There is no ePub in this download.', true)
+            ->forceFill(['status' => 'completed', 'error' => null])->fail('No space left on device', false);
+        // A torrent no longer in Transmission: the same rule.
+        $failed('Torrent', 'No space left on device', false, ['protocol' => 'torrent', 'client' => 'transmission', 'client_ref' => 'gone']);
+
+        $this->artisan('downloads:tidy')->expectsOutputToContain('1 deleted')->assertSuccessful();
+        $this->assertDirectoryDoesNotExist("{$books}/Bad Release");
+        foreach (['Disk Full', 'Second Try', 'By Hand', 'Torrent'] as $kept) {
+            $this->assertFileExists("{$books}/{$kept}/book.epub");
+        }
+
+        $this->travel(29)->days();
+        $this->artisan('downloads:tidy')->expectsOutputToContain('0 deleted')->assertSuccessful();
+        $this->travel(2)->days();
+        $this->artisan('downloads:tidy')->expectsOutputToContain('4 deleted')->assertSuccessful();
+        $this->assertDirectoryDoesNotExist("{$books}/Disk Full");
+    }
+
+    public function test_a_download_novarr_may_not_read_is_not_blamed_on_its_release_and_can_be_imported_again(): void
+    {
+        if (posix_getuid() === 0) {
+            $this->markTestSkipped('root may read everything');
+        }
+        $grab = $this->grab(['status' => 'completed', 'completed_path' => 'Orchard', 'completed_at' => now()]);
+        $dir = $this->finishedEpub('Orchard');
+        chmod($dir . '/book.epub', 0000);
+
+        try {
+            app(DownloadPoller::class)->poll();
+            $this->artisan('downloads:tidy')->assertSuccessful();
+            $this->assertStringContainsString('may not read all of this download (book.epub)', $grab->fresh()->error);
+            $this->assertSame(0, DownloadBlock::count());
+        } finally {
+            chmod($dir . '/book.epub', 0644);
+        }
+
+        $this->post(route('downloads.grabs.import', $grab->id))->assertSessionHas('success');
+        $this->assertSame('imported', $grab->fresh()->status);
     }
 
     public function test_the_tidy_up_clears_old_files_put_into_the_books_inbox_by_hand(): void

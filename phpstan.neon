@@ -1,0 +1,32 @@
+# Static analysis of app/ (PHPStan with Larastan). Run it with `composer analyse`.
+#
+# phpstan-baseline.neon holds what was already there when it was introduced, so
+# only new problems fail. Fix a new finding rather than adding it there. After
+# fixing old ones, regenerate it with `composer analyse:baseline` and read its
+# diff: it should only shrink.
+includes:
+    - vendor/larastan/larastan/extension.neon
+    - phpstan-baseline.neon
+
+parameters:
+    level: 5
+    paths:
+        - app
+
+    # Fixing an old finding must not fail the run until the baseline is redone.
+    reportUnmatchedIgnoredErrors: false
+
+    ignoreErrors:
+        # House style: `static::helper()` for private helpers too. It only
+        # matters in a subclass that is called through, and would flag every
+        # new helper.
+        - identifier: staticClassAccess.privateMethod
+
+        # Real columns Larastan cannot see: it reads the migrations, and these
+        # are added there in a loop over closures. Add a column here when a
+        # correct `$model->column` is reported as undefined; a typo still fails.
+        - '#^Access to an undefined property App\\Audiobook\:\:\$(asin|chapters_source|cover_source|enriched_at|metadata_source|series|series_index)\.$#'
+        - '#^Access to an undefined property App\\ChapterRead\:\:\$(progress|progress_at|read_at)\.$#'
+        - '#^Access to an undefined property App\\Novel\:\:\$(comicvine_checked_at|comicvine_id|comicvine_issues|comicvine_status|publisher|rehome_note|rehomed_at|rehomed_note|start_year)\.$#'
+        - '#^Access to an undefined property App\\ReadingPosition\:\:\$(client|ip|prev_device_id|prev_device_name|prev_novel_chapter_id|prev_progress|prev_recorded_at|public|user_id)\.$#'
+        - '#^Access to an undefined property App\\User(\|Illuminate\\Database\\Eloquent\\Collection<int, App\\User>)?\:\:\$(disabled_at|last_seen_at|role|username)\.$#'

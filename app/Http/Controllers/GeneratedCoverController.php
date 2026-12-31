@@ -42,7 +42,7 @@ class GeneratedCoverController extends Controller
             && now()->getTimestamp() - (int) $status['at'] < self::STALE_AFTER;
         if (!$running) {
             CoverGenerator::setStatus($novel->id, CoverGenerator::STATE_QUEUED, 'Waiting for the GPU…');
-            GenerateCover::dispatch((int) $novel->id)->onQueue('commands');
+            GenerateCover::dispatch((int) $novel->id)->onQueue(\App\Support\LongQueue::name());
             $status = CoverGenerator::status($novel->id);
         }
 

@@ -351,6 +351,9 @@
         });
     }
 
+    // The page these commands are started on: only this one is refreshed when they finish.
+    const page = window.location.pathname;
+
     // Measure now: queued through the Commands runner, then reload.
     const btn = document.getElementById('measureNow');
     btn?.addEventListener('click', async () => {
@@ -366,10 +369,10 @@
         if (result && result.success) {
             const note = (result.output || '').includes('already running') ? 'A measurement is already running.' : 'Storage measured.';
             Novarr.showToast(note, 'success');
-            window.location.reload();
-            return;
+            Novarr.softRefresh(0, { from: page });
+        } else {
+            Novarr.showToast('Measuring failed: ' + (result?.error || result?.message || 'unknown error'), 'danger');
         }
-        Novarr.showToast('Measuring failed: ' + (result?.error || result?.message || 'unknown error'), 'danger');
         btn.disabled = false;
         btn.querySelector('.cmd-label').classList.remove('d-none');
         btn.querySelector('.cmd-spinner').classList.add('d-none');
@@ -399,12 +402,12 @@
                 ? 'A storage measurement or clean-up is already running.'
                 : (output.split('\n').find(l => /^(Removed|No leftovers)/.test(l.trim())) || 'Cleaned up.');
             Novarr.showToast(note.trim(), 'success');
-            window.location.reload();
-            return;
+            Novarr.softRefresh(0, { from: page });
+        } else {
+            const lines = output.split('\n').map(l => l.trim()).filter(Boolean);
+            const reason = result?.error || lines.find(l => /could not|cannot|not there|Stopped/i.test(l)) || lines.pop() || result?.message || 'unknown error';
+            Novarr.showToast('Clean-up failed: ' + reason, 'danger');
         }
-        const lines = output.split('\n').map(l => l.trim()).filter(Boolean);
-        const reason = result?.error || lines.find(l => /could not|cannot|not there|Stopped/i.test(l)) || lines.pop() || result?.message || 'unknown error';
-        Novarr.showToast('Clean-up failed: ' + reason, 'danger');
         prune.disabled = false;
         prune.querySelector('.cmd-label').classList.remove('d-none');
         prune.querySelector('.cmd-spinner').classList.add('d-none');

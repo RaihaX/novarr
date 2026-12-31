@@ -20,8 +20,11 @@ import androidx.work.workDataOf
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -29,6 +32,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Request
@@ -62,11 +67,15 @@ sealed interface AudiobookDownloadState {
  * "Download for offline" for audiobooks: one WorkManager job per audiobook
  * (and account), with a foreground notification, resumable (partial files
  * are kept and continued with a Range request), optionally only on Wi-Fi.
+ * Once it is cancelled or has failed for good, its partial files go.
  * Files go to the session's offline store; the player uses them when every
  * part is there.
  */
 class AudiobookDownloads(private val context: Context, private val app: AppModel) {
     private val work get() = WorkManager.getInstance(context)
+
+    /** Held to start a download, or to stop one and delete its files, so a new one never loses files to an old one's clean-up. */
+    private val files = Mutex()
 
     private fun name(session: Session.Active, id: Int) = "${sessionTag(session)}-$id"
     private fun sessionTag(session: Session.Active) = "audiobook-download-${Integer.toHexString(session.id.hashCode())}"
@@ -82,20 +91,69 @@ class AudiobookDownloads(private val context: Context, private val app: AppModel
                 .addTag(TAG)
                 .addTag(sessionTag(session))
                 .build()
-            work.enqueueUniqueWork(name(session, id), ExistingWorkPolicy.KEEP, request)
+            files.withLock {
+                quietly { work.enqueueUniqueWork(name(session, id), ExistingWorkPolicy.KEEP, request).await() }
+            }
         }
     }
 
+    /** Stops the download and deletes what it had so far. */
     fun cancel(id: Int) {
         val session = app.active ?: return
-        work.cancelUniqueWork(name(session, id))
+        app.scope.launch {
+            files.withLock {
+                quietly {
+                    work.cancelUniqueWork(name(session, id)).await()
+                    session.store.removeUnfinishedAudiobook(id)
+                }
+            }
+        }
+    }
+
+    /**
+     * [worker]'s download of [id] was cancelled (from its notification, which
+     * doesn't come by [cancel]) or failed for good: its partial files go,
+     * unless it was started again meanwhile.
+     */
+    internal suspend fun discard(session: Session.Active, id: Int, worker: UUID) = files.withLock {
+        quietly {
+            val others = work.getWorkInfosForUniqueWorkFlow(name(session, id)).first().filter { it.id != worker }
+            if (others.all { it.state.isFinished }) session.store.removeUnfinishedAudiobook(id)
+        }
+    }
+
+    /**
+     * Deletes the files of downloads that no longer exist (cancelled or
+     * failed in an earlier version, or while the app was being closed). One
+     * running, waiting or to be tried again keeps its files.
+     */
+    suspend fun sweep() {
+        val session = app.active ?: return
+        files.withLock {
+            quietly {
+                // The owner's folder can be shared by two sessions (sign-in switched on since): leave it while another one's download is about.
+                val foreign = work.getWorkInfosByTagFlow(TAG).first().any { !it.state.isFinished && sessionTag(session) !in it.tags }
+                if (foreign) return@quietly
+                for (id in session.store.unfinishedAudiobookIds()) {
+                    val infos = work.getWorkInfosForUniqueWorkFlow(name(session, id)).first()
+                    if (infos.all { it.state.isFinished }) session.store.removeUnfinishedAudiobook(id)
+                }
+            }
+        }
+    }
+
+    /** WorkManager's own failures are not worth a crash. */
+    private suspend fun quietly(block: suspend () -> Unit) {
+        runCatching { block() }.onFailure { it.rethrowIfCancellation() }
     }
 
     /** Cancels a running download and deletes the files (partial ones too). */
     suspend fun remove(id: Int) {
         val session = app.active ?: return
-        work.cancelUniqueWork(name(session, id))
-        session.store.removeAudiobookDownload(id)
+        files.withLock {
+            quietly { work.cancelUniqueWork(name(session, id)).await() }
+            session.store.removeAudiobookDownload(id)
+        }
         app.listening.downloadsChanged(id)
     }
 
@@ -177,21 +235,42 @@ class AudiobookDownloadWorker(context: Context, params: WorkerParameters) : Coro
         } as? Session.Active ?: return if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else fail("Not signed in.")
         // Another account or server since: this download isn't theirs.
         if (session.id != inputData.getString(AudiobookDownloads.KEY_SESSION)) return fail("Signed in as someone else.")
+        return try {
+            download(session)
+        } catch (e: CancellationException) {
+            withContext(NonCancellable) { if (wasCancelled()) app.audiobookDownloads.discard(session, id, getId()) }
+            throw e
+        }
+    }
 
+    /**
+     * Whether this stopped worker was cancelled, rather than stopped by the
+     * system to run again later (no network, no Wi-Fi). WorkManager may stop
+     * it a moment before it says which.
+     */
+    private suspend fun wasCancelled(): Boolean {
+        val info = withTimeoutOrNull(5_000) {
+            WorkManager.getInstance(applicationContext).getWorkInfoByIdFlow(getId()).first { it?.state != WorkInfo.State.RUNNING }
+        }
+        return info?.state == WorkInfo.State.CANCELLED
+    }
+
+    private suspend fun download(session: Session.Active): Result {
         runCatching { setForeground(foregroundInfo(0, 0)) }
         val detail = try {
             session.client.audiobook(id)
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             val error = ApiError.from(e)
-            return if (error.isRetryable && runAttemptCount < MAX_ATTEMPTS) Result.retry() else fail(error.userMessage)
+            return if (error.isRetryable && runAttemptCount < MAX_ATTEMPTS) Result.retry() else giveUp(session, error.userMessage)
         }
         session.store.save(detail, OfflineStore.Key.audiobook(id))
         val parts = detail.parts
-        if (parts.isEmpty()) return fail("This audiobook has no audio files.")
+        if (parts.isEmpty()) return giveUp(session, "This audiobook has no audio files.")
         val dir = session.store.audiobookFilesDir(id).apply { mkdirs() }
         val total = parts.sumOf { it.sizeBytes }
         val missing = withContext(Dispatchers.IO) { parts.sumOf { missingBytes(it, File(dir, AudiobookDownloads.fileName(it))) } }
-        if (missing > 0 && LowStorage.lacksRoom(dir.usableSpace, missing)) return fail(LowStorage.audiobookMessage(full = true))
+        if (missing > 0 && LowStorage.lacksRoom(dir.usableSpace, missing)) return giveUp(session, LowStorage.audiobookMessage(full = true))
         var done = 0L
         val files = mutableMapOf<Int, String>()
         for (part in parts) {
@@ -202,12 +281,12 @@ class AudiobookDownloadWorker(context: Context, params: WorkerParameters) : Coro
                     download(part, target, session) { written -> report(done + written, total) }
                 }
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (e is CancellationException) throw e
                 // This device couldn't store it: nothing to do with the server, and a retry would only fail again.
-                if (e is LocalWriteException) return fail(LowStorage.audiobookMessage(e.outOfSpace))
+                if (e is LocalWriteException) return giveUp(session, LowStorage.audiobookMessage(e.outOfSpace))
                 val error = ApiError.from(e)
                 // Partial files stay: the next attempt continues where this one stopped.
-                return if ((error.isRetryable || e is IOException) && runAttemptCount < MAX_ATTEMPTS) Result.retry() else fail(error.userMessage)
+                return if ((error.isRetryable || e is IOException) && runAttemptCount < MAX_ATTEMPTS) Result.retry() else giveUp(session, error.userMessage)
             }
             files[part.index] = name
             done += target.length()
@@ -218,7 +297,7 @@ class AudiobookDownloadWorker(context: Context, params: WorkerParameters) : Coro
         try {
             session.store.saveAudiobookDownload(OfflineStore.AudiobookDownload(id, detail.summary.title, files, done))
         } catch (e: LocalWriteException) {
-            return fail(LowStorage.audiobookMessage(e.outOfSpace))
+            return giveUp(session, LowStorage.audiobookMessage(e.outOfSpace))
         }
         withContext(Dispatchers.Main) { app.listening.downloadsChanged(id) }
         return Result.success()
@@ -280,6 +359,12 @@ class AudiobookDownloadWorker(context: Context, params: WorkerParameters) : Coro
         if (part.sizeBytes > 0 && partial.length() != part.sizeBytes) throw IOException("Incomplete download")
         target.delete()
         if (!partial.renameTo(target)) throw LocalWriteException(IOException("Couldn't save the download"))
+    }
+
+    /** Failed for good: the partial files would only take up space no screen shows. */
+    private suspend fun giveUp(session: Session.Active, message: String): Result {
+        app.audiobookDownloads.discard(session, id, getId())
+        return fail(message)
     }
 
     private fun fail(message: String): Result = Result.failure(workDataOf(AudiobookDownloads.KEY_MESSAGE to message))

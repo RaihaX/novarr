@@ -10,6 +10,7 @@
  * The decisions are in ./audiobook-upload-logic.js (tested).
  */
 import { api } from './api';
+import { guardLeaving } from './leave-guard';
 import {
     selectFiles, pendingWork, receivedBytes, contentRange, shouldRetry, backoffDelay, MAX_ATTEMPTS,
     resumeKey, resumeState, saveResume, loadResume, clearResume, matchResume,
@@ -535,21 +536,11 @@ function createUploader(root, config) {
         if (sending()) return;
         pick(await filesFromDrop(e.dataTransfer));
     });
-    const beforeUnload = (e) => {
-        if (!sending()) return undefined;
-        e.preventDefault();
-        e.returnValue = '';
-        return '';
-    };
-    on(window, 'beforeunload', beforeUnload);
-    // Turbo visits do not fire beforeunload: ask, and pause when leaving.
-    on(document, 'turbo:before-visit', (e) => {
-        if (!sending()) return;
-        if (!window.confirm('The audiobook is still uploading. Leave this page? It pauses, and carries on when you come back and pick the same files.')) {
-            e.preventDefault();
-        } else {
-            pause();
-        }
+    // Ask before leaving, and pause when leaving.
+    const stopGuard = guardLeaving({
+        sending,
+        message: 'The audiobook is still uploading. Leave this page? It pauses, and carries on when you come back and pick the same files.',
+        onLeave: pause,
     });
 
     render();
@@ -557,6 +548,7 @@ function createUploader(root, config) {
     return {
         destroy() {
             if (sending()) pause();
+            stopGuard();
             clearTimeout(pollTimer);
             for (const [t, type, fn, opts] of listeners) t.removeEventListener(type, fn, opts);
             listeners.length = 0;

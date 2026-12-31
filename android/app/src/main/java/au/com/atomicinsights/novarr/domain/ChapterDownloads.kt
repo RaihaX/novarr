@@ -20,6 +20,43 @@ object ChapterDownloads {
         return reason.isConnectivity || (reason is ApiError.Http && reason.status >= 500)
     }
 
+    /** What came of one chapter. */
+    enum class Fetched {
+        SAVED,
+
+        /** The server has no usable copy, or refused: asking again won't help. */
+        REFUSED,
+
+        /** Not fetched for a reason that passes: still wanted, for when the app is next opened. */
+        UNREACHED,
+    }
+
+    /** [UNREACHED][Fetched.UNREACHED] for what may pass by itself, and for a session that ended meanwhile (401). */
+    fun failed(error: Throwable): Fetched =
+        if (shouldRetry(error) || (error is ApiError && error.isUnauthenticated)) Fetched.UNREACHED else Fetched.REFUSED
+
+    /** How a series' download ended. */
+    enum class End {
+        /** Every chapter was tried. */
+        FINISHED,
+
+        /** The reader cancelled it, or removed the series' downloads. */
+        CANCELLED,
+
+        /** The session it ran in ended (signed out, another server): it carries on when that account is back. */
+        INTERRUPTED,
+
+        /** This device couldn't store it. */
+        NOT_STORED,
+    }
+
+    /** The chapters of [asked] still wanted after [end]; the partial files of all others can go. */
+    fun stillWanted(end: End, asked: List<Int>, results: Map<Int, Fetched>): List<Int> = when (end) {
+        End.FINISHED -> asked.filter { results[it] == Fetched.UNREACHED }
+        End.INTERRUPTED -> asked.filter { results[it] == null || results[it] == Fetched.UNREACHED }
+        End.CANCELLED, End.NOT_STORED -> emptyList()
+    }
+
     /** Runs [attempt], again after each of [RETRY_DELAYS_MS] while it fails in a way worth retrying; then throws its error. */
     suspend fun <T> withRetries(attempt: suspend () -> T): T {
         for (wait in RETRY_DELAYS_MS) {

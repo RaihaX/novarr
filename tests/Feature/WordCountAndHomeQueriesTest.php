@@ -93,6 +93,55 @@ class WordCountAndHomeQueriesTest extends TestCase
             ->assertSuccessful();
     }
 
+    /** Both stats services: the text is read only for a chapter without a count, and the figures are the old query's. */
+    public function test_stats_read_the_text_only_of_chapters_without_a_count(): void
+    {
+        $novel = $this->novel('Slim');
+        $userId = \App\Support\CurrentReader::ownerId();
+        $texts = [1 => 'a', 2 => 'b', 3 => 'c', 4 => 'd'];
+        foreach ($texts as $n => $letter) {
+            $chapters[$n] = $this->chapter($novel, $n, '<p>' . trim(str_repeat("{$letter}bcde ", 40 * $n)) . '</p>');
+            DB::table('chapter_reads')->insert([
+                'user_id' => $userId, 'novel_id' => $novel->id, 'novel_chapter_id' => $chapters[$n]->id,
+                'read_at' => now()->subDays($n % 2), 'progress' => 100, 'progress_at' => now(), 'bulk' => $n === 4, 'manual' => false,
+            ]);
+        }
+        $figures = function () use ($userId): array {
+            $queries = [];
+            DB::listen(function ($query) use (&$queries) {
+                if (preg_match('/chapter_texts.{0,3}\..{0,3}content/', $query->sql)) {
+                    $queries[] = $query->bindings;
+                }
+            });
+            $old = app(\App\Services\ReadingStats::class)->fresh($userId);
+            $new = app(\App\Services\ReaderStats::class)->fresh($userId, 30);
+
+            return [$old['words_total'], $old['window_words'], (int) $new['headline']['words_read'], (int) $new['range_totals']['words'], $queries];
+        };
+        $expected = function () use ($userId): array {
+            $words = fn(bool $bulkToo) => (int) DB::table('chapter_reads as cr')
+                ->join('chapter_texts as t', 't.novel_chapter_id', '=', 'cr.novel_chapter_id')
+                ->where('cr.user_id', $userId)->when(!$bulkToo, fn($q) => $q->where('cr.bulk', false))
+                ->selectRaw('SUM(COALESCE(t.word_count, LENGTH(t.content) / 6)) as words')->value('words');
+
+            return [$words(true), $words(false), $words(true), $words(false)];
+        };
+
+        [$a, $b, $c, $d, $queries] = $figures();
+        $this->assertSame([400, 240, 400, 240], [$a, $b, $c, $d]);
+        $this->assertSame([], $queries, 'every chapter has its count: no text is read');
+
+        DB::table('chapter_texts')->whereIn('novel_chapter_id', [$chapters[2]->id, $chapters[4]->id])->update(['word_count' => null]);
+        [$a, $b, $c, $d, $queries] = $figures();
+        $this->assertSame($expected(), [$a, $b, $c, $d]);
+        $this->assertNotSame([400, 240, 400, 240], [$a, $b, $c, $d]);
+        $this->assertNotSame([], $queries);
+        foreach ($queries as $bindings) {
+            $this->assertContains($chapters[2]->id, $bindings, 'asked for by id');
+            $this->assertNotContains($chapters[3]->id, array_slice($bindings, -2), 'a counted chapter is not');
+        }
+    }
+
     public function test_stats_sum_stored_word_counts(): void
     {
         $novel = $this->novel('Stats');

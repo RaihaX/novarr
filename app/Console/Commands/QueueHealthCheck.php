@@ -28,9 +28,6 @@ use Throwable;
  */
 class QueueHealthCheck extends Command
 {
-    /** The queues the scheduled worker drains, in priority order. */
-    public const QUEUES = BackgroundHealth::QUEUES;
-
     /** Set (to when, ISO-8601) while the owner knows of a failure that is not over. */
     public const ALERT_KEY = 'queue_health_alerted_at';
 
@@ -54,7 +51,7 @@ class QueueHealthCheck extends Command
             $issues = array_merge($issues, $this->checkRedis($connection));
         }
 
-        foreach (self::QUEUES as $queue) {
+        foreach (BackgroundHealth::queues() as $queue) {
             try {
                 $size = Queue::connection($connection)->size($queue);
             } catch (Throwable $e) {

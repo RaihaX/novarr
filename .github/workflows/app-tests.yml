@@ -1,9 +1,13 @@
 name: App tests
 
-# The unit tests of the two apps, which docker-publish.yml does not run.
+# The unit tests of the two apps and of the KOReader (Kindle) plugin, which
+# docker-publish.yml does not run.
 #
 # Android (both flavors, plus a debug build of each) runs on Linux whenever
 # the Android app, or this file, changes.
+#
+# The KOReader plugin's Lua tests run on Linux whenever `koreader/`, or this
+# file, changes, with the LuaJIT and libraries of a pinned KOReader release.
 #
 # The iPhone/iPad app's tests run only when this workflow is started by hand
 # (Actions > App tests > Run workflow, or `gh workflow run "App tests"`).
@@ -17,11 +21,13 @@ on:
     branches: [master]
     paths:
       - 'android/**'
+      - 'koreader/**'
       - '.github/workflows/app-tests.yml'
   pull_request:
     branches: [master]
     paths:
       - 'android/**'
+      - 'koreader/**'
       - '.github/workflows/app-tests.yml'
   workflow_dispatch:
 
@@ -42,13 +48,14 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       android: ${{ steps.diff.outputs.android }}
+      koreader: ${{ steps.diff.outputs.koreader }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      # A manual run, or a change to this file, tests Android whatever changed.
+      # A manual run, or a change to this file, tests both whatever changed.
       - name: Which app changed
         id: diff
         env:
@@ -56,13 +63,16 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           android=true
+          koreader=true
           if [ "$EVENT" != "workflow_dispatch" ] && [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             files=$(git diff --name-only "$BASE" HEAD)
             if ! printf '%s\n' "$files" | grep -q '^\.github/workflows/app-tests\.yml$'; then
               printf '%s\n' "$files" | grep -q '^android/' || android=false
+              printf '%s\n' "$files" | grep -q '^koreader/' || koreader=false
             fi
           fi
           echo "android=$android" >> "$GITHUB_OUTPUT"
+          echo "koreader=$koreader" >> "$GITHUB_OUTPUT"
 
   android:
     name: Android (unit tests, both flavors)
@@ -97,6 +107,37 @@ jobs:
           name: android-test-reports
           path: android/app/build/reports/tests
           if-no-files-found: ignore
+
+  koreader:
+    name: KOReader plugin (Lua tests)
+    needs: changes
+    if: needs.changes.outputs.koreader == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # A stable release of koreader/koreader, never the nightlies (their file
+      # names change daily). To move to a newer one, change both lines:
+      #   gh release view <tag> -R koreader/koreader --json assets \
+      #     -q '.assets[] | select(.name | startswith("koreader-linux-x86_64")) | .digest'
+      KOREADER_VERSION: v2026.07.1
+      KOREADER_SHA256: 299aadb28147a25e9432ced1214ea444a4184393b5ae97cf42402c8a61b1a1b0
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # Nothing is unpacked or run unless the checksum matches.
+      - name: Get KOReader (LuaJIT and its libraries)
+        run: |
+          archive="$RUNNER_TEMP/koreader.tar.xz"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/koreader/koreader/releases/download/${KOREADER_VERSION}/koreader-linux-x86_64-${KOREADER_VERSION}.tar.xz"
+          echo "${KOREADER_SHA256}  ${archive}" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/koreader"
+          tar -xJf "$archive" -C "$RUNNER_TEMP/koreader"
+
+      - name: Lua tests
+        working-directory: koreader
+        run: make test KOREADER_DIR="$RUNNER_TEMP/koreader/lib/koreader"
 
   ios:
     name: iOS (unit tests on a simulator)

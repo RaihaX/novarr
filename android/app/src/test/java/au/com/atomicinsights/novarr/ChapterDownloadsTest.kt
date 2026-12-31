@@ -12,6 +12,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import au.com.atomicinsights.novarr.api.ApiError
 import au.com.atomicinsights.novarr.domain.ChapterDownloads
+import au.com.atomicinsights.novarr.domain.ChapterDownloads.End
+import au.com.atomicinsights.novarr.domain.ChapterDownloads.Fetched
 import au.com.atomicinsights.novarr.domain.LocalWriteException
 
 /** Which failed chapter downloads are tried again, how often, and the line shown meanwhile. */
@@ -29,6 +31,28 @@ class ChapterDownloadsTest {
         assertFalse(ChapterDownloads.shouldRetry(ApiError.Decoding("bad")))
         assertFalse(ChapterDownloads.shouldRetry(LocalWriteException(IOException("ENOSPC"))))
         assertFalse(ChapterDownloads.shouldRetry(IllegalArgumentException("bad url")))
+    }
+
+    @Test
+    fun whatFailedForAPassingReasonStaysWanted() {
+        assertEquals(Fetched.UNREACHED, ChapterDownloads.failed(ApiError.Unreachable("no route")))
+        assertEquals(Fetched.UNREACHED, ChapterDownloads.failed(IOException("reset")))
+        assertEquals(Fetched.UNREACHED, ChapterDownloads.failed(ApiError.Http(502, null)))
+        // Signed out meanwhile: it carries on after the next sign-in.
+        assertEquals(Fetched.UNREACHED, ChapterDownloads.failed(ApiError.Http(401, null)))
+        assertEquals(Fetched.REFUSED, ChapterDownloads.failed(ApiError.Http(404, null)))
+        assertEquals(Fetched.REFUSED, ChapterDownloads.failed(ApiError.Decoding("bad")))
+    }
+
+    @Test
+    fun whatIsStillWantedDependsOnHowTheDownloadEnded() {
+        val asked = listOf(1, 2, 3, 4)
+        val results = mapOf(1 to Fetched.SAVED, 2 to Fetched.REFUSED, 3 to Fetched.UNREACHED)
+        assertEquals(listOf(3), ChapterDownloads.stillWanted(End.FINISHED, asked, results))
+        // 4 was never tried.
+        assertEquals(listOf(3, 4), ChapterDownloads.stillWanted(End.INTERRUPTED, asked, results))
+        assertEquals(emptyList<Int>(), ChapterDownloads.stillWanted(End.CANCELLED, asked, results))
+        assertEquals(emptyList<Int>(), ChapterDownloads.stillWanted(End.NOT_STORED, asked, results))
     }
 
     /** The times of the attempts, each failing with the next of [errors] (then going through), and the error thrown if any. */

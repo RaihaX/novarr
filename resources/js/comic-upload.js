@@ -12,21 +12,13 @@
  * the audiobook upload's.
  */
 import { api } from './api.js';
+import { guardLeaving } from './leave-guard.js';
 import {
     selectComicFiles, needsTick, toSend, checkLine, isSettled, statusText, pollDelay, MAX_POLLS,
     planChunks, contentRange, shouldRetry, backoffDelay, MAX_ATTEMPTS, percent, formatBytes,
 } from './comic-upload-logic.js';
 
 const active = new Set();
-
-/** Leaving the page while a file is going up stops it: the browser asks first. */
-let sending = 0;
-function warnBeforeLeaving(e) {
-    if (sending > 0) {
-        e.preventDefault();
-        e.returnValue = '';
-    }
-}
 
 function csrf() {
     return document.querySelector('meta[name="csrf-token"]')?.content || '';
@@ -95,7 +87,12 @@ function bind(root) {
     let items = [];
     let running = false;
     let destroyed = false;
-    const state = { destroy() { destroyed = true; items.forEach((i) => i.xhrs.forEach((x) => x.abort())); } };
+    // Leaving the page while a file is going up stops it: ask first.
+    const stopGuard = guardLeaving({
+        sending: () => running && !destroyed,
+        message: 'Comic files are still uploading. Leave this page? The files that are not finished stop, and have to be uploaded again.',
+    });
+    const state = { destroy() { destroyed = true; stopGuard(); items.forEach((i) => i.xhrs.forEach((x) => x.abort())); } };
     active.add(state);
 
     const render = (item) => {
@@ -227,8 +224,6 @@ function bind(root) {
         const queue = toSend(items.filter((i) => !i.started));
         if (queue.length === 0) return;
         running = true;
-        sending++;
-        if (sending === 1) window.addEventListener('beforeunload', warnBeforeLeaving);
         refreshStart();
         items.filter((i) => !i.started && !queue.includes(i)).forEach((i) => { i.status.textContent = 'Left out: tick “Upload anyway” to send it.'; });
         const workers = Array.from({ length: Math.min(Math.max(1, Number(config.concurrency) || 2), queue.length) }, async () => {
@@ -236,8 +231,6 @@ function bind(root) {
         });
         await Promise.all(workers);
         running = false;
-        sending = Math.max(0, sending - 1);
-        if (sending === 0) window.removeEventListener('beforeunload', warnBeforeLeaving);
         refreshStart();
     };
 

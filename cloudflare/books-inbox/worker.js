@@ -7,13 +7,18 @@
  * to a reader, puts each attached .epub in the owner's approval queue and
  * replies to the sender.
  *
+ * The raw email starts with the Authentication-Results header Cloudflare puts
+ * on it (SPF, DKIM, DMARC). Novarr reads the verdict from there, so post
+ * message.raw unchanged. Do not send message.headers.get('authentication-results')
+ * instead: it joins Cloudflare's header with any the sender made up.
+ *
  * Bindings (see deploy.sh):
  *   NOVARR_INBOX_URL     https://novarr.atomicinsights.com.au/api/v1/books/inbox  (plain text)
  *   NOVARR_INBOX_SECRET  the shared secret, also NOVARR_BOOKS_INBOX_SECRET in Novarr's .env (secret)
  *
  * Outcomes:
  *   Novarr 200            accepted (or an automatic email, dropped quietly)
- *   Novarr 422            not a reader: the email is bounced with Novarr's reason
+ *   Novarr 422            not a reader, or an unverified sender: the email is bounced with Novarr's reason
  *   anything else / down  bounced with "try again later", so the sender knows it did not arrive
  */
 export default {

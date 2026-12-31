@@ -40,9 +40,9 @@ class LogsListTest extends TestCase
 
         // The page script still confirms first, then posts / deletes on the same routes.
         $this->assertStringContainsString("confirmDialog('Clear ' + filename", $html);
-        $this->assertStringContainsString("fetch('/logs/' + encodeURIComponent(filename) + '/clear', {\n                    method: 'POST'", $html);
+        $this->assertStringContainsString("Novarr.api('POST', '/logs/' + encodeURIComponent(filename) + '/clear')", $html);
         $this->assertStringContainsString("confirmDialog('Delete ' + filename", $html);
-        $this->assertStringContainsString("fetch('/logs/' + encodeURIComponent(filename), {\n                    method: 'DELETE'", $html);
+        $this->assertStringContainsString("Novarr.api('DELETE', '/logs/' + encodeURIComponent(filename))", $html);
         $this->assertSame('/logs/' . $name . '/clear', parse_url(route('logs.clear', $name), PHP_URL_PATH));
         $this->assertSame('/logs/' . $name, parse_url(route('logs.destroy', $name), PHP_URL_PATH));
     }

@@ -265,6 +265,41 @@ struct UnauthorizedTests {
         #expect(app.account?.token == "new-token")
     }
 
+    /// A captive portal or proxy answers 401 in Novarr's place: the sign-in and the queued write stay.
+    @Test(arguments: ["<html>Sign in to the Wi-Fi</html>", "", #"{"message":"Proxy sign-in required"}"#, #"["unauthenticated"]"#])
+    func a401ThatIsntNovarrsKeepsTheSession(body: String) async throws {
+        let (base, session) = StubURLProtocol.register { _, _ in (401, Data(body.utf8)) }
+        let credentials = CredentialStore(secure: InMemorySecureStore())
+        credentials.save(Credential(token: "tok", user: owner), for: base)
+        let app = AppModel(defaults: testDefaults(server: base, authRequired: true), credentials: credentials,
+                           session: session, storageBase: temporaryDirectory(), refreshMetaOnLaunch: false)
+        let loaded = await app.load(.novels) { try await $0.novels() }
+        #expect(loaded.error?.isConnectivity == true)
+        let lists = await app.load(.lists) { try await $0.lists() }
+        #expect(lists.error?.isConnectivity == true)
+        await app.record(.setRead(chapterId: 5, read: true))
+        try await Task.sleep(for: .milliseconds(100)) // the handler would hop to the main actor
+        #expect(!app.needsSignIn)
+        #expect(app.account?.token == "tok")
+        #expect(credentials.credential(for: base)?.token == "tok")
+        #expect(app.pendingWrites == 1)
+        #expect(!app.isReachable)
+    }
+
+    /// The token isn't sent on to another host, so a 401 from there says nothing about it.
+    @Test func a401FromAnotherHostIsntAboutTheToken() async throws {
+        let (elsewhere, _) = StubURLProtocol.register { _, _ in (401, unauthenticatedBody) }
+        let client = StubURLProtocol.client(token: "tok", onUnauthorized: { _ in Issue.record("reported") }) { _, _ in
+            throw StubURLProtocol.Redirect(to: elsewhere)
+        }
+        do {
+            _ = try await client.novels()
+            Issue.record("no error")
+        } catch {
+            #expect(APIError.from(error).isConnectivity)
+        }
+    }
+
     @Test func authTurnedOnUnderAnOpenSessionAsksToSignIn() async throws {
         let (base, session) = StubURLProtocol.register { _, _ in (401, unauthenticatedBody) }
         let app = AppModel(defaults: testDefaults(server: base, authRequired: nil),

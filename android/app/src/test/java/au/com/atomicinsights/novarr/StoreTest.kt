@@ -104,12 +104,94 @@ class StoreTest {
         val pages = MangaPages(MangaChapterInfo(29, 8), listOf(MangaPage(1, "u1"), MangaPage(2, "u2")))
         store.pageFile(8, 29, 1).apply { parentFile?.mkdirs(); writeBytes(byteArrayOf(1, 2, 3)) }
         assertEquals(emptySet<Int>(), store.cachedChapterIds(8))
-        store.saveMangaIndex(pages, 8)
+        // Page 2 isn't here (or was deleted meanwhile): not complete.
+        assertFalse(store.saveMangaIndex(pages, 8))
+        assertEquals(emptySet<Int>(), store.cachedChapterIds(8))
+        store.pageFile(8, 29, 2).writeBytes(byteArrayOf(4))
+        assertTrue(store.saveMangaIndex(pages, 8))
         assertEquals(setOf(29), store.cachedChapterIds(8))
         assertTrue(store.hasChapter(29, 8))
         store.updateChapterState(29, 8, progress = 100, read = true)
         assertEquals(true, store.mangaChapter(29, 8)?.chapter?.read)
         assertEquals(1, store.downloads().single().chapterCount)
+    }
+
+    private fun OfflineStore.addPage(novelId: Int, chapterId: Int) =
+        pageFile(novelId, chapterId, 1).run { parentFile?.mkdirs(); writeBytes(byteArrayOf(1)) }
+
+    private suspend fun OfflineStore.addChapter(novelId: Int, chapterId: Int) {
+        addPage(novelId, chapterId)
+        saveMangaIndex(MangaPages(MangaChapterInfo(chapterId, novelId), listOf(MangaPage(1, "u"))), novelId)
+    }
+
+    @Test
+    fun onlyUnfinishedMangaChaptersAreRemovedAfterACancel() = runTest {
+        val store = OfflineStore(tempDir())
+        store.addChapter(8, 1)
+        store.addPage(8, 2)
+        store.addPage(8, 3)
+        store.removePartialChapters(8, listOf(1, 2, 99))
+        assertEquals(setOf(1), store.cachedChapterIds(8))
+        assertTrue(store.pageFile(8, 1, 1).exists())
+        assertFalse(store.mangaDir(8, 2).exists())
+        assertTrue(store.mangaDir(8, 3).exists())
+    }
+
+    @Test
+    fun theSweepKeepsCompleteTextAndStillWantedChapters() = runTest {
+        val store = OfflineStore(tempDir())
+        store.addChapter(8, 1)
+        store.addPage(8, 2)
+        store.addPage(8, 3)
+        store.addPage(9, 2)
+        store.saveChapter(ChapterContent(10, novelId = 9, paragraphs = listOf("text")))
+        store.wantChapters(8, listOf(3), manga = true)
+        store.sweepPartialChapters()
+        assertEquals(setOf(1), store.cachedChapterIds(8))
+        assertFalse(store.mangaDir(8, 2).exists())
+        assertTrue(store.mangaDir(8, 3).exists())
+        // Wanted for series 8 only.
+        assertFalse(store.mangaDir(9, 2).exists())
+        assertEquals(setOf(10), store.cachedChapterIds(9))
+    }
+
+    @Test
+    fun wantedChaptersOutliveTheProcessUntilTheyAreSettled() = runTest {
+        val dir = tempDir()
+        OfflineStore(dir).wantChapters(8, listOf(1, 2, 3), manga = true)
+        val store = OfflineStore(dir)
+        assertEquals(listOf(OfflineStore.WantedChapters(8, listOf(1, 2, 3), manga = true)), store.wantedChapters())
+        store.wantChapters(9, listOf(7), manga = false)
+        store.settleWantedChapters(8, asked = listOf(1, 2), left = listOf(2))
+        assertEquals(listOf(2, 3), store.wantedChapters().single { it.novelId == 8 }.chapterIds)
+        // Asked for again, with another: each once.
+        store.wantChapters(8, listOf(3, 4), manga = true)
+        assertEquals(listOf(2, 3, 4), store.wantedChapters().single { it.novelId == 8 }.chapterIds)
+        store.forgetWantedChapters(8)
+        assertEquals(listOf(9), store.wantedChapters().map { it.novelId })
+        store.settleWantedChapters(9, asked = listOf(7), left = emptyList())
+        assertEquals(emptyList<OfflineStore.WantedChapters>(), store.wantedChapters())
+        store.wantChapters(9, listOf(7), manga = false)
+        store.clearAll()
+        assertEquals(emptyList<OfflineStore.WantedChapters>(), store.wantedChapters())
+    }
+
+    @Test
+    fun onlyAnUnfinishedAudiobookLosesItsFiles() = runTest {
+        val store = OfflineStore(tempDir())
+        fun file(id: Int, name: String) = File(store.audiobookFilesDir(id), name).apply { parentFile?.mkdirs(); writeText("x") }
+        file(5, "part-001.mp3")
+        store.saveAudiobookDownload(OfflineStore.AudiobookDownload(5, "Done", mapOf(1 to "part-001.mp3")))
+        file(6, "part-001.mp3")
+        file(6, "part-002.mp3.partial")
+        // A saved detail alone is no download.
+        File(store.audiobookDir(7), "detail.json").apply { parentFile?.mkdirs(); writeText("{}") }
+        assertEquals(listOf(6), store.unfinishedAudiobookIds())
+        store.removeUnfinishedAudiobook(5)
+        store.removeUnfinishedAudiobook(6)
+        assertEquals(1, store.audiobookFiles(5).size)
+        assertFalse(store.audiobookFilesDir(6).exists())
+        assertEquals(emptyList<Int>(), store.unfinishedAudiobookIds())
     }
 
     /** Reversible scrambling: enough to prove the file never holds the plain token. */

@@ -45,14 +45,7 @@
         if (!await Novarr.confirmDialog('Delete this highlight?', { title: 'Delete highlight', confirmText: 'Delete', danger: true })) return;
         btn.disabled = true;
         try {
-            const res = await fetch(`/bookmarks/${btn.dataset.id}`, {
-                method: 'DELETE',
-                headers: {
-                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-                    'Accept': 'application/json',
-                },
-            });
-            const data = await res.json();
+            const { data } = await Novarr.api('DELETE', `/bookmarks/${btn.dataset.id}`);
             if (data.success) {
                 const group = btn.closest('[data-highlight-group]');
                 btn.closest('[data-bookmark]').remove();

@@ -21,6 +21,9 @@ use ZBateson\MailMimeParser\Message\IMessagePart;
  *   - The sender must be a reader: the From address (or the envelope sender)
  *     is matched to an active account's email. Anyone else is refused, and
  *     the Worker bounces the email with the reason.
+ *   - A From address can be forged. With novarr.books.inbox.require_auth on,
+ *     only a From address that passed Cloudflare's DMARC check is taken
+ *     (MailAuthentication), and the envelope sender no longer counts.
  *   - Every .epub attached (also inside a forwarded email) goes through
  *     BookUploads::receiveMany(), the same approval queue as the upload page;
  *     the subject is kept as the note.
@@ -34,6 +37,9 @@ class BookInbox
     public const ACCEPTED = 'accepted';
 
     public const UNKNOWN_SENDER = 'unknown_sender';
+
+    /** require_auth is on, and the From address did not pass the DMARC check. */
+    public const UNVERIFIED_SENDER = 'unverified_sender';
 
     public const IGNORED = 'ignored';
 
@@ -76,7 +82,20 @@ class BookInbox
         }
 
         $from = self::fromAddress($message);
-        $user = self::reader($from) ?? self::reader($envelopeFrom);
+        $dmarc = MailAuthentication::dmarc($message);
+        $verified = MailAuthentication::fromIsVerified($message);
+        $requireAuth = (bool) config('novarr.books.inbox.require_auth', false);
+        // Before the account lookup, so the answer never tells a forger which addresses are readers.
+        if ($requireAuth && !$verified) {
+            Log::warning('Books inbox: email with an unverified sender refused', ['from' => $from, 'envelope' => $envelopeFrom, 'dmarc' => $dmarc]);
+
+            return [
+                'status' => self::UNVERIFIED_SENDER,
+                'message' => 'Novarr could not confirm that this email really came from the address it names. Send it from your own mailbox, or upload the book on the website.',
+            ];
+        }
+
+        $user = self::reader($from) ?? ($requireAuth ? null : self::reader($envelopeFrom));
         if ($user === null) {
             Log::info('Books inbox: email from an unknown sender refused', ['from' => $from, 'envelope' => $envelopeFrom]);
 
@@ -84,6 +103,11 @@ class BookInbox
                 'status' => self::UNKNOWN_SENDER,
                 'message' => 'Novarr only takes books from its readers. Send from the email address of your Novarr account.',
             ];
+        }
+
+        if (!$verified) {
+            // A warning, so it shows at the usual LOG_LEVEL: the owner looks for it before turning require_auth on.
+            Log::warning('Books inbox: this email would be refused with NOVARR_BOOKS_INBOX_REQUIRE_AUTH on', ['user' => $user->id, 'dmarc' => $dmarc]);
         }
 
         $dir = sys_get_temp_dir() . '/novarr-inbox-' . bin2hex(random_bytes(6));

@@ -7,6 +7,7 @@ use App\Novel;
 use App\NovelChapter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Tests\Support\UsesAccounts;
 use Tests\TestCase;
 
 /**
@@ -17,6 +18,7 @@ use Tests\TestCase;
 class MangaUiTest extends TestCase
 {
     use RefreshDatabase;
+    use UsesAccounts;
 
     protected function setUp(): void
     {
@@ -200,6 +202,48 @@ class MangaUiTest extends TestCase
         $this->assertStringNotContainsString('Generate ePub', $html);
         $this->assertStringNotContainsString('Send to Kindle', $html);
         $this->assertStringNotContainsString('min left', $html);
+    }
+
+    public function testAMovedChapterThatKeptItsPagesIsShownAsReadable(): void
+    {
+        $manga = $this->novel('Comic Moved', true);
+        $this->chapter($manga, 1);
+        $moved = $this->chapter($manga, 2, ['page_count' => 20], false);
+        $failed = $this->chapter($manga, 3, ['page_count' => 20, 'last_failure_reason' => 'fetch_failed', 'attempts' => 1], false);
+        $new = $this->chapter($manga, 4, [], false);
+
+        $rows = function (string $html): array {
+            preg_match_all('#<tr class="(chapter-row[^"]*)" id="ch-(\d+)">(.*?)</tr>#s', $html, $m);
+
+            return array_combine($m[2], array_map(fn($class, $row) => [$class, $row], $m[1], $m[3]));
+        };
+
+        // The owner: only the moved one changes, a failure stays a failure.
+        $owner = $rows($this->get(route('novels.show', $manga->id))->assertOk()->getContent());
+        $this->assertStringContainsString('is-downloaded', $owner[$moved->id][0]);
+        $this->assertStringContainsString('Will refresh', $owner[$moved->id][1]);
+        $this->assertStringContainsString(route('chapters.show', $moved->id), $owner[$moved->id][1]);
+        $this->assertStringNotContainsString('data-state="queued"', $owner[$moved->id][1]);
+        $this->assertStringContainsString('is-failed', $owner[$failed->id][0]);
+        $this->assertStringContainsString('data-state="failed"', $owner[$failed->id][1]);
+        $this->assertStringContainsString('is-queued', $owner[$new->id][0]);
+        $this->assertStringContainsString('data-state="queued"', $owner[$new->id][1]);
+
+        // The list's JSON keeps its meanings: not downloaded, with the pages it still has.
+        $json = collect($this->getJson(route('novels.chapters_json', $manga->id))->assertOk()->json('chapters'))->keyBy('id');
+        $this->assertFalse($json[$moved->id]['downloaded']);
+        $this->assertSame('queued', $json[$moved->id]['state']);
+        $this->assertSame(20, $json[$moved->id]['pages']);
+
+        // A reader: both can be read, so neither says "Not downloaded yet".
+        $this->enableSignIn();
+        $reader = $rows($this->asSignedIn($this->makeReader())->get(route('novels.show', $manga->id))->assertOk()->getContent());
+        foreach ([$moved, $failed] as $chapter) {
+            $this->assertStringContainsString('is-downloaded', $reader[$chapter->id][0]);
+            $this->assertStringContainsString('Will refresh', $reader[$chapter->id][1]);
+            $this->assertStringNotContainsString('Not downloaded yet', $reader[$chapter->id][1]);
+        }
+        $this->assertStringContainsString('Not downloaded yet', $reader[$new->id][1]);
     }
 
     public function testAMangaNeverOpenedStartsAtTheFirstChapter(): void

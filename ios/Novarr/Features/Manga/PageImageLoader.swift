@@ -16,6 +16,19 @@ actor PageImageLoader {
     init(session: URLSession = .novarr) {
         self.session = session
         memory.countLimit = 24
+        memory.totalCostLimit = Self.memoryLimit(physicalMemory: ProcessInfo.processInfo.physicalMemory)
+    }
+
+    /// The most the decoded pages kept may take: a sixteenth of the device's
+    /// memory, within 128 and 384 MB (an iPad page is about 25 MB, a long
+    /// strip twice that). Past it, the cache lets pages go.
+    nonisolated static func memoryLimit(physicalMemory: UInt64) -> Int {
+        Int(min(max(physicalMemory / 16, 128 << 20), 384 << 20))
+    }
+
+    /// What a decoded page takes in memory.
+    nonisolated static func cost(of image: UIImage) -> Int {
+        image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
     }
 
     /// `width`: the widest the image is drawn, in pixels.
@@ -43,7 +56,7 @@ actor PageImageLoader {
         inFlight[key] = task
         let image = await task.value
         inFlight[key] = nil
-        if let image { memory.setObject(image, forKey: key as NSString) }
+        if let image { memory.setObject(image, forKey: key as NSString, cost: Self.cost(of: image)) }
         return image
     }
 

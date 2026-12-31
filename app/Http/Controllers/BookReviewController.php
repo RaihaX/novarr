@@ -18,7 +18,10 @@ use Illuminate\View\View;
  * that will be used, pre-filled from the chosen match (?match=N) or from the
  * file (?match=file). The title is pre-filled named the library's way
  * (App\Books\TitleNaming: "Evershore" for "Evershore: Skyward Flight:
- * Novella 3"); what the owner submits is stored as typed.
+ * Novella 3"); what the owner submits is stored as typed. A file that says it
+ * is another book than the one asked for (BookUploads::otherBook()) is only
+ * added, or the request closed with that book, once the owner confirms it
+ * (confirm_other_book).
  */
 class BookReviewController extends Controller
 {
@@ -83,6 +86,9 @@ class BookReviewController extends Controller
         return view('books.review', [
             'existing' => $existing,
             'existingCover' => $existing?->coverUrl('sm'),
+            // The file is another book than the one asked for: said, and confirmed before it is used.
+            'otherBook' => $bookRequest->isPending() ? BookUploads::otherBook($bookRequest) : null,
+            'confirmExisting' => $existing !== null && BookUploads::closesWithOtherBook($bookRequest, $existing),
             'book' => $bookRequest,
             'meta' => $meta,
             'candidates' => $candidates,
@@ -129,7 +135,11 @@ class BookReviewController extends Controller
             // match: the chosen match's cover; alt-N: its Nth other cover (another catalogue's, App\Books\BookLookup::merge()).
             'cover' => ['required', 'string', 'regex:/^(?:match|file|none|alt-[1-9][0-9]?)$/'],
             'force' => ['nullable', 'boolean'],
+            'confirm_other_book' => ['nullable', 'boolean'],
         ]);
+        if ($bookRequest->isPending() && BookUploads::otherBook($bookRequest) !== null && !$request->boolean('confirm_other_book')) {
+            return $this->unconfirmed($bookRequest)->withInput();
+        }
 
         $candidates = $bookRequest->candidateList();
         $chosen = ctype_digit($data['match']) ? ($candidates[(int) $data['match']] ?? null) : null;
@@ -221,15 +231,26 @@ class BookReviewController extends Controller
         return $existing;
     }
 
+    /** Back to the review page: the file is another book than the one asked for, and the owner has not confirmed it. */
+    private function unconfirmed(NovelRequest $bookRequest): RedirectResponse
+    {
+        $other = BookUploads::otherBook($bookRequest);
+
+        return back()->withErrors(['approve' => "This file says it is \u{201C}{$other['file']}\u{201D}, but the request is for \u{201C}{$other['requested']}\u{201D}. Tick the box to confirm it is the right book, or decline the request."]);
+    }
+
     /** It is a book the library already has: the request is closed as that book (the reader can read it now). */
     public function useExisting(int $id, Request $request, BookUploads $uploads, CurrentReader $reader): RedirectResponse
     {
         $bookRequest = $this->find($id);
-        $data = $request->validate(['novel_id' => ['required', 'integer']]);
+        $data = $request->validate(['novel_id' => ['required', 'integer'], 'confirm_other_book' => ['nullable', 'boolean']]);
         $existing = Novel::where(fn($q) => $q->where('medium', Novel::MEDIUM_BOOK)->orWhere('translator_url', 'like', \App\Books\BookLibrary::URL_PREFIX . '%'))
             ->find((int) $data['novel_id']);
         if ($existing === null) {
             return back()->withErrors(['approve' => 'That book is no longer in the library.']);
+        }
+        if ($bookRequest->isPending() && BookUploads::closesWithOtherBook($bookRequest, $existing) && !$request->boolean('confirm_other_book')) {
+            return $this->unconfirmed($bookRequest);
         }
 
         try {

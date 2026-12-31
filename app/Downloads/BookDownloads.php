@@ -18,6 +18,7 @@ use App\Support\CurrentReader;
 use App\User;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 /**
  * A finished ebook download (App\DownloadGrab, completed) from the books
@@ -53,6 +54,7 @@ use Illuminate\Support\Facades\Log;
  *          the reader is told as usual, the owner gets "Added
  *          automatically: X". Not a clear match (or the approve is refused):
  *          it waits in review: "Downloaded — check it's the right book";
+ *          so it does when adding it breaks (logged, and the message says so);
  *      otherwise (a standalone search, or the request was fulfilled
  *      meanwhile) BookUploads::receive() as the owner: a new upload in the
  *      review queue;
@@ -63,8 +65,8 @@ use Illuminate\Support\Facades\Log;
  *
  * Nothing usable (no ePub, unreadable…): the grab fails with the reason
  * (blocklisted, the wanted book searched again) and the files stay. When it
- * is Novarr's own problem (an inbox path, a full disk, no unpack tool) the
- * grab fails without either.
+ * is Novarr's own problem (an inbox path, a full disk, files it may not read,
+ * no unpack tool) the grab fails without either.
  */
 class BookDownloads
 {
@@ -101,14 +103,15 @@ class BookDownloads
         $packed = $this->packed->find($path, $wanted);
         if ($packed === null) {
             $has = self::listing($path);
-            $grab->fail('There is no ePub in this download' . ($has !== '' ? " (it has {$has})." : '.'));
+            self::unusable($grab, $path, 'There is no ePub in this download' . ($has !== '' ? " (it has {$has})." : '.'));
 
             return DownloadGrab::STATUS_FAILED;
         }
         // BookUploads parks its own copy of the ePub, so the work folder goes however this ends.
         try {
             if ($packed['epub'] === null) {
-                $grab->fail($packed['problem'] ?? 'The archives in this download hold no ePub.', !$packed['local']);
+                $problem = $packed['problem'] ?? 'The archives in this download hold no ePub.';
+                $packed['local'] ? $grab->fail($problem, false) : self::unusable($grab, $path, $problem);
 
                 return DownloadGrab::STATUS_FAILED;
             }
@@ -161,7 +164,7 @@ class BookDownloads
                 $result = $this->uploads->receive($owner, $epub, $fileName, 'Downloaded: ' . mb_substr($grab->title, 0, 400));
             }
         } catch (EpubException $e) {
-            $grab->fail('The ePub could not be read: ' . rtrim($e->getMessage(), '.') . '.');
+            self::unusable($grab, $path, 'The ePub could not be read: ' . rtrim($e->getMessage(), '.') . '.');
 
             return DownloadGrab::STATUS_FAILED;
         } catch (RequestRefused $e) {
@@ -186,6 +189,7 @@ class BookDownloads
         $reviewUrl = RequestNotifier::adminBase() . route('books.review', $result->id, false);
 
         // A clear match to the wanted book: added at once.
+        $broke = null;
         if ($wanted && $other === null && !$choice->unsure && DownloadProfile::autoApprove() && self::clearMatch($result)) {
             try {
                 $novel = $this->uploads->approve($result, $owner, self::details($result));
@@ -205,28 +209,35 @@ class BookDownloads
                 return DownloadGrab::STATUS_IMPORTED;
             } catch (RequestRefused $e) {
                 Log::info("Downloads: grab {$grab->id} was not approved automatically: " . $e->getMessage());
+            } catch (\Throwable $e) {
+                Log::error("Downloads: adding the book of grab {$grab->id} automatically failed: " . $e->getMessage(), ['exception' => $e]);
+                $broke = 'an error stopped it being added automatically (' . rtrim(Str::limit($e->getMessage(), 200), '.') . ')';
+                $decided = $result->fresh();
+                if ($decided !== null && !$decided->isPending() && ($novel = Novel::find($decided->novel_id)) !== null) {
+                    return $this->addedButBroke($grab, $novel);
+                }
             }
         }
 
         $isOther = $other !== null ? "The file says it is \u{201C}{$other->name}\u{201D}, which is already in the library." : null;
         DownloadEvent::log(DownloadEvent::IMPORTED, $grab->title, $wanted
-            ? 'Waiting in review: check it is the right book.' . ($isOther !== null ? " {$isOther}" : '')
+            ? 'Waiting in review: ' . ($broke !== null ? "{$broke}." : 'check it is the right book.') . ($isOther !== null ? " {$isOther}" : '')
             : 'In the review queue.', $grab);
         $meta = (array) ($result->upload_meta ?? []);
         $author = implode(', ', (array) ($meta['authors'] ?? [])) ?: (string) $result->author;
         $this->alert->send(
             "Downloaded: {$title}",
-            $wanted
+            $broke !== null ? "Your download of \u{201C}{$title}\u{201D} finished, but {$broke}: review and add it." : ($wanted
                 ? "Your download of \u{201C}{$title}\u{201D} finished. Downloaded \u{2014} check it's the right book: review and add it." . ($isOther !== null ? " {$isOther}" : '')
-                : "Your download of \u{201C}{$title}\u{201D} finished: review and add it.",
+                : "Your download of \u{201C}{$title}\u{201D} finished: review and add it."),
             $reviewUrl,
             [
                 'eyebrow' => 'Downloads',
                 'heading' => 'Download finished',
                 'tone' => $wanted ? 'warning' : 'info',
-                'intro' => $wanted
+                'intro' => $broke !== null ? "Your download of \u{201C}{$title}\u{201D} finished and matched the request, but {$broke}. The file is safe in the review queue: add it from there." : ($wanted
                     ? "Your download of \u{201C}{$title}\u{201D} finished, but it is not a clear match to the request. " . ($isOther !== null ? "{$isOther} " : '') . 'Check it is the right book, then add it to the library.'
-                    : "Your download of \u{201C}{$title}\u{201D} finished and is waiting in the review queue. Match its details and cover, then add it to the library.",
+                    : "Your download of \u{201C}{$title}\u{201D} finished and is waiting in the review queue. Match its details and cover, then add it to the library."),
                 'cover' => AdminAlertMail::coverUrl($result->cover_url),
                 'title' => $title,
                 'meta' => implode(' · ', array_filter(['Book', $author])),
@@ -324,6 +335,47 @@ class BookDownloads
             'cover_url' => null,
             'file_cover' => true,
         ];
+    }
+
+    /** The book was added and its request approved, then a later step broke (logged): the owner is told to look it over. */
+    private function addedButBroke(DownloadGrab $grab, Novel $novel): string
+    {
+        $this->done($grab, DownloadGrab::IMPORTED_BOOK, (int) $novel->id, null);
+        DownloadEvent::log(DownloadEvent::AUTO_APPROVED, $grab->title, "Added to the library as “{$novel->name}”; a later step failed.", $grab);
+        $message = "\u{201C}{$novel->name}\u{201D} was downloaded and added to the library, but a step after that failed: check its page, and that the reader who asked was told. The reason is in the log.";
+        $this->alert->send("Added with a problem: {$novel->name}", $message, RequestNotifier::adminBase() . route('novels.show', $novel->id, false),
+            self::bookMail($novel, ['heading' => 'Added with a problem', 'tone' => 'warning', 'intro' => $message, 'chip' => 'Check it', 'button' => 'Open the book']));
+
+        return DownloadGrab::STATUS_IMPORTED;
+    }
+
+    /**
+     * Nothing in the download can be used: its release is to blame, unless
+     * Novarr may not read all of it (what looks like a missing or broken
+     * ePub is then a permission).
+     */
+    private static function unusable(DownloadGrab $grab, string $path, string $why): void
+    {
+        $locked = self::unreadable($path);
+        $locked === null
+            ? $grab->fail($why)
+            : $grab->fail("Novarr may not read all of this download ({$locked}): check the permissions of the books inbox, then import it again.", false);
+    }
+
+    /** The first file or folder of the download Novarr may not read; null when it may read all of it. */
+    private static function unreadable(string $path): ?string
+    {
+        if (!is_readable($path) || (is_dir($path) && !is_executable($path))) {
+            return basename($path);
+        }
+        foreach (is_dir($path) && !is_link($path) ? array_diff(scandir($path) ?: [], ['.', '..']) : [] as $name) {
+            // A link is never followed for an ePub, so a broken one says nothing.
+            if (!is_link("{$path}/{$name}") && ($locked = self::unreadable("{$path}/{$name}")) !== null) {
+                return $locked;
+            }
+        }
+
+        return null;
     }
 
     /** The library has the book: the request is closed as it (the reader can read it), the download dropped. */

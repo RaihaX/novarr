@@ -281,6 +281,50 @@ class DuplicateSeries
     }
 
     /**
+     * Can two titles name the same book? Yes when they are equal
+     * (normalize()), or when only one of them carries more: a trailing series
+     * note ("Drumindor (The Rise and Fall, Book 2)", isSeriesNote(); $series
+     * when known) or a subtitle after ": " or " - " ("Drumindor: A Novel").
+     * Two different notes or subtitles are two books, and so are two titles
+     * by one author. A title with nothing comparable is never the same.
+     */
+    public static function sameBookTitle(string $a, string $b, ?string $series = null): bool
+    {
+        $keyA = self::normalize($a);
+        $keyB = self::normalize($b);
+        if ($keyA === '' || $keyB === '') {
+            return false;
+        }
+
+        return $keyA === $keyB
+            || in_array($keyB, self::shorterTitles($a, $series), true)
+            || in_array($keyA, self::shorterTitles($b, $series), true);
+    }
+
+    /**
+     * A book title's normalised forms without its series note, and without
+     * its subtitle (sameBookTitle()).
+     *
+     * @return list<string>
+     */
+    private static function shorterTitles(string $title, ?string $series): array
+    {
+        $forms = [];
+        $split = self::noteOf($title);
+        if ($split !== null && self::isSeriesNote($split['note'], $series)) {
+            $title = $split['title'];
+            $forms[] = self::normalize($title);
+        }
+        // Every separator: "Star Wars: Thrawn: Alliances" is also "Star Wars: Thrawn".
+        preg_match_all('/:\s+|\s[-\x{2013}\x{2014}]\s+/u', $title, $separators, PREG_OFFSET_CAPTURE);
+        foreach ($separators[0] as [, $at]) {
+            $forms[] = self::normalize(substr($title, 0, (int) $at));
+        }
+
+        return array_values(array_filter($forms, fn(string $form) => $form !== ''));
+    }
+
+    /**
      * splitNote(), when the note is more than a publication tag (TAGS, which
      * normalize() already drops: "Dune (Novel)" is plain "Dune") and the
      * bare title has a comparable form; else null.

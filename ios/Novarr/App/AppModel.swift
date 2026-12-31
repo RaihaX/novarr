@@ -216,9 +216,22 @@ final class AppModel {
             self?.pendingWrites = await queue.count
             await self?.flushWrites()
         }
+        Task { [weak self, store] in
+            await store?.sweepPartialChapters()
+            await self?.resumeDownloads()
+        }
         listening.sessionChanged()
         ContinueCenter.shared.sessionChanged(self)
         readAloud.stop()
+    }
+
+    /// The app has been in front: started in the background only, it begins no downloads.
+    @ObservationIgnored private var wasOpened = false
+
+    /// The chapter downloads that were cut short continue.
+    private func resumeDownloads() async {
+        guard wasOpened, let client, let store else { return }
+        await downloads.resume(client: client, store: store) { self.store === store }
     }
 
     /// Ends the session without touching anything on disk: the queue file
@@ -697,6 +710,8 @@ final class AppModel {
     func setActive(_ active: Bool) {
         isActive = active
         if active {
+            wasOpened = true
+            Task { [weak self] in await self?.resumeDownloads() }
             serverProbe.now()
         } else {
             serverProbe.stop()

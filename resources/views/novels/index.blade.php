@@ -936,16 +936,7 @@
         )) return;
 
         try {
-            const response = await fetch('{{ route('novels.bulk') }}', {
-                method: 'POST',
-                headers: {
-                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-                    'Accept': 'application/json',
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({ action, ids }),
-            });
-            const data = await response.json();
+            const { data } = await Novarr.api('POST', '{{ route('novels.bulk') }}', { action, ids });
 
             if (data.success) {
                 const boxes = checks().filter(c => c.checked);
@@ -991,14 +982,7 @@
             e.preventDefault();
             btn.disabled = true;
             try {
-                const response = await fetch(`/novels/${btn.dataset.id}/toggle-complete`, {
-                    method: 'POST',
-                    headers: {
-                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-                        'Accept': 'application/json',
-                    },
-                });
-                const data = await response.json();
+                const { data } = await Novarr.api('POST', `/novels/${btn.dataset.id}/toggle-complete`);
                 if (data.success) {
                     setNovelComplete(btn, data.completed);
                     Novarr.showToast(data.completed ? 'Marked complete.' : 'Marked active.', 'success');
@@ -1028,14 +1012,7 @@
             btn.disabled = true;
 
             try {
-                const response = await fetch(`/novels/${btn.dataset.id}`, {
-                    method: 'DELETE',
-                    headers: {
-                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-                        'Accept': 'application/json',
-                    },
-                });
-                const data = await response.json();
+                const { data } = await Novarr.api('DELETE', `/novels/${btn.dataset.id}`);
 
                 if (data.success) {
                     btn.closest('tr')?.remove();

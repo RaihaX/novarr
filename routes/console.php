@@ -80,6 +80,18 @@ Schedule::command('queue:work --queue=commands,default --stop-when-empty --timeo
     ->withoutOverlapping(65)
     ->runInBackground();
 
+// The long jobs' own queue, when they have one (NOVARR_QUEUE_LONG,
+// App\Support\LongQueue): drained by a run of its own, so a long job here
+// never keeps the drain above from the short ones, and none waits for ever
+// on a server without a worker for that queue.
+if (\App\Support\LongQueue::isSeparate()) {
+    Schedule::command('queue:work --queue=' . \App\Support\LongQueue::name() . ' --stop-when-empty --timeout=3600')
+        ->everyMinute()
+        ->name('drain_long_queue')
+        ->withoutOverlapping(65)
+        ->runInBackground();
+}
+
 // Refresh the table of contents for all active (non-complete) novels once a day.
 $dailyToc = Schedule::command('novel:toc')
     ->dailyAt('01:00')

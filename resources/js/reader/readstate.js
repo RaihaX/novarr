@@ -199,17 +199,19 @@ export function initReadState(ctx) {
     if (dlBtn) {
         dlBtn.addEventListener('click', async () => {
             const N = window.Novarr;
+            const from = window.location.pathname;
             dlBtn.disabled = true;
             dlBtn.querySelector('.dl-label').classList.add('d-none');
             dlBtn.querySelector('.dl-spinner').classList.remove('d-none');
             try {
                 const result = await N.executeCommand({ command: 'download_chapter', chapter_id: dlBtn.dataset.id });
                 if (result.success) {
-                    N.showToast('Chapter downloaded — loading it now…', 'success');
-                    N.softRefresh(600);
-                    return;
+                    // Loading it is what the button was pressed for, if this chapter is still on screen.
+                    N.showToast('Chapter downloaded.', 'success');
+                    N.softRefresh(600, { from, asked: true, message: 'Refresh to read the downloaded chapter.' });
+                } else {
+                    N.showToast(result.output || result.error || 'Download failed — the source may not have this chapter yet.', 'danger');
                 }
-                N.showToast(result.output || result.error || 'Download failed — the source may not have this chapter yet.', 'danger');
             } catch (err) {
                 N.showToast('Error: ' + err.message, 'danger');
             }

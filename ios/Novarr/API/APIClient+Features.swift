@@ -89,7 +89,7 @@ extension APIClient {
         }
         guard let http = response as? HTTPURLResponse else { throw APIError.unreachable("No HTTP response.") }
         guard (200..<300).contains(http.statusCode) else {
-            if http.statusCode == 401, reportUnauthorized { onUnauthorized?(token) }
+            if http.statusCode == 401 { try refused(http, data, to: request, report: reportUnauthorized) }
             throw APIError.rejected(Self.failure(status: http.statusCode, data: data, response: http))
         }
         return data
@@ -352,8 +352,8 @@ extension APIClient {
         defer { try? files.removeItem(at: temporary) }
         guard let http = response as? HTTPURLResponse else { throw APIError.unreachable("No HTTP response.") }
         guard (200..<300).contains(http.statusCode) else {
-            if http.statusCode == 401 { onUnauthorized?(token) }
             let body = (try? Data(contentsOf: temporary)) ?? Data()
+            if http.statusCode == 401 { try refused(http, body, to: request) }
             throw APIError.rejected(Self.failure(status: http.statusCode, data: body, response: http))
         }
         // An ePub is a zip; a web page answered in its place is not one.
@@ -481,7 +481,7 @@ extension APIClient {
     private func delivered(_ request: URLRequest) async throws -> (HTTPURLResponse, Data) {
         let (http, data) = try await response(to: request)
         if http.statusCode == 401 {
-            onUnauthorized?(token)
+            try refused(http, data, to: request)
             throw APIError.rejected(Self.failure(status: 401, data: data, response: http))
         }
         let type = http.value(forHTTPHeaderField: "Content-Type")
@@ -663,7 +663,7 @@ extension APIClient {
         }
         guard let http = response as? HTTPURLResponse else { throw APIError.unreachable("No HTTP response.") }
         if (200..<300).contains(http.statusCode) { return try decode(BookUploadResponse.self, from: data) }
-        if http.statusCode == 401 { onUnauthorized?(token) }
+        if http.statusCode == 401 { try refused(http, data, to: request) }
         // None were taken: still the per-file answer. A validation 422 has no `sent`.
         if http.statusCode == 422,
            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any], object["sent"] != nil {

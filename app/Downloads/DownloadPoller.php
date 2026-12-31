@@ -3,8 +3,11 @@
 namespace App\Downloads;
 
 use App\DownloadGrab;
+use App\Services\AdminAlert;
+use App\Services\Requests\RequestNotifier;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 /**
  * `downloads:poll` (every 2 minutes; "Check now" on the Downloads page):
@@ -29,7 +32,8 @@ use Illuminate\Support\Facades\Log;
  *                         machine's problem, not the release's
  *
  * Then every completed ebook is taken into the review queue
- * (App\Downloads\BookDownloads). Completed audiobooks wait for
+ * (App\Downloads\BookDownloads), each on its own: one that throws is failed
+ * and the owner told, and the rest go on. Completed audiobooks wait for
  * `audiobooks:scan` (App\Downloads\AudiobookGrabs tells it whose entry it
  * is). A client that cannot be reached leaves its grabs as they are (the
  * problem is reported) and is asked again next time. Last, the failures
@@ -89,7 +93,15 @@ class DownloadPoller
 
             // Finished ebooks into the review queue.
             foreach (DownloadGrab::where('kind', DownloadGrab::KIND_EBOOK)->where('status', DownloadGrab::STATUS_COMPLETED)->orderBy('id')->get() as $grab) {
-                $result = $this->books->import($grab);
+                try {
+                    $result = $this->books->import($grab);
+                } catch (\Throwable $e) {
+                    // One book's trouble is not the next one's.
+                    $counts['problems'][] = $this->importBroke($grab, $e);
+                    $counts['failed']++;
+
+                    continue;
+                }
                 if ($result === DownloadGrab::STATUS_IMPORTED) {
                     $counts['imported']++;
                 } elseif ($result === DownloadGrab::STATUS_FAILED) {
@@ -107,6 +119,40 @@ class DownloadPoller
         app(SettledFailures::class)->settle();
 
         return $counts;
+    }
+
+    /**
+     * Taking a finished ebook in threw: logged, the grab failed (nothing says
+     * its release is bad, and its files stay to be imported again) and the
+     * owner told, once: a grab that cannot even be marked failed is tried
+     * again on every poll. Never throws.
+     *
+     * @return string  what happened, for the poll's problems
+     */
+    private function importBroke(DownloadGrab $grab, \Throwable $e): string
+    {
+        Log::error("Downloads: taking in grab {$grab->id} failed: " . $e->getMessage(), ['exception' => $e]);
+        $title = (string) $grab->title;
+        $message = "The finished download \u{201C}{$title}\u{201D} could not be taken in (" . rtrim(Str::limit($e->getMessage(), 200), '.') . ').';
+        try {
+            $grab->refresh();
+            if ($grab->status === DownloadGrab::STATUS_COMPLETED) {
+                $grab->fail($message, false);
+            }
+        } catch (\Throwable $again) {
+            Log::error("Downloads: grab {$grab->id} could not be marked failed: " . $again->getMessage());
+        }
+        try {
+            if (Cache::add("downloads.import_broke.{$grab->id}", true, now()->addDay())) {
+                app(AdminAlert::class)->send("Download not taken in: {$title}", $message . ' The reason is in the log; look it over on the Downloads page.',
+                    RequestNotifier::adminBase() . route('downloads.index', [], false),
+                    ['eyebrow' => 'Downloads', 'tone' => 'warning', 'button' => 'Open Downloads']);
+            }
+        } catch (\Throwable $again) {
+            Log::error("Downloads: the owner could not be told about grab {$grab->id}: " . $again->getMessage());
+        }
+
+        return $message;
     }
 
     /** @param list<DownloadGrab> $grabs */

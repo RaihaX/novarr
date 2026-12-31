@@ -759,6 +759,8 @@
     // The number column's heading and phone prefix: "Ch." / "#" on a comic ("#4").
     $unitAbbr = $data->isComic() ? '#' : 'Ch.';
     $unitPrefix = $data->isComic() ? '#' : 'Ch. ';
+    // A chapter whose page moved at the source, still readable (NovelChapter::isReadable()).
+    $refreshTitle = 'You can read it now. Its page moved at the source, so it will be downloaded again.';
     $tableCols = 4 + ($showNumCol ? 1 : 0) + ($showBookCol ? 1 : 0);
 @endphp
 <section class="card chapter-panel nv-chapters" id="chapterPanel" aria-labelledby="chaptersTitle"
@@ -873,8 +875,12 @@
                         // Set aside by the manga fallback: no source has it right now (a calm state, not a failure).
                         $unavailable = $state !== 'downloaded' && $chapter->isSetAside();
                         $review = !$unavailable && $state !== 'downloaded' && (int) ($chapter->attempts ?? 0) >= \App\NovelChapter::REVIEW_ATTEMPTS;
+                        // Its page moved at the source: readable from the old pages until the new
+                        // download. The owner still sees a failed one as failed. (novel-logic.js: willRefresh())
+                        $willRefresh = $state !== 'downloaded' && $chapter->isReadable()
+                            && (!$isAdmin || ($state === 'queued' && !$unavailable && !$review));
                     @endphp
-                    <tr class="chapter-row is-{{ $unavailable ? 'unavailable' : $state }}{{ $isRead ? ' is-read' : '' }}{{ $isCurrent ? ' is-current' : '' }}" id="ch-{{ $chapter->id }}">
+                    <tr class="chapter-row is-{{ $willRefresh ? 'downloaded' : ($unavailable ? 'unavailable' : $state) }}{{ $isRead ? ' is-read' : '' }}{{ $isCurrent ? ' is-current' : '' }}" id="ch-{{ $chapter->id }}">
                         <td class="ch-select"><input type="checkbox" class="form-check-input ch-check" value="{{ $chapter->id }}" aria-label="Select {{ \App\Support\ChapterName::of($isBook, $chapter->label, (string) $chapter->chapter, $unit) }}"></td>
                         @if($showNumCol)
                             <td class="ch-num"><span class="ch-num-prefix">{{ $unitPrefix }}</span>{{ $chapter->chapter }}</td>
@@ -902,7 +908,9 @@
                             @if($isCurrent)
                                 <span class="ch-current">{{ !empty($continue_resumed) ? 'In progress' : 'Up next' }}</span>
                             @endif
-                            @if($state !== 'downloaded' && !$isAdmin)
+                            @if($willRefresh)
+                                <span title="{{ $refreshTitle }}">Will refresh</span>
+                            @elseif($state !== 'downloaded' && !$isAdmin)
                                 <x-status state="queued">Not downloaded yet</x-status>
                             @elseif($unavailable)
                                 <x-status state="paused" data-unavailable title="Its source keeps failing on this chapter and no other source has it. Checked again on {{ \App\Scraping\MangaFallback::dateText($chapter->unavailable_until) }}.">Unavailable</x-status>
@@ -942,6 +950,7 @@
 {{-- A reader sees one state for every chapter not downloaded yet (no
      failure reasons, no review: nothing they can act on). --}}
 <template id="chStatusTpl">
+    <span data-tpl="refresh" title="{{ $refreshTitle }}">Will refresh</span>
     @if($isAdmin)
     <x-status state="failed" data-tpl="failed" />
     <x-status state="queued" data-tpl="queued" />
@@ -1141,14 +1150,7 @@
             if (!ok) return;
             deleteBtn.disabled = true;
             try {
-                const response = await fetch(`/novels/${deleteBtn.dataset.id}`, {
-                    method: 'DELETE',
-                    headers: {
-                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-                        'Accept': 'application/json',
-                    },
-                });
-                const data = await response.json();
+                const { data } = await Novarr.api('DELETE', `/novels/${deleteBtn.dataset.id}`);
                 if (data.success) {
                     window.location.href = @json($libraryUrl);
                 } else {
@@ -1167,14 +1169,7 @@
         pauseToggle.addEventListener('click', async () => {
             pauseToggle.disabled = true;
             try {
-                const response = await fetch(`/novels/${pauseToggle.dataset.id}/toggle-pause`, {
-                    method: 'POST',
-                    headers: {
-                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-                        'Accept': 'application/json',
-                    },
-                });
-                const data = await response.json();
+                const { data } = await Novarr.api('POST', `/novels/${pauseToggle.dataset.id}/toggle-pause`);
                 if (data.success) {
                     // Update the menu item + status badge in place (no reload).
                     pauseToggle.querySelector('.pause-label').textContent = data.paused ? 'Resume downloads' : 'Pause downloads';
@@ -1207,14 +1202,7 @@
             const wanted = frequentToggle.checked;
             frequentToggle.disabled = true;
             try {
-                const response = await fetch(`/novels/${frequentToggle.dataset.id}/toggle-frequent`, {
-                    method: 'POST',
-                    headers: {
-                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-                        'Accept': 'application/json',
-                    },
-                });
-                const data = await response.json();
+                const { data } = await Novarr.api('POST', `/novels/${frequentToggle.dataset.id}/toggle-frequent`);
                 if (data.success) {
                     frequentToggle.checked = !!data.frequent;
                     Novarr.showToast(data.frequent ? 'This series is now checked hourly for new {{ $units }}.' : 'Back to the daily check.', 'success');
@@ -1270,16 +1258,7 @@
             btn.disabled = true;
             try {
                 const tagIds = [...document.querySelectorAll('#tagEditor input[name="tags[]"]:checked')].map(c => c.value);
-                const response = await fetch(`/novels/${btn.dataset.id}/tags`, {
-                    method: 'POST',
-                    headers: {
-                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-                        'Accept': 'application/json',
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify({ tags: tagIds }),
-                });
-                const data = await response.json();
+                const { data } = await Novarr.api('POST', `/novels/${btn.dataset.id}/tags`, { tags: tagIds });
                 if (data.success) {
                     renderTags(data.tags);
                     showEditor(false);
@@ -1304,21 +1283,16 @@
                 { title: 'Remove duplicates', confirmText: 'Remove' }
             );
             if (!ok) return;
+            const from = window.location.pathname;
             removeDupes.disabled = true;
             try {
-                const response = await fetch(`/novels/${removeDupes.dataset.id}/remove-duplicates`, {
-                    method: 'POST',
-                    headers: {
-                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-                        'Accept': 'application/json',
-                    },
-                });
-                const data = await response.json();
+                const { data } = await Novarr.api('POST', `/novels/${removeDupes.dataset.id}/remove-duplicates`);
                 if (data.success) {
                     // Chapters that only share a number (split chapters, unnumbered notes) stay.
                     const kept = data.left ? ` ${data.left} more share a number but are different chapters, and were kept.` : '';
                     Novarr.showToast(`Removed ${data.removed} duplicate chapter(s).${kept}`, 'success');
-                    Novarr.softRefresh(1000);
+                    removeDupes.disabled = false;
+                    Novarr.softRefresh(1000, { from });
                 } else {
                     removeDupes.disabled = false;
                     Novarr.showToast('Failed to remove duplicates.', 'danger');
@@ -1436,6 +1410,8 @@
 
         const command = btn.dataset.command;
         const novelId = btn.dataset.novel;
+        // Only this page is refreshed when it finishes, not one opened meanwhile.
+        const from = window.location.pathname;
         const outputText = document.getElementById('cmdOutputText');
 
         setButtonState(btn, 'running');
@@ -1454,8 +1430,8 @@
 
             if (result.success && command === 'epub') showEpubDownload();
             if (result.success && reloadAfter.includes(command)) {
-                Novarr.showToast('Done — refreshing…', 'success');
-                Novarr.softRefresh(1200);
+                Novarr.showToast('Done.', 'success');
+                Novarr.softRefresh(1200, { from });
             }
         } catch (err) {
             setButtonState(btn, 'fail');
@@ -1506,35 +1482,24 @@
         const action = readerActions[btn.dataset.readerAction];
         if (!action || btn.disabled) return;
         const url = action.url(btn.dataset.novel);
-        const headers = {
-            'Accept': 'application/json',
-            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-        };
+        const from = window.location.pathname;
         setButtonState(btn, 'running');
         try {
-            let res = await fetch(url, { method: 'POST', headers });
-            let data = await res.json().catch(() => ({}));
-            if (!res.ok && data.code === 'no_address' && data.account_url) {
+            const { ok: started, status, data } = await Novarr.api('POST', url);
+            if (!started && data.code === 'no_address' && data.account_url) {
                 setButtonState(btn, 'fail');
                 Novarr.showToast(data.message, 'warning');
                 setTimeout(() => { window.location.href = data.account_url; }, 1500);
                 return;
             }
-            if (!res.ok) throw new Error(data.message || `Could not start (${res.status}).`);
+            if (!started) throw new Error(data.message || `Could not start (${status}).`);
             let state = data[action.key] || {};
-            const deadline = Date.now() + 30 * 60 * 1000;
-            while (action.busy.includes(state.status) && Date.now() < deadline) {
-                await new Promise(r => setTimeout(r, 3000));
-                res = await fetch(url, { headers });
-                data = await res.json().catch(() => ({}));
-                if (!res.ok) throw new Error(data.message || `Could not check (${res.status}).`);
-                state = data[action.key] || {};
-            }
+            if (action.busy.includes(state.status)) state = await Novarr.followState(url, action.key, action.busy);
             const ok = action.ok.includes(state.status);
             setButtonState(btn, ok ? 'done' : 'fail');
             if (ok) {
                 Novarr.showToast(state.message || (action.key === 'epub' ? 'The ePub is ready to download.' : 'Checked for new chapters.'), 'success');
-                if (action.key === 'check') Novarr.softRefresh(1200);
+                if (action.key === 'check') Novarr.softRefresh(1200, { from });
                 if (action.key === 'epub') showEpubDownload();
             } else {
                 Novarr.showToast(state.message || 'That did not work. Try again later.', 'danger');

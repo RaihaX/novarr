@@ -25,15 +25,6 @@ class ReadingStats
     /** Cached this long (seconds) per reader; expires only. */
     public const CACHE_SECONDS = 900;
 
-    /**
-     * Rough chars per word (incl. space) — only for rows the
-     * chapters:word-counts backfill hasn't reached yet.
-     */
-    private const AVG_WORD_LEN = 6;
-
-    /** Words read, preferring the stored count. */
-    private const WORDS_SQL = 'SUM(COALESCE(chapter_texts.word_count, LENGTH(chapter_texts.content) / ' . self::AVG_WORD_LEN . ')) as words';
-
     public function __construct(private readonly ReadState $readState)
     {
     }
@@ -61,15 +52,8 @@ class ReadingStats
         $since = now()->subDays($days - 1)->startOfDay();
 
         // Chapters + words read per day, last 30 days. Word counts live in
-        // chapter_texts, hence the join.
-        $rows = $activity()
-            ->leftJoin('chapter_texts', 'chapter_texts.novel_chapter_id', '=', 'novel_chapters.id')
-            ->where('cr.read_at', '>=', $since)
-            ->selectRaw('DATE(cr.read_at) as d, COUNT(*) as chapters, ' . self::WORDS_SQL)
-            ->groupBy('d')
-            ->orderBy('d')
-            ->get()
-            ->keyBy('d');
+        // chapter_texts (ReadWords reads the counts, not the text).
+        $rows = ReadWords::totals($activity()->where('cr.read_at', '>=', $since), ['d' => 'DATE(cr.read_at)'])->keyBy('d');
 
         $daily = [];
         for ($i = $days - 1; $i >= 0; $i--) {
@@ -115,10 +99,7 @@ class ReadingStats
         }
 
         // Totals (cached with the rest).
-        $totals = $reads()
-            ->leftJoin('chapter_texts', 'chapter_texts.novel_chapter_id', '=', 'novel_chapters.id')
-            ->selectRaw('COUNT(*) as chapters, ' . self::WORDS_SQL)
-            ->first();
+        $totals = ReadWords::totals($reads())->first();
 
         $readToday = $activity()->where('cr.read_at', '>=', now()->startOfDay())->count();
         $readWeek = $activity()->where('cr.read_at', '>=', now()->subDays(6)->startOfDay())->count();

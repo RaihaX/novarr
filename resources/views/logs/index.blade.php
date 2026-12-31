@@ -62,14 +62,7 @@
             if (!await Novarr.confirmDialog('Clear ' + filename + '? The file is kept but all entries are removed.', { title: 'Clear log', confirmText: 'Clear', danger: true })) return;
 
             try {
-                const response = await fetch('/logs/' + encodeURIComponent(filename) + '/clear', {
-                    method: 'POST',
-                    headers: {
-                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-                        'Accept': 'application/json',
-                    },
-                });
-                const data = await response.json();
+                const { data } = await Novarr.api('POST', '/logs/' + encodeURIComponent(filename) + '/clear');
 
                 if (data.success) {
                     location.reload();
@@ -89,14 +82,7 @@
             if (!await Novarr.confirmDialog('Delete ' + filename + '?', { title: 'Delete log file', confirmText: 'Delete', danger: true })) return;
 
             try {
-                const response = await fetch('/logs/' + encodeURIComponent(filename), {
-                    method: 'DELETE',
-                    headers: {
-                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-                        'Accept': 'application/json',
-                    },
-                });
-                const data = await response.json();
+                const { data } = await Novarr.api('DELETE', '/logs/' + encodeURIComponent(filename));
 
                 if (data.success) {
                     location.reload();

@@ -18,8 +18,8 @@ use Illuminate\Support\Facades\DB;
  * The shape is documented on App\Http\Controllers\Api\V1\StatsController.
  *
  * Sources: chapter_reads (App\Services\ReadState; read_at, the reader's
- * own rows only), chapter_texts.word_count (estimated from text length
- * where the backfill hasn't reached), novel_tag/tags (genres),
+ * own rows only), chapter_texts.word_count (App\Services\ReadWords: estimated
+ * from text length where the backfill hasn't reached), novel_tag/tags (genres),
  * audiobook_progress.finished_at and listening_activity
  * (App\Audiobooks\ListeningTime: seconds per day and hour; every
  * listening figure here reads its real `seconds`, never audio_seconds).
@@ -75,10 +75,6 @@ class ReaderStats
     public const STREAK_LISTEN_SECONDS = 1;
 
     public const LISTENING_NOW_LIMIT = 3;
-
-    private const AVG_WORD_LEN = 6;
-
-    private const WORDS_SQL = 'COALESCE(chapter_texts.word_count, LENGTH(chapter_texts.content) / ' . self::AVG_WORD_LEN . ', 0)';
 
     public const MEDIUM_LABELS = [
         Novel::MEDIUM_NOVEL => 'Web novels',
@@ -144,16 +140,14 @@ class ReaderStats
 
         // ---- Reads (not bulk) since the heatmap's start, per day, hour and series.
         $hourSql = $this->hourSql('cr.read_at');
-        $reads = $this->readState->readChapters($userId)
-            ->where('cr.bulk', false)
-            ->where('cr.read_at', '>=', $heatStart . ' 00:00:00')
-            ->join('novels', 'novels.id', '=', 'novel_chapters.novel_id')
-            ->leftJoin('chapter_texts', 'chapter_texts.novel_chapter_id', '=', 'novel_chapters.id')
-            ->selectRaw("DATE(cr.read_at) as d, {$hourSql} as h, novel_chapters.novel_id as novel_id, novels.medium as medium,
-                COUNT(*) as chapters, SUM(" . self::WORDS_SQL . ') as words, MAX(cr.read_at) as last_read')
-            ->groupBy('d', 'h', 'novel_chapters.novel_id', 'novels.medium')
-            ->toBase()
-            ->get();
+        $reads = ReadWords::totals(
+            $this->readState->readChapters($userId)
+                ->where('cr.bulk', false)
+                ->where('cr.read_at', '>=', $heatStart . ' 00:00:00')
+                ->join('novels', 'novels.id', '=', 'novel_chapters.novel_id'),
+            ['d' => 'DATE(cr.read_at)', 'h' => $hourSql, 'novel_id' => 'novel_chapters.novel_id', 'medium' => 'novels.medium'],
+            'COUNT(*) as chapters, MAX(cr.read_at) as last_read',
+        );
 
         // ---- Listening since the heatmap's start, per day, hour and audiobook.
         $listening = DB::table(ListeningTime::TABLE)
@@ -278,11 +272,7 @@ class ReaderStats
         unset($cell);
 
         // ---- All-time totals (bulk marks included), listening, finished.
-        $totals = $this->readState->readChapters($userId)
-            ->leftJoin('chapter_texts', 'chapter_texts.novel_chapter_id', '=', 'novel_chapters.id')
-            ->selectRaw('COUNT(*) as chapters, SUM(' . self::WORDS_SQL . ') as words')
-            ->toBase()
-            ->first();
+        $totals = ReadWords::totals($this->readState->readChapters($userId))->first();
         $listenedTotal = (int) DB::table(ListeningTime::TABLE)->where('user_id', $userId)->sum('seconds');
 
         $finished = $this->finishedSeries($userId);

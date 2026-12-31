@@ -155,7 +155,7 @@ struct RequestsTests {
     @Test func backgroundFeedPollDoesNotEndTheSessionOn401() async {
         let counter = RequestsCallCounter()
         let client = StubURLProtocol.client(token: "tok", onUnauthorized: { _ in counter.bump() }) { _, _ in
-            (401, Data(#"{"message":"Unauthenticated."}"#.utf8))
+            (401, Data(#"{"message":"Unauthenticated.","code":"unauthenticated"}"#.utf8))
         }
         _ = try? await client.notifications(since: "c", reportUnauthorized: false)
         #expect(counter.value == 0)

@@ -208,6 +208,35 @@ class ApiClientTest {
         assertEquals(listOf<String?>("stale"), rejected)
     }
 
+    /** Answers every request with a 401 of [type]; [redirected]: as OkHttp leaves it after a redirect to another address. */
+    private fun unauthorized(body: String, type: String, redirected: Boolean = false) = OkHttpClient.Builder().addInterceptor { chain ->
+        val request = chain.request()
+        val answered = if (redirected) request.newBuilder().url("https://elsewhere/").removeHeader("Authorization").build() else request
+        Response.Builder().request(answered).protocol(Protocol.HTTP_1_1).code(401).message("test")
+            .body(body.toResponseBody(type.toMediaType())).build()
+    }.build()
+
+    @Test
+    fun a401ThatIsNotNovarrsDoesNotSignOut() = runTest {
+        val json = """{"message":"Sign in to continue.","code":"unauthenticated"}"""
+        val foreign = listOf(
+            unauthorized("<html>Hotel Wi-Fi</html>", "text/html"),
+            unauthorized("Unauthorized", "application/json"),
+            unauthorized(json, "text/html"),
+            unauthorized(json, "application/json", redirected = true),
+        )
+        for (http in foreign) {
+            var reported = 0
+            val error = runCatching { ApiClient("http://host", http, device, token = "t") { reported++ }.home() }.exceptionOrNull() as ApiError
+            assertEquals(0, reported)
+            assertTrue(error.isConnectivity)
+            assertTrue(error.isRetryable)
+        }
+        var reported = 0
+        runCatching { ApiClient("http://host", unauthorized(json, "application/json"), device, token = "t") { reported++ }.home() }
+        assertEquals(1, reported)
+    }
+
     @Test
     fun unauthorizedWithoutTokenIsReportedToo() = runTest {
         // Sign-in was switched on while the app had no account: the server now asks for one.

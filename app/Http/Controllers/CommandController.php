@@ -264,7 +264,8 @@ class CommandController extends Controller
 
         Log::info("Queuing async command: {$artisanCommand}", ['job_id' => $jobId, 'params' => $params]);
 
-        \App\Jobs\RunNovelCommand::dispatch($artisanCommand, $params, $jobId)->onQueue('commands');
+        \App\Jobs\RunNovelCommand::dispatch($artisanCommand, $params, $jobId)
+            ->onQueue(\App\Jobs\RunNovelCommand::queueFor($artisanCommand, $params));
 
         return response()->json([
             'success' => true,

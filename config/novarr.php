@@ -179,6 +179,9 @@ return [
         'inbox' => [
             'address' => (string) env('NOVARR_BOOKS_INBOX_ADDRESS', ''),
             'secret' => (string) env('NOVARR_BOOKS_INBOX_SECRET', ''),
+            // true = only take an email whose From address passed
+            // Cloudflare's DMARC check (App\Books\MailAuthentication).
+            'require_auth' => (bool) env('NOVARR_BOOKS_INBOX_REQUIRE_AUTH', false),
         ],
         // The books download inbox (App\Downloads): where NZBGet's
         // Novarr-Books category and Transmission's books folder finish their
@@ -1115,6 +1118,22 @@ return [
         'critical_free_percent' => (float) env('NOVARR_STORAGE_CRITICAL_FREE_PERCENT', 3),
         'share_walk_seconds' => (float) env('NOVARR_STORAGE_SHARE_WALK_SECONDS', 120),
         'share_external' => env('NOVARR_STORAGE_SHARE_EXTERNAL'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Queues (App\Support\LongQueue)
+    |--------------------------------------------------------------------------
+    |
+    | long  a queue of their own for the long jobs (a series' download, the
+    |       inbox scans, a painted cover…), so the short ones never wait behind
+    |       them. Unset (or not a plain name): they share `commands` and
+    |       `default` with the rest. Give it a worker of its own (readme,
+    |       "Scheduler & queue"); the scheduler drains it every minute too.
+    |
+    */
+    'queues' => [
+        'long' => preg_match('/^[A-Za-z0-9_-]+$/D', $long = trim((string) env('NOVARR_QUEUE_LONG', ''))) ? $long : null,
     ],
 
     /*

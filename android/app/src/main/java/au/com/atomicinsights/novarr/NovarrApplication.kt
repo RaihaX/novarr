@@ -29,6 +29,8 @@ class NovarrApplication : Application(), SingletonImageLoader.Factory {
                 model.scope.launch { model.listening.flush() }
                 // A newer APK on the server is noticed without waiting for a relaunch.
                 model.refreshMetaIfDue()
+                // Chapter downloads the app didn't live to finish carry on.
+                model.scope.launch { model.downloads.resume() }
                 // Marked unreachable: asked again at once (a request just started above will do).
                 model.serverProbe.now()
                 // Request news since last time: the dot on Requests (no notification while on screen).

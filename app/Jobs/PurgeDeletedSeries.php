@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Console\Commands\ChapterScraper;
 use App\Services\SeriesTrash;
+use App\Support\LongQueue;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -25,7 +26,7 @@ class PurgeDeletedSeries implements ShouldQueue
 
     public function __construct(public int $novelId)
     {
-        $this->onQueue('commands');
+        $this->onQueue(LongQueue::name());
     }
 
     public function handle(SeriesTrash $trash): void

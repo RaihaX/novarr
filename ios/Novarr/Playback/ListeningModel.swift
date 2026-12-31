@@ -226,8 +226,9 @@ final class ListeningModel {
         if !offered, nowPlaying != nil { close() }
     }
 
-    /// The app is back in front: send what is waiting and carry on with uploads.
+    /// The app is back in front: send what is waiting and carry on with downloads and uploads.
     func becameActive() {
+        downloads.becameActive()
         Task {
             await flush()
             await uploads.refresh()

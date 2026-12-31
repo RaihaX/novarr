@@ -26,7 +26,7 @@ import { api } from './api';
 import { showToast } from './toast';
 import { confirmDialog } from './confirm';
 import { deviceHeaders } from './device';
-import { chapterName, unitCount } from './novel-logic';
+import { chapterName, unitCount, willRefresh } from './novel-logic';
 
 const BATCH = 100;
 const LABEL_LIMIT = 90;
@@ -275,7 +275,8 @@ class ChapterList {
         const href = this.root.dataset.chapterUrl.replace('__ID__', c.id);
         // Set aside by the manga fallback (no source has it): calm, not failed.
         const unavailable = !c.downloaded && !!c.unavailable;
-        const cls = `chapter-row is-${unavailable ? 'unavailable' : c.state}${c.read ? ' is-read' : ''}${current ? ' is-current' : ''}`;
+        const refresh = willRefresh(c, this.showReasons);
+        const cls = `chapter-row is-${refresh ? 'downloaded' : (unavailable ? 'unavailable' : c.state)}${c.read ? ' is-read' : ''}${current ? ' is-current' : ''}`;
         // `pages` without `downloaded`: waiting for a new download, still
         // readable from the old pages (NovelChapter::isReadable()).
         const title = c.downloaded || c.pages
@@ -289,7 +290,8 @@ class ChapterList {
             ? `<span class="ch-reason">${esc(c.reason)}${c.attempts > 1 ? ` · ${c.attempts} attempts` : ''}</span>`
             : '';
         let status = current ? `<span class="ch-current">${esc(this.currentLabel)}</span>` : '';
-        if (unavailable) status += (this.badges.unavailable || '').replace('__DATE__', esc(c.unavailable));
+        if (refresh) status += this.badges.refresh || '';
+        else if (unavailable) status += (this.badges.unavailable || '').replace('__DATE__', esc(c.unavailable));
         else if (c.review) status += this.badges.review || '';
         else if (c.state === 'failed') status += this.badges.failed || '';
         else if (c.state === 'queued') status += this.badges.queued || '';
