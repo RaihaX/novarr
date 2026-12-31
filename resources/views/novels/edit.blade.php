@@ -281,7 +281,6 @@
 
     const list = box.querySelector('[data-nu-list]');
     const findBtn = box.querySelector('[data-nu-find]');
-    const csrf = () => document.querySelector('meta[name="csrf-token"]')?.content ?? '';
 
     const row = (c, threshold) => {
         const li = document.createElement('li');
@@ -316,17 +315,13 @@
 
         btn.disabled = true;
         try {
-            const response = await fetch(box.dataset.chooseUrl, {
-                method: 'POST',
-                headers: { 'X-CSRF-TOKEN': csrf(), 'Accept': 'application/json', 'Content-Type': 'application/json' },
-                body: JSON.stringify({ url: candidate.url }),
-            });
-            const data = await response.json();
-            if (!response.ok || !data.success) throw new Error(data.message || 'Could not save the match.');
+            const { ok: saved, data } = await Novarr.api('POST', box.dataset.chooseUrl, { url: candidate.url });
+            if (!saved || !data.success) throw new Error(data.message || 'Could not save the match.');
 
             Novarr.showToast(data.message, 'success');
             const urlInput = document.getElementById('novelupdates_url');
-            if (urlInput) urlInput.value = data.url;
+            // Saved already, so not a typed text the refresh would lose.
+            if (urlInput) urlInput.value = urlInput.defaultValue = data.url;
             Novarr.softRefresh(800);
         } catch (err) {
             Novarr.showToast(err.message, 'danger');

@@ -243,7 +243,9 @@ struct PlayedTimeTests {
         let store = store()
         await store.record(rec(7, 4_000, at: 1_000), played: 45_000)
         let reported = PlayedBodies()
-        let client = StubURLProtocol.client(token: "tok", onUnauthorized: { _ in reported.add(Data()) }) { _, _ in (401, Data("{}".utf8)) }
+        let client = StubURLProtocol.client(token: "tok", onUnauthorized: { _ in reported.add(Data()) }) { _, _ in
+            (401, Data(#"{"code":"unauthenticated"}"#.utf8))
+        }
         #expect(await flush(store, client) == .unauthenticated(sent: 0, remaining: 1))
         #expect(reported.first != nil)
     }

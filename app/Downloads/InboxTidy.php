@@ -4,6 +4,7 @@ namespace App\Downloads;
 
 use App\Audiobooks\AudiobookInbox;
 use App\Audiobooks\AudiobookLibrary;
+use App\DownloadBlock;
 use App\DownloadEvent;
 use App\DownloadGrab;
 use Illuminate\Support\Facades\File;
@@ -18,9 +19,14 @@ use Illuminate\Support\Facades\Log;
  * the same rules for all three.
  *
  * What it deletes, and only that:
- *   - a finished download Novarr already IMPORTED (or that failed) whose
- *     files were left behind: a torrent's (imports copy them, so it can seed)
- *     once Transmission no longer has the torrent, a usenet one at once;
+ *   - a finished download Novarr already IMPORTED (or whose release was at
+ *     fault for its failure) whose files were left behind: a torrent's
+ *     (imports copy them, so it can seed) once Transmission no longer has the
+ *     torrent, a usenet one at once;
+ *   - one that failed for Novarr's own reasons (a full disk, a permission, an
+ *     error on the way) FAILED_DAYS after it did: until then its files are
+ *     there to import again from Downloads. DownloadGrab::fail() blocklists
+ *     a release at fault and not the others, which is how they are told apart;
  *   - {audiobook inbox}/_failed entries (unreadable files, with their
  *     .reason.txt) older than FAILED_DAYS;
  *   - anything else in the BOOKS inbox (a file the owner put there by hand:
@@ -47,7 +53,7 @@ use Illuminate\Support\Facades\Log;
  */
 class InboxTidy
 {
-    /** Unreadable audiobook files are kept this long in _failed, to be looked at. */
+    /** Unreadable audiobook files are kept this long in _failed, to be looked at; so is a download that failed for Novarr's own reasons, to be tried again. */
     public const FAILED_DAYS = 30;
 
     public function __construct(private Transmission $transmission)
@@ -167,6 +173,11 @@ class InboxTidy
         if (!in_array($grab->status, [DownloadGrab::STATUS_IMPORTED, DownloadGrab::STATUS_FAILED], true)) {
             return null; // still being downloaded or imported
         }
+        if ($grab->status === DownloadGrab::STATUS_FAILED && !self::releaseWasAtFault($grab)) {
+            return $grab->updated_at !== null && $grab->updated_at->lt(now()->subDays(self::FAILED_DAYS))
+                ? "failed on Novarr's side, and not imported again in " . self::FAILED_DAYS . ' days'
+                : null;
+        }
         if ($grab->protocol === DownloadGrab::TORRENT) {
             return $grab->status === DownloadGrab::STATUS_IMPORTED
                 ? 'imported, and its torrent is no longer in Transmission'
@@ -174,6 +185,17 @@ class InboxTidy
         }
 
         return $grab->status === DownloadGrab::STATUS_IMPORTED ? 'imported (usenet)' : 'failed (usenet)';
+    }
+
+    /**
+     * Did its last failure blocklist the release (FailedDownloads::blocklist())?
+     * By the grab and the reason: a release blocklisted by another grab, or by
+     * an earlier failure of this one, says nothing about this failure. In
+     * doubt it is not, and the files are kept a while.
+     */
+    private static function releaseWasAtFault(DownloadGrab $grab): bool
+    {
+        return DownloadBlock::where('grab_id', $grab->id)->where('reason', $grab->error)->exists();
     }
 
     /** Why a books inbox entry no grab accounts for may go: it has been there, unchanged, too long. Null to keep it. */

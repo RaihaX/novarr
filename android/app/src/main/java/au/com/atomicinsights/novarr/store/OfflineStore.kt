@@ -39,13 +39,27 @@ import au.com.atomicinsights.novarr.domain.localWrite
  *   novels/<id>/content/<chapterId>.json          a text chapter
  *   novels/<id>/content/<chapterId>.manga/        a manga chapter: page images,
  *                                                 then pages.json written last
+ *   wanted-chapters.json                          chapter downloads not finished yet
  */
 class OfflineStore(val root: File) {
+    /** A series' chapters the reader asked to download and that are not all here yet (app.DownloadManager). */
+    @kotlinx.serialization.Serializable
+    data class WantedChapters(val novelId: Int, val chapterIds: List<Int>, val manga: Boolean)
+
+    /** Held while manga chapters are deleted or marked complete, so an index never outlives its pages. */
+    private val chapterFiles = Any()
+
+    /** Held for a change to [Key.wantedChapters]: several series can finish at once. */
+    private val wantedFile = Any()
+
     /** A cached response, by where it lives under the root. */
     class Key<T> private constructor(val path: String, val serializer: KSerializer<T>) {
         companion object {
             val novels = Key("novels.json", ListSerializer(NovelSummary.serializer()))
             val home = Key("home.json", HomeFeed.serializer())
+
+            /** Chapter downloads under way or cut short, continued when the app is next opened. */
+            val wantedChapters = Key("wanted-chapters.json", ListSerializer(WantedChapters.serializer()))
 
             /** What was read here since [home] was saved, sent or not (app.ContinueSurfaces). */
             val recentReading = Key("recent-reading.json", ListSerializer(PendingWrite.serializer()))
@@ -142,6 +156,22 @@ class OfflineStore(val root: File) {
         Unit
     }
 
+    /**
+     * Audiobooks with downloaded files here but no finished download: one
+     * under way or waiting, or what a stopped one left behind. No screen
+     * lists these.
+     */
+    suspend fun unfinishedAudiobookIds(): List<Int> = audiobookFolderIds().filter { isUnfinishedAudiobook(it) }
+
+    private suspend fun isUnfinishedAudiobook(id: Int): Boolean = io {
+        audiobookFilesDir(id).exists() && read(audiobookMarker(id), AudiobookDownload.serializer()) == null
+    }
+
+    /** Removes what a stopped download of [id] left; a finished one stays. */
+    suspend fun removeUnfinishedAudiobook(id: Int) {
+        if (isUnfinishedAudiobook(id)) removeAudiobookDownload(id)
+    }
+
     /** Audiobooks with a folder here: a saved detail, a download, or one under way. */
     suspend fun audiobookFolderIds(): List<Int> = io { File(root, "audiobooks").listFiles()?.mapNotNull { it.name.toIntOrNull() }.orEmpty() }
 
@@ -216,9 +246,75 @@ class OfflineStore(val root: File) {
     /** The local image of a page, when downloaded. */
     fun pageFile(novelId: Int, chapterId: Int, page: Int): File = File(mangaDir(novelId, chapterId), page.toString())
 
-    /** Marks a manga chapter complete: call after every page image is in [mangaDir]. Throws a LocalWriteException when it can't be written. */
-    suspend fun saveMangaIndex(pages: MangaPages, novelId: Int) = io {
-        write(mangaIndex(novelId, pages.chapter.id), MangaPages.serializer(), pages)
+    /**
+     * Marks a manga chapter complete: call after every page image is in
+     * [mangaDir]. False, and not marked, when one is missing. Throws a
+     * LocalWriteException when it can't be written.
+     */
+    suspend fun saveMangaIndex(pages: MangaPages, novelId: Int): Boolean = io {
+        synchronized(chapterFiles) {
+            val complete = pages.pages.all { pageFile(novelId, pages.chapter.id, it.page).length() > 0 }
+            if (complete) write(mangaIndex(novelId, pages.chapter.id), MangaPages.serializer(), pages)
+            complete
+        }
+    }
+
+    /** Removes the pages of those of [chapterIds] that never became complete. */
+    suspend fun removePartialChapters(novelId: Int, chapterIds: Collection<Int>) = io {
+        chapterIds.forEach { removeIfPartial(mangaDir(novelId, it)) }
+    }
+
+    /** Removes every partly downloaded manga chapter that no download still wants ([wantedChapters]). */
+    suspend fun sweepPartialChapters() = io {
+        val wanted = readWanted().associate { it.novelId to it.chapterIds.toSet() }
+        for (novelId in File(root, "novels").listFiles()?.mapNotNull { it.name.toIntOrNull() }.orEmpty()) {
+            for (dir in contentDir(novelId).listFiles().orEmpty()) {
+                if (!dir.name.endsWith(".manga")) continue
+                val chapterId = dir.name.removeSuffix(".manga").toIntOrNull() ?: continue
+                if (chapterId !in wanted[novelId].orEmpty()) removeIfPartial(dir)
+            }
+        }
+    }
+
+    private fun removeIfPartial(mangaDir: File) = synchronized(chapterFiles) {
+        if (mangaDir.isDirectory && !File(mangaDir, "pages.json").exists()) mangaDir.deleteRecursively()
+        Unit
+    }
+
+    // Chapter downloads still wanted
+
+    suspend fun wantedChapters(): List<WantedChapters> = io { readWanted() }
+
+    /** Remembers a download being started, next to what the series still wanted. */
+    suspend fun wantChapters(novelId: Int, chapterIds: List<Int>, manga: Boolean) = changeWanted(novelId) { before ->
+        WantedChapters(novelId, (before?.chapterIds.orEmpty() + chapterIds).distinct(), manga)
+    }
+
+    /** A download of [asked] ended: only [left] of them are still wanted. */
+    suspend fun settleWantedChapters(novelId: Int, asked: Collection<Int>, left: Collection<Int>) = changeWanted(novelId) { before ->
+        val done = asked.toSet() - left.toSet()
+        before?.copy(chapterIds = before.chapterIds.filter { it !in done })
+    }
+
+    /** The reader cancelled or removed the series' download: nothing of it is wanted any more. */
+    suspend fun forgetWantedChapters(novelId: Int) = changeWanted(novelId) { null }
+
+    private fun readWanted(): List<WantedChapters> =
+        read(File(root, Key.wantedChapters.path), Key.wantedChapters.serializer).orEmpty()
+
+    /** Best effort, like every saved response: at worst the download isn't continued after a restart. */
+    private suspend fun changeWanted(novelId: Int, change: (WantedChapters?) -> WantedChapters?) = io {
+        synchronized(wantedFile) {
+            val all = readWanted()
+            val before = all.firstOrNull { it.novelId == novelId }
+            val after = change(before)?.takeIf { it.chapterIds.isNotEmpty() }
+            if (after != before) {
+                val file = File(root, Key.wantedChapters.path)
+                val next = all.filter { it.novelId != novelId } + listOfNotNull(after)
+                if (next.isEmpty()) file.delete() else writeQuietly(file, Key.wantedChapters.serializer, next)
+            }
+            Unit
+        }
     }
 
     suspend fun hasChapter(id: Int, novelId: Int): Boolean = io {
@@ -237,15 +333,18 @@ class OfflineStore(val root: File) {
                 chapter.copy(readProgress = progress ?: chapter.readProgress, read = read ?: chapter.read),
             )
         }
-        read(mangaIndex(novelId, id), MangaPages.serializer())?.let { pages ->
-            val info = pages.chapter.copy(progress = progress ?: pages.chapter.progress, read = read ?: pages.chapter.read)
-            writeQuietly(mangaIndex(novelId, id), MangaPages.serializer(), pages.copy(chapter = info))
+        synchronized(chapterFiles) {
+            read(mangaIndex(novelId, id), MangaPages.serializer())?.let { pages ->
+                val info = pages.chapter.copy(progress = progress ?: pages.chapter.progress, read = read ?: pages.chapter.read)
+                writeQuietly(mangaIndex(novelId, id), MangaPages.serializer(), pages.copy(chapter = info))
+            }
+            Unit
         }
     }
 
     suspend fun cachedChapterIds(novelId: Int): Set<Int> = io { cachedIds(contentDir(novelId)) }
 
-    suspend fun removeChapters(novelId: Int) = io { contentDir(novelId).deleteRecursively() }
+    suspend fun removeChapters(novelId: Int) = io { synchronized(chapterFiles) { contentDir(novelId).deleteRecursively() } }
 
     /** Series with offline chapters, largest first. */
     suspend fun downloads(): List<NovelDownloads> = io {
@@ -272,7 +371,9 @@ class OfflineStore(val root: File) {
      * of it set aside as unreadable) or the ownership marker.
      */
     suspend fun clearAll() = io {
-        root.listFiles()?.filter { it.name !in KEEP && it.name.substringBefore(CORRUPT_SUFFIX) !in KEEP }?.forEach { it.deleteRecursively() }
+        synchronized(chapterFiles) {
+            root.listFiles()?.filter { it.name !in KEEP && it.name.substringBefore(CORRUPT_SUFFIX) !in KEEP }?.forEach { it.deleteRecursively() }
+        }
         Unit
     }
 

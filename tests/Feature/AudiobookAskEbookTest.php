@@ -320,6 +320,107 @@ class AudiobookAskEbookTest extends TestCase
         $this->assertNull($audiobook->book_request_id);
     }
 
+    // --- Another book by the same author among the request's candidates -----------------
+
+    private const SULLIVAN = 'Michael J. Sullivan';
+
+    /** What the catalogues answered for "Drumindor": the author's other book. */
+    private function esrahaddonCandidates(): array
+    {
+        return [
+            ['source' => 'openlibrary', 'source_name' => 'Open Library', 'title' => 'Esrahaddon', 'authors' => [self::SULLIVAN, 'Marc Simonetti'],
+                'url' => 'https://openlibrary.org/works/OL37612095W', 'series' => 'The Rise and Fall'],
+            ['source' => 'itunes', 'source_name' => 'Apple Books', 'title' => 'Esrahaddon', 'authors' => [self::SULLIVAN], 'url' => 'https://books.apple.com/book/id1'],
+        ];
+    }
+
+    public function test_another_book_among_the_candidates_never_stands_in_for_the_one_asked_for(): void
+    {
+        $uploads = app(BookUploads::class);
+        $esrahaddon = $this->audiobook('Esrahaddon', self::SULLIVAN);
+        $drumindor = $this->audiobook('Drumindor', self::SULLIVAN);
+        $first = $this->requests()->createBookForAudiobook($this->owner(), $esrahaddon)['request'];
+        $second = $this->requests()->createBookForAudiobook($this->owner(), $drumindor)['request'];
+        $second->forceFill(['candidates' => $this->esrahaddonCandidates(), 'candidates_ranked_at' => now()])->save();
+
+        $uploads->attach($first->fresh(), EpubBuilder::epub3(['title' => 'Esrahaddon', 'author' => self::SULLIVAN, 'isbn' => null]), 'esrahaddon.epub');
+        $book = $uploads->approve($first->fresh(), $this->owner(), ['title' => 'Esrahaddon', 'author' => self::SULLIVAN]);
+
+        $this->assertSame((int) $book->id, $esrahaddon->fresh()->novel_id);
+        $second->refresh();
+        $this->assertTrue($second->isPending());
+        $this->assertNull($second->novel_id);
+        $drumindor->refresh();
+        $this->assertNull($drumindor->novel_id);
+        $this->assertSame(Audiobook::STATUS_UNMATCHED, $drumindor->status);
+        $this->assertSame((int) $second->id, $drumindor->book_request_id);
+
+        // Nothing offers the other book for it.
+        $this->assertSame([], $this->requests()->libraryBooksFor([$second]));
+        $this->assertNull($this->requests()->libraryBookFor($second));
+        $this->get(route('books.review', $second->id))->assertOk()->assertDontSee('Already in the library');
+
+        // Asked for again: it is waiting, not in the library; and asked for afresh, it is taken.
+        try {
+            $this->requests()->createFreeText($this->owner(), 'Drumindor', Novel::MEDIUM_BOOK, null, null);
+            $this->fail('The owner asked for it already.');
+        } catch (RequestRefused $e) {
+            $this->assertSame('already_requested', $e->errorCode);
+        }
+        $this->requests()->delete($second);
+        $again = $this->requests()->createBookForAudiobook($this->owner(), $drumindor->fresh());
+        $this->assertFalse($again['joined']);
+        $this->assertTrue($again['request']->isPending());
+    }
+
+    public function test_a_candidate_of_the_same_title_still_finds_the_librarys_book(): void
+    {
+        $book = $this->book('Esrahaddon', self::SULLIVAN);
+        $found = function (string $title, array $candidate): ?int {
+            $request = new NovelRequest(['medium' => Novel::MEDIUM_BOOK, 'title' => $title, 'author' => self::SULLIVAN, 'candidates' => [$candidate + ['url' => 'https://openlibrary.org/works/OL1W']]]);
+
+            return $this->requests()->libraryBookFor($request);
+        };
+
+        $this->assertSame((int) $book->id, $found('Esrahaddon', ['title' => 'Esrahaddon']));
+        $this->assertSame((int) $book->id, $found('Esrahaddon', ['title' => 'Esrahaddon (The Rise and Fall, Book 3)']));
+        // Only the candidate leads to the book here: the title as asked has a subtitle the library's does not.
+        $this->assertSame((int) $book->id, $found('Esrahaddon: A Riyria Tale', ['title' => 'Esrahaddon']));
+        $this->assertNull($found('Esrahaddon: A Riyria Tale', ['title' => 'Drumindor']));
+        $this->assertNull($found('Drumindor', ['title' => 'Esrahaddon', 'series' => 'The Rise and Fall']));
+    }
+
+    public function test_the_catalogues_other_books_are_not_kept_when_the_epub_is_attached(): void
+    {
+        $this->book('Esrahaddon', self::SULLIVAN);
+        $docs = [['key' => '/works/OL37612095W', 'title' => 'Esrahaddon', 'author_name' => [self::SULLIVAN]]];
+        Http::swap(new \Illuminate\Http\Client\Factory());
+        Http::fake([
+            'openlibrary.org/*' => function () use (&$docs) {
+                return Http::response(['docs' => $docs]);
+            },
+            '*' => Http::response([], 404),
+        ]);
+        $request = $this->requests()->createBookForAudiobook($this->owner(), $this->audiobook('Drumindor', self::SULLIVAN))['request'];
+        $uploads = app(BookUploads::class);
+
+        $uploads->attach($request->fresh(), EpubBuilder::epub3(['title' => 'Drumindor', 'author' => self::SULLIVAN, 'isbn' => null]), 'drumindor.epub');
+
+        $this->assertSame([], $request->fresh()->candidateList());
+        // The page an upload opens on: the file's own details, not the other book's.
+        $this->get(route('books.review', [$request->id, 'match' => 0]))->assertOk()->assertDontSee('Already in the library');
+
+        // The owner's own search shows whatever was found.
+        $this->assertSame(['Esrahaddon'], array_column($uploads->search($request->fresh(), 'Drumindor'), 'title'));
+
+        // The book itself is kept, also under a longer title; the other one goes.
+        $docs[] = ['key' => '/works/OL2W', 'title' => 'The Rise and Fall: Drumindor', 'author_name' => [self::SULLIVAN]];
+        $other = $this->requests()->createFreeText($this->makeReader(), 'Drumindor, again', Novel::MEDIUM_BOOK, null, null)['request'];
+        $other->forceFill(['title' => 'Drumindor'])->save();
+        $uploads->attach($other->fresh(), EpubBuilder::epub3(['title' => 'Drumindor', 'author' => 'M. Sullivan', 'isbn' => null]), 'again.epub');
+        $this->assertSame(['The Rise and Fall: Drumindor'], array_column($other->fresh()->candidateList(), 'title'));
+    }
+
     public function test_declining_cancelling_or_deleting_releases_the_audiobook(): void
     {
         $declined = $this->audiobook('One');

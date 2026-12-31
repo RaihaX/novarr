@@ -12,7 +12,7 @@ struct APIClient: Sendable {
     /// Bearer token for servers with sign-in on; nil with auth off (or before sign-in).
     let token: String?
     /// Called with the token that was rejected when an authenticated request
-    /// gets 401, so the app can forget it and ask for a sign-in.
+    /// gets Novarr's 401, so the app can forget it and ask for a sign-in.
     let onUnauthorized: (@Sendable (_ rejectedToken: String?) -> Void)?
 
     static let authorizationHeader = "Authorization"
@@ -332,7 +332,7 @@ struct APIClient: Sendable {
         }
     }
 
-    /// A queued write's POST. A 401 is reported and thrown like any other request's.
+    /// A queued write's POST. A 401 is judged and thrown like any other request's.
     private func post<Body: Encodable>(_ path: String, body: Body,
                                        headers: [String: String] = [:]) async throws -> QueuedReply {
         var request = makeRequest("POST", path, headers: headers)
@@ -342,7 +342,7 @@ struct APIClient: Sendable {
         let message = (200..<300).contains(http.statusCode)
             ? nil : (try? JSONDecoder().decode(ErrorBody.self, from: data))?.message
         if http.statusCode == 401 {
-            onUnauthorized?(token)
+            try refused(http, data, to: request)
             throw APIError.http(status: 401, message: message)
         }
         return QueuedReply(status: http.statusCode, contentType: http.value(forHTTPHeaderField: "Content-Type"),
@@ -403,11 +403,31 @@ struct APIClient: Sendable {
         return (http, data)
     }
 
+    /// A request was answered 401. Novarr's own is reported (`report`), so the
+    /// app forgets the token. Any other (a captive portal's, a proxy's) says
+    /// nothing about the token: Novarr wasn't reached, and that is what is thrown.
+    func refused(_ http: HTTPURLResponse, _ data: Data, to request: URLRequest, report: Bool = true) throws {
+        guard Self.isSignedOut(http, data, to: request) else {
+            throw APIError.unreachable("Something other than Novarr answered (HTTP 401).")
+        }
+        if report { onUnauthorized?(token) }
+    }
+
+    /// Whether a 401 is Novarr's: its JSON says `code: unauthenticated`
+    /// (`IdentifyReader` on the server, since it has sign-in). Not so after a
+    /// redirect to another host, where the token isn't sent.
+    static func isSignedOut(_ http: HTTPURLResponse, _ data: Data, to request: URLRequest) -> Bool {
+        if let asked = request.url?.host()?.lowercased(), let answered = http.url?.host()?.lowercased(),
+           asked != answered { return false }
+        return failure(status: http.statusCode, data: data, response: http).code == "unauthenticated"
+    }
+
     private func perform(_ request: URLRequest, reportUnauthorized: Bool) async throws -> Data {
-        let (status, data) = try await load(request)
+        let (http, data) = try await response(to: request)
+        let status = http.statusCode
         guard (200..<300).contains(status) else {
             let body = try? JSONDecoder().decode(ErrorBody.self, from: data)
-            if status == 401, reportUnauthorized { onUnauthorized?(token) }
+            if status == 401 { try refused(http, data, to: request, report: reportUnauthorized) }
             // The text endpoint's answer for a chapter that is page images.
             if status == 422, Medium.isPaged(body?.medium) { throw APIError.mangaChapter }
             throw APIError.http(status: status, message: body?.message)

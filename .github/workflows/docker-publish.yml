@@ -151,6 +151,12 @@ jobs:
         if: matrix.db == 'sqlite' && matrix.php == '8.3'
         run: python3 -m unittest discover -s tests/scripts
 
+      # Blocking: a problem that is not in phpstan-baseline.neon fails the run.
+      # On PHP 8.3 only, what production runs; see phpstan.neon.
+      - name: Static analysis (PHPStan)
+        if: matrix.db == 'sqlite' && matrix.php == '8.3'
+        run: composer analyse -- --no-progress
+
       # Blocking: a locked package with a known advisory fails the run
       # (`composer update <package>` is the fix).
       - name: composer audit

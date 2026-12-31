@@ -294,18 +294,9 @@
             btn.disabled = true;
 
             try {
-                const response = await fetch(btn.dataset.url, {
-                    method: 'POST',
-                    headers: {
-                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-                        'Accept': 'application/json',
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify({ days: 7 }),
-                });
-                const data = await response.json().catch(() => ({}));
+                const { ok, data } = await Novarr.api('POST', btn.dataset.url, { days: 7 });
 
-                if (response.ok && data.success) {
+                if (ok && data.success) {
                     const row = btn.closest('.attention-row');
                     const finish = () => {
                         row?.remove();
@@ -337,8 +328,17 @@
 </script>
 <script>
 (() => {
-    const csrf = document.querySelector('meta[name="csrf-token"]').content;
-    const post = (url) => fetch(url, { method: 'POST', headers: { 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json' } }).then(r => r.json());
+    // A write on the failed jobs: whether it worked, with a toast when it did not.
+    const post = async (url) => {
+        try {
+            const { ok, status, data } = await Novarr.api('POST', url);
+            if (!ok) Novarr.showToast(data.message || `That did not work (${status}).`, 'danger');
+            return ok;
+        } catch (err) {
+            Novarr.showToast('Error: ' + err.message, 'danger');
+            return false;
+        }
+    };
 
     // Details modal — instantiate lazily (window.bootstrap is set by the
     // deferred module, which runs after this inline script on first load).
@@ -364,35 +364,40 @@
 
     document.getElementById('jmRetry')?.addEventListener('click', async () => {
         if (!modalUuid) return;
-        await post(`/health/retry/${modalUuid}`);
+        if (!await post(`/health/retry/${modalUuid}`)) return;
         Novarr.showToast('Job re-queued.', 'success');
         getModal().hide();
         document.querySelector(`tr[data-uuid="${modalUuid}"]`)?.remove();
     });
 
     document.querySelectorAll('.job-retry').forEach(b => b.addEventListener('click', async () => {
-        await post(`/health/retry/${b.dataset.uuid}`);
+        if (!await post(`/health/retry/${b.dataset.uuid}`)) return;
         Novarr.showToast('Job re-queued.', 'success');
         b.closest('tr').remove();
     }));
     document.querySelectorAll('.job-forget').forEach(b => b.addEventListener('click', async () => {
-        await post(`/health/forget/${b.dataset.uuid}`);
+        if (!await post(`/health/forget/${b.dataset.uuid}`)) return;
         b.closest('tr').remove();
     }));
     document.getElementById('retryAll')?.addEventListener('click', async () => {
         if (!await Novarr.confirmDialog('Re-queue every failed job?', { title: 'Retry all failed jobs', confirmText: 'Retry all' })) return;
-        await post('{{ route('health.retry_all') }}');
+        if (!await post('{{ route('health.retry_all') }}')) return;
         Novarr.showToast('All failed jobs re-queued.', 'success');
         setTimeout(() => location.reload(), 800);
     });
     document.getElementById('flushAll')?.addEventListener('click', async () => {
         if (!await Novarr.confirmDialog('Delete all failed job records?', { title: 'Flush failed jobs', confirmText: 'Delete', danger: true })) return;
-        await post('{{ route('health.flush') }}');
+        if (!await post('{{ route('health.flush') }}')) return;
         setTimeout(() => location.reload(), 500);
     });
 
-    // Async FlareSolverr check (reuses the settings test endpoint)
-    post('{{ route('settings.test_flaresolverr') }}').then(data => {
+    // Async FlareSolverr check (reuses the settings test endpoint). A plain
+    // fetch: it runs while the page loads, so its token is fresh, and before
+    // the module that sets window.Novarr.
+    fetch('{{ route('settings.test_flaresolverr') }}', {
+        method: 'POST',
+        headers: { 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content, 'Accept': 'application/json' },
+    }).then(r => r.json()).then(data => {
         document.getElementById('flareValue').textContent = data.success ? 'OK' : 'DOWN';
         document.getElementById('flareValue').className = 'dash-stat-value ' + (data.success ? 'value-success' : 'value-danger');
         document.getElementById('flareMsg').textContent = data.message;

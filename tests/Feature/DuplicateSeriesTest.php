@@ -398,4 +398,30 @@ class DuplicateSeriesTest extends TestCase
     {
         return Novel::create(['name' => $name, 'group_id' => 1, 'translator_url' => $url, 'medium' => Novel::MEDIUM_MANGA]);
     }
+
+    #[DataProvider('bookTitles')]
+    public function test_same_book_title(string $a, string $b, bool $same, ?string $series = null): void
+    {
+        $this->assertSame($same, DuplicateSeries::sameBookTitle($a, $b, $series));
+        $this->assertSame($same, DuplicateSeries::sameBookTitle($b, $a, $series), 'either way round');
+    }
+
+    public static function bookTitles(): array
+    {
+        return [
+            'another book by the author' => ['Drumindor', 'Esrahaddon', false, 'The Rise and Fall'],
+            'equal' => ['The Hidden Garden', 'hidden garden!', true],
+            'series note' => ['Drumindor', 'Drumindor (The Rise and Fall, Book 2)', true],
+            'note naming the series' => ['Drumindor', 'Drumindor (The Rise and Fall)', true, 'The Rise and Fall'],
+            'note that is no series note' => ['Dune', 'Dune (2019)', false],
+            'subtitle' => ['Drumindor', 'Drumindor: A Riyria Novel', true],
+            'dash subtitle' => ['Drumindor', 'Drumindor - A Riyria Novel', true],
+            'subtitle and note' => ['Drumindor', 'Drumindor: A Novel (Book 2)', true],
+            'two volumes' => ['Star Force (Book 1)', 'Star Force (Book 2)', false],
+            'two subtitles' => ['Star Wars: Thrawn', 'Star Wars: Bloodline', false],
+            'a longer title' => ['Foundation', 'Foundation and Empire', false],
+            'the title as the subtitle' => ['Dune', 'Chapterhouse: Dune', false],
+            'nothing comparable' => ['!!!', '???', false],
+        ];
+    }
 }

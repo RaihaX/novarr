@@ -270,7 +270,11 @@ private struct AudiobookTileMenu: View {
             Button("Remove download", systemImage: "trash", role: .destructive) { downloads.remove(item.id) }
         case .waiting, .running:
             Button("Cancel download", systemImage: "xmark") { downloads.cancel(item.id) }
-        default:
+        case .failed:
+            // What it got is kept, to go on from.
+            Button("Try the download again", systemImage: "arrow.down.circle") { downloads.start(item.id, title: item.title) }
+            Button("Cancel download", systemImage: "xmark") { downloads.cancel(item.id) }
+        case .none:
             Button("Download for offline", systemImage: "arrow.down.circle") { downloads.start(item.id, title: item.title) }
         }
         if let novelId = item.novelId {

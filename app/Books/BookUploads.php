@@ -4,6 +4,7 @@ namespace App\Books;
 
 use App\Novel;
 use App\NovelRequest;
+use App\Services\DuplicateSeries;
 use App\Services\Requests\RequestRefused;
 use App\Services\Requests\Requests;
 use App\User;
@@ -114,9 +115,81 @@ class BookUploads
         }
 
         $this->search($request, (string) $request->title, $request->author ? trim(explode(',', (string) $request->author)[0]) : null);
+        $this->keepRequestedTitle($request);
         Log::info('Book request fulfilled with an upload', ['request' => $request->id, 'file' => $originalName]);
 
         return $request->refresh();
+    }
+
+    /**
+     * Drop the matches that are plainly another book than the one asked for
+     * (couldBeTitled()): a catalogue without the title answers with the
+     * author's other books, and the review page opens on the first match.
+     * The owner's own search on the review page is never filtered.
+     */
+    private function keepRequestedTitle(NovelRequest $request): void
+    {
+        $found = $request->candidateList();
+        $kept = array_values(array_filter($found, fn(array $candidate) => self::couldBeTitled((string) $request->title, (string) ($candidate['title'] ?? ''))));
+        if (count($kept) !== count($found)) {
+            $request->forceFill(['candidates' => $kept])->save();
+        }
+    }
+
+    /**
+     * Could $theirs be a title of the book asked for as $title? The same one
+     * (DuplicateSeries::sameBookTitle()), a similar one (BookLookup::
+     * sameTitleAndAuthor()), or one that contains the other ("Mistborn: The
+     * Final Empire" for "The Final Empire"). False: plainly another book.
+     */
+    private static function couldBeTitled(string $title, string $theirs): bool
+    {
+        $key = DuplicateSeries::normalize($title);
+        $theirKey = DuplicateSeries::normalize($theirs);
+        $contains = min(mb_strlen($key), mb_strlen($theirKey)) >= 4
+            && (str_contains($theirKey, $key) || str_contains($key, $theirKey));
+
+        return $contains || DuplicateSeries::sameBookTitle($title, $theirs) || BookLookup::sameTitleAndAuthor($title, [], $theirs, []);
+    }
+
+    /**
+     * The ePub attached to a book asked for by title (attach()) says it is
+     * another book: both titles, for the review page's warning. Null when it
+     * could be the book asked for, when the file names no title, and for a
+     * reader's own upload (nothing was asked for).
+     *
+     * @return ?array{file: string, requested: string}
+     */
+    public static function otherBook(NovelRequest $request): ?array
+    {
+        $meta = (array) ($request->upload_meta ?? []);
+        $file = trim((string) ($meta['title'] ?? ''));
+        $requested = trim((string) ($meta['requested']['title'] ?? ''));
+        if (DuplicateSeries::normalize($file) === '' || DuplicateSeries::normalize($requested) === '' || self::couldBeTitled($requested, $file)) {
+            return null;
+        }
+
+        return ['file' => $file, 'requested' => $requested];
+    }
+
+    /**
+     * Must the owner confirm closing the request with this library book? Only
+     * when the file is another book (otherBook()) and the library's book is
+     * not titled as the one asked for either, under any of its titles.
+     */
+    public static function closesWithOtherBook(NovelRequest $request, Novel $existing): bool
+    {
+        $other = self::otherBook($request);
+        if ($other === null) {
+            return false;
+        }
+        foreach ([$existing->name, ...(array) ($existing->alternative_titles ?? [])] as $title) {
+            if (self::couldBeTitled($other['requested'], (string) $title)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

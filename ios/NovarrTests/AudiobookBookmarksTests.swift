@@ -198,7 +198,7 @@ struct BookmarkQueueTests {
     @Test func signedOutItWaitsForTheNextSignIn() async {
         let queue = WriteQueue(fileURL: temporaryFile())
         await queue.enqueue(.audiobookBookmark(unsent(-1, 5_000)))
-        #expect(await queue.flush(using: client { _ in (401, "{}") }) == .unauthenticated(sent: 0, remaining: 1))
+        #expect(await queue.flush(using: client { _ in (401, #"{"code":"unauthenticated"}"#) }) == .unauthenticated(sent: 0, remaining: 1))
     }
 }
 

@@ -18,7 +18,8 @@ use Illuminate\Support\Facades\Log;
  *   200 accepted / ignored (the reader gets a reply; ignored: no reply)
  *   403 wrong secret
  *   404 the inbox is not set up
- *   422 unknown_sender (the Worker bounces the email with `message`)
+ *   422 unknown_sender, or unverified_sender with
+ *       novarr.books.inbox.require_auth on (the Worker bounces the email with `message`)
  */
 class BookInboxController extends Controller
 {
@@ -46,7 +47,7 @@ class BookInboxController extends Controller
 
         return response()->json(
             ['code' => $result['status']] + $result,
-            $result['status'] === BookInbox::UNKNOWN_SENDER ? 422 : 200,
+            in_array($result['status'], [BookInbox::UNKNOWN_SENDER, BookInbox::UNVERIFIED_SENDER], true) ? 422 : 200,
         );
     }
 }

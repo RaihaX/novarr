@@ -6,6 +6,9 @@ import Observation
 /// Text chapters (web novels, books) are saved as JSON; page chapters
 /// (manga, comics: `manga: true`) as their page images (fetched from the
 /// pre-signed URLs, without headers) plus the pages index.
+/// What was asked for is kept on disk (`OfflineStore.WantedChapters`) until it
+/// is saved, refused or cancelled: a download cut short by the app being
+/// closed or by the connection continues when the app is next opened.
 @MainActor
 @Observable
 final class DownloadManager {
@@ -23,6 +26,11 @@ final class DownloadManager {
     private(set) var revision = 0
     private(set) var lastMessage: [Int: String] = [:]
     @ObservationIgnored private var tasks: [Int: Task<Void, Never>] = [:]
+    /// The series whose running download the reader cancelled (not the end of the session, `cancelAll`).
+    @ObservationIgnored private var dropped: Set<Int> = []
+
+    /// What became of a chapter: `interrupted` ones (no connection, trouble at the server) are still wanted.
+    private enum Outcome: Sendable { case saved, refused, interrupted }
 
     private static let concurrency = 4
     nonisolated static let waitingForWifi = "Waiting for Wi-Fi"
@@ -61,13 +69,15 @@ final class DownloadManager {
         jobs[novelId] = Job(total: chapterIds.count)
 
         tasks[novelId] = Task { [weak self] in
-            await withTaskGroup(of: Bool.self) { group in
+            await store.want(novelId: novelId, chapterIds: chapterIds, manga: manga)
+            var settled: [Int] = []
+            await withTaskGroup(of: (Int, Outcome).self) { group in
                 var pending = chapterIds.makeIterator()
 
                 func addNext() -> Bool {
                     guard let id = pending.next() else { return false }
                     group.addTask { [weak self] in
-                        await self?.fetch(novelId: novelId) { wifiOnly in
+                        let outcome = await self?.fetch(novelId: novelId) { wifiOnly in
                             if manga {
                                 return try await Self.saveManga(try await client.mangaPages(id: id), novelId: novelId,
                                                                 store: store, session: client.session, wifiOnly: wifiOnly)
@@ -77,33 +87,54 @@ final class DownloadManager {
                             await store.saveChapter(chapter)
                             // Only a chapter with text is kept (and counts as saved).
                             return chapter.downloaded && !chapter.paragraphs.isEmpty
-                        } ?? false
+                        }
+                        return (id, outcome ?? .interrupted)
                     }
                     return true
                 }
 
                 for _ in 0..<Self.concurrency { if !addNext() { break } }
-                while let ok = await group.next() {
+                while let (id, outcome) = await group.next() {
                     if Task.isCancelled { group.cancelAll(); break }
-                    self?.record(novelId: novelId, ok: ok)
+                    if outcome != .interrupted { settled.append(id) }
+                    self?.record(novelId: novelId, ok: outcome == .saved)
                     _ = addNext()
                 }
             }
+            await store.settle(novelId: novelId, chapterIds: settled)
+            // Checked last: it may have been cancelled at any time until now.
+            if self?.dropped.remove(novelId) != nil { await store.settle(novelId: novelId) }
             self?.finish(novelId: novelId, cancelled: Task.isCancelled)
+        }
+    }
+
+    /// Starts again what was cut short, as long as the session is still
+    /// `isCurrent`. What is on this device by now isn't fetched again.
+    func resume(client: APIClient, store: OfflineStore, isCurrent: () -> Bool) async {
+        for (novelId, wanted) in (await store.wantedChapters() ?? [:]).sorted(by: { $0.key < $1.key }) where jobs[novelId] == nil {
+            let saved = await store.cachedChapterIDs(novelId: novelId)
+            let missing = wanted.chapters.filter { !saved.contains($0) }
+            if missing.isEmpty { await store.settle(novelId: novelId, chapterIds: wanted.chapters) }
+            guard isCurrent() else { return }
+            if !missing.isEmpty { start(novelId: novelId, chapterIds: missing, manga: wanted.manga, client: client, store: store) }
         }
     }
 
     /// One chapter: `save` up to `ChapterRetry.attempts` times, each once the
     /// network allows it. `save` says whether the chapter was kept.
-    private func fetch(novelId: Int, _ save: @Sendable (_ wifiOnly: Bool) async throws -> Bool) async -> Bool {
+    private func fetch(novelId: Int, _ save: @Sendable (_ wifiOnly: Bool) async throws -> Bool) async -> Outcome {
         var attempt = 1
         while true {
             await waitForWifi(novelId: novelId)
-            guard !Task.isCancelled else { return false }
+            guard !Task.isCancelled else { return .interrupted }
             do {
-                return try await save(wifiOnly)
+                return try await save(wifiOnly) ? .saved : .refused
             } catch {
-                guard !Task.isCancelled, let delay = ChapterRetry.delay(afterAttempt: attempt, APIError.from(error)) else { return false }
+                let error = APIError.from(error)
+                guard !Task.isCancelled else { return .interrupted }
+                guard let delay = ChapterRetry.delay(afterAttempt: attempt, error) else {
+                    return ChapterRetry.isPassing(error) ? .interrupted : .refused
+                }
                 try? await retrySleep(delay)
                 // Cut off by leaving Wi-Fi: it waits for it, and that attempt doesn't count.
                 if !isHeldBack { attempt += 1 }
@@ -151,17 +182,21 @@ final class DownloadManager {
         return true
     }
 
+    /// Stops a series' download; what was saved of an unfinished chapter goes.
     func cancel(novelId: Int) {
-        tasks[novelId]?.cancel()
+        guard let task = tasks[novelId] else { return }
+        dropped.insert(novelId)
+        task.cancel()
     }
 
-    /// Stops every download, e.g. when the account or server changes.
+    /// Stops every download, e.g. when the account or server changes. They stay wanted there.
     func cancelAll() {
         for task in tasks.values { task.cancel() }
     }
 
     func remove(novelId: Int, store: OfflineStore) async {
         cancel(novelId: novelId)
+        await store.settle(novelId: novelId)
         await store.removeChapters(novelId: novelId)
         lastMessage[novelId] = nil
         revision += 1
@@ -189,6 +224,7 @@ final class DownloadManager {
         }
         jobs[novelId] = nil
         tasks[novelId] = nil
+        dropped.remove(novelId)
         revision += 1
     }
 }
@@ -201,7 +237,10 @@ enum ChapterRetry {
 
     /// The wait after failed attempt `attempt` (1 for the first); nil: no more.
     static func delay(afterAttempt attempt: Int, _ error: APIError) -> Duration? {
-        guard attempt < attempts, error.isConnectivity || (error.status ?? 0) >= 500 else { return nil }
+        guard attempt < attempts, isPassing(error) else { return nil }
         return attempt == 1 ? .seconds(1) : .seconds(3)
     }
+
+    /// Trouble with the connection or at the server, not an answer about the chapter.
+    static func isPassing(_ error: APIError) -> Bool { error.isConnectivity || (error.status ?? 0) >= 500 }
 }

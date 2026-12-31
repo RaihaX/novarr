@@ -33,6 +33,10 @@ final class BookPlayer {
     private var speed: Float = 1
     /// The part a seek is moving to (the queue is being rebuilt), for positions read meanwhile.
     private var pendingPosition: (part: Int, offsetMs: Int64)?
+    /// The seek under way. A new one calls off the last, whose end then arrives while the new one still runs.
+    private var seeks = LatestOnly()
+    /// The last seek ended before its part was ready: until it is, the part may still say 0.
+    private var settlesWhenReady = false
     /// The last offset read in each part while it could play, for one that failed since.
     private var offsets: [Int: Int64] = [:]
     /// Asked to play and not paused since: a part put on the player late follows it.
@@ -98,8 +102,9 @@ final class BookPlayer {
         guard hasItems else { return }
         if let item = player.currentItem, parts[ObjectIdentifier(item)] == part {
             pendingPosition = (part, offsetMs)
+            let seek = beginSeek()
             item.seek(to: Self.time(offsetMs), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-                Task { @MainActor in self?.seekEnded() }
+                Task { @MainActor in self?.seekEnded(seek) }
             }
         } else {
             rebuild(from: part, offsetMs: offsetMs, play: wantsToPlay)
@@ -152,9 +157,10 @@ final class BookPlayer {
         player.insert(first, after: nil)
         if urls.indices.contains(part + 1) { player.insert(makeItem(part + 1), after: first) }
         pendingPosition = (part, offsetMs)
+        let seek = beginSeek()
         if offsetMs > 0 {
             player.seek(to: Self.time(offsetMs), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-                Task { @MainActor in self?.seekEnded() }
+                Task { @MainActor in self?.seekEnded(seek) }
             }
         } else {
             pendingPosition = nil
@@ -165,8 +171,24 @@ final class BookPlayer {
 
     /// A seek is over. In a part that failed it went nowhere: the place asked
     /// for stands (the part itself would say 0, and that would be recorded).
-    private func seekEnded() {
-        guard player.currentItem?.status != .failed else { return }
+    /// One that a newer seek called off changes nothing.
+    private func seekEnded(_ seek: Int) {
+        guard seeks.isLatest(seek), player.currentItem?.status != .failed else { return }
+        if player.currentItem?.status == .unknown {
+            settlesWhenReady = true
+        } else {
+            pendingPosition = nil
+        }
+    }
+
+    private func beginSeek() -> Int {
+        settlesWhenReady = false
+        return seeks.begin()
+    }
+
+    private func itemReady(_ item: ObjectIdentifier) {
+        guard settlesWhenReady, let part = parts[item] ?? passed[item], pendingPosition?.part == part else { return }
+        settlesWhenReady = false
         pendingPosition = nil
     }
 
@@ -177,7 +199,11 @@ final class BookPlayer {
         let id = ObjectIdentifier(item)
         parts[id] = part
         passed[id] = nil
-        itemObservations[id] = Self.observeStatus(item) { [weak self] failure in self?.itemFailed(id, failure) }
+        itemObservations[id] = Self.observeStatus(item) { [weak self] in
+            self?.itemReady(id)
+        } onFailure: { [weak self] failure in
+            self?.itemFailed(id, failure)
+        }
         return item
     }
 
@@ -237,14 +263,27 @@ final class BookPlayer {
         ]
     }
 
-    private nonisolated static func observeStatus(_ item: AVPlayerItem,
+    private nonisolated static func observeStatus(_ item: AVPlayerItem, onReady: @escaping @MainActor () -> Void,
                                                   onFailure: @escaping @MainActor (PartFailure) -> Void) -> NSKeyValueObservation {
         item.observe(\.status, options: [.new]) { item, _ in
+            if item.status == .readyToPlay { Task { @MainActor in onReady() } }
             guard item.status == .failed else { return }
             let failure = PartFailure(item.error)
             Task { @MainActor in onFailure(failure) }
         }
     }
+}
+
+/// Numbers things of which only the last one begun counts.
+struct LatestOnly {
+    private var latest = 0
+
+    mutating func begin() -> Int {
+        latest += 1
+        return latest
+    }
+
+    func isLatest(_ number: Int) -> Bool { number == latest }
 }
 
 /// Why a part couldn't play.

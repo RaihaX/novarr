@@ -1,7 +1,7 @@
 // The series page's pure decisions (resources/js/novel-logic.js) — `yarn test:js`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chapterName, unitCount } from '../../resources/js/novel-logic.js';
+import { chapterName, unitCount, willRefresh } from '../../resources/js/novel-logic.js';
 
 test('a book\'s section is named by its title, else "section N"', () => {
     assert.equal(chapterName(true, 'Prologue', 2), 'Prologue');
@@ -27,4 +27,17 @@ test('counts take the page\'s unit words', () => {
     assert.equal(unitCount(3), '3 chapters');
     assert.equal(unitCount(1, 'issue', 'issues'), '1 issue');
     assert.equal(unitCount(1200, 'issue', 'issues'), `${(1200).toLocaleString()} issues`);
+});
+
+test('a moved chapter that kept its pages "will refresh"', () => {
+    const moved = { downloaded: false, pages: 34, state: 'queued', unavailable: null, review: false };
+    assert.equal(willRefresh(moved, true), true);
+    assert.equal(willRefresh(moved, false), true);
+    assert.equal(willRefresh({ ...moved, pages: null }, true), false, 'never downloaded: queued');
+    assert.equal(willRefresh({ ...moved, downloaded: true, state: 'downloaded' }, true), false);
+    // The owner keeps seeing what needs a look; a reader can still read it.
+    for (const problem of [{ state: 'failed' }, { unavailable: '3 Jan' }, { review: true }]) {
+        assert.equal(willRefresh({ ...moved, ...problem }, true), false);
+        assert.equal(willRefresh({ ...moved, ...problem }, false), true);
+    }
 });

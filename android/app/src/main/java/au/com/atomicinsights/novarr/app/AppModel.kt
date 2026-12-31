@@ -454,6 +454,9 @@ class AppModel(private val context: Context) {
         // goes away with the session change, and a flush cancelled between a
         // write's send and its removal would send it twice.
         scope.launch { flushWrites() }
+        // What the last run of the app was still downloading, and what it left behind.
+        scope.launch { downloads.resume() }
+        scope.launch { audiobookDownloads.sweep() }
         // Just signed in: request news for this account, as the dot on Requests.
         pollRequestFeed()
     }
@@ -1034,7 +1037,7 @@ class AppModel(private val context: Context) {
         // Downloaded audiobooks go too: nothing may be playing from them or still writing them.
         listening.pauseIfLocal()
         audiobookDownloads.cancelAll()
-        active?.store?.clearAll()
+        active?.store?.let { downloads.clearAll(it) }
         listening.downloadsChanged()
         clearHttpCache()
         withContext(Dispatchers.IO) {

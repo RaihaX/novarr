@@ -11,10 +11,35 @@ use Symfony\Component\Process\Process;
  *
  * Commands are argument arrays run without a shell (Symfony Process), so a
  * file name is never interpreted: "Book; rm -rf ~.mp3" is just a name.
+ * The files can be a reader's upload, so both tools only open the containers
+ * the library takes, and only local files (inputLimits()). They go by a file's
+ * bytes, not its name: without the limits a playlist named "book.mp3" could
+ * have them open whatever it points to.
  * Each call is bounded by novarr.audiobooks.probe_timeout seconds.
  */
 class FfmpegProbe implements AudioProbe
 {
+    /** ffmpeg's name for the container of each extension in AudiobookLibrary::FORMATS. */
+    public const DEMUXERS = [
+        'm4b' => 'mov',
+        'm4a' => 'mov',
+        'mp4' => 'mov',
+        'mp3' => 'mp3',
+        'aac' => 'aac',
+        'ogg' => 'ogg',
+        'opus' => 'ogg',
+        'flac' => 'flac',
+    ];
+
+    /** Input options for both tools; they must stand before the file. */
+    private static function inputLimits(): array
+    {
+        return [
+            '-protocol_whitelist', 'file',
+            '-format_whitelist', implode(',', array_unique(array_values(self::DEMUXERS))),
+        ];
+    }
+
     public function problem(): ?string
     {
         if ($this->binary('ffprobe') === null) {
@@ -34,6 +59,7 @@ class FfmpegProbe implements AudioProbe
         $process = new Process([
             $ffprobe, '-v', 'error', '-print_format', 'json',
             '-show_format', '-show_streams', '-show_chapters',
+            ...self::inputLimits(),
             $path,
         ]);
         $process->setTimeout($this->timeout());
@@ -50,6 +76,10 @@ class FfmpegProbe implements AudioProbe
             $why = trim(str_replace($path, '', $why), " :");
             // …and the demuxer's "[mp3 @ 0x7af3018000] " prefix is noise.
             $why = trim(preg_replace('/^\[[^\]]*@\s*0x[0-9a-f]+\]\s*/i', '', $why) ?? $why);
+
+            if (stripos($why, 'not on whitelist') !== false) {
+                throw new ProbeFailed('it is not one of the audio formats Novarr takes (' . implode(', ', array_keys(self::DEMUXERS)) . '), whatever its name says');
+            }
 
             throw new ProbeFailed($why !== '' ? $why : 'ffprobe could not make sense of it (it may be damaged, or not audio)', stripos($why, 'permission denied') === false);
         }
@@ -141,7 +171,7 @@ class FfmpegProbe implements AudioProbe
 
         // The first picture stream, re-encoded as a JPEG whatever it was.
         $process = new Process([
-            $ffmpeg, '-v', 'error', '-nostdin', '-y', '-i', $path,
+            $ffmpeg, '-v', 'error', '-nostdin', '-y', ...self::inputLimits(), '-i', $path,
             '-map', '0:v:0', '-frames:v', '1', '-c:v', 'mjpeg', '-q:v', '2', '-f', 'image2',
             $destination,
         ]);

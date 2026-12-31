@@ -6,6 +6,8 @@
 # KOREADER_DIR must point at a KOReader install's koreader/ folder (the one
 # with luajit, common/ and libs/), e.g. an extracted macOS build:
 #   make test KOREADER_DIR=/path/to/KOReader.app/Contents/koreader
+# or an extracted koreader-linux-x86_64 release (as CI does):
+#   make test KOREADER_DIR=/path/to/extracted/lib/koreader
 # LUA overrides the interpreter (default: $(KOREADER_DIR)/luajit).
 
 KOREADER_DIR ?=

@@ -8,7 +8,8 @@ import { initDevice, getDevice, deviceHeaders } from './device';
 import './fonts';
 import '@hotwired/turbo';
 
-import { executeCommand, pollJobStatus } from './commands';
+import { api } from './api';
+import { executeCommand, pollJobStatus, followState } from './commands';
 import { showToast } from './toast';
 import { confirmDialog, initConfirmForms } from './confirm';
 import { initTagPickers } from './tagpicker';
@@ -19,6 +20,8 @@ import { initPalette, openPalette, closePalette } from './palette';
 import { initFunnelBanner, setFunnelState } from './funnel';
 import * as discoverPaging from './discover-paging';
 import { emptyStateElement } from './empty-state';
+import { createSoftRefresh } from './soft-refresh';
+import { uploadRunning } from './leave-guard';
 import {
     initOffline, downloadNovel, removeNovel, getLibrary,
     getNovel, isDownloaded, queuedFetch, flushQueue,
@@ -131,15 +134,9 @@ import { initDiscoverAudiobooks } from './discover-audiobooks';
 document.addEventListener('turbo:load', initDiscoverFind);
 document.addEventListener('turbo:load', initDiscoverAudiobooks);
 
-// Refresh the current page while keeping the scroll position — a drop-in
-// replacement for location.reload() on long pages (novel chapter tables).
-function softRefresh(delay = 0) {
-    setTimeout(() => {
-        sessionStorage.setItem('novarr_restore_scroll', String(Math.round(window.scrollY)));
-        if (window.Turbo) Turbo.visit(window.location.href, { action: 'replace' });
-        else window.location.reload();
-    }, delay);
-}
+// Refresh the current page after background work, or offer it in a toast when
+// a reload would interrupt the reader: see soft-refresh.js.
+const softRefresh = createSoftRefresh({ showToast, uploadRunning, isReaderPage });
 
 document.addEventListener('turbo:load', () => {
     const y = sessionStorage.getItem('novarr_restore_scroll');
@@ -152,7 +149,9 @@ document.addEventListener('turbo:load', () => {
 // Exposed for the thin page-specific glue scripts in Blade templates
 // (inline scripts are not part of the Vite module graph).
 window.Novarr = {
-    executeCommand, pollJobStatus, showToast, confirmDialog, initTagPickers,
+    // JSON calls that get a fresh CSRF token when the page's has expired — see api.js
+    api,
+    executeCommand, pollJobStatus, followState, showToast, confirmDialog, initTagPickers,
     downloadNovel, removeNovel, getLibrary, getNovel, isDownloaded,
     queuedFetch, flushQueue, softRefresh, setFunnelState,
     // Device identity for read-state writes — see device.js

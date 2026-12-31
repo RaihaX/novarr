@@ -5,6 +5,8 @@
  */
 
 import { api } from './api';
+import { pollJob } from './job-poll';
+import { showToast } from './toast';
 
 /**
  * Execute an artisan command via the web runner.
@@ -28,36 +30,46 @@ export async function executeCommand(payload, { background = true } = {}) {
     return data;
 }
 
+/** One poll that is not answered within this counts as failed. */
+const POLL_TIMEOUT_MS = 20000;
+const GIVE_UP_MS = 30 * 60 * 1000;
+
+const contactToasts = {
+    onLost: () => showToast('The server is not answering. The work may still be running; still checking…', 'warning'),
+    onBack: () => showToast('The server is answering again.', 'info'),
+};
+
+async function ask(url) {
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), POLL_TIMEOUT_MS);
+    try {
+        return await api('GET', url, undefined, abort.signal);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 /**
- * Poll a queued command until it completes. Rejects on network failure or
- * when `timeout` elapses (a job that never reports back previously left the
- * old inline implementations polling forever).
+ * Poll a queued command until it completes. Failed polls are asked again
+ * (see job-poll.js); rejects when the reader is signed out or when `timeout`
+ * elapses (a job that never reports back previously left the old inline
+ * implementations polling forever).
  */
-export function pollJobStatus(jobId, { interval = 2000, timeout = 30 * 60 * 1000 } = {}) {
-    const deadline = Date.now() + timeout;
+export function pollJobStatus(jobId, { interval = 2000, timeout = GIVE_UP_MS } = {}) {
+    return pollJob(() => ask(`/commands/status/${jobId}`), { interval, timeout, ...contactToasts });
+}
 
-    return new Promise((resolve, reject) => {
-        const timer = setInterval(async () => {
-            if (Date.now() > deadline) {
-                clearInterval(timer);
-                reject(new Error('Timed out waiting for the command to finish.'));
-                return;
-            }
-
-            try {
-                const response = await fetch(`/commands/status/${jobId}`, {
-                    headers: { 'Accept': 'application/json' },
-                });
-                const data = await response.json();
-
-                if (data.status === 'completed') {
-                    clearInterval(timer);
-                    resolve(data.result);
-                }
-            } catch (err) {
-                clearInterval(timer);
-                reject(err);
-            }
-        }, interval);
+/**
+ * Follow a series' check, ePub build or send (GET /api/v1/novels/{id}/…,
+ * answered as {[key]: {status, …}}) until its status is none of `busy`, the
+ * same way. Resolves that last state.
+ */
+export function followState(url, key, busy, { interval = 3000, timeout = GIVE_UP_MS, signal } = {}) {
+    return pollJob(() => ask(url), {
+        interval,
+        timeout,
+        signal,
+        read: (data) => (data?.[key]?.status ? { done: !busy.includes(data[key].status), result: data[key] } : null),
+        ...contactToasts,
     });
 }

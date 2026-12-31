@@ -18,6 +18,8 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\Process\ExecutableFinder;
+use Symfony\Component\Process\Process;
 use Tests\Support\FakeAudioProbe;
 use Tests\Support\UsesAccounts;
 use Tests\TestCase;
@@ -1225,5 +1227,60 @@ class AudiobooksTest extends TestCase
         config(['novarr.audiobooks.ffprobe' => '/nonexistent/ffprobe']);
 
         $this->assertStringContainsString('ffprobe was not found (/nonexistent/ffprobe)', (string) (new FfmpegProbe())->problem());
+    }
+
+    public function test_every_accepted_extension_has_its_container_in_ffmpegs_list(): void
+    {
+        $this->assertSame(array_keys(AudiobookLibrary::FORMATS), array_keys(FfmpegProbe::DEMUXERS));
+    }
+
+    /** With the real tools: skipped where ffmpeg is not installed. */
+    public function test_the_real_ffprobe_reads_audio_and_refuses_other_containers(): void
+    {
+        $ffmpeg = (new ExecutableFinder())->find('ffmpeg', null, ['/usr/bin', '/usr/local/bin', '/opt/homebrew/bin']);
+        $probe = new FfmpegProbe();
+        if ($ffmpeg === null || $probe->problem() !== null) {
+            $this->markTestSkipped('ffmpeg is not installed.');
+        }
+        $dir = sys_get_temp_dir() . '/novarr-ffmpeg-' . uniqid();
+        File::ensureDirectoryExists($dir);
+
+        try {
+            $make = fn(string $name, array $options) => (new Process([
+                $ffmpeg, '-v', 'error', '-nostdin', '-y', '-f', 'lavfi', '-i', 'sine=duration=2', ...$options, "{$dir}/{$name}",
+            ]))->mustRun();
+            $make('book.m4a', ['-f', 'lavfi', '-i', 'color=red:s=64x64:r=1:d=1', '-map', '0:a', '-map', '1:v', '-c:a', 'aac', '-c:v', 'mjpeg', '-disposition:v', 'attached_pic']);
+            File::copy("{$dir}/book.m4a", "{$dir}/book.m4b");
+            File::copy("{$dir}/book.m4a", "{$dir}/book.mp4");
+            $make('book.aac', ['-c:a', 'aac']);
+            $make('book.flac', ['-c:a', 'flac']);
+            $make('book.ogg', ['-c:a', 'flac']);
+            // These two encoders are optional in a build of ffmpeg.
+            $encoders = (new Process([$ffmpeg, '-hide_banner', '-encoders']))->mustRun()->getOutput();
+            foreach (['book.mp3' => 'libmp3lame', 'book.opus' => 'libopus'] as $name => $encoder) {
+                if (str_contains($encoders, $encoder)) {
+                    $make($name, ['-c:a', $encoder]);
+                }
+            }
+
+            foreach (glob("{$dir}/book.*") as $file) {
+                $this->assertGreaterThan(1000, $probe->probe($file)['duration_ms'], basename($file));
+            }
+            $this->assertTrue($probe->extractCover("{$dir}/book.m4b", "{$dir}/cover.jpg"));
+
+            // A list of other files, and a container the library does not take, both named .mp3.
+            File::put("{$dir}/list.mp3", "ffconcat version 1.0\nfile book.flac\nduration 2\n");
+            $make('matroska.mp3', ['-c:a', 'aac', '-f', 'matroska']);
+            foreach (['list.mp3', 'matroska.mp3'] as $name) {
+                try {
+                    $probe->probe("{$dir}/{$name}");
+                    $this->fail("{$name} should be refused");
+                } catch (ProbeFailed $e) {
+                    $this->assertStringContainsString('not one of the audio formats', $e->getMessage());
+                }
+            }
+        } finally {
+            File::deleteDirectory($dir);
+        }
     }
 }

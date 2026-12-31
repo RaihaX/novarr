@@ -1,0 +1,2001 @@
+parameters:
+	ignoreErrors:
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:isDisabled\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/ApiToken.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$author\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Audiobook.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Audiobook.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$series\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Audiobook.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$series_index\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Audiobook.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:coverUrl\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Audiobook.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:isPending\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Audiobook.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Audiobooks/AudiobookDuplicates.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$author\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Audiobooks/AudiobookEnricher.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Audiobooks/AudiobookEnricher.php
+
+		-
+			message: '#^Offset 1 on array\{non\-falsy\-string, '''', string\}\|array\{non\-falsy\-string, string\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Audiobooks/AudiobookEnricher.php
+
+		-
+			message: '#^Offset ''readd_removed'' on array\{copy\?\: bool, novel_id\?\: int\|null, match\?\: bool\} on left side of \?\? does not exist\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Audiobooks/AudiobookImporter.php
+
+		-
+			message: '#^Right side of && is always false\.$#'
+			identifier: booleanAnd.rightAlwaysFalse
+			count: 1
+			path: app/Audiobooks/AudiobookImporter.php
+
+		-
+			message: '#^Strict comparison using \!\=\= between null and null will always evaluate to false\.$#'
+			identifier: notIdentical.alwaysFalse
+			count: 2
+			path: app/Audiobooks/AudiobookImporter.php
+
+		-
+			message: '#^Strict comparison using \=\=\= between null and null will always evaluate to true\.$#'
+			identifier: identical.alwaysTrue
+			count: 1
+			path: app/Audiobooks/AudiobookImporter.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$series\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Audiobooks/AudiobookNaming.php
+
+		-
+			message: '#^Method App\\Audiobooks\\AudiobookShelf\:\:page\(\) should return array\{audiobooks\: Illuminate\\Database\\Eloquent\\Collection\<int, App\\Audiobook\|App\\Audiobooks\\AudiobookSeriesCard\>, has_more\: bool, total\: int\} but returns array\{audiobooks\: Illuminate\\Database\\Eloquent\\Collection\<int, Illuminate\\Database\\Eloquent\\Model\>, has_more\: bool, total\: int\<0, max\>\}\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Audiobooks/AudiobookShelf.php
+
+		-
+			message: '#^Type App\\Audiobook\|App\\Audiobooks\\AudiobookSeriesCard in generic type Illuminate\\Database\\Eloquent\\Collection\<int, App\\Audiobook\|App\\Audiobooks\\AudiobookSeriesCard\> in PHPDoc tag @return is not subtype of template type TModel of Illuminate\\Database\\Eloquent\\Model of class Illuminate\\Database\\Eloquent\\Collection\.$#'
+			identifier: generics.notSubtype
+			count: 1
+			path: app/Audiobooks/AudiobookShelf.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$email\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Audiobooks/AudiobookUploads.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Audiobooks/AudiobookUploads.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:isAdmin\(\)\.$#'
+			identifier: method.notFound
+			count: 3
+			path: app/Audiobooks/AudiobookUploads.php
+
+		-
+			message: '#^Call to function is_array\(\) with array\{name\?\: mixed, size\?\: mixed, sha256\?\: mixed\} will always evaluate to true\.$#'
+			identifier: function.alreadyNarrowedType
+			count: 3
+			path: app/Audiobooks/AudiobookUploads.php
+
+		-
+			message: '#^Parameter \#1 \$array \(non\-empty\-list\<array\{name\?\: mixed, size\?\: mixed, sha256\?\: mixed\}\>\) of array_values is already a list, call has no effect\.$#'
+			identifier: arrayValues.list
+			count: 1
+			path: app/Audiobooks/AudiobookUploads.php
+
+		-
+			message: '#^Parameter \#1 \$user of static method App\\Services\\Requests\\RequestNotifier\:\:hasEmail\(\) expects App\\User, Illuminate\\Database\\Eloquent\\Model given\.$#'
+			identifier: argument.type
+			count: 2
+			path: app/Audiobooks/AudiobookUploads.php
+
+		-
+			message: '#^Parameter \#1 \$user of static method App\\Services\\Requests\\RequestNotifier\:\:nameOf\(\) expects App\\User\|null, Illuminate\\Database\\Eloquent\\Model given\.$#'
+			identifier: argument.type
+			count: 2
+			path: app/Audiobooks/AudiobookUploads.php
+
+		-
+			message: '#^Parameter \#1 \$user of static method App\\Services\\Requests\\RequestNotifier\:\:nameOf\(\) expects App\\User\|null, Illuminate\\Database\\Eloquent\\Model\|null given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Audiobooks/AudiobookUploads.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>status" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Audiobooks/AudiobookUploads.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$series\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Audiobooks/LibrarySeries.php
+
+		-
+			message: '#^Comparison operation "\>" between int\<min, 0\> and 0 is always false\.$#'
+			identifier: greater.alwaysFalse
+			count: 1
+			path: app/Audiobooks/ListeningProgress.php
+
+		-
+			message: '#^Instanceof between Illuminate\\Auth\\Recaller and App\\Auth\\RememberCookie will always evaluate to false\.$#'
+			identifier: instanceof.alwaysFalse
+			count: 1
+			path: app/Auth/BrowserGuard.php
+
+		-
+			message: '#^Instanceof between Illuminate\\Auth\\Recaller\|null and App\\Auth\\RememberCookie will always evaluate to false\.$#'
+			identifier: instanceof.alwaysFalse
+			count: 1
+			path: app/Auth/BrowserGuard.php
+
+		-
+			message: '#^Method App\\Auth\\BrowserGuard\:\:recaller\(\) should return Illuminate\\Auth\\Recaller\|null but returns App\\Auth\\RememberCookie\|null\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Auth/BrowserGuard.php
+
+		-
+			message: '#^Property App\\Auth\\BrowserGuard\:\:\$recalledRow \(object\|null\) is never assigned object so it can be removed from the property type\.$#'
+			identifier: property.unusedType
+			count: 1
+			path: app/Auth/BrowserGuard.php
+
+		-
+			message: '#^Result of && is always false\.$#'
+			identifier: booleanAnd.alwaysFalse
+			count: 1
+			path: app/Auth/BrowserGuard.php
+
+		-
+			message: '#^Result of \|\| is always true\.$#'
+			identifier: booleanOr.alwaysTrue
+			count: 2
+			path: app/Auth/BrowserGuard.php
+
+		-
+			message: '#^Unreachable statement \- code above always terminates\.$#'
+			identifier: deadCode.unreachable
+			count: 1
+			path: app/Auth/BrowserGuard.php
+
+		-
+			message: '#^Offset ''linked'' does not exist on array\{units\: list\<array\|null\>, card\: array\}\.$#'
+			identifier: offsetAccess.notFound
+			count: 1
+			path: app/Books/AuthorPage.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$file_path\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Books/BookCovers.php
+
+		-
+			message: '#^Offset ''covers'' on array\{source\: string, source_name\: string, key\: string, title\: string, authors\: array\<string\>, description\: string\|null, genres\: array\<string\>, publisher\: string\|null, \.\.\.\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Books/BookCovers.php
+
+		-
+			message: '#^Offset ''isbns'' on array\{source\: string, source_name\: string, key\: string, title\: string, authors\: array\<string\>, description\: string\|null, genres\: array\<string\>, publisher\: string\|null, \.\.\.\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Books/BookCovers.php
+
+		-
+			message: '#^Offset ''source'' on array\{url\: string, source\: string, source_name\: string\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 3
+			path: app/Books/BookCovers.php
+
+		-
+			message: '#^Offset ''url'' on array\{url\: string, source\: string, source_name\: string\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Books/BookCovers.php
+
+		-
+			message: '#^Offset ''authors'' on array\{title\: string\|null, authors\: array\<string\>, description\: string\|null, language\: string\|null, isbn\: string\|null, subjects\: array\<string\>, publisher\: string\|null, year\: int\|null, \.\.\.\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 2
+			path: app/Books/BookLibrary.php
+
+		-
+			message: '#^Property App\\Books\\BookLibrary\:\:\$duplicates is never read, only written\.$#'
+			identifier: property.onlyWritten
+			count: 1
+			path: app/Books/BookLibrary.php
+
+		-
+			message: '#^Match expression does not handle remaining value\: string$#'
+			identifier: match.unhandled
+			count: 1
+			path: app/Books/BookLinkReader.php
+
+		-
+			message: '#^Strict comparison using \!\=\= between int\|non\-empty\-string and array\{\} will always evaluate to true\.$#'
+			identifier: notIdentical.alwaysTrue
+			count: 1
+			path: app/Books/BookLinkReader.php
+
+		-
+			message: '#^Using nullsafe method call on non\-nullable type DOMNodeList\<DOMNameSpaceNode\|DOMNode\>\|false\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 2
+			path: app/Books/BookLinkReader.php
+
+		-
+			message: '#^Match expression does not handle remaining value\: string$#'
+			identifier: match.unhandled
+			count: 1
+			path: app/Books/BookLookup.php
+
+		-
+			message: '#^Offset ''authors'' on array\{title\: string\|null, authors\: array\<string\>, isbn\: string\|null, language\?\: string\|null\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Books/BookLookup.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 1
+			path: app/Books/BookLookup.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$file_path\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Books/CalibrePush.php
+
+		-
+			message: '#^Method App\\Books\\CalibrePush\:\:findByUuid\(\) never returns null so it can be removed from the return type\.$#'
+			identifier: return.unusedType
+			count: 1
+			path: app/Books/CalibrePush.php
+
+		-
+			message: '#^Offset ''entries'' on array\{entries\: array\<int, array\>, next\: int\|null\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 2
+			path: app/Books/CalibrePush.php
+
+		-
+			message: '#^Offset ''mime'' on array\{0\: int\<1, max\>, 1\: int\<1, max\>, 2\: int, 3\: string, mime\: string, channels\?\: int, bits\?\: int\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Books/CatalogueHttp.php
+
+		-
+			message: '#^Offset 0 on array\{0\: int\<0, max\>, 1\: int\<0, max\>, 2\: int, 3\: string, mime\: string, channels\?\: int, bits\?\: int\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Books/CatalogueHttp.php
+
+		-
+			message: '#^Offset 1 on array\{0\: int\<1, max\>, 1\: int\<0, max\>, 2\: int, 3\: string, mime\: string, channels\?\: int, bits\?\: int\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Books/CatalogueHttp.php
+
+		-
+			message: '#^Parameter \#1 \$array \(list\<array\>\) of array_values is already a list, call has no effect\.$#'
+			identifier: arrayValues.list
+			count: 1
+			path: app/Books/CatalogueMatch.php
+
+		-
+			message: '#^Parameter \#1 \$array \(list\<array\{title\: string, authors\?\: list\<string\>\}\>\) of array_values is already a list, call has no effect\.$#'
+			identifier: arrayValues.list
+			count: 1
+			path: app/Books/CatalogueMatch.php
+
+		-
+			message: '#^Parameter \#1 \$array \(list\<string\>\) of array_values is already a list, call has no effect\.$#'
+			identifier: arrayValues.list
+			count: 1
+			path: app/Books/CatalogueMatch.php
+
+		-
+			message: '#^Result of \|\| is always true\.$#'
+			identifier: booleanOr.alwaysTrue
+			count: 1
+			path: app/Books/CatalogueMatch.php
+
+		-
+			message: '#^Strict comparison using \!\=\= between non\-empty\-array\<string, true\> and array\{\} will always evaluate to true\.$#'
+			identifier: notIdentical.alwaysTrue
+			count: 1
+			path: app/Books/CatalogueMatch.php
+
+		-
+			message: '#^Unreachable statement \- code above always terminates\.$#'
+			identifier: deadCode.unreachable
+			count: 1
+			path: app/Books/CatalogueMatch.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>series" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Books/CatalogueMatch.php
+
+		-
+			message: '#^Offset ''parent'' on array\{label\: non\-empty\-string, path\: string, fragment\: string\|null\} on left side of \?\? does not exist\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Books/Epub.php
+
+		-
+			message: '#^Parameter \#1 \$array \(non\-empty\-list\<int\>\) of array_values is already a list, call has no effect\.$#'
+			identifier: arrayValues.list
+			count: 1
+			path: app/Books/Hardcover.php
+
+		-
+			message: '#^Call to function is_array\(\) with array will always evaluate to true\.$#'
+			identifier: function.alreadyNarrowedType
+			count: 4
+			path: app/Books/HardcoverCharts.php
+
+		-
+			message: '#^Offset ''genres'' on array\{item\: array, genres\: list\<string\>\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Books/HardcoverCharts.php
+
+		-
+			message: '#^Offset ''item'' on array\{item\: array, genres\: list\<string\>\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Books/HardcoverCharts.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$series\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Books/SeriesCatalogue.php
+
+		-
+			message: '#^Parameter \#1 \$array \(list\<string\>\) of array_values is already a list, call has no effect\.$#'
+			identifier: arrayValues.list
+			count: 1
+			path: app/Books/SeriesCatalogue.php
+
+		-
+			message: '#^Parameter \#1 \$array \(list\<string\|null\>\) of array_values is already a list, call has no effect\.$#'
+			identifier: arrayValues.list
+			count: 1
+			path: app/Books/SeriesCatalogue.php
+
+		-
+			message: '#^Access to an undefined property App\\BookSeriesInfo\:\:\$entries_length\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Books/SeriesIndex.php
+
+		-
+			message: '#^Parameter \#1 \$array \(list\<array\>\) of array_values is already a list, call has no effect\.$#'
+			identifier: arrayValues.list
+			count: 1
+			path: app/Books/SeriesIndex.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>entries" in empty\(\) is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Books/SeriesIndex.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>name" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Books/SeriesIndex.php
+
+		-
+			message: '#^Call to function is_array\(\) with array will always evaluate to true\.$#'
+			identifier: function.alreadyNarrowedType
+			count: 1
+			path: app/Books/SeriesPage.php
+
+		-
+			message: '#^Call to function is_int\(\) with float\|null will always evaluate to false\.$#'
+			identifier: function.impossibleType
+			count: 1
+			path: app/Books/SeriesPage.php
+
+		-
+			message: '#^Offset ''title'' on array\{title\: string, authors\?\: list\<string\>\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Books/SeriesPage.php
+
+		-
+			message: '#^Parameter \#1 \$array \(list\<string\>\) of array_values is already a list, call has no effect\.$#'
+			identifier: arrayValues.list
+			count: 1
+			path: app/Books/SeriesPage.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>name" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Books/SeriesPage.php
+
+		-
+			message: '#^Method App\\Books\\SeriesWorks\:\:light\(\) should return array\{books\: Illuminate\\Support\\Collection\<int, App\\Novel\>, audiobooks\: Illuminate\\Support\\Collection\<int, App\\Audiobook\>, others\: Illuminate\\Support\\Collection\<int, App\\Novel\>\} but returns array\{books\: Illuminate\\Database\\Eloquent\\Collection\<\(int\|string\), Illuminate\\Database\\Eloquent\\Model\>, audiobooks\: Illuminate\\Database\\Eloquent\\Collection\<int, App\\Audiobook\>, others\: Illuminate\\Support\\Collection\<\(int\|string\), mixed\>\}\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Books/SeriesWorks.php
+
+		-
+			message: '#^Parameter \#2 \$callback of function array_filter expects \(callable\(string\)\: bool\)\|null, ''strlen'' given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Books/WebFictionEvidence.php
+
+		-
+			message: '#^Anonymous function has an unused use \$rule\.$#'
+			identifier: closure.unusedUse
+			count: 1
+			path: app/Books/WebNovelCheck.php
+
+		-
+			message: '#^Cannot access property \$file_path on Illuminate\\Database\\Eloquent\\Model\|false\.$#'
+			identifier: property.nonObject
+			count: 1
+			path: app/Books/WebNovelCheck.php
+
+		-
+			message: '#^Cannot access property \$id on Illuminate\\Database\\Eloquent\\Model\|false\.$#'
+			identifier: property.nonObject
+			count: 1
+			path: app/Books/WebNovelCheck.php
+
+		-
+			message: '#^Parameter \#2 \$callback of function array_filter expects \(callable\(lowercase\-string&non\-empty\-string\)\: bool\)\|null, ''strlen'' given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Books/WebNovelCheck.php
+
+		-
+			message: '#^Parameter \#2 \$callback of function array_filter expects \(callable\(lowercase\-string\)\: bool\)\|null, ''strlen'' given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Books/WebNovelCheck.php
+
+		-
+			message: '#^Parameter \#2 \$callback of function array_filter expects \(callable\(string\)\: bool\)\|null, ''strlen'' given\.$#'
+			identifier: argument.type
+			count: 5
+			path: app/Books/WebNovelCheck.php
+
+		-
+			message: '#^Strict comparison using \!\=\= between mixed and null will always evaluate to true\.$#'
+			identifier: notIdentical.alwaysTrue
+			count: 2
+			path: app/Comics/ComicIdentity.php
+
+		-
+			message: '#^Offset ''origin'' on array\{novel_id\?\: int\|null, request_id\?\: int\|null, copy\?\: bool\} on left side of \?\? does not exist\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Comics/ComicImporter.php
+
+		-
+			message: '#^Offset ''units'' on array\{name\: string, path\: string, kind\: string, units\: list\<array\{name\: string, path\: string, type\: string, images\?\: list\<string\>\}\>\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Comics/ComicImporter.php
+
+		-
+			message: '#^Parameter \#1 \$array \(list\<array\{name\: string, path\: string, type\: string, images\?\: list\<string\>\}\>\) of array_values is already a list, call has no effect\.$#'
+			identifier: arrayValues.list
+			count: 1
+			path: app/Comics/ComicImporter.php
+
+		-
+			message: '#^Strict comparison using \!\=\= between non\-empty\-string and '''' will always evaluate to true\.$#'
+			identifier: notIdentical.alwaysTrue
+			count: 1
+			path: app/Comics/ComicImporter.php
+
+		-
+			message: '#^Offset ''mime'' on array\{0\: int\<0, max\>, 1\: int\<0, max\>, 2\: int, 3\: string, mime\: string, channels\?\: int, bits\?\: int\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Comics/ComicMetadata.php
+
+		-
+			message: '#^Offset 0 on non\-empty\-list\<string\> on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Comics/ComicMetadata.php
+
+		-
+			message: '#^Strict comparison using \!\=\= between mixed and null will always evaluate to true\.$#'
+			identifier: notIdentical.alwaysTrue
+			count: 1
+			path: app/Comics/ComicMetadata.php
+
+		-
+			message: '#^Variable \$coverUrl on left side of \?\?\= always exists and is always null\.$#'
+			identifier: nullCoalesce.variable
+			count: 1
+			path: app/Comics/ComicMetadata.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Comics/ComicUploads.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>name" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Comics/ComicUploads.php
+
+		-
+			message: '#^Parameter \#1 \$entries of static method App\\Books\\SeriesPage\:\:gaps\(\) expects list\<array\{position\: float\|null\}\>, non\-empty\-list\<array\{position\: int\<0, 500\>\}\> given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Comics/MissingIssues.php
+
+		-
+			message: '#^Offset ''answered'' on array\{result\: ''failed'', reason\: non\-falsy\-string, url\: null, title\: null, score\: null, metadata\: null, rule\: null, answered\: array\{\}\}\|array\{result\: string, reason\: string, url\: string\|null, title\: string\|null, score\: float\|null, metadata\: array\|null, rule\: string\|null, converted_reason\: string\|null, \.\.\.\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Console/Commands/BookWebNovelCheck.php
+
+		-
+			message: '#^Offset ''networked'' on array\{result\: ''failed'', reason\: non\-falsy\-string, url\: null, title\: null, score\: null, metadata\: null, rule\: null, answered\: array\{\}\}\|array\{result\: string, reason\: string, url\: string\|null, title\: string\|null, score\: float\|null, metadata\: array\|null, rule\: string\|null, converted_reason\: string\|null, \.\.\.\} on left side of \?\? does not exist\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Console/Commands/BookWebNovelCheck.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Console/Commands/ChapterScraper.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:hasPages\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Console/Commands/ChapterScraper.php
+
+		-
+			message: '#^Comparison operation "\>" between 0 and 0 is always false\.$#'
+			identifier: greater.alwaysFalse
+			count: 2
+			path: app/Console/Commands/ChapterScraper.php
+
+		-
+			message: '#^Offset ''content_parked'' on array\{bad_url\?\: int, fetch_failed\?\: int, cloudflare\?\: int, rate_limited\?\: int, no_content\?\: int, short_content\?\: int, author_note\?\: int, circuit_open\?\: int, \.\.\.\} in isset\(\) does not exist\.$#'
+			identifier: isset.offset
+			count: 1
+			path: app/Console/Commands/ChapterScraper.php
+
+		-
+			message: '#^Offset ''content_recheck_at'' on array\{bad_url\?\: int, fetch_failed\?\: int, cloudflare\?\: int, rate_limited\?\: int, no_content\?\: int, short_content\?\: int, author_note\?\: int, circuit_open\?\: int, \.\.\.\} in isset\(\) does not exist\.$#'
+			identifier: isset.offset
+			count: 1
+			path: app/Console/Commands/ChapterScraper.php
+
+		-
+			message: '#^Offset ''exception'' on array\{bad_url\?\: int, fetch_failed\?\: int, cloudflare\?\: int, rate_limited\?\: int, no_content\?\: int, short_content\?\: int, author_note\?\: int, circuit_open\?\: int, \.\.\.\} on left side of \?\? does not exist\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Console/Commands/ChapterScraper.php
+
+		-
+			message: '#^Offset ''not_found'' on array\{bad_url\?\: int, fetch_failed\?\: int, cloudflare\?\: int, rate_limited\?\: int, no_content\?\: int, short_content\?\: int, author_note\?\: int, circuit_open\?\: int, \.\.\.\} on left side of \?\? does not exist\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Console/Commands/ChapterScraper.php
+
+		-
+			message: '#^Offset ''partial_pages'' on array\{bad_url\?\: int, fetch_failed\?\: int, cloudflare\?\: int, rate_limited\?\: int, no_content\?\: int, short_content\?\: int, author_note\?\: int, circuit_open\?\: int, \.\.\.\} on left side of \?\? does not exist\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Console/Commands/ChapterScraper.php
+
+		-
+			message: '#^Parameter \#1 \$novel of static method App\\Services\\SourceHealth\:\:keyForChapter\(\) expects App\\Novel, Illuminate\\Database\\Eloquent\\Model\|null given\.$#'
+			identifier: argument.type
+			count: 4
+			path: app/Console/Commands/ChapterScraper.php
+
+		-
+			message: '#^Result of && is always false\.$#'
+			identifier: booleanAnd.alwaysFalse
+			count: 1
+			path: app/Console/Commands/ChapterScraper.php
+
+		-
+			message: '#^Strict comparison using \=\=\= between \*NEVER\* and int\<min, \-1\>\|int\<1, max\> will always evaluate to false\.$#'
+			identifier: identical.alwaysFalse
+			count: 1
+			path: app/Console/Commands/ChapterScraper.php
+
+		-
+			message: '#^Strict comparison using \=\=\= between 0 and int\<min, \-1\>\|int\<1, max\> will always evaluate to false\.$#'
+			identifier: identical.alwaysFalse
+			count: 1
+			path: app/Console/Commands/ChapterScraper.php
+
+		-
+			message: '#^Strict comparison using \=\=\= between string and null will always evaluate to false\.$#'
+			identifier: identical.alwaysFalse
+			count: 1
+			path: app/Console/Commands/CleanChapterContent.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$file_path\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Console/Commands/CoverThumbs.php
+
+		-
+			message: '#^Access to an undefined property App\\NovelChapter\:\:\$first_chapter\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Console/Commands/EmailSummary.php
+
+		-
+			message: '#^Access to an undefined property App\\NovelChapter\:\:\$last_chapter\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Console/Commands/EmailSummary.php
+
+		-
+			message: '#^Access to an undefined property App\\NovelChapter\:\:\$new_count\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Console/Commands/EmailSummary.php
+
+		-
+			message: '#^Access to an undefined property App\\NovelChapter\:\:\$notes\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Console/Commands/EmailSummary.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Console/Commands/EmailSummary.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$no_of_chapters\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Console/Commands/EmailSummary.php
+
+		-
+			message: '#^Parameter \#1 \$array \(list\<int\<0, max\>\>\) of array_values is already a list, call has no effect\.$#'
+			identifier: arrayValues.list
+			count: 1
+			path: app/Console/Commands/EmailSummary.php
+
+		-
+			message: '#^Parameter \#1 \$callback of method Illuminate\\Database\\Eloquent\\Collection\<int,App\\NovelChapter\>\:\:map\(\) contains unresolvable type\.$#'
+			identifier: argument.unresolvableType
+			count: 1
+			path: app/Console/Commands/EmailSummary.php
+
+		-
+			message: '#^Access to an undefined property App\\Novel\:\:\$cover\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Console/Commands/GenerateePub.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$file_path\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Console/Commands/GenerateePub.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$label\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Console/Commands/GenerateePub.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Relations\\HasMany\:\:ordered\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Console/Commands/GenerateePub.php
+
+		-
+			message: '#^Invalid array key type float\.$#'
+			identifier: offsetAccess.invalidOffset
+			count: 1
+			path: app/Console/Commands/GenerateePub.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:hasPages\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Console/Commands/NovelScraper.php
+
+		-
+			message: '#^Method App\\Console\\Commands\\NovelScraper\:\:storedUrls\(\) should return array\<string, true\> but returns array\<string, bool\>\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Console/Commands/NovelScraper.php
+
+		-
+			message: '#^Parameter \#1 \$ids of method App\\Services\\Requests\\ReleaseDates\:\:due\(\) expects array\<int\>, array\<int, string\|null\> given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Console/Commands/RequestReleaseDates.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$cover_url\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Console/Commands/SearchWantedCommand.php
+
+		-
+			message: '#^Parameter \#1 \$novel of static method App\\Mail\\AdminAlertMail\:\:coverOf\(\) expects App\\Novel\|null, Illuminate\\Database\\Eloquent\\Model given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Console/Commands/SearchWantedCommand.php
+
+		-
+			message: '#^Negated boolean expression is always true\.$#'
+			identifier: booleanNot.alwaysTrue
+			count: 1
+			path: app/Console/Commands/SendToKindle.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$status\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Console/Commands/ShowNovelInfo.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$file_path\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Console/Commands/UpdateMetadata.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$file_path\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Console/Commands/VerifyCompletion.php
+
+		-
+			message: '#^Cannot access property \$file_path on Illuminate\\Database\\Eloquent\\Model\|false\.$#'
+			identifier: property.nonObject
+			count: 1
+			path: app/Covers/CoverGenerator.php
+
+		-
+			message: '#^Cannot access property \$id on Illuminate\\Database\\Eloquent\\Model\|false\.$#'
+			identifier: property.nonObject
+			count: 1
+			path: app/Covers/CoverGenerator.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/DownloadEvent.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>kind" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/DownloadEvent.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 6
+			path: app/DownloadGrab.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/DownloadGrab.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$title\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/DownloadGrab.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:isAudiobook\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/DownloadGrab.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:isComic\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/DownloadGrab.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$author\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/DownloadWanted.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/DownloadWanted.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$title\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/DownloadWanted.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>kind" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Downloads/DownloadHistory.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>title" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 2
+			path: app/Downloads/DownloadHistory.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Downloads/DownloadSearch.php
+
+		-
+			message: '#^Offset ''name'' on array\{hashString\: string, name\: string, downloadDir\: string\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Downloads/InboxTidy.php
+
+		-
+			message: '#^Offset ''encryption_method'' on array\{name\: string, index\: int, crc\: int, size\: int, mtime\: int, comp_size\: int, comp_method\: int, encryption_method\: int\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Downloads/PackedEpub.php
+
+		-
+			message: '#^Offset ''graphic_novel'' on array\{title\?\: string\|null, author\?\: string\|null, language\?\: string\|null\} in empty\(\) does not exist\.$#'
+			identifier: empty.offset
+			count: 2
+			path: app/Downloads/Prowlarr.php
+
+		-
+			message: '#^Result of && is always false\.$#'
+			identifier: booleanAnd.alwaysFalse
+			count: 1
+			path: app/Downloads/Prowlarr.php
+
+		-
+			message: '#^Parameter \#1 \$array \(list\<array\>\) of array_values is already a list, call has no effect\.$#'
+			identifier: arrayValues.list
+			count: 1
+			path: app/Downloads/ReleaseRanking.php
+
+		-
+			message: '#^Strict comparison using \!\=\= between mixed and null will always evaluate to true\.$#'
+			identifier: notIdentical.alwaysTrue
+			count: 2
+			path: app/Downloads/ReleaseRanking.php
+
+		-
+			message: '#^Parameter \#1 \$grabs of method App\\Downloads\\SettledFailures\:\:settledIds\(\) expects Illuminate\\Support\\Collection\<int, App\\DownloadGrab\>, Illuminate\\Database\\Eloquent\\Collection\<int, Illuminate\\Database\\Eloquent\\Model\> given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Downloads/SettledFailures.php
+
+		-
+			message: '#^Parameter \#1 \$array \(non\-empty\-list\<string\>\) of array_values is already a list, call has no effect\.$#'
+			identifier: arrayValues.list
+			count: 1
+			path: app/Downloads/Transmission.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:isUnreleased\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Downloads/WantedList.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:releaseStartsAt\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Downloads/WantedList.php
+
+		-
+			message: '#^Method App\\Downloads\\WantedList\:\:firstSearchesEnd\(\) should return Illuminate\\Support\\Carbon\|null but returns Carbon\\Carbon\|null\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Downloads/WantedList.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$author\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Controllers/Api/V1/AudiobookController.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Controllers/Api/V1/AudiobookController.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$idx\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Controllers/Api/V1/AudiobookController.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$mime\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Controllers/Api/V1/AudiobookController.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$path\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Controllers/Api/V1/AudiobookController.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$title\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Controllers/Api/V1/AudiobookController.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:isPending\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Http/Controllers/Api/V1/AudiobookController.php
+
+		-
+			message: '#^Parameter \#1 \$callback of method Illuminate\\Database\\Eloquent\\Collection\<int,Illuminate\\Database\\Eloquent\\Model\>\:\:map\(\) expects callable\(Illuminate\\Database\\Eloquent\\Model, int\)\: array\{index\: int\<0, max\>, title\: string, start_ms\: int\<0, max\>, end_ms\: int\<0, max\>\}, Closure\(App\\AudiobookChapter\)\: array\{index\: int\<0, max\>, title\: string, start_ms\: int\<0, max\>, end_ms\: int\<0, max\>\} given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Http/Controllers/Api/V1/AudiobookPresenter.php
+
+		-
+			message: '#^Parameter \#1 \$callback of method Illuminate\\Database\\Eloquent\\Collection\<int,Illuminate\\Database\\Eloquent\\Model\>\:\:map\(\) expects callable\(Illuminate\\Database\\Eloquent\\Model, int\)\: array\{index\: int\<0, max\>, url\: string\|null, mime\: string, duration_ms\: int\<0, max\>, start_ms\: int\<0, max\>, size_bytes\: int\<0, max\>\}, Closure\(App\\AudiobookPart\)\: array\{index\: int\<0, max\>, url\: string\|null, mime\: string, duration_ms\: int\<0, max\>, start_ms\: int\<0, max\>, size_bytes\: int\<0, max\>\} given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Http/Controllers/Api/V1/AudiobookPresenter.php
+
+		-
+			message: '#^Parameter \#1 \$array \(list\<string\>\) of array_values is already a list, call has no effect\.$#'
+			identifier: arrayValues.list
+			count: 1
+			path: app/Http/Controllers/Api/V1/AuthorCatalogueController.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Controllers/Api/V1/ChapterController.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:hasPages\(\)\.$#'
+			identifier: method.notFound
+			count: 2
+			path: app/Http/Controllers/Api/V1/ChapterController.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:isComic\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Http/Controllers/Api/V1/ChapterController.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Controllers/Api/V1/HighlightController.php
+
+		-
+			message: '#^Parameter \#1 \$chapter of static method App\\Http\\Controllers\\Api\\V1\\Presenter\:\:label\(\) expects App\\NovelChapter, Illuminate\\Database\\Eloquent\\Model given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Http/Controllers/Api/V1/HighlightController.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Http/Controllers/Api/V1/MangaCbzController.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$reading_mode\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Controllers/Api/V1/MangaCbzController.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:effectiveReadingMode\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Http/Controllers/Api/V1/MangaCbzController.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:hasPages\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Http/Controllers/Api/V1/MangaCbzController.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:isComic\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Http/Controllers/Api/V1/MangaCbzController.php
+
+		-
+			message: '#^Access to an undefined property App\\NovelChapter\:\:\$word_count\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Controllers/Api/V1/Presenter.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Controllers/Api/V1/Presenter.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Controllers/Api/V1/Presenter.php
+
+		-
+			message: '#^Parameter \#1 \$callback of method Illuminate\\Database\\Eloquent\\Collection\<int,Illuminate\\Database\\Eloquent\\Model\>\:\:map\(\) contains unresolvable type\.$#'
+			identifier: argument.unresolvableType
+			count: 1
+			path: app/Http/Controllers/Api/V1/Presenter.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Controllers/AudiobookController.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Http/Controllers/AudiobookController.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:isPending\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Http/Controllers/AudiobookController.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Http/Controllers/AudiobookUploadController.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Http/Controllers/AudiobookUploadController.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:isDisabled\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Http/Controllers/Auth/PasskeyLoginController.php
+
+		-
+			message: '#^Parameter \#2 \$user of static method App\\Http\\Controllers\\Auth\\LoginController\:\:finishSignIn\(\) expects App\\User, Illuminate\\Database\\Eloquent\\Model given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Http/Controllers/Auth/PasskeyLoginController.php
+
+		-
+			message: '#^Parameter \#3 \$user of static method App\\Services\\Credentials\:\:recordFailed\(\) expects App\\User\|null, Illuminate\\Database\\Eloquent\\Model\|null given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Http/Controllers/Auth/PasskeyLoginController.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Controllers/BookReviewController.php
+
+		-
+			message: '#^Right side of && is always true\.$#'
+			identifier: booleanAnd.rightAlwaysTrue
+			count: 1
+			path: app/Http/Controllers/BookUploadController.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Controllers/BookmarkController.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Controllers/DownloadController.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Http/Controllers/DownloadController.php
+
+		-
+			message: '#^Access to an undefined property App\\Novel\:\:\$is_reading\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Controllers/HomeController.php
+
+		-
+			message: '#^Access to an undefined property App\\NovelChapter\:\:\$downloaded\.$#'
+			identifier: property.notFound
+			count: 3
+			path: app/Http/Controllers/HomeController.php
+
+		-
+			message: '#^Access to an undefined property App\\NovelChapter\:\:\$first_chapter\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Controllers/HomeController.php
+
+		-
+			message: '#^Access to an undefined property App\\NovelChapter\:\:\$last_chapter\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Controllers/HomeController.php
+
+		-
+			message: '#^Access to an undefined property App\\NovelChapter\:\:\$notes\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Controllers/HomeController.php
+
+		-
+			message: '#^Access to an undefined property App\\NovelChapter\:\:\$total\.$#'
+			identifier: property.notFound
+			count: 3
+			path: app/Http/Controllers/HomeController.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:ordered\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Http/Controllers/HomeController.php
+
+		-
+			message: '#^Offset ''pending'' on array\{active\: int, completed\: int, pending\: int, downloaded_today\: int, today\: int\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Http/Controllers/HomeController.php
+
+		-
+			message: '#^Offset ''today'' on array\{active\: int, completed\: int, pending\: int, downloaded_today\: int, today\: int\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Http/Controllers/HomeController.php
+
+		-
+			message: '#^Parameter \#1 \$string of function strlen expects string, int given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Http/Controllers/LogController.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Mail\\Mailable\:\:build\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Http/Controllers/MailPreviewController.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:hasPages\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Http/Controllers/MangaController.php
+
+		-
+			message: '#^Method App\\Http\\Controllers\\NovelController\:\:destroy\(\) should return Illuminate\\Http\\Response but returns Illuminate\\Http\\JsonResponse\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Http/Controllers/NovelController.php
+
+		-
+			message: '#^Method App\\Http\\Controllers\\NovelController\:\:index\(\) should return Illuminate\\Http\\Response but returns Illuminate\\View\\View\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Http/Controllers/NovelController.php
+
+		-
+			message: '#^Method App\\Http\\Controllers\\NovelController\:\:show\(\) should return Illuminate\\Http\\Response but returns Illuminate\\View\\View\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Http/Controllers/NovelController.php
+
+		-
+			message: '#^Method App\\Http\\Controllers\\NovelController\:\:store\(\) should return Illuminate\\Http\\Response but returns Illuminate\\Http\\RedirectResponse\.$#'
+			identifier: return.type
+			count: 2
+			path: app/Http/Controllers/NovelController.php
+
+		-
+			message: '#^Method App\\Http\\Controllers\\NovelController\:\:update\(\) should return Illuminate\\Http\\Response but returns Illuminate\\Http\\RedirectResponse\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Http/Controllers/NovelController.php
+
+		-
+			message: '#^PHPDoc tag @param references unknown parameter\: \$novel$#'
+			identifier: parameter.notFound
+			count: 3
+			path: app/Http/Controllers/NovelController.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$file_path\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Controllers/OpdsController.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Pagination\\LengthAwarePaginator\<int, App\\Novel\>\:\:modelKeys\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Http/Controllers/TrashController.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Controllers/UserInviteController.php
+
+		-
+			message: '#^Parameter \#3 \$expiresAt of class App\\Mail\\ReaderInvite constructor expects Illuminate\\Support\\Carbon, Carbon\\Carbon given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Http/Controllers/UserInviteController.php
+
+		-
+			message: '#^Call to function is_string\(\) with null will always evaluate to false\.$#'
+			identifier: function.impossibleType
+			count: 1
+			path: app/Http/Helpers.php
+
+		-
+			message: '#^Empty array passed to foreach\.$#'
+			identifier: foreach.emptyArray
+			count: 2
+			path: app/Http/Helpers.php
+
+		-
+			message: '#^Function resolveNovelUpdatesUrl\(\) never assigns null to &\$report so it can be removed from the by\-ref type\.$#'
+			identifier: parameterByRef.unusedType
+			count: 1
+			path: app/Http/Helpers.php
+
+		-
+			message: '#^Parameter \#1 \$array \(list\) of array_values is already a list, call has no effect\.$#'
+			identifier: arrayValues.list
+			count: 1
+			path: app/Http/Helpers.php
+
+		-
+			message: '#^Parameter \#2 \$callback of function array_filter expects \(callable\(lowercase\-string\)\: bool\)\|null, ''strlen'' given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Http/Helpers.php
+
+		-
+			message: '#^Parameter \#2 \$callback of function array_filter expects \(callable\(string\)\: bool\)\|null, ''strlen'' given\.$#'
+			identifier: argument.type
+			count: 3
+			path: app/Http/Helpers.php
+
+		-
+			message: '#^Result of && is always false\.$#'
+			identifier: booleanAnd.alwaysFalse
+			count: 1
+			path: app/Http/Helpers.php
+
+		-
+			message: '#^Strict comparison using \!\=\= between \*NEVER\* and '''' will always evaluate to true\.$#'
+			identifier: notIdentical.alwaysTrue
+			count: 1
+			path: app/Http/Helpers.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Contracts\\Auth\\StatefulGuard\:\:getRecallerName\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Http/Middleware/ApiSession.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Contracts\\Auth\\StatefulGuard\:\:logoutCurrentDevice\(\)\.$#'
+			identifier: method.notFound
+			count: 2
+			path: app/Http/Middleware/IdentifyReader.php
+
+		-
+			message: '#^Method App\\Http\\Middleware\\IdentifyReader\:\:identify\(\) never assigns Symfony\\Component\\HttpFoundation\\Response to &\$basicFailure so it can be removed from the by\-ref type\.$#'
+			identifier: parameterByRef.unusedType
+			count: 1
+			path: app/Http/Middleware/IdentifyReader.php
+
+		-
+			message: '#^Method App\\Http\\Middleware\\IdentifyReader\:\:identify\(\) should return App\\User\|null but returns Illuminate\\Database\\Eloquent\\Model\|null\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Http/Middleware/IdentifyReader.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$file_path\.$#'
+			identifier: property.notFound
+			count: 3
+			path: app/Novel.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Relations\\HasMany\:\:ordered\(\)\.$#'
+			identifier: method.notFound
+			count: 2
+			path: app/Novel.php
+
+		-
+			message: '#^Cannot access property \$file_path on Illuminate\\Database\\Eloquent\\Model\|false\.$#'
+			identifier: property.nonObject
+			count: 1
+			path: app/Novel.php
+
+		-
+			message: '#^Method App\\Novel\:\:attachCover\(\) should return App\\File but returns Illuminate\\Database\\Eloquent\\Model\|false\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Novel.php
+
+		-
+			message: '#^Anonymous function has an unused use \$legacy\.$#'
+			identifier: closure.unusedUse
+			count: 1
+			path: app/NovelChapter.php
+
+		-
+			message: '#^Anonymous function has an unused use \$operator\.$#'
+			identifier: closure.unusedUse
+			count: 1
+			path: app/NovelChapter.php
+
+		-
+			message: '#^PHPDoc type array of property App\\Providers\\AuthServiceProvider\:\:\$policies is not covariant with PHPDoc type array\<class\-string, class\-string\> of overridden property Illuminate\\Foundation\\Support\\Providers\\AuthServiceProvider\:\:\$policies\.$#'
+			identifier: property.phpDocType
+			count: 1
+			path: app/Providers/AuthServiceProvider.php
+
+		-
+			message: '#^PHPDoc type array of property App\\Providers\\EventServiceProvider\:\:\$listen is not covariant with PHPDoc type array\<string, array\<int, string\>\> of overridden property Illuminate\\Foundation\\Support\\Providers\\EventServiceProvider\:\:\$listen\.$#'
+			identifier: property.phpDocType
+			count: 1
+			path: app/Providers/EventServiceProvider.php
+
+		-
+			message: '#^Parameter \#1 \$array \(list\<string\>\) of array_values is already a list, call has no effect\.$#'
+			identifier: arrayValues.list
+			count: 1
+			path: app/Scraping/ContentExtractor.php
+
+		-
+			message: '#^Parameter \#1 \$document of class DOMXPath constructor expects DOMDocument, DOMNode given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Scraping/ContentExtractor.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 1
+			path: app/Scraping/ContentExtractor.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Scraping/FailureSnapshot.php
+
+		-
+			message: '#^Access to an undefined property App\\Novel\:\:\$panel_reason\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Scraping/MangaFallback.php
+
+		-
+			message: '#^Access to an undefined property App\\Novel\:\:\$panel_recheck_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Scraping/MangaFallback.php
+
+		-
+			message: '#^Access to an undefined property App\\Novel\:\:\$parked_count\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Scraping/MangaFallback.php
+
+		-
+			message: '#^Access to an undefined property App\\Novel\:\:\$parked_reasons\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Scraping/MangaFallback.php
+
+		-
+			message: '#^Call to function is_array\(\) with array will always evaluate to true\.$#'
+			identifier: function.alreadyNarrowedType
+			count: 1
+			path: app/Scraping/MangaFallback.php
+
+		-
+			message: '#^If condition is always false\.$#'
+			identifier: if.alwaysFalse
+			count: 1
+			path: app/Scraping/MangaFallback.php
+
+		-
+			message: '#^Parameter \#2 \$callback of function array_filter expects \(callable\(lowercase\-string\)\: bool\)\|null, ''strlen'' given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Scraping/NovelUpdatesMatcher.php
+
+		-
+			message: '#^Offset 1 on array\{float, float, float\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Scraping/OriginInference.php
+
+		-
+			message: '#^Offset ''bytes'' on array\{bytes\: int, content_type\: string\|null, cached\: bool, ms\: int, reason\: string\|null\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Scraping/PageDownloader.php
+
+		-
+			message: '#^Offset ''cached'' on array\{bytes\: int, content_type\: string\|null, cached\: bool, ms\: int, reason\: string\|null\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Scraping/PageDownloader.php
+
+		-
+			message: '#^Offset ''ms'' on array\{bytes\: int, content_type\: string\|null, cached\: bool, ms\: int, reason\: string\|null\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Scraping/PageDownloader.php
+
+		-
+			message: '#^Parameter \#1 \$novel of static method App\\Sources\\SourceResolver\:\:for\(\) expects App\\Novel, Illuminate\\Database\\Eloquent\\Model given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Scraping/PageDownloader.php
+
+		-
+			message: '#^Variable \$ownName on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.variable
+			count: 1
+			path: app/Scraping/SeriesRehome.php
+
+		-
+			message: '#^Access to an undefined property App\\Novel\:\:\$parked_count\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Scraping/SourceUnavailable.php
+
+		-
+			message: '#^Access to an undefined property App\\Novel\:\:\$parked_reasons\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Scraping/SourceUnavailable.php
+
+		-
+			message: '#^Offset ''mime'' on array\{0\: int\<0, max\>, 1\: int\<0, max\>, 2\: int, 3\: string, mime\: string, channels\?\: int, bits\?\: int\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Services/CoverThumbnails.php
+
+		-
+			message: '#^Strict comparison using \!\=\= between null and null will always evaluate to false\.$#'
+			identifier: notIdentical.alwaysFalse
+			count: 1
+			path: app/Services/DuplicateChapters.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:ordered\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Services/NovelHealth.php
+
+		-
+			message: '#^Parameter \#1 \$user of static method App\\Services\\Passkeys\:\:handleOf\(\) expects App\\User, Illuminate\\Database\\Eloquent\\Model given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Services/Passkeys.php
+
+		-
+			message: '#^Comparison operation "\>\=" between int\<1, max\> and 1 is always true\.$#'
+			identifier: greaterOrEqual.alwaysTrue
+			count: 1
+			path: app/Services/ReaderActivity.php
+
+		-
+			message: '#^Method App\\Services\\ReaderActivity\:\:addresses\(\) should return Illuminate\\Support\\Collection\<int, object\> but returns Illuminate\\Support\\Collection\<int, object\{ip\: string, public\: bool, chapters\: int, last_at\: Illuminate\\Support\\Carbon\}&stdClass\>\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Services/ReaderActivity.php
+
+		-
+			message: '#^Method App\\Services\\ReaderActivity\:\:inProgress\(\) should return Illuminate\\Support\\Collection\<int, object\> but returns Illuminate\\Support\\Collection\<int, \(object\{kind\: ''listen'', medium\: ''audiobook'', audiobook_id\: int, novel_id\: int\|null, novel_name\: string, chapter_id\: null, number\: '''', label\: '''', position_ms\: int, finished\: bool, progress\: int\|null, device_name\: string\|null, client\: string\|null, ip\: string\|null, public\: false, at\: Illuminate\\Support\\Carbon\|null\}&stdClass\)\|\(object\{kind\: ''read'', medium\: string, novel_id\: int, novel_name\: string, chapter_id\: int, number\: string, label\: string, progress\: int\|null, device_name\: mixed, client\: mixed, ip\: mixed, public\: bool, at\: Illuminate\\Support\\Carbon\|null\}&stdClass\)\>\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Services/ReaderActivity.php
+
+		-
+			message: '#^Method App\\Services\\ReaderActivity\:\:listeningNow\(\) should return Illuminate\\Support\\Collection\<int, object\> but returns Illuminate\\Support\\Collection\<int, object\{user_id\: int, audiobook\: App\\Audiobook, title\: string, position_ms\: int, progress\: int\|null, device_name\: string\|null, client\: string\|null, ip\: string\|null, public\: false, at\: Illuminate\\Support\\Carbon, minutes\: int\<0, max\>, medium\: ''audiobook''\}&stdClass\>\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Services/ReaderActivity.php
+
+		-
+			message: '#^Method App\\Services\\ReaderActivity\:\:readingNow\(\) should return Illuminate\\Support\\Collection\<int, object\> but returns Illuminate\\Support\\Collection\<int, object\{user_id\: int, novel\: App\\Novel, chapter\: App\\NovelChapter, number\: string, progress\: int\<0, max\>\|null, device_name\: string\|null, client\: mixed, ip\: mixed, public\: bool, at\: Carbon\\Carbon\|null, minutes\: int\<0, max\>, medium\: string\}&stdClass\>\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Services/ReaderActivity.php
+
+		-
+			message: '#^Parameter \#1 \$callback of method Illuminate\\Database\\Eloquent\\Collection\<int,App\\ReadingPosition\>\:\:map\(\) contains unresolvable type\.$#'
+			identifier: argument.unresolvableType
+			count: 1
+			path: app/Services/ReaderActivity.php
+
+		-
+			message: '#^Strict comparison using \!\=\= between mixed and null will always evaluate to true\.$#'
+			identifier: notIdentical.alwaysTrue
+			count: 1
+			path: app/Services/ReaderActivity.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>novel_id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Services/ReaderStats.php
+
+		-
+			message: '#^Parameter \#6 \$at of method App\\Services\\ReadingPositions\:\:present\(\) expects Illuminate\\Support\\Carbon\|null, Carbon\\Carbon\|null given\.$#'
+			identifier: argument.type
+			count: 3
+			path: app/Services/ReadingPositions.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>progress" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Services/ReadingPositions.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>public" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Services/ReadingPositions.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$novel\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Services/ReadingStats.php
+
+		-
+			message: '#^Strict comparison using \!\=\= between non\-empty\-string and '''' will always evaluate to true\.$#'
+			identifier: notIdentical.alwaysTrue
+			count: 1
+			path: app/Services/Requests/CandidateRanking.php
+
+		-
+			message: '#^Offset ''authors'' on array\{source\: string, source_name\: string, key\: string, title\: string, authors\: array\<string\>, description\: string\|null, genres\: array\<string\>, publisher\: string\|null, \.\.\.\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Services/Requests/ReleaseDates.php
+
+		-
+			message: '#^Offset ''release_date'' on array\{source\: string, source_name\: string, key\: string, title\: string, authors\: array\<string\>, description\: string\|null, genres\: array\<string\>, publisher\: string\|null, \.\.\.\} in isset\(\) does not exist\.$#'
+			identifier: isset.offset
+			count: 1
+			path: app/Services/Requests/ReleaseDates.php
+
+		-
+			message: '#^Offset ''title'' on array\{source\: string, source_name\: string, key\: string, title\: string, authors\: array\<string\>, description\: string\|null, genres\: array\<string\>, publisher\: string\|null, \.\.\.\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Services/Requests/ReleaseDates.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Services/Requests/RequestNotifier.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:isAdmin\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Services/Requests/RequestNotifier.php
+
+		-
+			message: '#^Parameter \#1 \$user of static method App\\Services\\Requests\\RequestNotifier\:\:nameOf\(\) expects App\\User\|null, Illuminate\\Database\\Eloquent\\Model given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Services/Requests/RequestNotifier.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$author\.$#'
+			identifier: property.notFound
+			count: 3
+			path: app/Services/Requests/Requests.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Services/Requests/Requests.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$novel_author\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Services/Requests/Requests.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$novel_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Services/Requests/Requests.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$novel_name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Services/Requests/Requests.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$original_title\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Services/Requests/Requests.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$title\.$#'
+			identifier: property.notFound
+			count: 2
+			path: app/Services/Requests/Requests.php
+
+		-
+			message: '#^Method App\\Services\\Requests\\Requests\:\:libraryAudiobooksFor\(\) should return array\<int, array\{audiobook\: App\\Audiobook, sure\: bool\}\> but returns array\<int\<0, max\>, array\{audiobook\: Illuminate\\Database\\Eloquent\\Model, sure\: bool\}\>\.$#'
+			identifier: return.type
+			count: 1
+			path: app/Services/Requests/Requests.php
+
+		-
+			message: '#^Offset ''books'' on array\{slugs\: array\<string, array\<string, int\>\>, urls\: array\<string, int\>, titles\: array\<string, array\<string, int\>\>\} on left side of \?\? does not exist\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Services/Requests/Requests.php
+
+		-
+			message: '#^Offset ''id'' does not exist on null\.$#'
+			identifier: offsetAccess.notFound
+			count: 1
+			path: app/Services/Requests/Requests.php
+
+		-
+			message: '#^Result of && is always false\.$#'
+			identifier: booleanAnd.alwaysFalse
+			count: 1
+			path: app/Services/Requests/Requests.php
+
+		-
+			message: '#^Strict comparison using \!\=\= between null and null will always evaluate to false\.$#'
+			identifier: notIdentical.alwaysFalse
+			count: 1
+			path: app/Services/Requests/Requests.php
+
+		-
+			message: '#^Call to function is_array\(\) with array will always evaluate to true\.$#'
+			identifier: function.alreadyNarrowedType
+			count: 1
+			path: app/Services/Requests/SearchRelevance.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:ordered\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Services/ResumePoint.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:orderedDesc\(\)\.$#'
+			identifier: method.notFound
+			count: 2
+			path: app/Services/ResumePoint.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Builder\:\:relativeTo\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Services/ResumePoint.php
+
+		-
+			message: '#^Offset ''reason'' on array\{reason\: string, at\: Carbon\\Carbon\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Services/SourceHealth.php
+
+		-
+			message: '#^Offset ''name'' on array\{hashString\: string, name\: string, downloadDir\: string\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Services/StorageUsage.php
+
+		-
+			message: '#^Parameter \#1 \$key of method Illuminate\\Support\\Collection\<int,App\\Setting\>\:\:get\(\) expects int\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: app/Setting.php
+
+		-
+			message: '#^Strict comparison using \=\=\= between App\\Setting and '''' will always evaluate to false\.$#'
+			identifier: identical.alwaysFalse
+			count: 1
+			path: app/Setting.php
+
+		-
+			message: '#^Offset ''authors'' on array\{source\: string, source_name\: string, key\: string, title\: string, authors\: array\<string\>, description\: string\|null, genres\: array\<string\>, publisher\: string\|null, \.\.\.\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Sources/BookCatalogueSource.php
+
+		-
+			message: '#^Offset ''key'' on array\{source\: string, source_name\: string, key\: string, title\: string, authors\: array\<string\>, description\: string\|null, genres\: array\<string\>, publisher\: string\|null, \.\.\.\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Sources/BookCatalogueSource.php
+
+		-
+			message: '#^Offset ''release_date'' on array\{source\: string, source_name\: string, key\: string, title\: string, authors\: array\<string\>, description\: string\|null, genres\: array\<string\>, publisher\: string\|null, \.\.\.\} on left side of \?\? does not exist\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Sources/BookCatalogueSource.php
+
+		-
+			message: '#^Parameter \#1 \$array \(array\{0\?\: mixed\}\) of array_values is already a list, call has no effect\.$#'
+			identifier: arrayValues.list
+			count: 1
+			path: app/Sources/BookSource.php
+
+		-
+			message: '#^Offset ''authors'' on array\{source\: string, source_name\: string, key\: string, title\: string, authors\: array\<string\>, description\: string\|null, genres\: array\<string\>, publisher\: string\|null, \.\.\.\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Sources/ComicCatalogueSource.php
+
+		-
+			message: '#^Offset ''key'' on array\{source\: string, source_name\: string, key\: string, title\: string, authors\: array\<string\>, description\: string\|null, genres\: array\<string\>, publisher\: string\|null, \.\.\.\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Sources/ComicCatalogueSource.php
+
+		-
+			message: '#^Left side of && is always true\.$#'
+			identifier: booleanAnd.leftAlwaysTrue
+			count: 1
+			path: app/Sources/EmpireNovelSource.php
+
+		-
+			message: '#^Method App\\Sources\\MangaDexSource\:\:feed\(\) never assigns null to &\$partial so it can be removed from the by\-ref type\.$#'
+			identifier: parameterByRef.unusedType
+			count: 1
+			path: app/Sources/MangaDexSource.php
+
+		-
+			message: '#^Method App\\Sources\\MangaDexSource\:\:feed\(\) never assigns null to &\$requests so it can be removed from the by\-ref type\.$#'
+			identifier: parameterByRef.unusedType
+			count: 1
+			path: app/Sources/MangaDexSource.php
+
+		-
+			message: '#^Offset ''url'' on array\{url\: string, headers\: array\<string, string\>\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Sources/MangaDexSource.php
+
+		-
+			message: '#^Match expression does not handle remaining value\: string$#'
+			identifier: match.unhandled
+			count: 1
+			path: app/Sources/NovelArrowSource.php
+
+		-
+			message: '#^Offset ''author'' on array\{name\: string, url\: string, cover\: string, author\: string\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Sources/NovelFullSource.php
+
+		-
+			message: '#^Offset ''cover'' on array\{name\: string, url\: string, cover\: string, author\: string\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Sources/NovelFullSource.php
+
+		-
+			message: '#^Offset ''name'' on array\{name\: string, url\: string, cover\: string, author\: string\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Sources/NovelFullSource.php
+
+		-
+			message: '#^Offset ''url'' on array\{name\: string, url\: string, cover\: string, author\: string\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Sources/NovelFullSource.php
+
+		-
+			message: '''
+				#^PHPDoc tag @return has invalid value \(\?array\{
+				    numbers\: string\[\],          one per chapter \(the TOC's numbers, "0" for unnumbered\),
+				    languages\: string\[\],        the languages these chapters are in \(or that were asked for\),
+				    in_preferred_language\: bool, whether these chapters are in a preferred language,
+				    updated_at\: \?string,        ISO\-8601 of the newest chapter, when the source gives one
+				    requests\: int               source requests made
+				\}\)\: Unexpected token "per", expected '\}' at offset 288 on line 7$#
+			'''
+			identifier: phpDoc.parseError
+			count: 1
+			path: app/Sources/ProvidesChapterStats.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 1
+			path: app/Sources/SuwayomiSource.php
+
+		-
+			message: '#^Strict comparison using \=\=\= between lowercase\-string&non\-falsy\-string and '''' will always evaluate to false\.$#'
+			identifier: identical.alwaysFalse
+			count: 1
+			path: app/Support/AndroidApp.php
+
+		-
+			message: '#^Strict comparison using \!\=\= between numeric\-string and '''' will always evaluate to true\.$#'
+			identifier: notIdentical.alwaysTrue
+			count: 1
+			path: app/Support/AndroidChangelog.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Contracts\\Support\\MessageBag\:\:messages\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Support/FieldErrors.php
+
+		-
+			message: '#^Match expression does not handle remaining value\: mixed$#'
+			identifier: match.unhandled
+			count: 1
+			path: app/Support/ShellArchiveTool.php
+
+		-
+			message: '#^Match expression does not handle remaining value\: string$#'
+			identifier: match.unhandled
+			count: 1
+			path: app/Support/ShellArchiveTool.php
+
+		-
+			message: '#^PHPDoc type array of property App\\User\:\:\$fillable is not covariant with PHPDoc type list\<string\> of overridden property Illuminate\\Database\\Eloquent\\Model\:\:\$fillable\.$#'
+			identifier: property.phpDocType
+			count: 1
+			path: app/User.php
+
+		-
+			message: '#^PHPDoc type array of property App\\User\:\:\$hidden is not covariant with PHPDoc type list\<string\> of overridden property Illuminate\\Database\\Eloquent\\Model\:\:\$hidden\.$#'
+			identifier: property.phpDocType
+			count: 1
+			path: app/User.php
+
+		-
+			message: '#^Method App\\UserInvite\:\:sentAt\(\) should return Illuminate\\Support\\Carbon\|null but returns Carbon\\Carbon\.$#'
+			identifier: return.type
+			count: 1
+			path: app/UserInvite.php
+
+		-
+			message: '#^Strict comparison using \=\=\= between Carbon\\Carbon and null will always evaluate to false\.$#'
+			identifier: identical.alwaysFalse
+			count: 1
+			path: app/UserInvite.php
+
+		-
+			message: '#^Using nullsafe method call on non\-nullable type Carbon\\Carbon\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/UserInvite.php

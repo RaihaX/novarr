@@ -288,15 +288,19 @@ struct WriteQueueTests {
         }
     }
 
-    @Test func a401IsStillASignInWhateverItsFormat() async {
+    /// Only Novarr's own 401 ends the session; a proxy's or captive portal's is no answer.
+    @Test(arguments: [(#"{"message":"Sign in to continue.","code":"unauthenticated"}"#, true), ("", false),
+                      ("<html>Sign in to the Wi-Fi</html>", false), (#"{"message":"Proxy sign-in required"}"#, false)])
+    func onlyNovarrs401EndsTheSession(body: String, signedOut: Bool) async {
         let rejected = Recorder()
-        let client = StubURLProtocol.client(token: "tok", contentType: "text/html", onUnauthorized: { _ in
+        let client = StubURLProtocol.client(token: "tok", onUnauthorized: { _ in
             _ = try? rejected.send(.setRead(chapterId: 0, read: true), 0)
-        }) { _, _ in (401, Data()) }
+        }) { _, _ in (401, Data(body.utf8)) }
         let queue = WriteQueue(fileURL: temporaryFile())
         await queue.enqueue(a)
-        #expect(await queue.flush(using: client) == .unauthenticated(sent: 0, remaining: 1))
-        #expect(rejected.sent.count == 1)
+        #expect(await queue.flush(using: client) == (signedOut ? .unauthenticated(sent: 0, remaining: 1)
+                                                               : .stalled(sent: 0, remaining: 1)))
+        #expect(rejected.sent.count == (signedOut ? 1 : 0))
     }
 
     // MARK: The file

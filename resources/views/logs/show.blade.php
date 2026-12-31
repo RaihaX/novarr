@@ -210,14 +210,7 @@
         if (!await Novarr.confirmDialog('Clear {{ $filename }}? The file is kept but all entries are removed.', { title: 'Clear log', confirmText: 'Clear', danger: true })) return;
 
         try {
-            const response = await fetch('{{ route('logs.clear', $filename) }}', {
-                method: 'POST',
-                headers: {
-                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-                    'Accept': 'application/json',
-                },
-            });
-            const data = await response.json();
+            const { data } = await Novarr.api('POST', '{{ route('logs.clear', $filename) }}');
 
             if (data.success) {
                 location.reload();

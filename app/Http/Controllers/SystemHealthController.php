@@ -50,15 +50,15 @@ class SystemHealthController extends Controller
     }
 
     /**
-     * Pending jobs on the two queues the worker drains (`commands`, then
-     * `default`), via the configured queue connection so it is right for the
+     * Pending jobs on the queues the workers drain (`commands`, `default`, and
+     * the long jobs' when they have one), via the configured queue connection so it is right for the
      * database and Redis drivers alike. An unreachable backend is reported
      * and shown as 0 (the view formats an int).
      */
     private function queueDepth(): int
     {
         try {
-            return (int) Queue::size('commands') + (int) Queue::size('default');
+            return array_sum(array_map(fn($queue) => (int) Queue::size($queue), \App\Services\BackgroundHealth::queues()));
         } catch (\Throwable $e) {
             report($e);
             return 0;

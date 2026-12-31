@@ -243,7 +243,7 @@ class HomeController extends Controller
         // downloaded. Background jobs on the worker queue are a different,
         // usually empty, number — shown only when something is running.
         try {
-            $jobs = (int) Queue::size('commands') + (int) Queue::size('default');
+            $jobs = array_sum(array_map(fn($queue) => (int) Queue::size($queue), \App\Services\BackgroundHealth::queues()));
         } catch (\Throwable $e) {
             report($e);
             $jobs = null; // backend unreachable: shown as "—", not as an empty queue

@@ -138,4 +138,86 @@ struct ChapterDownloadTests {
         #expect(asked.value == 0)
         #expect(manager.lastMessage[7] == "Download cancelled after 0 chapters.")
     }
+
+    // MARK: Cut short, continued and cleaned up
+
+    /// Page 1 of a manga chapter, saved without the index that would complete it.
+    private func partial(_ chapterId: Int, novelId: Int = 7) throws -> URL {
+        let page = store.pageFile(novelId: novelId, chapterId: chapterId, page: 1)
+        try FileManager.default.createDirectory(at: page.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data([1]).write(to: page)
+        return page.deletingLastPathComponent()
+    }
+
+    private func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
+
+    @Test func whatTheConnectionCutShortStaysWantedAndGoesOn() async throws {
+        let (manager, _) = try manager()
+        let asked = Locked(0)
+        manager.start(novelId: 7, chapterIds: [5], client: client([nil, nil, nil], asked: asked), store: store)
+        try await eventually("the end") { !manager.isDownloading(7) }
+        #expect(await store.wantedChapters() == [7: .init(chapters: [5], manga: false)])
+
+        // The app is started again.
+        let (next, _) = try self.manager()
+        let client = client([], asked: Locked(0))
+        await next.resume(client: client, store: store) { false } // another session by now
+        #expect(!next.isDownloading(7))
+        await next.resume(client: client, store: store) { true }
+        #expect(next.isDownloading(7))
+        try await eventually("the end") { !next.isDownloading(7) }
+        #expect(await store.hasChapter(id: 5, novelId: 7))
+        #expect(await store.wantedChapters() == [:])
+    }
+
+    @Test func aRefusedChapterIsNotAskedForAgain() async throws {
+        let (manager, _) = try manager()
+        manager.start(novelId: 7, chapterIds: [5], client: client([404], asked: Locked(0)), store: store)
+        try await eventually("the end") { !manager.isDownloading(7) }
+        #expect(await store.wantedChapters() == [:])
+    }
+
+    @Test func whatIsHereAlreadyIsntFetchedAgain() async throws {
+        let asked = Locked(0)
+        let client = client([], asked: asked)
+        await store.saveChapter(try await client.chapter(id: 5))
+        await store.want(novelId: 7, chapterIds: [5], manga: false)
+        let (manager, _) = try manager()
+        await manager.resume(client: client, store: store) { true }
+        #expect(!manager.isDownloading(7))
+        #expect(asked.value == 1)
+        #expect(await store.wantedChapters() == [:])
+    }
+
+    @Test(arguments: [false, true]) func cancellingCleansUpButTheEndOfTheSessionDoesNot(session: Bool) async throws {
+        let (manager, _) = try manager()
+        let client = StubURLProtocol.client { _, _ in throw StubURLProtocol.NoAnswer() }
+        let pages = try partial(5)
+        manager.start(novelId: 7, chapterIds: [5, 6], manga: true, client: client, store: store)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await store.wantedChapters()?[7]?.chapters == [5, 6])
+        if session { manager.cancelAll() } else { manager.cancel(novelId: 7) }
+        try await eventually("the end") { !manager.isDownloading(7) }
+        #expect(await store.wantedChapters()?[7]?.chapters == (session ? [5, 6] : nil))
+        #expect(exists(pages) == session)
+    }
+
+    @Test func theLaunchSweepTakesOnlyTheUnwanted() async throws {
+        let orphan = try partial(5), wanted = try partial(6), other = try partial(9, novelId: 8), complete = try partial(10)
+        await store.saveMangaIndex(try Fixture.decode(MangaPages.self, json: #"{"chapter": {"id": 10}}"#), novelId: 7)
+        await store.want(novelId: 7, chapterIds: [6], manga: true)
+        await store.sweepPartialChapters()
+        #expect(!exists(orphan) && !exists(other))
+        #expect(exists(wanted) && exists(complete))
+    }
+
+    @Test func askingForMoreKeepsWhatWasWanted() async {
+        await store.want(novelId: 7, chapterIds: [1, 2], manga: true)
+        await store.want(novelId: 7, chapterIds: [2, 3], manga: true)
+        #expect(await store.wantedChapters() == [7: .init(chapters: [1, 2, 3], manga: true)])
+        await store.settle(novelId: 7, chapterIds: [1])
+        #expect(await store.wantedChapters() == [7: .init(chapters: [2, 3], manga: true)])
+        await store.settle(novelId: 7)
+        #expect(await store.wantedChapters() == [:])
+    }
 }

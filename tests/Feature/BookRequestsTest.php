@@ -170,6 +170,103 @@ class BookRequestsTest extends TestCase
         Mail::assertSent(RequestAvailable::class, fn($m) => $m->hasTo('sam@example.test'));
     }
 
+    /** A book asked for by title, and the owner's upload of an ePub titled $fileTitle onto it. */
+    private function uploadOnto(string $requested, ?string $fileTitle): NovelRequest
+    {
+        $request = NovelRequest::create([
+            'user_id' => $this->reader->id, 'medium' => Novel::MEDIUM_BOOK, 'title' => $requested, 'author' => 'Michael J. Sullivan',
+            'normalized_title' => \App\Services\Discover::normalizeName($requested), 'status' => NovelRequest::STATUS_PENDING, 'candidates' => [],
+        ]);
+        $epub = EpubBuilder::epub3(['title' => $fileTitle, 'author' => 'Michael J. Sullivan', 'isbn' => null]);
+        $this->asSignedIn($this->owner)->post(route('books.review.upload', $request->id), [
+            'epub' => new UploadedFile($epub, 'upload.epub', 'application/epub+zip', null, true),
+        ])->assertRedirect(route('books.review', [$request->id, 'match' => 0]));
+
+        return $request->refresh();
+    }
+
+    private function sullivanBook(string $name): Novel
+    {
+        return Novel::create([
+            'name' => $name, 'author' => 'Michael J. Sullivan', 'status' => 1, 'group_id' => 1,
+            'medium' => Novel::MEDIUM_BOOK, 'translator_url' => 'book://library/' . sha1($name),
+        ]);
+    }
+
+    private const OTHER_BOOK = 'This file says it is “Esrahaddon”, but the request is for “Drumindor”.';
+
+    public function test_a_file_of_another_book_is_added_only_when_confirmed(): void
+    {
+        $request = $this->uploadOnto('Drumindor', 'Esrahaddon');
+        $review = route('books.review', [$request->id, 'match' => 0]);
+        $form = ['match' => 'file', 'title' => 'Esrahaddon', 'author' => 'Michael J. Sullivan', 'cover' => 'none'];
+
+        $this->asSignedIn($this->owner)->get($review)->assertOk()
+            ->assertSee(self::OTHER_BOOK)->assertSee('name="confirm_other_book"', false);
+
+        $this->asSignedIn($this->owner)->from($review)->post(route('books.review.approve', $request->id), $form)
+            ->assertRedirect($review)->assertSessionHasErrors('approve');
+        $this->assertTrue($request->fresh()->isPending());
+        $this->assertSame(0, Novel::count());
+        $this->asSignedIn($this->owner)->from($review)->followingRedirects()->post(route('books.review.approve', $request->id), $form)
+            ->assertOk()->assertSee('Tick the box to confirm');
+
+        $this->asSignedIn($this->owner)->from($review)->post(route('books.review.approve', $request->id), $form + ['confirm_other_book' => '1'])
+            ->assertSessionHasNoErrors();
+        $this->assertSame((int) Novel::sole()->id, (int) $request->fresh()->novel_id);
+    }
+
+    public function test_a_request_is_closed_with_another_library_book_only_when_confirmed(): void
+    {
+        $request = $this->uploadOnto('Drumindor', 'Esrahaddon');
+        // It reached the library after the upload.
+        $book = $this->sullivanBook('Esrahaddon');
+        $review = route('books.review', [$request->id, 'match' => 0]);
+
+        $this->asSignedIn($this->owner)->get($review)->assertOk()
+            ->assertSee('Already in the library')->assertSee(self::OTHER_BOOK)->assertSee('“Esrahaddon” is the book they asked for');
+
+        $this->asSignedIn($this->owner)->from($review)->post(route('books.review.use_existing', $request->id), ['novel_id' => $book->id])
+            ->assertRedirect($review)->assertSessionHasErrors('approve');
+        $this->assertTrue($request->fresh()->isPending());
+        $this->assertNotNull($request->fresh()->upload_path);
+
+        $this->asSignedIn($this->owner)->from($review)->post(route('books.review.use_existing', $request->id), ['novel_id' => $book->id, 'confirm_other_book' => '1'])
+            ->assertSessionHasNoErrors();
+        $this->assertSame((int) $book->id, (int) $request->fresh()->novel_id);
+    }
+
+    public function test_the_librarys_own_copy_of_the_requested_book_needs_no_confirming(): void
+    {
+        $request = $this->uploadOnto('Drumindor', 'Esrahaddon');
+        $book = $this->sullivanBook('Drumindor');
+
+        // The wrong file is dropped, and the request gets the book it asked for.
+        $this->asSignedIn($this->owner)->post(route('books.review.use_existing', $request->id), ['novel_id' => $book->id])->assertSessionHasNoErrors();
+        $this->assertSame((int) $book->id, (int) $request->fresh()->novel_id);
+    }
+
+    public function test_a_file_that_could_be_the_requested_book_is_never_questioned(): void
+    {
+        foreach (['Drumindor', 'Drumindor: A Riyria Tale', 'The Rise and Fall: Drumindor', 'Drumindor (The Rise and Fall, Book 2)', null] as $title) {
+            $request = $this->uploadOnto('Drumindor', $title);
+            $this->asSignedIn($this->owner)->get(route('books.review', $request->id))->assertOk()
+                ->assertDontSee('This file says it is')->assertDontSee('confirm_other_book', false);
+            app(\App\Services\Requests\Requests::class)->delete($request);
+        }
+
+        // Both ways out work in one click, as before.
+        $request = $this->uploadOnto('Drumindor', 'Drumindor');
+        $this->asSignedIn($this->owner)->post(route('books.review.approve', $request->id), ['match' => 'file', 'title' => 'Drumindor', 'author' => 'Michael J. Sullivan', 'cover' => 'none'])
+            ->assertSessionHasNoErrors();
+        $this->assertSame('Drumindor', Novel::find($request->fresh()->novel_id)?->name);
+
+        $second = $this->uploadOnto('Esrahaddon', 'Esrahaddon');
+        $book = $this->sullivanBook('Esrahaddon');
+        $this->asSignedIn($this->owner)->post(route('books.review.use_existing', $second->id), ['novel_id' => $book->id])->assertSessionHasNoErrors();
+        $this->assertSame((int) $book->id, (int) $second->fresh()->novel_id);
+    }
+
     public function test_a_bad_file_is_refused_and_the_request_stays_wanted(): void
     {
         $request = $this->requestBook();

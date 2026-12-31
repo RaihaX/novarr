@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Support\LongQueue;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -125,6 +126,22 @@ class RunNovelCommand implements ShouldQueue
         }
 
         return $params;
+    }
+
+    /**
+     * The queue for a command started from the web: the long jobs' own, when
+     * they have one (LongQueue), for a series' download, a run over the whole
+     * library (novel 0) and the storage walks; `commands` for the rest, a
+     * single chapter included.
+     */
+    public static function queueFor(string $command, array $params): string
+    {
+        $long = empty($params['--chapter']) && (
+            in_array($command, ['novel:chapter', 'storage:measure', 'storage:prune-leftovers'], true)
+            || (array_key_exists('novel', $params) && (int) $params['novel'] === 0)
+        );
+
+        return $long ? LongQueue::name() : 'commands';
     }
 
     public function handle(): void
