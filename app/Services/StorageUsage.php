@@ -442,6 +442,19 @@ class StorageUsage
         return $row === null ? null : self::seriesItem($row);
     }
 
+    /**
+     * Stored sizes of these series (the Trash page), without their audiobooks;
+     * one not measured yet is left out.
+     *
+     * @param  int[]  $novelIds
+     * @return array<int, int> novel id => bytes
+     */
+    public static function seriesBytes(array $novelIds): array
+    {
+        return DB::table('storage_usage')->where('scope', self::SCOPE_SERIES)->whereIn('key', array_map('strval', $novelIds))
+            ->pluck('bytes', 'key')->map(fn($bytes) => (int) $bytes)->all();
+    }
+
     /** MiB of audio per listening hour, or null without a length. */
     public static function mbPerHour(int $bytes, int $durationMs): ?float
     {

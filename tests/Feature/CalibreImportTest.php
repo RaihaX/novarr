@@ -6,6 +6,7 @@ use App\Books\BookLibrary;
 use App\Books\CalibreImport;
 use App\Books\CalibreWeb;
 use App\Novel;
+use App\Services\AdminAlert;
 use App\Setting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -27,6 +28,9 @@ class CalibreImportTest extends TestCase
     private array $pages = [];
 
     private bool $faked = false;
+
+    /** @var int[] Calibre ids whose download answers 500 */
+    private array $broken = [];
 
     /** The ISBN in the ePubs Calibre hands out (null: none). */
     private ?string $isbn = null;
@@ -99,6 +103,9 @@ class CalibreImportTest extends TestCase
                 return Http::response($pages[(int) ($m[1] ?? 0)] ?? self::feed([]));
             }
             if (preg_match('#/opds/download/(\d+)/epub/#', $url, $m)) {
+                if (in_array((int) $m[1], $this->broken, true)) {
+                    return Http::response('locked', 500);
+                }
                 return Http::response(file_get_contents(EpubBuilder::epub3(['title' => "File {$m[1]}", 'isbn' => $this->isbn, 'description' => "d{$m[1]}"])));
             }
             if (str_contains($url, '/opds/cover/')) {
@@ -270,6 +277,140 @@ class CalibreImportTest extends TestCase
 
         $this->assertSame(0, Novel::books()->count());
         $this->assertSame('1', (string) Setting::get(CalibreImport::MARK));
+    }
+
+    /** Calibre with books 1..$newest ("Book 1", …), newest first, two a page. */
+    private function fakeNumbered(int $newest): void
+    {
+        $pages = [];
+        foreach (array_chunk(range($newest, 1), 2) as $i => $ids) {
+            $books = array_map(fn($id) => ['id' => $id, 'title' => "Volume of {$this->word($id)}", 'author' => 'A', 'lang' => 'eng'], $ids);
+            $pages[$i * 2] = self::feed($books, end($ids) > 1 ? ($i + 1) * 2 : null);
+        }
+        $this->fakeCalibre($pages);
+    }
+
+    private function word(int $id): string
+    {
+        return ['', 'Amber', 'Birch', 'Cedar', 'Dusk', 'Ember', 'Frost', 'Grove', 'Harbour', 'Iris'][$id];
+    }
+
+    /** @return int[] Calibre ids in the library */
+    private function importedIds(): array
+    {
+        return Novel::books()->pluck('source_ref')->map(fn($ref) => (int) substr($ref, strlen('calibre:uuid-')))->sort()->values()->all();
+    }
+
+    public function test_a_failed_import_is_tried_again_on_the_next_run(): void
+    {
+        Setting::put(CalibreImport::MARK, '3');
+        $this->fakeNumbered(6);
+        $this->broken = [4];
+
+        $first = app(CalibreImport::class)->sync();
+        $this->assertSame([2, 1], [$first['imported'], $first['failed']]);
+        $this->assertSame('6', (string) Setting::get(CalibreImport::MARK));
+        $this->assertSame([4 => 1], CalibreImport::retryList());
+
+        // Calibre grew meanwhile: the failed book is found below the mark, nothing older is touched.
+        $this->broken = [];
+        $this->fakeNumbered(7);
+        $tried = [];
+        $second = app(CalibreImport::class)->sync(progress: function (array $entry) use (&$tried) {
+            $tried[] = $entry['id'];
+        });
+        $this->assertSame(2, $second['imported']);
+        $this->assertSame([4, 7], $tried);
+        $this->assertSame([4, 5, 6, 7], $this->importedIds());
+        $this->assertSame([], CalibreImport::retryList());
+
+        $this->assertSame(0, app(CalibreImport::class)->sync()['imported']);
+    }
+
+    public function test_a_limited_run_leaves_the_rest_for_the_next_one(): void
+    {
+        Setting::put(CalibreImport::MARK, '3');
+        $this->fakeNumbered(7);
+
+        $this->assertSame(1, app(CalibreImport::class)->sync(limit: 1)['imported']);
+        $this->assertSame([4], $this->importedIds());
+        $this->assertSame('4', (string) Setting::get(CalibreImport::MARK));
+
+        // --all goes newest first: the new books it did not reach stay new too.
+        $this->assertSame(1, app(CalibreImport::class)->sync(all: true, limit: 1)['imported']);
+        $this->assertSame([4, 7], $this->importedIds());
+
+        $this->assertSame(2, app(CalibreImport::class)->sync()['imported']);
+        $this->assertSame([4, 5, 6, 7], $this->importedIds());
+        $this->assertSame('7', (string) Setting::get(CalibreImport::MARK));
+    }
+
+    public function test_a_book_that_keeps_failing_is_given_up_and_the_owner_told_once(): void
+    {
+        $alert = $this->mock(AdminAlert::class);
+        $alert->shouldReceive('send')->once()
+            ->withArgs(fn($subject, $message) => $subject === 'Calibre books not imported' && str_contains($message, 'Volume of Dusk'));
+        Setting::put(CalibreImport::MARK, '3');
+        $this->fakeNumbered(4);
+        $this->broken = [4];
+
+        for ($i = 1; $i <= CalibreImport::MAX_ATTEMPTS + 2; $i++) {
+            $this->artisan('books:calibre-import')->run();
+        }
+
+        Http::assertSentCount(count(Http::recorded(fn($r) => !str_contains($r->url(), '/opds/download/'))) + CalibreImport::MAX_ATTEMPTS);
+        $this->assertSame([], CalibreImport::retryList());
+    }
+
+    public function test_a_book_whose_tries_all_killed_the_run_is_given_up_untried(): void
+    {
+        Setting::put(CalibreImport::MARK, '4');
+        Setting::put(CalibreImport::RETRY, json_encode([4 => CalibreImport::MAX_ATTEMPTS]));
+        $this->fakeNumbered(5);
+
+        $counts = app(CalibreImport::class)->sync();
+
+        $this->assertSame(['Volume of Dusk'], $counts['gave_up']);
+        $this->assertSame([5], $this->importedIds());
+        $this->assertSame([], CalibreImport::retryList());
+    }
+
+    public function test_a_failed_book_no_longer_in_calibre_is_forgotten(): void
+    {
+        Setting::put(CalibreImport::MARK, '5');
+        Setting::put(CalibreImport::RETRY, json_encode([9 => 1, 3 => 1]));
+        $this->fakeNumbered(5);
+
+        $this->assertSame(1, app(CalibreImport::class)->sync()['imported']);
+        $this->assertSame([3], $this->importedIds());
+        $this->assertSame([], CalibreImport::retryList());
+    }
+
+    public function test_a_page_without_a_listed_language_does_not_end_the_walk(): void
+    {
+        Setting::put(CalibreImport::MARK, '1');
+        $this->fakeCalibre([
+            0 => self::feed([['id' => 3, 'title' => 'Ningen Shikkaku', 'author' => 'Dazai', 'lang' => 'jpn']], 1),
+            1 => self::feed([['id' => 2, 'title' => 'Two', 'author' => 'A', 'lang' => 'eng']]),
+        ]);
+
+        $this->assertSame(1, app(CalibreImport::class)->sync()['imported']);
+    }
+
+    public function test_a_plain_dry_run_stores_nothing(): void
+    {
+        $this->fakeNumbered(5);
+        $this->assertFalse(app(CalibreImport::class)->sync(dryRun: true)['mark_set']);
+        $this->assertNull(Setting::get(CalibreImport::MARK));
+
+        Setting::put(CalibreImport::MARK, '4');
+        $retry = json_encode([3 => 2, 9 => CalibreImport::MAX_ATTEMPTS]);
+        Setting::put(CalibreImport::RETRY, $retry);
+        $this->assertSame(2, app(CalibreImport::class)->sync(dryRun: true)['imported']);
+
+        $this->assertSame(0, Novel::books()->count());
+        $this->assertSame('4', (string) Setting::get(CalibreImport::MARK));
+        $this->assertSame($retry, Setting::get(CalibreImport::RETRY));
     }
 
     public function test_import_keeps_calibres_series_over_the_epubs(): void

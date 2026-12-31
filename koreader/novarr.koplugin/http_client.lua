@@ -13,14 +13,18 @@ the EPUB download, plugin update files) goes through HttpClient.request.
   the host name check), then the ordinary HTTP exchange over it.
 * Redirects are followed here (at most 5, GET/HEAD without a body, 301,
   302, 303, 307, 308), so every hop chooses its own way (direct, proxy or
-  tunnel), whatever the scheme of the next address.
+  tunnel), whatever the scheme of the next address. A redirect to another
+  origin (scheme, host or port) loses the credential headers
+  (withoutCredentials) for that hop and every one after it; only the same
+  host going from http to https keeps them (keepsCredentials).
 
 The proxy is read from socket.http.PROXY at each request. socket.http falls
 back to that global when a request has no proxy of its own, so for the
 tunnelled exchange it is cleared for the duration of that one call and put
 back afterwards, also when the call fails (KOReader runs single-threaded).
 
-request(opts) -> res {status, headers, status_line, url} | nil, err, step
+request(opts) -> res {status, headers, status_line, url, credentials_dropped
+    (true when a redirect lost them)} | nil, err, step
     opts: url, method ("GET"), headers, body (string), make_sink (called
     once, after the timeouts are set, returns an ltn12 sink), block_timeout,
     total_timeout, log.
@@ -28,7 +32,8 @@ request(opts) -> res {status, headers, status_line, url} | nil, err, step
     itself failed (unreachable, refused the CONNECT, garbled answer).
 
 The parsing helpers (parseUrl, proxyAddress, connectRequest,
-parseStatusLine, resolveLocation, shouldFollow) are pure and unit tested.
+parseStatusLine, resolveLocation, shouldFollow, sameOrigin,
+keepsCredentials, withoutCredentials) are pure and unit tested.
 ]]
 
 local HttpClient = {}
@@ -169,6 +174,41 @@ function HttpClient.shouldFollow(code, method, has_body, location)
     return type(location) == "string" and location:gsub("%s", "") ~= ""
 end
 
+--- Whether two absolute URLs share scheme, host and port.
+function HttpClient.sameOrigin(a, b)
+    a, b = HttpClient.parseUrl(a), HttpClient.parseUrl(b)
+    return a ~= nil and b ~= nil and a.origin == b.origin
+end
+
+--[[--
+Whether a redirect from one absolute URL to another may carry the credential
+headers: the same origin, or the same host going from plain http to https,
+both on their usual ports. That is a public address typed without a scheme
+(saved as http://) whose front end sends everything to https: the same
+server, only safer, and without the token every request there would fail.
+]]
+function HttpClient.keepsCredentials(from, to)
+    if HttpClient.sameOrigin(from, to) then return true end
+    local a, b = HttpClient.parseUrl(from), HttpClient.parseUrl(to)
+    return a ~= nil and b ~= nil and a.host == b.host
+        and a.scheme == "http" and a.port == 80
+        and b.scheme == "https" and b.port == 443
+end
+
+--- A copy of headers without the token and the device headers, and whether any was there.
+function HttpClient.withoutCredentials(headers)
+    local out, dropped = {}, false
+    for k, v in pairs(headers or {}) do
+        local name = tostring(k):lower()
+        if name == "authorization" or name:sub(1, 15) == "x-novarr-device" then
+            dropped = true
+        else
+            out[k] = v
+        end
+    end
+    return out, dropped
+end
+
 -- ---------------------------------------------------------------- tunnel
 
 -- Forward the connection object's calls to the (TLS) socket, like LuaSec's https.lua.
@@ -261,8 +301,8 @@ local function copy(t)
     return out
 end
 
--- One request to one address, no redirects. Returns ok, code, headers, status, step.
-local function hop(url, opts, sink, log)
+-- One request to one address, no redirects (headers: this hop's). Returns ok, code, headers, status, step.
+local function hop(url, opts, headers, sink, log)
     local http = require("socket.http")
     local ltn12 = require("ltn12")
     local u = HttpClient.parseUrl(url)
@@ -271,7 +311,7 @@ local function hop(url, opts, sink, log)
     local reqt = {
         url = url,
         method = method,
-        headers = copy(opts.headers),
+        headers = copy(headers),
         sink = sink,
         redirect = false,
         -- A redirect's own body is never written to the caller's sink.
@@ -317,21 +357,29 @@ function HttpClient.request(opts)
     local ok, res, err, step = pcall(function()
         local sink = opts.make_sink and opts.make_sink() or nil
         local url = opts.url
+        local req_headers, dropped = opts.headers, nil
         for _i = 0, HttpClient.MAX_REDIRECTS do
-            local a, code, headers, status, hstep = hop(url, opts, sink, log)
+            local a, code, headers, status, hstep = hop(url, opts, req_headers, sink, log)
             if not a then return nil, code, hstep end
             if type(code) ~= "number" or headers == nil then
                 return nil, tostring(status or code or "no response")
             end
             local location = headers.location
             if not HttpClient.shouldFollow(code, opts.method, opts.body ~= nil, location) then
-                return { status = code, headers = headers, status_line = status, url = url }
+                return { status = code, headers = headers, status_line = status, url = url,
+                    credentials_dropped = dropped }
             end
             local nxt = HttpClient.resolveLocation(url, location)
             if not nxt or not HttpClient.parseUrl(nxt) then
-                return { status = code, headers = headers, status_line = status, url = url }
+                return { status = code, headers = headers, status_line = status, url = url,
+                    credentials_dropped = dropped }
             end
             log(string.format("Novarr HTTP: %d redirect to %s", code, (HttpClient.parseUrl(nxt) or {}).origin or "?"))
+            if not HttpClient.keepsCredentials(url, nxt) then
+                local lost
+                req_headers, lost = HttpClient.withoutCredentials(req_headers)
+                dropped = dropped or lost or nil
+            end
             url = nxt
         end
         return nil, "too many redirects"

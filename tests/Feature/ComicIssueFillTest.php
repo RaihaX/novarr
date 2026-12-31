@@ -311,6 +311,119 @@ class ComicIssueFillTest extends TestCase
         $this->assertStringContainsString('2 chapters are not available from any source right now (1, 3)', (string) $novel->last_scrape_issue);
     }
 
+    // ---- Imported issues and the reader site's own list ---------------------------------
+
+    /** The reader site's list: "#n" for each number, at its own addresses. */
+    private function syncSite(Novel $novel, array $numbers, string $path = '/chapter/'): array
+    {
+        $command = new \App\Console\Commands\NovelScraper();
+        $command->setLaravel($this->app);
+        $command->setOutput(new \Illuminate\Console\OutputStyle(new \Symfony\Component\Console\Input\ArrayInput([]), new \Symfony\Component\Console\Output\NullOutput()));
+
+        return $command->syncTableOfContents($novel->fresh(), array_map(
+            fn($n) => ['label' => "Chapter {$n}", 'url' => 'https://comics.example.com/' . $novel->id . $path . $n, 'chapter' => (string) $n, 'book' => 0],
+            $numbers
+        ));
+    }
+
+    public function test_an_imported_issue_the_site_lists_later_is_left_exactly_as_it_is(): void
+    {
+        $novel = $this->series('Saga');
+        $this->syncSite($novel, range(1, 10));
+        $this->drop('Saga 011.cbz', 'FAKE:4');
+        app(ComicInbox::class)->scan();
+        $issue = NovelChapter::where('novel_id', $novel->id)->where('unique_id', 'comic:i:11')->sole();
+        $before = $issue->only(['url', 'unique_id', 'label', 'status', 'page_count', 'chapter']);
+        $this->assertSame([true, 4], [$before['status'], $before['page_count']]);
+
+        foreach ([1, 2] as $run) {
+            $counts = $this->syncSite($novel, range(1, 11));
+
+            $this->assertSame(0, $counts['created'], "run {$run}: no second row to download #11 into");
+            $this->assertSame($before, $issue->refresh()->only(array_keys($before)));
+            $this->assertNotNull($issue->last_seen_in_toc_at);
+            $this->assertSame(4, ChapterPage::where('novel_chapter_id', $issue->id)->count());
+            $this->assertCount(4, Storage::disk('manga')->files("{$novel->id}/{$issue->id}"));
+        }
+
+        // The same file again is still known.
+        $this->drop('Saga 011 (again).cbz', 'FAKE:2');
+        app(ComicInbox::class)->scan();
+        $this->assertSame(11, NovelChapter::where('novel_id', $novel->id)->count());
+        $this->assertSame(4, $issue->refresh()->page_count);
+    }
+
+    public function test_an_imported_issue_pointed_at_the_site_by_a_rehome_is_still_not_the_sites(): void
+    {
+        $novel = $this->series('Saga');
+        $this->syncSite($novel, range(1, 10));
+        $this->drop('Saga 011.cbz', 'FAKE:4');
+        app(ComicInbox::class)->scan();
+        $issue = NovelChapter::where('novel_id', $novel->id)->where('unique_id', 'comic:i:11')->sole();
+        $issue->forceFill(['url' => "https://comics.example.com/{$novel->id}/chapter/11"])->save(); // SeriesRehome::relinkChapters()
+
+        $this->syncSite($novel, range(1, 11));
+        $this->assertSame('comic:i:11', $issue->refresh()->unique_id, 'what says where its pages came from stays');
+        foreach (range(1, 10) as $n) {
+            $this->assertNotSame($issue->id, NovelChapter::where('novel_id', $novel->id)->where('chapter', $n)->sole()->id);
+        }
+        // Every address changes, this one's too.
+        $this->syncSite($novel, range(1, 11), '/issue/');
+        $this->assertTrue($issue->refresh()->status);
+        $this->assertSame(4, ChapterPage::where('novel_chapter_id', $issue->id)->count());
+        $this->assertSame(11, NovelChapter::where('novel_id', $novel->id)->count());
+    }
+
+    public function test_imported_issues_do_not_make_one_moved_chapter_look_like_a_migration(): void
+    {
+        $novel = $this->series('Saga');
+        $this->syncSite($novel, range(1, 6));
+        foreach (range(7, 10) as $n) {
+            $this->drop(sprintf('Saga %03d.cbz', $n), 'FAKE:1');
+        }
+        app(ComicInbox::class)->scan();
+
+        $this->assertSame(0, $this->syncSite($novel, range(1, 10))['relocated_mass']);
+    }
+
+    public function test_an_imported_volume_is_not_the_sites_issue_of_that_number(): void
+    {
+        $novel = $this->series('Saga');
+        $this->syncSite($novel, [1, 2]);
+        $this->drop('Saga v03.cbz', 'FAKE:4');
+        app(ComicInbox::class)->scan();
+        $volume = NovelChapter::where('novel_id', $novel->id)->where('unique_id', 'comic:v:3')->sole();
+
+        $this->assertSame(1, $this->syncSite($novel, [1, 2, 3])['created'], '#3 is its own row');
+        $this->assertSame(0, $this->syncSite($novel, [1, 2, 3])['created']);
+        $this->assertTrue($volume->refresh()->status);
+        $this->assertSame(4, ChapterPage::where('novel_chapter_id', $volume->id)->count());
+    }
+
+    public function test_a_file_that_cannot_be_stored_leaves_a_pending_issue_its_old_pages(): void
+    {
+        $novel = $this->series('Saga');
+        $pending = $this->issue($novel, 2);
+        $old = "{$novel->id}/{$pending->id}/001.png";
+        Storage::disk('manga')->put($old, 'old page');
+        ChapterPage::create(['novel_chapter_id' => $pending->id, 'page' => 1, 'path' => $old, 'mime' => 'image/png', 'bytes' => 8]);
+        $broken = true;
+        \Illuminate\Support\Facades\DB::listen(function ($query) use (&$broken) {
+            if ($broken && str_contains($query->sql, 'insert into') && str_contains($query->sql, 'chapter_pages')) {
+                throw new \RuntimeException('server has gone away');
+            }
+        });
+        $this->drop('Saga 002.cbz', 'FAKE:4');
+
+        app(ComicInbox::class)->scan();
+        $broken = false;
+
+        $this->assertFalse($pending->refresh()->status);
+        $this->assertSame([$old], ChapterPage::where('novel_chapter_id', $pending->id)->pluck('path')->all());
+        $this->assertSame([$old], Storage::disk('manga')->files("{$novel->id}/{$pending->id}"));
+        $this->assertSame([], Storage::disk('manga')->allFiles('.tmp'));
+    }
+
     public function test_a_file_dropped_in_the_inbox_fills_the_pending_row_of_its_series(): void
     {
         $novel = $this->series('Saga');

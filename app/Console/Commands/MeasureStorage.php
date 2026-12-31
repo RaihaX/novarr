@@ -20,6 +20,9 @@ use Illuminate\Support\Facades\Log;
  * When a volume's free space is under novarr.storage.low_free_percent and it
  * was not at the previous measurement, the admin is told once (AdminAlert),
  * and not again within ALERT_REPEAT_HOURS even if it recovered in between.
+ * While it stays low they are reminded every REMIND_DAYS. A volume that drops
+ * under novarr.storage.critical_free_percent is told at once, whatever was
+ * told before; that too is repeated only every REMIND_DAYS.
  */
 class MeasureStorage extends Command
 {
@@ -32,6 +35,11 @@ class MeasureStorage extends Command
     public const ALERT_KEY = 'storage_usage_low_alerted_at';
 
     public const ALERT_REPEAT_HOURS = 24;
+
+    public const REMIND_DAYS = 7;
+
+    /** Volume key => when it was last told to be critically low (ISO-8601), in the cache. */
+    public const CRITICAL_KEY = 'storage_usage_critical_alerted';
 
     /** Two measurements never run at once (the schedule and "Measure now"). */
     public const LOCK = 'storage:measure';
@@ -59,8 +67,11 @@ class MeasureStorage extends Command
 
             $this->summary($result, $disks);
 
-            if ($low !== [] && !$wasLow) {
-                $this->sendLowSpaceAlert($alert, $low);
+            $critical = self::criticalDisks($disks);
+            if ($this->newlyCritical($critical)) {
+                $this->sendAlert($alert, array_column([...$critical, ...$low], null, 'key'), true);
+            } elseif ($low !== []) {
+                $this->sendLowSpaceAlert($alert, $low, $wasLow);
             }
         } finally {
             $lock->release();
@@ -76,24 +87,74 @@ class MeasureStorage extends Command
             ->contains(fn($meta) => !empty((json_decode((string) $meta, true) ?: [])['low']));
     }
 
-    private function sendLowSpaceAlert(AdminAlert $alert, array $low): void
+    /** The disks under novarr.storage.critical_free_percent. */
+    private static function criticalDisks(array $disks): array
     {
-        $last = Cache::get(self::ALERT_KEY);
-        if (is_string($last) && Carbon::parse($last)->gt(now()->subHours(self::ALERT_REPEAT_HOURS))) {
-            $this->line('Free space is low; the admin was already told in the last ' . self::ALERT_REPEAT_HOURS . ' hours.');
+        return array_values(array_filter($disks,
+            fn(array $d) => ($d['free_percent'] ?? null) !== null && $d['free_percent'] < self::criticalFreePercent()));
+    }
+
+    public static function criticalFreePercent(): float
+    {
+        return max(0.0, (float) config('novarr.storage.critical_free_percent', 3));
+    }
+
+    /**
+     * Whether a critical disk has yet to be told (or was told REMIND_DAYS
+     * ago); every critical disk then counts as told now. One that recovered
+     * is forgotten after ALERT_REPEAT_HOURS, so hovering around the limit is
+     * not told at each measurement.
+     */
+    private function newlyCritical(array $critical): bool
+    {
+        $keys = array_map('strval', array_column($critical, 'key'));
+        $told = array_filter((array) Cache::get(self::CRITICAL_KEY, []),
+            fn($at, $key) => self::toldSince($at, in_array((string) $key, $keys, true) ? self::reminderDue() : now()->subHours(self::ALERT_REPEAT_HOURS)),
+            ARRAY_FILTER_USE_BOTH);
+
+        $new = array_diff($keys, array_keys($told)) !== [];
+        if ($new) {
+            $told = array_fill_keys($keys, now()->toIso8601String()) + $told;
+        }
+        Cache::forever(self::CRITICAL_KEY, $told);
+
+        return $new;
+    }
+
+    private static function toldSince(mixed $at, Carbon $since): bool
+    {
+        return is_string($at) && Carbon::parse($at)->gt($since);
+    }
+
+    /** Told before this: due again. An hour short of the week, as the daily run's measuring time varies. */
+    private static function reminderDue(): Carbon
+    {
+        return now()->subDays(self::REMIND_DAYS)->addHour();
+    }
+
+    private function sendLowSpaceAlert(AdminAlert $alert, array $low, bool $wasLow): void
+    {
+        if (self::toldSince(Cache::get(self::ALERT_KEY), $wasLow ? self::reminderDue() : now()->subHours(self::ALERT_REPEAT_HOURS))) {
+            $this->line('Free space is low; the admin was already told.');
 
             return;
         }
 
-        [$subject, $message] = self::message($low);
-        $alert->send($subject, $message, self::pageUrl(), self::mailDetails($low));
-        Cache::put(self::ALERT_KEY, now()->toIso8601String(), now()->addHours(self::ALERT_REPEAT_HOURS * 2));
+        $this->sendAlert($alert, $low);
+    }
+
+    private function sendAlert(AdminAlert $alert, array $low, bool $critical = false): void
+    {
+        $low = array_values($low);
+        [$subject, $message] = self::message($low, $critical);
+        $alert->send($subject, $message, self::pageUrl(), self::mailDetails($low, $critical));
+        Cache::put(self::ALERT_KEY, now()->toIso8601String(), now()->addDays(self::REMIND_DAYS * 2));
         Log::warning("Storage: {$message}");
         $this->warn("Alert sent: {$message}");
     }
 
     /** @return array{0: string, 1: string} subject, message */
-    public static function message(array $low): array
+    public static function message(array $low, bool $critical = false): array
     {
         $parts = array_map(fn(array $d) => sprintf(
             '%s has %s free of %s (%s%%)',
@@ -104,21 +165,21 @@ class MeasureStorage extends Command
         ), $low);
 
         return [
-            'Disk space low',
-            'Disk space is low: ' . implode('; ', $parts) . '. Threshold: '
-                . rtrim(rtrim(number_format(StorageUsage::lowFreePercent(), 1), '0'), '.') . '% free.',
+            $critical ? 'Disk space critically low' : 'Disk space low',
+            ($critical ? 'Disk space is critically low: ' : 'Disk space is low: ') . implode('; ', $parts) . '. Threshold: '
+                . rtrim(rtrim(number_format($critical ? self::criticalFreePercent() : StorageUsage::lowFreePercent(), 1), '0'), '.') . '% free.',
         ];
     }
 
     /** The email's structure: one list row per low disk, the threshold under it. */
-    public static function mailDetails(array $low): array
+    public static function mailDetails(array $low, bool $critical = false): array
     {
         $pct = fn($n) => rtrim(rtrim(number_format((float) $n, 1), '0'), '.');
 
         return [
             'eyebrow' => 'Storage',
-            'heading' => 'Disk space is low',
-            'tone' => 'warning',
+            'heading' => $critical ? 'Disk space is critically low' : 'Disk space is low',
+            'tone' => $critical ? 'danger' : 'warning',
             'intro' => 'Novarr is running out of room: downloads, covers and new chapters may start to fail. Free some space or move the library to a bigger disk.'
                 . (array_filter($low, fn(array $d) => !empty($d['share'])) !== []
                     ? ' The ' . StorageUsage::SHARE_LABEL . ' is where downloads land before they are imported: when it is full, downloads fail.'
@@ -130,7 +191,7 @@ class MeasureStorage extends Command
                 'tone' => 'warning',
             ], $low),
             'items_label' => 'Low disks',
-            'facts' => ['Alert below' => $pct(StorageUsage::lowFreePercent()) . '% free'],
+            'facts' => ['Alert below' => $pct($critical ? self::criticalFreePercent() : StorageUsage::lowFreePercent()) . '% free'],
             'button' => 'Open Storage',
         ];
     }

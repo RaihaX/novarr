@@ -324,6 +324,10 @@ Route::post('/health/forget/{uuid}', [SystemHealthController::class, 'forget'])-
 Route::post('/health/flush', [SystemHealthController::class, 'flush'])->name('health.flush');
 Route::get('/health/sources', [\App\Http\Controllers\SourceHealthController::class, 'index'])->name('health.sources');
 Route::get('/health/storage', [\App\Http\Controllers\StorageUsageController::class, 'index'])->name('health.storage');
+// Deleted series: put back, or removed for good (App\Services\SeriesTrash).
+Route::get('/trash', [\App\Http\Controllers\TrashController::class, 'index'])->name('trash.index');
+Route::post('/trash/{id}/restore', [\App\Http\Controllers\TrashController::class, 'restore'])->whereNumber('id')->name('trash.restore');
+Route::delete('/trash/{id}', [\App\Http\Controllers\TrashController::class, 'destroy'])->whereNumber('id')->name('trash.destroy');
 
 Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
 Route::post('/settings', [SettingsController::class, 'update'])->name('settings.update');

@@ -10,6 +10,12 @@
  * this browser also keeps its last position locally, and resume starts from
  * whichever of the two is newer. Bookmarks: POST / DELETE …/bookmarks.
  *
+ * A save goes out only when the server has not acknowledged what it says,
+ * and carries the time the place was reached, not the time it is sent
+ * (saveTime()): an idle tab never overwrites what another device saved
+ * since. Shown again while paused, the page asks for the saved progress and
+ * moves to a newer place (checkLatest()).
+ *
  * Each save also carries played_ms: how long the audio actually played
  * (not paused, buffering or seeking; isActuallyPlaying()) and is not yet
  * acknowledged. A 2xx answer drops what that save carried; a failed one
@@ -38,8 +44,9 @@ import { readerStorage } from './reader-storage';
 import {
     SPEEDS, SLEEP_END_OF_CHAPTER, totalDuration, clampPosition, partAt, positionOf, chapterAt,
     previousChapterTarget, nextChapterTarget, chapterSkipEnabled, skip, normalizeSpeed, startSleepTimer, sleepTimerDue,
-    sleepRemaining, formatTime, resumePosition, progressBody, saveDue, sortBookmarks, bookmarkLabel, keyAction,
+    sleepRemaining, formatTime, resumePlace, resumePosition, progressBody, saveDue, sortBookmarks, bookmarkLabel, keyAction,
     playedClock, isActuallyPlaying, playedUpdate, playedTake, playedSettled,
+    SAME_PLACE_MS, placeReached, placePaused, saveLog, saveSent, saveAcked, placeUnsaved, saveTime, serverPlaceNewer,
     MARK_UNREAD, MARK_FINISHED, markOffered, markBody, markUnreadNeedsConfirm, saveStreak, SAVE_FAILED_NOTICE,
 } from './audiobook-player-logic';
 
@@ -122,6 +129,13 @@ function createPlayer(root, book) {
     let touched = false;
     // Time actually played and not yet acknowledged (played_ms).
     let played = playedClock();
+    // Where the reader is and when they got there; what the server acknowledged (set at the start, below).
+    let place = null;
+    let log = null;
+    // updated_at (ms) of the last progress loaded or applied: a later one is another device's.
+    let knownAt = Date.parse(book.progress?.updated_at || '') || 0;
+    let checking = false;
+    let gone = false;
     // The place the server last answered with (a mark as finished keeps it).
     let storedPos = Math.max(0, Number(book.progress?.position_ms) || 0);
     // A mark's write is out: no save may go (it could land after it with the old place).
@@ -153,6 +167,8 @@ function createPlayer(root, book) {
         played = playedUpdate(played, !stop && isActuallyPlaying(audio), Date.now(), position(), speed);
     }
 
+    const reached = (pos = position()) => { place = placeReached(place, pos, Date.now()); };
+
     function loadPart(index, offsetMs, play) {
         // A jump or a new part: what played until now ends here.
         syncPlayed(true);
@@ -175,7 +191,9 @@ function createPlayer(root, book) {
         const target = partAt(parts, clampPosition(positionMs, duration));
         if (!target) return;
         loadPart(target.index, target.offsetMs, play);
-        render(positionOf(parts, target.index, target.offsetMs));
+        const pos = positionOf(parts, target.index, target.offsetMs);
+        reached(pos);
+        render(pos);
     }
 
     // --- Rendering ---------------------------------------------------------
@@ -244,7 +262,11 @@ function createPlayer(root, book) {
 
     function save(opts = {}) {
         if (partIndex < 0 || !touched || marking) return Promise.resolve();
-        const p = sendSave(opts);
+        const pos = position();
+        const taken = playedTake(played, Date.now(), pos);
+        const at = saveTime({ touched, log, state: { pos, finished, speed }, place, playedMs: taken.sent });
+        if (at === null) return Promise.resolve();
+        const p = sendSave(pos, at, taken, opts);
         if (!opts.keepalive) {
             inflightSave = p;
             p.finally(() => { if (inflightSave === p) inflightSave = null; });
@@ -252,19 +274,20 @@ function createPlayer(root, book) {
         return p;
     }
 
-    async function sendSave({ keepalive = false, markFinished } = {}) {
-        const pos = position();
-        const taken = playedTake(played, Date.now(), pos);
+    async function sendSave(pos, at, taken, { keepalive = false, markFinished } = {}) {
         played = taken.clock;
         const sent = taken.sent;
-        const body = progressBody(pos, speed, markFinished ?? (finished ? true : undefined), Date.now(), sent);
+        const body = progressBody(pos, speed, markFinished ?? (finished ? true : undefined), at, sent);
         if (markFinished === undefined && finished && pos < duration - 5000) {
             // Listening again after finishing: no longer finished.
             finished = false;
             body.finished = false;
         }
         lastSaved = { at: Date.now(), pos };
-        rememberPlace(JSON.stringify({ position_ms: pos, at: Date.now(), finished }));
+        rememberPlace(JSON.stringify({ position_ms: pos, at, finished }));
+        log = saveSent(log);
+        const id = log.sent;
+        const state = { pos, finished, speed };
         try {
             if (keepalive) {
                 inflightKeepalive = fetch(`/api/v1/audiobooks/${book.id}/progress`, {
@@ -279,17 +302,30 @@ function createPlayer(root, book) {
                         ...deviceHeaders(),
                     },
                     body: JSON.stringify(body),
-                }).then((res) => { played = playedSettled(played, sent, res.ok); }, () => { played = playedSettled(played, sent, false); });
+                }).then(async (res) => {
+                    played = playedSettled(played, sent, res.ok);
+                    if (res.ok) noteSaved(id, state, await res.json().catch(() => null));
+                }, () => { played = playedSettled(played, sent, false); });
                 return;
             }
             const r = await putProgress(body);
             played = playedSettled(played, sent, r.ok);
-            if (r.ok && r.data?.progress) storedPos = Math.max(0, Number(r.data.progress.position_ms) || 0);
+            if (r.ok) noteSaved(id, state, r.data);
             noteSaveAnswer(r.status);
         } catch {
             // Offline: the local save keeps the place; the next save catches up (played_ms too).
             played = playedSettled(played, sent, false);
         }
+    }
+
+    // A save was accepted. `stale`: another device has a newer place; knownAt
+    // stays, so checkLatest() still sees that place as new.
+    function noteSaved(id, state, data) {
+        if (id <= log.acked) return; // a later save's answer, a mark or a newer place came first
+        log = saveAcked(log, id, state);
+        if (!data?.progress) return;
+        storedPos = Math.max(0, Number(data.progress.position_ms) || 0);
+        if (!data.stale) knownAt = Math.max(knownAt, Date.parse(data.progress.updated_at || '') || 0);
     }
 
     // A refused save (signed out, page expired, server trouble) is said out
@@ -302,6 +338,52 @@ function createPlayer(root, book) {
     }
 
     const putProgress = (body) => api('PUT', `/api/v1/audiobooks/${book.id}/progress`, body, undefined, deviceHeaders());
+
+    // --- A newer place from another device ----------------------------------
+
+    // Playing, or about to once the next part has loaded.
+    const isBusy = () => gone || marking || scrubbing || !audio.paused || (wantPlay && pendingSeek !== null);
+
+    // The page is shown again: when paused, go to a place another device saved since.
+    async function checkLatest() {
+        if (checking || isBusy()) return;
+        checking = true;
+        try {
+            // Our own save may still be out: let it land first.
+            await Promise.all([inflightSave, inflightKeepalive].map((p) => (p ? p.catch(() => {}) : null)));
+            const r = await api('GET', `/api/v1/audiobooks/${book.id}`);
+            // Asked while paused, but the reader may have pressed play since: never move then.
+            if (r.ok && !isBusy()) applyLatest(r.data?.audiobook?.progress);
+        } catch { /* offline: stay here */ } finally {
+            checking = false;
+        }
+    }
+
+    function applyLatest(progress) {
+        const unsaved = placeUnsaved(log, { pos: position(), finished, speed });
+        if (!serverPlaceNewer(progress, { knownAt, unsaved, placeAt: place.at })) return;
+        const { pos, at } = resumePlace(progress, null, duration);
+        const moved = Math.abs(pos - position()) >= SAME_PLACE_MS;
+        const nowFinished = !!progress.finished && !finished;
+        finished = !!progress.finished;
+        storedPos = Math.max(0, Number(progress.position_ms) || 0);
+        knownAt = at;
+        if (moved) {
+            const target = partAt(parts, pos);
+            loadPart(target.index, target.offsetMs, false);
+        }
+        // As on opening the page: nothing to save until the reader plays or moves.
+        touched = false;
+        place = { pos, at };
+        log = saveLog({ pos, finished, speed }, log);
+        lastSaved = { at: Date.now(), pos };
+        rememberPlace(JSON.stringify({ position_ms: storedPos, at, finished }));
+        render(pos);
+        if (!moved && !nowFinished) return;
+        const text = nowFinished ? 'Finished on another device.' : `Moved to your latest place, ${formatTime(pos)}.`;
+        toast(text);
+        say(text);
+    }
 
     // --- Mark as unread / finished -----------------------------------------
 
@@ -359,6 +441,10 @@ function createPlayer(root, book) {
         touched = false;
         const pos = unread ? 0 : position();
         lastSaved = { at: Date.now(), pos };
+        const markedAt = Date.parse(progress?.updated_at || '') || 0;
+        knownAt = Math.max(knownAt, markedAt);
+        place = { pos, at: markedAt || Date.now() };
+        log = saveLog({ pos, finished, speed }, log);
         rememberPlace(JSON.stringify({ position_ms: unread ? 0 : storedPos, at: Date.now(), finished }));
         render(pos);
         renderPlaying();
@@ -557,7 +643,7 @@ function createPlayer(root, book) {
         if (wantPlay) audio.play().catch(() => {});
     });
     on(audio, 'play', renderPlaying);
-    on(audio, 'pause', () => { renderPlaying(); syncPlayed(); save(); });
+    on(audio, 'pause', () => { renderPlaying(); syncPlayed(); place = placePaused(place, position(), Date.now()); save(); });
     // The played clock runs only while the audio really plays.
     for (const type of ['playing', 'waiting', 'stalled', 'seeking', 'seeked', 'ended', 'emptied', 'canplay']) {
         on(audio, type, () => syncPlayed());
@@ -566,6 +652,7 @@ function createPlayer(root, book) {
     on(audio, 'timeupdate', () => {
         const pos = position();
         syncPlayed();
+        if (isActuallyPlaying(audio)) reached(pos);
         render(pos);
         if (sleepTimerDue(sleepTimer, Date.now(), pos)) {
             sleepTimer = null;
@@ -583,6 +670,7 @@ function createPlayer(root, book) {
             return;
         }
         finished = true;
+        reached();
         renderPlaying();
         renderMarks();
         save({ markFinished: true });
@@ -594,14 +682,20 @@ function createPlayer(root, book) {
         toast('The audio could not be loaded (the link may have expired: reload the page).', 'danger');
     });
 
-    on(document, 'visibilitychange', () => { if (document.visibilityState === 'hidden') save({ keepalive: true }); });
+    on(document, 'visibilitychange', () => {
+        if (document.visibilityState === 'hidden') save({ keepalive: true });
+        else checkLatest();
+    });
     on(window, 'pagehide', () => save({ keepalive: true }));
 
     // --- Start -------------------------------------------------------------
 
     let local = null;
     try { local = JSON.parse(places?.getItem(localKey(book.id)) || 'null'); } catch { local = null; }
-    const resumeAt = resumePosition(book.progress, local, duration);
+    place = resumePlace(book.progress, local, duration);
+    const resumeAt = place.pos;
+    // What the server has, as the page would show it: this browser's own newer place is not saved yet.
+    log = saveLog({ pos: resumePosition(book.progress, null, duration), finished, speed });
     const startAt = partAt(parts, resumeAt);
     partIndex = startAt.index;
     pendingSeek = startAt.offsetMs;
@@ -619,6 +713,7 @@ function createPlayer(root, book) {
         destroy() {
             syncPlayed(true);
             save({ keepalive: true });
+            gone = true;
             audio.pause();
             unbindMediaSession();
             for (const [target, type, fn, opts] of listeners) target.removeEventListener(type, fn, opts);

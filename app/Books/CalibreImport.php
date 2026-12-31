@@ -18,13 +18,22 @@ use Illuminate\Support\Facades\Log;
  * deleted it (deleted books stay skipped).
  *
  * sync(): books added to Calibre since the last run (Calibre's ids only
- * grow; the high-water mark is the setting calibre_sync_after_id). The very
- * first run only sets the mark, so turning sync on does not pull the whole
- * library; `--all` (everything) does that on purpose.
+ * grow; the high-water mark is the setting calibre_sync_after_id), oldest
+ * first, so the mark only passes books that were tried. The very first run
+ * only sets the mark, so turning sync on does not pull the whole library;
+ * `--all` (everything) does that on purpose. A book whose import failed is
+ * kept in the setting calibre_sync_retry and tried again on the next runs,
+ * MAX_ATTEMPTS times in all.
  */
 class CalibreImport
 {
     public const MARK = 'calibre_sync_after_id';
+
+    /** Setting: books that failed, as JSON {"calibre id": attempts so far}. */
+    public const RETRY = 'calibre_sync_retry';
+
+    /** Tries a book gets before the sync gives up on it. */
+    public const MAX_ATTEMPTS = 5;
 
     public const IMPORTED = 'imported';
     public const SKIPPED = 'skipped';
@@ -232,60 +241,185 @@ class CalibreImport
     }
 
     /**
-     * Walk Calibre's newest books and import what is new.
+     * Import what is new in Calibre, and the books that failed before.
      *
      * @param  bool  $all  the whole library, not just what is past the mark
+     * @param  ?int  $limit  stop after this many imports; the new books not reached stay new
      * @param  ?callable  $progress  fn(array $entry, array $outcome)
-     * @return array{imported: int, skipped: int, failed: int, mark_set: bool}
+     * @return array{imported: int, skipped: int, failed: int, mark_set: bool, gave_up: string[]}  gave_up: titles not tried again
      */
     public function sync(bool $all = false, ?int $limit = null, bool $dryRun = false, ?callable $progress = null): array
     {
-        $counts = ['imported' => 0, 'skipped' => 0, 'failed' => 0, 'mark_set' => false];
+        $counts = ['imported' => 0, 'skipped' => 0, 'failed' => 0, 'mark_set' => false, 'gave_up' => []];
         $mark = Setting::get(self::MARK);
-        $highest = (int) ($mark ?? 0);
 
-        $offset = 0;
-        $done = false;
-        while (!$done) {
-            $page = $this->calibre->recent($offset);
-            if ($page['entries'] === []) {
+        if ($all) {
+            return $this->syncAll($mark === null ? null : (int) $mark, $limit, $dryRun, $progress, $counts);
+        }
+        if ($mark !== null) {
+            return $this->syncNew((int) $mark, $limit, $dryRun, $progress, $counts);
+        }
+
+        // First run: only remember where "new" starts.
+        foreach ($this->entries() as $entry) {
+            if (($id = (int) ($entry['id'] ?? 0)) > 0) {
+                if (!$dryRun) {
+                    Setting::put(self::MARK, (string) $id);
+                    $counts['mark_set'] = true;
+                }
                 break;
             }
-            foreach ($page['entries'] as $entry) {
-                $id = (int) ($entry['id'] ?? 0);
-                $highest = max($highest, $id);
-                // First run: only remember where "new" starts.
-                if (!$all && $mark === null) {
-                    $done = true;
-                    break;
-                }
-                if (!$all && $id <= (int) $mark) {
-                    $done = true;
-                    break;
-                }
-                if ($limit !== null && $counts['imported'] >= $limit) {
-                    $done = true;
-                    break;
-                }
+        }
 
-                $outcome = $dryRun ? $this->preview($entry) : $this->import($entry);
-                $counts[$outcome['result']]++;
-                if ($progress) {
-                    $progress($entry, $outcome);
-                }
+        return $counts;
+    }
+
+    /** The books past the mark and the ones to retry, oldest first (so the retries come first). */
+    private function syncNew(int $mark, ?int $limit, bool $dryRun, ?callable $progress, array $counts): array
+    {
+        $retry = self::retryList();
+        $floor = $retry === [] ? $mark : min($mark, min(array_keys($retry)) - 1);
+
+        $found = [];
+        $listed = false;
+        foreach ($this->entries() as $entry) {
+            $id = (int) ($entry['id'] ?? 0);
+            if ($id === 0) {
+                continue;
             }
-            if ($page['next'] === null || $page['next'] <= $offset) {
+            $listed = true;
+            if ($id <= $floor) {
                 break;
             }
-            $offset = $page['next'];
+            if ($id > $mark || isset($retry[$id])) {
+                $found[$id] = $entry;
+            }
+        }
+        ksort($found);
+
+        // Failed before and no longer in Calibre: nothing left to retry.
+        if (!$dryRun && $listed && ($kept = array_intersect_key($retry, $found)) !== $retry) {
+            self::storeRetryList($retry = $kept);
+        }
+
+        foreach ($found as $id => $entry) {
+            if ($limit !== null && $counts['imported'] >= $limit) {
+                break;
+            }
+            if ($dryRun) {
+                $outcome = $this->preview($entry);
+            } elseif (($retry[$id] ?? 0) >= self::MAX_ATTEMPTS) {
+                // The run was killed during its last try.
+                $counts['gave_up'][] = $this->giveUp($entry, 'the import did not finish');
+                unset($retry[$id]);
+                self::storeRetryList($retry);
+                continue;
+            } else {
+                // Noted before the try, so a book that kills the run (out of
+                // memory) is counted too and cannot block the others for ever.
+                $retry[$id] = ($retry[$id] ?? 0) + 1;
+                self::storeRetryList($retry);
+                if ($id > $mark) {
+                    Setting::put(self::MARK, (string) ($mark = $id));
+                }
+                $outcome = $this->import($entry);
+                $this->settle($entry, $outcome, $retry, $counts);
+            }
+
+            $counts[$outcome['result']]++;
+            if ($progress) {
+                $progress($entry, $outcome);
+            }
+        }
+
+        return $counts;
+    }
+
+    /** Every book in Calibre, newest first. */
+    private function syncAll(?int $mark, ?int $limit, bool $dryRun, ?callable $progress, array $counts): array
+    {
+        $retry = self::retryList();
+        $highest = (int) $mark;
+        $newLeft = false;
+
+        foreach ($this->entries() as $entry) {
+            $id = (int) ($entry['id'] ?? 0);
+            $highest = max($highest, $id);
+            if ($limit !== null && $counts['imported'] >= $limit) {
+                // Books past the mark were not reached: it stays, so the next run still sees them as new.
+                $newLeft = $mark !== null && $id > $mark;
+                break;
+            }
+
+            $outcome = $dryRun ? $this->preview($entry) : $this->import($entry);
+            if (!$dryRun && $id > 0) {
+                if ($outcome['result'] === self::FAILED) {
+                    $retry[$id] = ($retry[$id] ?? 0) + 1;
+                }
+                if (isset($retry[$id])) {
+                    $this->settle($entry, $outcome, $retry, $counts);
+                }
+            }
+            $counts[$outcome['result']]++;
+            if ($progress) {
+                $progress($entry, $outcome);
+            }
         }
 
         // The mark only moves forward, and only on a real run.
-        if (!$dryRun && ($mark === null || $highest > (int) $mark) && $highest > 0) {
+        if (!$dryRun && !$newLeft && $highest > (int) $mark) {
             Setting::put(self::MARK, (string) $highest);
             $counts['mark_set'] = $mark === null;
         }
 
         return $counts;
+    }
+
+    /** Calibre's books, newest first, page after page (a page can be empty: other languages are left out). */
+    private function entries(): \Generator
+    {
+        $offset = 0;
+        do {
+            $page = $this->calibre->recent($offset);
+            foreach ($page['entries'] as $entry) {
+                yield $entry;
+            }
+            $more = $page['next'] !== null && $page['next'] > $offset;
+            $offset = $page['next'];
+        } while ($more);
+    }
+
+    /** After a try: only a failed book with tries left stays on the retry list. */
+    private function settle(array $entry, array $outcome, array &$retry, array &$counts): void
+    {
+        $id = (int) $entry['id'];
+        if ($outcome['result'] !== self::FAILED) {
+            unset($retry[$id]);
+        } elseif ($retry[$id] >= self::MAX_ATTEMPTS) {
+            unset($retry[$id]);
+            $counts['gave_up'][] = $this->giveUp($entry, $outcome['message']);
+        }
+        self::storeRetryList($retry);
+    }
+
+    private function giveUp(array $entry, string $reason): string
+    {
+        Log::warning("Calibre import of “{$entry['title']}” (Calibre id {$entry['id']}) given up after " . self::MAX_ATTEMPTS . " tries: {$reason}");
+
+        return (string) $entry['title'];
+    }
+
+    /** @return array<int, int> Calibre id => tries so far */
+    public static function retryList(): array
+    {
+        $list = json_decode((string) Setting::get(self::RETRY, ''), true);
+
+        return is_array($list) ? array_map('intval', $list) : [];
+    }
+
+    /** @param  array<int, int>  $list */
+    private static function storeRetryList(array $list): void
+    {
+        Setting::put(self::RETRY, $list === [] ? '' : json_encode((object) $list));
     }
 }

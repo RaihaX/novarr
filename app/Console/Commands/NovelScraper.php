@@ -317,6 +317,13 @@ class NovelScraper extends Command
      * empireNovelToc), so a stored row missing from it has not vanished from
      * the source — no row is adopted by number.
      *
+     * A manga / comic chapter queued that way keeps its pages until the new
+     * ones are all here (App\Scraping\PageDownloader swaps them in), so it
+     * stays readable. One whose pages came from another source (filled_from)
+     * takes the new URL but is never queued: the site it moved on did not
+     * provide them. An issue imported from a file is not touched at all, and
+     * no new row is made for its number (see importedIssueFor()).
+     *
      * $neverReset: no row is ever queued for re-download, whatever moved
      * (App\Scraping\SeriesRehome moving a series to a new address: its
      * downloaded chapters stay downloaded, for any number of rows).
@@ -339,15 +346,22 @@ class NovelScraper extends Command
         $rows = NovelChapter::where("novel_id", $novel->id)->orderBy("id")->get();
         $byUrl = [];
         $byNumber = [];
+        $imported = []; // number key => downloaded issues / volumes imported from a file
         // Rows a new chapter can collide with (see below): unnumbered end
         // matter (no digit in the label) the resolver gave a real number, by
         // book, in id order.
         $endMatterCandidates = [];
         foreach ($rows as $row) {
-            if ((string) $row->url !== "" && !isset($byUrl[(string) $row->url])) {
-                $byUrl[(string) $row->url] = $row;
+            if ($row->isImportedComic()) {
+                // Never this site's page, whatever its url says (SeriesRehome
+                // may have pointed it at one).
+                $imported[self::numberKey($row->chapter)][] = $row;
+            } else {
+                if ((string) $row->url !== "" && !isset($byUrl[(string) $row->url])) {
+                    $byUrl[(string) $row->url] = $row;
+                }
+                $byNumber[self::numberKey($row->chapter)][] = $row;
             }
-            $byNumber[self::numberKey($row->chapter)][] = $row;
             if (!preg_match('/\d/', (string) $row->label) && (float) $row->chapter > 0) {
                 $endMatterCandidates[(int) $row->book][] = $row;
             }
@@ -359,6 +373,7 @@ class NovelScraper extends Command
         $claimed = [];   // row id => true, rows already matched this run
         $pending = [];   // url => attributes for rows to insert
         $matches = [];   // [row, item] updates, applied after the relocation count
+        $keptIds = [];   // imported issues the TOC lists: stamped as seen, never changed
         $endMatter = []; // row id => resolver-numbered end matter a new chapter collides with
 
         foreach ($entries as $item) {
@@ -380,6 +395,13 @@ class NovelScraper extends Command
             if ($row) {
                 $claimed[$row->id] = true;
                 $matches[] = [$row, $item];
+                continue;
+            }
+
+            $kept = $this->importedIssueFor($imported, $item, $claimed);
+            if ($kept) {
+                $claimed[$kept->id] = true;
+                $keptIds[] = $kept->id;
                 continue;
             }
 
@@ -438,7 +460,7 @@ class NovelScraper extends Command
             $this->info("  Created {$counts["created"]} new chapter row(s)");
         }
 
-        $this->stampSeenInToc(array_map(fn($m) => $m[0]->id, $matches));
+        $this->stampSeenInToc(array_merge(array_map(fn($m) => $m[0]->id, $matches), $keptIds));
 
         foreach ($endMatter as $row) {
             $max = (float) NovelChapter::where("novel_id", $novel->id)
@@ -620,6 +642,35 @@ class NovelScraper extends Command
     }
 
     /**
+     * The downloaded issue imported from a file that a TOC entry (one no
+     * other row matched) is about: the same number, and an issue — "Volume 3"
+     * is not the site's #3, which gets its own row. Number 0 also means
+     * "unnumbered", so there the URL must be the same too.
+     *
+     * The row is left exactly as it is: the importer finds it again by its
+     * unique_id or number, and with a site URL (or without its unique_id)
+     * later runs would take its pages for the site's.
+     */
+    private function importedIssueFor(array $imported, array $item, array $claimed): ?NovelChapter
+    {
+        $value = $this->getChapterValue($item);
+        foreach ($imported[self::numberKey($value)] ?? [] as $row) {
+            if (isset($claimed[$row->id]) || !str_starts_with((string) $row->unique_id, "comic:i:")) {
+                continue;
+            }
+            if (isset($item["book"]) && (int) $row->book !== intval($item["book"])) {
+                continue;
+            }
+            if ((float) $value == 0.0 && (string) $row->url !== (string) $item["url"]) {
+                continue;
+            }
+            return $row;
+        }
+
+        return null;
+    }
+
+    /**
      * Did a chapter URL change beyond its scheme/host? A domain move keeps
      * the same page (same path + query), so its stored text stays valid.
      */
@@ -766,15 +817,13 @@ class NovelScraper extends Command
             "unique_id" => $item["unique_id"] ?? null,
         ] + $structured);
 
-        // The stored text belongs to the old page — queue a re-download.
-        if ($allowReset && $chapter->status && self::urlPathChanged($oldUrl, (string) $chapter->url)) {
+        // The stored text belongs to the old page — queue a re-download. Not
+        // for pages that never came from this source (filled from another
+        // one). A manga chapter's own old pages (and page_count) stay: it is
+        // read from them until PageDownloader has swapped the new ones in.
+        $filledElsewhere = (string) $chapter->filled_from !== "" && $chapter->novel?->hasPages();
+        if ($allowReset && $chapter->status && !$filledElsewhere && self::urlPathChanged($oldUrl, (string) $chapter->url)) {
             $chapter->status = 0;
-            // A manga chapter's pages belong to the old page too: removed
-            // now, downloaded again from the new URL.
-            if ($chapter->novel?->hasPages()) {
-                \App\ChapterPage::purgeChapter($chapter);
-                $chapter->forceFill(["page_count" => null]);
-            }
             $this->warn("  Chapter {$chapter->chapter} moved to a new URL — queued for re-download");
             \Log::info(
                 "Chapter {$chapter->id} ({$chapter->label}) URL changed from \"{$oldUrl}\" to \"{$chapter->url}\"; status reset for re-download"

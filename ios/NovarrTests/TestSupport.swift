@@ -35,6 +35,9 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     /// Thrown by a handler to leave the request hanging, like a server there is no route to.
     struct NoAnswer: Error {}
 
+    /// Thrown by a handler to send the request on to another address.
+    struct Redirect: Error { let to: URL }
+
     /// Thrown by a handler to answer only when the test says so (`release`).
     final class Held: Error, @unchecked Sendable {
         private let lock = NSLock()
@@ -123,6 +126,12 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
                 }
                 CFRunLoopWakeUp(loop)
             }
+        } catch let redirect as Redirect {
+            var next = request
+            next.url = redirect.to
+            guard let response = HTTPURLResponse(url: url, statusCode: 301, httpVersion: "HTTP/1.1",
+                                                 headerFields: ["Location": redirect.to.absoluteString]) else { return }
+            client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: response)
         } catch is NoAnswer {
             // Nothing: the request waits until it is cancelled or times out.
         } catch {

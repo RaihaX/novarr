@@ -79,11 +79,12 @@ class MangaController extends Controller
     public static function pagesPayload(NovelChapter $chapter): array
     {
         $novel = $chapter->novel;
-        [$prev, $next] = NovelChapterController::neighbours($chapter, ['id', 'chapter', 'book', 'label', 'status']);
+        [$prev, $next] = NovelChapterController::neighbours($chapter, ['id', 'chapter', 'book', 'label', 'status', 'page_count']);
 
         app(\App\Services\ReadState::class)->get($chapter);
 
-        $pages = $chapter->status
+        // Also while a re-download is pending: the old pages stay until then.
+        $pages = $chapter->isReadable()
             ? ChapterPage::where('novel_chapter_id', $chapter->id)->orderBy('page')->get(['page', 'width', 'height'])
             : collect();
 
@@ -105,7 +106,7 @@ class MangaController extends Controller
                 'height' => $p->height === null ? null : (int) $p->height,
             ])->values()->all(),
             'prev' => $prev ? ['id' => (int) $prev->id, 'label' => Presenter::label($prev)] : null,
-            'next' => $next ? ['id' => (int) $next->id, 'label' => Presenter::label($next), 'downloaded' => (bool) $next->status] : null,
+            'next' => $next ? ['id' => (int) $next->id, 'label' => Presenter::label($next), 'downloaded' => $next->isReadable()] : null,
             'reading_mode' => $novel instanceof Novel ? $novel->effectiveReadingMode() : 'ltr',
         ];
     }

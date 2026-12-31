@@ -90,6 +90,8 @@ class Novel extends Model
     protected $casts = [
         'completed_at' => 'datetime',
         'paused_at' => 'datetime',
+        // Being removed for good (App\Services\SeriesTrash).
+        'purge_requested_at' => 'datetime',
         'epub_generated' => 'datetime',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',

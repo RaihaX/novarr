@@ -5,9 +5,11 @@ default one uses KOReader's LuaSocket/LuaSec with socketutil timeouts.
 
 Errors are tables { kind = ..., status = n|nil, message = text|nil }:
     offline     no HTTP answer at all (no route, timeout, refused, DNS) - retry later
-    not_found   404
-    invalid     422 (or another 4xx: the request itself is wrong) - never retried
-    server      5xx, or an answer that is not JSON (captive portal page) - retry later
+    not_found   404 from Novarr (its 404s are always JSON, for an unknown address too)
+    invalid     422 (or another 4xx from Novarr: the request itself is wrong) - never
+                retried, but for 408/425/429 (see Api.isRetryable)
+    server      5xx, or an answer that is not JSON, whatever its status (a captive
+                portal, a router's own 404 page) - retry later
     not_novarr  /meta did not say app = "novarr"
     bad_url     the server address is unusable
     unauthenticated  401 from Novarr (token missing, invalid or revoked), or
@@ -123,7 +125,8 @@ local function defaultTransport(req)
         log = Api.log,
     })
     if not res then return nil, terr end
-    return { status = res.status, headers = res.headers, body = table.concat(sink) }
+    return { status = res.status, headers = res.headers, body = table.concat(sink),
+        credentials_dropped = res.credentials_dropped }
 end
 Api.defaultTransport = defaultTransport
 
@@ -188,6 +191,9 @@ local function err(kind, status, message)
 end
 Api.err = err
 
+-- "Not now" rather than "never" (timeout, too early, too many requests).
+local PASSING_STATUS = { [408] = true, [425] = true, [429] = true }
+
 --- Whether a failure should leave queued writes in place for a later retry.
 function Api.isRetryable(e)
     if not e then return false end
@@ -196,6 +202,7 @@ function Api.isRetryable(e)
     -- (the public address, a role being changed) and reading must not be lost.
     return e.kind == "offline" or e.kind == "server" or e.kind == "not_novarr" or e.kind == "bad_url"
         or e.kind == "unauthenticated" or e.kind == "forbidden"
+            or PASSING_STATUS[e.status] == true
 end
 
 -- Calls an optional auth hook without letting it break the request.
@@ -255,6 +262,9 @@ answered by something else with a 5xx (a proxy's or tunnel's 502 / 504
 page can come while the server is still working). Any other answer that is
 not Novarr's (a captive portal's page) never reached the server, and is
 retried all the same.
+When there is nowhere to retry (one address, the other one down, failover
+paused), the foreign answer is returned as it is: Api:request reports it as
+"server" (not reachable now), never as Novarr's own refusal.
 Returns res, transport error, the base used.
 ]]
 function Api:exchange(suffix, req)
@@ -346,17 +356,23 @@ function Api:request(path, opts)
     if status == 204 then
         return {}, nil, { status = 204 } -- No Content (DELETE)
     end
+    if status >= 400 and status < 500 and Api.foreignAnswer(res) then
+        -- Not Novarr's JSON: a router, a login page or a proxy asking for its
+        -- own credentials. Novarr was not reached (writes stay queued).
+        self.log("Novarr API: " .. path .. " answered " .. status .. " with something that is not JSON")
+        return nil, err("server", status, "login page")
+    end
+    if status == 401 and res.credentials_dropped then
+        -- Redirected to another address, where the token is not sent: this 401
+        -- says nothing about the token, so it must not unlink this Kindle.
+        self.log("Novarr API: " .. path .. " answered 401 after a redirect to another address")
+        return nil, err("server", status, "login page")
+    end
     if status == 404 then
         return nil, err("not_found", 404)
     end
     if not exempt and (status == 401 or status == 403) then
         local d = Json.decode(text)
-        if type(d) ~= "table" then
-            -- Not Novarr's JSON: a login page or a proxy asking for its own
-            -- credentials. Kept as server trouble (writes stay queued).
-            self.log("Novarr API: " .. path .. " answered " .. status .. " with something that is not JSON")
-            return nil, err("server", status, "login page")
-        end
         local message = type(d.message) == "string" and d.message ~= "" and d.message or nil
         if status == 403 then
             local e = err("forbidden", 403, message)

@@ -918,7 +918,7 @@
         if (!ids.length) return;
 
         if (action === 'delete' && !await Novarr.confirmDialog(
-            `Delete ${ids.length} novel(s) and all of their chapters? This cannot be undone from the UI.`,
+            `Delete ${ids.length} novel(s) and all of their chapters? You can restore them from the Trash.`,
             { title: 'Delete novels', confirmText: 'Delete', danger: true }
         )) return;
         if (action === 'complete' && !await Novarr.confirmDialog(
@@ -1020,7 +1020,7 @@
             const name = btn.dataset.name;
 
             const ok = await Novarr.confirmDialog(
-                `Delete "${name}" and all of its chapters? This cannot be undone from the UI.`,
+                `Delete "${name}" and all of its chapters? You can restore it from the Trash.`,
                 { title: 'Delete novel', confirmText: 'Delete', danger: true }
             );
             if (!ok) return;

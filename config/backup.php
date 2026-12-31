@@ -53,6 +53,9 @@ return [
                     // Generated ePubs: rebuilt from the database on demand
                     // (`novel:epub`), and by far the largest thing here.
                     storage_path('app/ePub'),
+                    // Comic archives built for the KOReader plugin: a cache,
+                    // rebuilt from the pages on demand.
+                    storage_path('app/cbz-cache'),
                     // Build leftovers of the pre-2026 ePub command.
                     storage_path('app/Novel'),
                     // Framework caches, should anything ever write them here

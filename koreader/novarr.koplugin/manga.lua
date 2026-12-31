@@ -142,7 +142,7 @@ function Manga.download(session, chapter_id, opts)
         if not res then return nil, Api.err("offline", nil, tostring(terr)), ch end
         if status == 422 then return nil, "not_downloaded", ch end
         if status == 404 then return nil, Api.err("not_found", 404), ch end
-        if status == 401 then
+        if status == 401 and not res.credentials_dropped then
             local ue = Api.err("unauthenticated", 401)
             session:onUnauthenticated(ue)
             return nil, ue, ch

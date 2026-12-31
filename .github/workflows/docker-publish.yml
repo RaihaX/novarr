@@ -151,9 +151,10 @@ jobs:
         if: matrix.db == 'sqlite' && matrix.php == '8.3'
         run: python3 -m unittest discover -s tests/scripts
 
-      - name: composer audit (advisory)
+      # Blocking: a locked package with a known advisory fails the run
+      # (`composer update <package>` is the fix).
+      - name: composer audit
         if: matrix.db == 'sqlite' && matrix.php == '8.3'
-        continue-on-error: true
         run: composer audit --locked
 
       - name: yarn audit (advisory)

@@ -228,8 +228,10 @@ class PageDownloader
      * Swap the checked pages in: the old directory is moved aside, the
      * scratch directory takes its place, and the rows are rewritten in one
      * transaction. If the rows can't be written the old directory comes back.
+     * $scratch is relative to $root (the manga disk). Public: a comic file's
+     * pages go in the same way (App\Comics\ComicImporter).
      */
-    private function replace(NovelChapter $chapter, string $root, string $scratch, array $rows): void
+    public function replace(NovelChapter $chapter, string $root, string $scratch, array $rows): void
     {
         $relative = ChapterPage::chapterDirectory((int) $chapter->novel_id, (int) $chapter->id);
         $final = "{$root}/{$relative}";

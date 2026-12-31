@@ -108,6 +108,13 @@ local classify = {
     { { status = 500, headers = {}, body = "oops" }, "server" },
     { { status = 503, headers = {}, body = "" }, "server" },
     { { status = 200, headers = {}, body = "<html>Captive portal</html>" }, "server" },
+    { { status = 404, headers = {}, body = "<html>404 Not Found</html>" }, "server" },
+    { { status = 404, headers = {}, body = "" }, "server" },
+    { { status = 400, headers = {}, body = "<html>Bad Request</html>" }, "server" },
+    { { status = 405, headers = {}, body = "<html>Method Not Allowed</html>" }, "server" },
+    { { status = 401, headers = {}, body = "<html>Router login</html>" }, "server" },
+    { { status = 405, headers = {}, body = '{"message":"Method Not Allowed"}' }, "invalid" },
+    { { status = 429, headers = {}, body = '{"message":"Too Many Attempts."}' }, "invalid" },
 }
 for i, c in ipairs(classify) do
     T.it("classifies failure " .. i .. " as " .. c[2], function()
@@ -157,6 +164,62 @@ T.it("retryable classes", function()
     T.truthy(Api.isRetryable({ kind = "server" }))
     T.falsy(Api.isRetryable({ kind = "not_found" }))
     T.falsy(Api.isRetryable({ kind = "invalid" }))
+    for _, status in ipairs({ 408, 425, 429 }) do
+        T.truthy(Api.isRetryable({ kind = "invalid", status = status }), status)
+    end
+    for _, status in ipairs({ 400, 405, 409, 422 }) do
+        T.falsy(Api.isRetryable({ kind = "invalid", status = status }), status)
+    end
+    T.falsy(Api.isRetryable({ kind = "not_found", status = 404 }))
+end)
+
+T.it("a Novarr 404 (unknown address or missing record) stays not_found for the callers that try an endpoint", function()
+    for _, message in ipairs({ "The route api/v1/x could not be found.", "No query results for model [App\\Models\\Novel] 7", "" }) do
+        local api = Api.new({ base_url = "http://h", transport = fake({ default = json(404, { message = message }) }) })
+        T.eq(api:position(7), false)
+        T.eq(api:stats(), false)
+        local calls = {
+            function() return api:searchStart({ type = "popular", source = "nb", page = 1 }) end,
+            function() return api:searchStatus("a") end,
+            function() return api:checkStatus(7) end,
+            function() return api:highlights(7, 1, 50) end,
+            function() return api:pairingStatus("s") end,
+            function() return api:requestSearchStart("q", "novel") end,
+            function() return api:authorCatalogue("A") end,
+            function() return api:wantedAdd("T") end,
+            function() return api:pluginManifest() end,
+            function() return api:pluginFile("main.lua") end,
+        }
+        for i, call in ipairs(calls) do
+            local data, e = call()
+            T.eq(data, nil, "call " .. i)
+            T.eq({ e.kind, e.status }, { "not_found", 404 }, "call " .. i)
+        end
+    end
+end)
+
+T.it("a router's 404 page says nothing about what the server offers", function()
+    local api = Api.new({ base_url = "http://h",
+        transport = fake({ default = { status = 404, headers = {}, body = "<html>404</html>" } }) })
+    for _, name in ipairs({ "stats", "position", "pluginManifest" }) do
+        local data, e = api[name](api, 7)
+        T.eq(data, nil, name)
+        T.eq(e.kind, "server", name)
+    end
+end)
+
+T.it("a 401 after a redirect that lost the token never unlinks; an ordinary one still does", function()
+    local told = 0
+    local answer = json(401, { message = "Unauthenticated.", code = "unauthenticated" })
+    answer.credentials_dropped = true
+    local api = Api.new({ base_url = "http://h", transport = fake({ answer, json(401, { message = "Unauthenticated." }) }),
+        auth = { token = function() return "tok" end, on_unauthenticated = function() told = told + 1 end } })
+    local _d, e = api:novels()
+    T.eq(e.kind, "server")
+    T.eq(told, 0)
+    _d, e = api:novels()
+    T.eq(e.kind, "unauthenticated")
+    T.eq(told, 1)
 end)
 
 T.it("JSON null becomes nil", function()
@@ -684,7 +747,7 @@ end)
 
 T.it("stats: the answer, false on a server without them (404), nil, err otherwise", function()
     local api = Api.new({ base_url = "http://h", transport = fake({ json(200, { stats = { streak = 3 } }),
-        { status = 404, headers = {}, body = "" }, "offline" }) })
+        json(404, { message = "The route api/v1/stats could not be found." }), "offline" }) })
     T.eq(api:stats().stats.streak, 3)
     T.eq(api:stats(), false)
     local none, e = api:stats()

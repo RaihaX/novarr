@@ -883,7 +883,7 @@
                             <td class="ch-book"><span class="ch-num-prefix">Book </span>{{ $chapter->book ?: '—' }}</td>
                         @endif
                         <td class="ch-title">
-                            @if($chapter->status)
+                            @if($chapter->isReadable())
                                 <a href="{{ route('chapters.show', $chapter->id) }}" class="chapter-link">{{ Str::limit($chapter->label, 90) }}</a>
                             @else
                                 <span class="chapter-label">{{ Str::limit($chapter->label, 90) }}</span>
@@ -1135,7 +1135,7 @@
     if (deleteBtn) {
         deleteBtn.addEventListener('click', async () => {
             const ok = await Novarr.confirmDialog(
-                `Delete "${deleteBtn.dataset.name}" and all of its {{ $units }}? This cannot be undone from the UI.`,
+                `Delete "${deleteBtn.dataset.name}" and all of its {{ $units }}? You can restore it from the Trash.`,
                 { title: 'Delete {{ \App\Http\Helpers\LibraryMedium::noun($data->medium) }}', confirmText: 'Delete', danger: true }
             );
             if (!ok) return;

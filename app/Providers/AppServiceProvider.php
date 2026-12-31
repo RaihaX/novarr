@@ -6,6 +6,7 @@ use App\Support\AuthMode;
 use App\Support\CurrentReader;
 use App\User;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Gate;
@@ -36,6 +37,7 @@ class AppServiceProvider extends ServiceProvider
         Vite::useScriptTagAttributes(['data-turbo-track' => 'reload']);
         Vite::useStyleTagAttributes(['data-turbo-track' => 'reload']);
 
+        $this->bootTrustedProxies();
         $this->bootGuard();
         $this->bootAccess();
 
@@ -44,6 +46,27 @@ class AppServiceProvider extends ServiceProvider
 
         // A field's error attributes (App\Support\FieldErrors): @invalid('field', 'inputId'[, 'helpId'[, 'bag']]).
         \Illuminate\Support\Facades\Blade::directive('invalid', fn (string $args) => "<?php echo \\App\\Support\\FieldErrors::attributes(\$errors ?? null, {$args}); ?>");
+    }
+
+    /**
+     * X-Forwarded-* are honoured only from these proxies (TRUSTED_PROXIES,
+     * comma-separated IPs/CIDRs; "*", unset or empty = whoever connects
+     * directly). Behind a Cloudflare Tunnel set it to the cloudflared
+     * connector's address so $request->ip() is the visitor (X-Forwarded-For)
+     * and nobody else can forge it. CF-Connecting-IP is never read.
+     *
+     * Here and not in bootstrap/app.php: its middleware callback runs before
+     * .env is loaded (and with config:cache .env is never loaded), so env()
+     * there always gave the default.
+     */
+    private function bootTrustedProxies(): void
+    {
+        $proxies = array_values(array_filter(array_map('trim', explode(',', (string) config('novarr.trusted_proxies'))), fn($proxy) => $proxy !== ''));
+        TrustProxies::at($proxies === [] || $proxies === ['*'] ? '*' : $proxies);
+        TrustProxies::withHeaders(Request::HEADER_X_FORWARDED_FOR
+            | Request::HEADER_X_FORWARDED_HOST
+            | Request::HEADER_X_FORWARDED_PORT
+            | Request::HEADER_X_FORWARDED_PROTO);
     }
 
     /**

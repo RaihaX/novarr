@@ -5,4 +5,10 @@
     <string name="widget_continue_label">Continue</string>
     <string name="widget_continue_description">Go back to what you were reading or listening to.</string>
     <string name="widget_nothing">Nothing in progress</string>
+    <!-- Connecting to a server over plain http on the internet. -->
+    <string name="connect_unencrypted_title">Connect without encryption?</string>
+    <string name="connect_unencrypted_text">This connection is not encrypted. Your password would be sent in the clear.</string>
+    <string name="connect_unencrypted_continue">Connect anyway</string>
+    <string name="connect_unencrypted_back">Go back</string>
+    <string name="connect_bad_certificate">That address uses https, but this device doesn\'t trust its certificate. Check the address and the server\'s certificate, or type the address with http:// to connect without encryption.</string>
 </resources>

@@ -23,6 +23,46 @@ T.it("atomic write leaves no temp file and overwrites", function()
     T.eq(lfs.attributes(root .. "/a/b/c.txt.tmp", "mode"), nil)
 end)
 
+T.it("a full disk (write, flush or close fails) keeps the old file and leaves no temp file", function()
+    local root = T.tmpdir()
+    local s = newStore(root)
+    local path = root .. "/queue.json"
+    T.truthy(s:writeFile(path, "good"))
+    local real_open = io.open
+    for _, step in ipairs({ "write", "flush", "close" }) do
+        local closed = 0
+        io.open = function(p, mode)
+            local f, e = real_open(p, mode)
+            if not f or p ~= path .. ".tmp" then return f, e end
+            local function fails(name) if name == step then return nil, "No space left on device" end end
+            return {
+                write = function(self, data)
+                    if step == "write" then return fails("write") end
+                    f:write(data:sub(1, 1)) -- cut short
+                    return self
+                end,
+                flush = function() if step == "flush" then return fails("flush") end return true end,
+                close = function()
+                    closed = closed + 1
+                    f:close()
+                    if step == "close" then return fails("close") end
+                    return true
+                end,
+            }
+        end
+        local ok, res, err = pcall(s.writeFile, s, path, "newer")
+        io.open = real_open
+        T.truthy(ok, step .. ": " .. tostring(res))
+        T.eq(res, nil, step)
+        T.eq(err, "No space left on device", step)
+        T.eq(closed, 1, step .. ": closed once")
+        T.eq(s:readFile(path), "good", step)
+        T.eq(lfs.attributes(path .. ".tmp", "mode"), nil, step)
+    end
+    T.truthy(s:writeFile(path, "newer"))
+    T.eq(s:readFile(path), "newer")
+end)
+
 T.it("cache round trip with ETag, corrupt cache treated as missing", function()
     local root = T.tmpdir()
     local s = newStore(root)

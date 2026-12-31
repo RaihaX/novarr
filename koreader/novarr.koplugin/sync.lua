@@ -1,10 +1,11 @@
 --[[--
 Delivers the write queue to the server and keeps the overlay in step.
 
-Per entry: success -> removed, overlay entry marked delivered; 404/422
-(not_found/invalid) -> dropped and logged, overlay marked delivered too (it
+Per entry: success -> removed, overlay entry marked delivered; Novarr's own
+404/422 (not_found/invalid) -> dropped and logged, overlay marked delivered too (it
 will never reach the server, so the server's value must win again);
-offline/server trouble -> stop, keep this entry and everything after it.
+offline/server trouble, 408/425/429 or an answer that is not Novarr's (a
+router's 404 page on another Wi-Fi) -> stop, keep this entry and everything after it.
 ]]
 
 local Api = require("novarr.api")

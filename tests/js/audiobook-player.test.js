@@ -7,6 +7,7 @@ import {
     humanLength, chapterSkipEnabled,
     resumePosition, progressBody, saveDue, sortBookmarks, bookmarkLabel, keyAction, SLEEP_END_OF_CHAPTER,
     playedClock, isActuallyPlaying, playedUpdate, playedTake, playedSettled, MAX_PLAYED_MS, PLAYED_TOLERANCE_MS,
+    resumePlace, placeReached, placePaused, saveLog, saveSent, saveAcked, placeUnsaved, saveTime, serverPlaceNewer,
     MARK_UNREAD, MARK_FINISHED, MARK_UNREAD_CONFIRM_MS, markOffered, markBody, markUnreadNeedsConfirm,
 } from '../../resources/js/audiobook-player-logic.js';
 
@@ -312,4 +313,201 @@ test('mark as unread asks first only past five minutes in', () => {
     assert.equal(markUnreadNeedsConfirm(300000), false);
     assert.equal(markUnreadNeedsConfirm(300001), true);
     assert.equal(markUnreadNeedsConfirm(undefined), false);
+});
+
+// --- What to save, and with what time --------------------------------------
+
+const MIN = 60000;
+const T0 = Date.parse('2026-12-31T10:00:00Z');
+
+/** The server's rule (App\Audiobooks\ListeningProgress::record()): whole seconds, never later than now, an older write is stale. */
+function fakeServer(row = null) {
+    const s = {
+        row,
+        put(body, now) {
+            const at = Math.floor(Math.min(Date.parse(body.recorded_at), now) / 1000) * 1000;
+            const stale = s.row !== null && at < s.row.at;
+            if (!stale) s.row = { pos: body.position_ms, at, finished: body.finished ?? s.row?.finished ?? false };
+            return { progress: s.progress(), stale };
+        },
+        progress: () => s.row && { position_ms: s.row.pos, finished: s.row.finished, updated_at: new Date(s.row.at).toISOString() },
+    };
+    return s;
+}
+
+/** A tab, wired to the logic as audiobook-player.js wires it. */
+function fakeTab(server) {
+    const progress = server.progress();
+    const t = {
+        place: resumePlace(progress, null, 10 * 60 * MIN), touched: false, finished: false, speed: 1, played: playedClock(),
+        knownAt: Date.parse(progress?.updated_at || '') || 0, online: true, sent: [],
+        state: () => ({ pos: t.place.pos, finished: t.finished, speed: t.speed }),
+        seek(pos, now) { t.touched = true; t.place = placeReached(t.place, pos, now); },
+        play(now) { t.touched = true; t.played = playedUpdate(t.played, true, now, t.place.pos, t.speed); },
+        /** The audio plays on to `now` (at 1x), then pauses; the pause saves. */
+        pause(now) {
+            const pos = t.played.run.pos + now - t.played.run.since;
+            t.place = placeReached(t.place, pos, now);
+            t.played = playedUpdate(t.played, false, now, pos, t.speed);
+            t.place = placePaused(t.place, pos, now);
+            t.save(now);
+        },
+        /** Hiding the tab, a pause: whatever saves. The body sent, or null. */
+        save(now) {
+            const taken = playedTake(t.played, now, t.place.pos);
+            const at = saveTime({ touched: t.touched, log: t.log, state: t.state(), place: t.place, playedMs: taken.sent });
+            if (at === null) return null;
+            const body = progressBody(t.place.pos, t.speed, undefined, at, taken.sent);
+            t.log = saveSent(t.log);
+            t.sent.push(body);
+            const answer = t.online ? server.put(body, now) : null;
+            t.played = playedSettled(taken.clock, taken.sent, t.online);
+            if (answer) {
+                t.log = saveAcked(t.log, t.log.sent, t.state());
+                if (!answer.stale) t.knownAt = Math.max(t.knownAt, Date.parse(answer.progress.updated_at));
+            }
+            return body;
+        },
+        /** The tab is shown again while paused: whether it moved to the server's place. */
+        show() {
+            const p = server.progress();
+            if (!serverPlaceNewer(p, { knownAt: t.knownAt, unsaved: placeUnsaved(t.log, t.state()), placeAt: t.place.at })) return false;
+            t.place = resumePlace(p, null, 10 * 60 * MIN);
+            t.knownAt = t.place.at;
+            t.touched = false;
+            t.log = saveLog(t.state(), t.log);
+            return true;
+        },
+    };
+    t.log = saveLog(t.state());
+    return t;
+}
+
+test('an idle hidden tab sends nothing, however often it is hidden', () => {
+    const server = fakeServer({ pos: 30 * MIN, at: T0, finished: false });
+    const tab = fakeTab(server);
+    assert.equal(tab.save(T0 + MIN), null, 'opened and left');
+    tab.play(T0 + MIN);
+    tab.pause(T0 + 2 * MIN);
+    assert.equal(tab.sent.length, 1);
+    for (const m of [3, 10, 60]) {
+        assert.equal(tab.save(T0 + m * MIN), null);
+        assert.equal(tab.show(), false, 'its own save is not a newer place');
+    }
+    assert.equal(tab.sent.length, 1);
+});
+
+test('a seek while paused, then hidden: one save, with the time of the seek', () => {
+    const server = fakeServer({ pos: 30 * MIN, at: T0, finished: false });
+    const tab = fakeTab(server);
+    tab.seek(45 * MIN, T0 + 5 * MIN);
+    const body = tab.save(T0 + 90 * MIN);
+    assert.equal(body.position_ms, 45 * MIN);
+    assert.equal(body.recorded_at, new Date(T0 + 5 * MIN).toISOString());
+    assert.equal(tab.save(T0 + 91 * MIN), null);
+});
+
+test('play, pause (its save fails), wait, hide: the pause place with the time of the pause', () => {
+    const server = fakeServer();
+    const tab = fakeTab(server);
+    tab.play(T0);
+    tab.online = false;
+    tab.pause(T0 + 10 * MIN);
+    tab.online = true;
+    const body = tab.save(T0 + 70 * MIN);
+    assert.equal(body.position_ms, 10 * MIN);
+    assert.equal(body.recorded_at, new Date(T0 + 10 * MIN).toISOString());
+    assert.equal(body.played_ms, 10 * MIN);
+    assert.equal(tab.save(T0 + 71 * MIN), null);
+});
+
+test('a pause heard of late (the laptop slept) keeps the time the audio last moved', () => {
+    const place = placeReached(null, 60000, T0);
+    assert.equal(placePaused(place, 60200, T0 + 180 * MIN).at, T0);
+    // Moved on well past the last known place: that was reached now.
+    assert.deepEqual(placePaused(place, 65000, T0 + 5000), { pos: 65000, at: T0 + 5000 });
+    assert.equal(placeReached(place, 60000, T0 + MIN), place, 'not moved');
+});
+
+test('played time not acknowledged forces a save, at the time of the place', () => {
+    const state = { pos: 60000, finished: false, speed: 1 };
+    const args = { touched: true, log: saveLog(state), state, place: { pos: 60000, at: T0 } };
+    assert.equal(saveTime({ ...args, playedMs: 0 }), null);
+    assert.equal(saveTime({ ...args, playedMs: 4000 }), T0);
+    assert.equal(saveTime({ ...args, playedMs: 4000, touched: false }), null, 'never before the reader played or moved');
+    assert.equal(saveTime({ ...args, playedMs: 4000, place: { pos: 0, at: 0 } }), null, 'nowhere reached yet');
+});
+
+test('a change of finished or speed is saved, without making the place newer', () => {
+    const state = { pos: 60000, finished: false, speed: 1 };
+    const args = { touched: true, log: saveLog(state), place: { pos: 60000, at: T0 } };
+    assert.equal(saveTime({ ...args, state: { ...state, finished: true } }), T0);
+    assert.equal(saveTime({ ...args, state: { ...state, speed: 1.5 } }), T0);
+    assert.equal(saveTime({ ...args, state: { ...state, pos: 60400 } }), null, 'under a second is the same place');
+});
+
+test('a save with no answer yet is not taken as saved, not even back at the saved place', () => {
+    const at = (pos) => ({ pos, finished: false, speed: 1 });
+    let log = saveSent(saveLog(at(60000)));             // 1: moved to 2:00, no answer
+    assert.equal(placeUnsaved(log, at(120000)), true);
+    assert.equal(placeUnsaved(log, at(60000)), true, 'the server may have 2:00 by now');
+    log = saveSent(log);                                 // 2: back at 1:00
+    log = saveAcked(log, 2, at(60000));
+    assert.equal(placeUnsaved(log, at(60000)), false);
+    assert.equal(saveAcked(log, 1, at(120000)), log, 'an older answer arriving late changes nothing');
+    // A mark or a newer place starts over: answers still out no longer count.
+    const fresh = saveLog(at(0), saveSent(log));
+    assert.equal(placeUnsaved(fresh, at(0)), false);
+    assert.equal(saveAcked(fresh, 3, at(60000)), fresh);
+});
+
+test('two devices: the paused laptop never takes the phone\'s place back, and moves to it when shown', () => {
+    const server = fakeServer();
+    const laptop = fakeTab(server);
+    laptop.play(T0);
+    laptop.pause(T0 + 60 * MIN);                         // laptop: 1:00:00
+    assert.equal(server.row.pos, 60 * MIN);
+    server.put({ position_ms: 120 * MIN, recorded_at: new Date(T0 + 180 * MIN).toISOString() }, T0 + 180 * MIN);  // phone: 2:00:00
+    assert.equal(laptop.save(T0 + 200 * MIN), null);     // laptop tab switched away from
+    assert.equal(server.row.pos, 120 * MIN);
+    assert.equal(laptop.show(), true);
+    assert.equal(laptop.place.pos, 120 * MIN);
+    assert.equal(laptop.save(T0 + 201 * MIN), null);
+    // Playing on from there is the newest place again.
+    laptop.play(T0 + 210 * MIN);
+    laptop.pause(T0 + 220 * MIN);
+    assert.equal(server.row.pos, 130 * MIN);
+    assert.equal(laptop.show(), false);
+});
+
+test('two devices, the laptop\'s pause never reached the server: sent late it is stale, and the phone\'s place stays', () => {
+    const server = fakeServer();
+    const laptop = fakeTab(server);
+    laptop.play(T0);
+    laptop.online = false;
+    laptop.pause(T0 + 60 * MIN);
+    server.put({ position_ms: 120 * MIN, recorded_at: new Date(T0 + 180 * MIN).toISOString() }, T0 + 180 * MIN);
+    laptop.online = true;
+    assert.equal(laptop.save(T0 + 200 * MIN).position_ms, 60 * MIN);
+    assert.equal(server.row.pos, 120 * MIN);
+    assert.equal(laptop.save(T0 + 201 * MIN), null, 'a stale answer settles it');
+    assert.equal(laptop.show(), true, 'the stale answer did not hide the newer place');
+    assert.equal(laptop.place.pos, 120 * MIN);
+});
+
+test('the server place is newer only when saved after what this page knows and has not saved', () => {
+    const p = { position_ms: 1, finished: false, updated_at: new Date(T0).toISOString() };
+    assert.equal(serverPlaceNewer(p, { knownAt: T0 - 1000, unsaved: false, placeAt: T0 + MIN }), true, 'this clock running fast does not matter');
+    assert.equal(serverPlaceNewer(p, { knownAt: T0, unsaved: false, placeAt: 0 }), false);
+    assert.equal(serverPlaceNewer(p, { knownAt: 0, unsaved: true, placeAt: T0 + 1 }), false, 'our unsaved place is the newer one');
+    assert.equal(serverPlaceNewer(p, { knownAt: 0, unsaved: true, placeAt: T0 - 1 }), true);
+    assert.equal(serverPlaceNewer(null, { knownAt: 0, unsaved: false, placeAt: 0 }), false);
+});
+
+test('the resume place carries the time it was reached', () => {
+    const server = { position_ms: 50000, finished: false, updated_at: new Date(T0).toISOString() };
+    assert.deepEqual(resumePlace(server, null, 180000), { pos: 50000, at: T0 });
+    assert.deepEqual(resumePlace(server, { position_ms: 90000, at: T0 + 5 }, 180000), { pos: 90000, at: T0 + 5 });
+    assert.deepEqual(resumePlace({ ...server, finished: true }, null, 180000), { pos: 0, at: T0 });
+    assert.deepEqual(resumePlace(null, null, 180000), { pos: 0, at: 0 });
 });

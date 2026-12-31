@@ -47,6 +47,7 @@ final class Navigation
         $system = [
             ['key' => 'health', 'keywords' => 'status sources failing attention', 'label' => 'Health', 'route' => 'health.index', 'match' => ['health.index'], 'icon' => 'heart-pulse'],
             ['key' => 'storage', 'keywords' => 'disk space size', 'label' => 'Storage', 'route' => 'health.storage', 'match' => ['health.storage'], 'icon' => 'layout-grid'],
+            ['key' => 'trash', 'keywords' => 'deleted series restore undelete bin purge', 'label' => 'Trash', 'route' => 'trash.index', 'match' => ['trash.*'], 'icon' => 'trash-2'],
             ['key' => 'sources', 'keywords' => 'sites scraping failing degraded', 'label' => 'Sources', 'route' => 'health.sources', 'match' => ['health.sources'], 'icon' => 'refresh-cw'],
             ['key' => 'readers', 'keywords' => 'readers users activity who is reading history tautulli', 'label' => 'Readers', 'route' => 'readers.index', 'match' => ['readers.*'], 'icon' => 'users'],
             ['key' => 'activity', 'keywords' => 'chapters fetching queue queued sources recent', 'label' => 'Activity', 'route' => 'activity.index', 'match' => ['activity.*'], 'icon' => 'activity'],

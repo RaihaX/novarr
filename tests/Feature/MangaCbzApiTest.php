@@ -8,6 +8,8 @@ use App\Novel;
 use App\NovelChapter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
+use App\Support\CbzCache;
+use Tests\Support\UsesAccounts;
 use Tests\TestCase;
 use ZipArchive;
 
@@ -19,6 +21,7 @@ use ZipArchive;
 class MangaCbzApiTest extends TestCase
 {
     use RefreshDatabase;
+    use UsesAccounts;
 
     private Novel $manga;
     private NovelChapter $chapter;
@@ -52,6 +55,27 @@ class MangaCbzApiTest extends TestCase
         foreach (glob(storage_path('app/cbz-cache') . '/*') ?: [] as $file) {
             @unlink($file);
         }
+    }
+
+    /** @return string[] the chapter's cached archives */
+    private function cached(): array
+    {
+        return glob(storage_path('app/cbz-cache') . "/{$this->chapter->id}-*.cbz") ?: [];
+    }
+
+    private function cbzUrl(string $query = ''): string
+    {
+        return "/api/v1/chapters/{$this->chapter->id}/cbz{$query}";
+    }
+
+    /** A cached archive of another chapter, $kb big and last used $age seconds ago. */
+    private function oldArchive(string $name, int $kb, int $age): string
+    {
+        $file = CbzCache::directory() . "/{$name}.cbz";
+        file_put_contents($file, str_repeat('x', $kb * 1024));
+        touch($file, time() - $age);
+
+        return $file;
     }
 
     private function page(int $n, string $ext): void
@@ -136,6 +160,157 @@ class MangaCbzApiTest extends TestCase
         $this->assertSame(3, $zip->numFiles, 'two pages and ComicInfo.xml');
         $zip->close();
         @unlink($tmp);
+    }
+
+    public function test_max_width_goes_up_to_the_next_step(): void
+    {
+        $this->assertSame(600, MangaCbzController::snapWidth(200));
+        $this->assertSame(1236, MangaCbzController::snapWidth(1073));
+        $this->assertSame(1236, MangaCbzController::snapWidth(1236), 'a screen in the list gets its own width');
+        $this->assertSame(1264, MangaCbzController::snapWidth(1237));
+        $this->assertSame(4000, MangaCbzController::snapWidth(4000));
+
+        $this->get($this->cbzUrl('?max_width=1100&gray=1'))->assertOk();
+        $this->get($this->cbzUrl('?max_width=1236&gray=1'))->assertOk();
+        $this->assertCount(1, $this->cached(), 'both widths are one archive');
+        $this->get($this->cbzUrl('?max_width=1237&gray=1'))->assertOk();
+        $this->assertCount(2, $this->cached());
+    }
+
+    public function test_a_wide_page_is_scaled_to_the_step_and_a_narrow_one_is_not_upscaled(): void
+    {
+        $png = function (int $width): string {
+            ob_start();
+            imagepng(imagecreatetruecolor($width, 20));
+
+            return ob_get_clean();
+        };
+        $width = fn(array $prepared) => getimagesizefromstring($prepared[0])[0];
+        $this->assertSame(600, $width(MangaCbzController::prepare($png(900), 'image/png', MangaCbzController::snapWidth(500), false)));
+        $this->assertSame(300, $width(MangaCbzController::prepare($png(300), 'image/png', MangaCbzController::snapWidth(500), false)));
+    }
+
+    public function test_a_page_over_the_pixel_limit_goes_in_untouched(): void
+    {
+        $jpg = file_get_contents(base_path('tests/fixtures/mangadex/page.jpg'));
+        [$w, $h] = getimagesizefromstring($jpg);
+        config(['novarr.cbz.max_megapixels' => ($w * $h - 1) / 1_000_000]);
+        $this->assertSame([$jpg, 'jpg'], MangaCbzController::prepare($jpg, 'image/jpeg', 600, true));
+        config(['novarr.cbz.max_megapixels' => ($w * $h) / 1_000_000]);
+        $this->assertNotSame($jpg, MangaCbzController::prepare($jpg, 'image/jpeg', 600, true)[0]);
+
+        // A header that claims 50,000 × 50,000 pixels: never decoded at the default limit.
+        config(['novarr.cbz.max_megapixels' => 60]);
+        $ihdr = 'IHDR' . pack('NNCCCCC', 50000, 50000, 8, 2, 0, 0, 0);
+        $bomb = "\x89PNG\r\n\x1a\n" . pack('N', 13) . $ihdr . pack('N', crc32($ihdr));
+        $this->assertSame([$bomb, 'png'], MangaCbzController::prepare($bomb, 'image/png', 600, true));
+    }
+
+    public function test_a_reader_gets_so_many_builds_a_minute_and_cached_archives_are_not_counted(): void
+    {
+        config(['novarr.cbz.builds_per_minute' => 2]);
+        $this->enableSignIn();
+        $this->asToken($this->tokenFor($this->makeReader()));
+        $this->get($this->cbzUrl('?max_width=600'))->assertOk();
+        $this->get($this->cbzUrl('?max_width=758'))->assertOk();
+        foreach (range(1, 5) as $i) {
+            $this->get($this->cbzUrl('?max_width=600'))->assertOk();
+        }
+        $this->getJson($this->cbzUrl('?max_width=800'))->assertStatus(429)->assertJsonPath('code', 'throttled')->assertHeader('Retry-After');
+        $this->get($this->cbzUrl('?max_width=758'))->assertOk();
+
+        // Another reader has their own count.
+        $this->asToken($this->tokenFor($this->makeReader('kim', 'Kim')));
+        $this->get($this->cbzUrl('?max_width=800'))->assertOk();
+    }
+
+    public function test_the_same_archive_is_not_built_twice_at_once(): void
+    {
+        config(['novarr.cbz.build_wait_seconds' => 0]);
+        $this->get($this->cbzUrl())->assertOk();
+        [$file] = $this->cached();
+        $key = substr(basename($file, '.cbz'), strlen($this->chapter->id . '-'));
+        unlink($file);
+
+        // Another request is building it (its lock is held): wait, then "come back".
+        $other = CbzCache::lockArchive($key, microtime(true));
+        $this->assertNotNull($other);
+        $this->getJson($this->cbzUrl())->assertStatus(503)->assertJsonPath('code', 'busy')->assertHeader('Retry-After');
+        $this->assertSame([], $this->cached());
+        CbzCache::release($other);
+        $this->get($this->cbzUrl())->assertOk();
+        $this->assertCount(1, $this->cached());
+    }
+
+    public function test_a_request_that_waited_serves_the_archive_the_other_one_built(): void
+    {
+        $this->get($this->cbzUrl())->assertOk();
+        [$file] = $this->cached();
+        $key = substr(basename($file, '.cbz'), strlen($this->chapter->id . '-'));
+        rename($file, $file . '.aside');
+        file_put_contents($file . '.aside', 'built by the other request');
+
+        // Another process holds the lock, "builds" the archive, then lets go.
+        $lock = CbzCache::directory() . '/.lock-' . (crc32($key) % 64);
+        $script = '$l = fopen($argv[1], "c"); flock($l, LOCK_EX); echo "held\n"; usleep(700000); rename($argv[2], $argv[3]); flock($l, LOCK_UN);';
+        $process = proc_open([PHP_BINARY, '-r', $script, $lock, $file . '.aside', $file], [1 => ['pipe', 'w']], $pipes);
+        $this->assertSame("held\n", fgets($pipes[1]));
+        $response = $this->get($this->cbzUrl())->assertOk();
+        proc_close($process);
+        $this->assertSame('built by the other request', $response->baseResponse->getFile()->getContent());
+    }
+
+    public function test_only_so_many_archives_are_built_at_once(): void
+    {
+        config(['novarr.cbz.build_wait_seconds' => 0, 'novarr.cbz.builds_at_once' => 2]);
+        $first = CbzCache::lockSlot(microtime(true));
+        $this->get($this->cbzUrl('?max_width=600'))->assertOk();
+        $second = CbzCache::lockSlot(microtime(true));
+        $this->assertNotNull($second);
+        $this->getJson($this->cbzUrl('?max_width=758'))->assertStatus(503)->assertJsonPath('code', 'busy')->assertHeader('Retry-After');
+        $this->get($this->cbzUrl('?max_width=600'))->assertOk(); // cached: needs no slot
+        CbzCache::release($first);
+        $this->get($this->cbzUrl('?max_width=758'))->assertOk();
+        CbzCache::release($second);
+    }
+
+    public function test_the_folder_is_kept_under_its_cap_least_recently_used_first(): void
+    {
+        config(['novarr.cbz.cache_max_mb' => 1]);
+        $used = $this->oldArchive('900001-used', 400, 3600);
+        $unused = $this->oldArchive('900002-unused', 400, 7200);
+        $oldest = $this->oldArchive('900003-oldest', 400, 9000);
+        $this->get($this->cbzUrl())->assertOk();
+        $this->assertFileDoesNotExist($oldest);
+        $this->assertFileExists($unused, 'under the cap again: the rest stay');
+        $this->assertFileExists($used);
+        $this->assertCount(1, $this->cached(), 'the new one stays');
+
+        // Serving an archive makes it the most recently used.
+        [$file] = $this->cached();
+        touch($file, time() - 86400);
+        $this->get($this->cbzUrl())->assertOk();
+        clearstatcache();
+        $this->assertGreaterThan(time() - 60, filemtime($file));
+
+        // Unused for a week: gone whatever the size.
+        touch($used, time() - 8 * 86400);
+        $this->get($this->cbzUrl('?max_width=600'))->assertOk();
+        $this->assertFileDoesNotExist($used);
+        $this->assertFileExists($unused);
+    }
+
+    public function test_nothing_is_built_on_a_nearly_full_disk(): void
+    {
+        $this->get($this->cbzUrl())->assertOk();
+        config(['novarr.cbz.min_free_mb' => 1_000_000_000_000]);
+        $this->getJson($this->cbzUrl('?max_width=600'))->assertStatus(503)->assertJsonPath('code', 'disk_full')->assertHeader('Retry-After');
+        $this->get($this->cbzUrl())->assertOk(); // already built
+    }
+
+    public function test_the_nightly_backup_leaves_the_cache_out(): void
+    {
+        $this->assertContains(CbzCache::directory(), config('backup.backup.source.files.exclude'));
     }
 
     public function test_refusals(): void

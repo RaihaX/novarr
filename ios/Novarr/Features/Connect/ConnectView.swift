@@ -9,6 +9,8 @@ struct ConnectView: View {
     @State private var address = ""
     @State private var isChecking = false
     @State private var errorMessage: String?
+    /// Found, but only without encryption: saved once the reader says so.
+    @State private var exposed: FoundServer?
     @FocusState private var fieldFocused: Bool
 
     private static let addressRow = "address"
@@ -49,7 +51,7 @@ struct ConnectView: View {
                 } header: {
                     Text("Server address")
                 } footer: {
-                    Text("Your server's LAN address, or its HTTPS address on Tailscale. “http://” is added if you leave it out.")
+                    Text("Your server's address at home, on Tailscale or on the internet. You can leave out “http://” or “https://”: away from home, the app tries the encrypted “https://” first.")
                 }
 
                 if let errorMessage {
@@ -92,6 +94,14 @@ struct ConnectView: View {
                     }
                 }
             }
+            .alert("Connect without encryption?",
+                   isPresented: Binding(get: { exposed != nil }, set: { if !$0 { exposed = nil } }),
+                   presenting: exposed) { server in
+                Button("Connect anyway") { connect(to: server) }
+                Button("Go back", role: .cancel) { exposed = nil }
+            } message: { _ in
+                Text(FoundServer.exposedWarning)
+            }
             .onAppear {
                 if address.isEmpty, let current = app.serverURL { address = current.absoluteString }
                 if isInitialSetup { fieldFocused = true }
@@ -102,20 +112,23 @@ struct ConnectView: View {
     private func verify() async {
         guard !isChecking else { return }
         errorMessage = nil
-        guard let url = ServerURL.normalize(address) else {
-            errorMessage = APIError.invalidServerURL.localizedDescription
-            return
-        }
-        address = url.absoluteString
         isChecking = true
         defer { isChecking = false }
         do {
-            let meta = try await APIClient(baseURL: url).meta()
-            app.connect(to: url, meta: meta)
-            if !isInitialSetup { dismiss() }
+            let server = try await ServerFinder().find(address)
+            if server.isExposed {
+                exposed = server
+            } else {
+                connect(to: server)
+            }
         } catch {
-            errorMessage = APIError.from(error).localizedDescription
+            errorMessage = error.localizedDescription
         }
+    }
+
+    private func connect(to server: FoundServer) {
+        app.connect(to: server.url, meta: server.meta)
+        if !isInitialSetup { dismiss() }
     }
 }
 
