@@ -203,6 +203,7 @@ struct RootView: View {
     private var sidebarLayout: some View {
         let sidebar = Binding<Tab?>(get: { selection }, set: { value in
             guard let value else { return }
+            if value != selection { columns.hold(reading: stack(selection).isReading) }
             stacks.chosen = value
             selection = value
         })
@@ -245,6 +246,12 @@ struct RootView: View {
         .onChange(of: reading) { columns.readerChanged() }
         .onChange(of: selection, initial: true) { stacks.chosen = selection }
         .onChange(of: selection) { columns.readerChanged() }
+        .task(id: columns.isHeld) {
+            guard columns.isHeld else { return }
+            // Once the picked section has been drawn with the sidebar still out.
+            try? await Task.sleep(for: .milliseconds(SidebarColumns.settleDelay))
+            withAnimation { columns.settle() }
+        }
     }
 
     /// Settings › Home › "Start on": once per launch, the chosen tab instead

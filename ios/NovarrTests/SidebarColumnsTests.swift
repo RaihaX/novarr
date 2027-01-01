@@ -9,6 +9,39 @@ struct SidebarColumnsTests {
         let place = ReaderRoute(novelId: 2, chapterId: 5)
     }
 
+    @Test func aSectionPickedBesideAReaderKeepsTheSidebarUntilItIsShown() {
+        var columns = SidebarColumns()
+        columns.show(.detailOnly, reading: false)
+        columns.show(.all, reading: true)
+        // Picked in the sidebar: the reader is left, the sidebar stays for now.
+        columns.hold(reading: true)
+        columns.readerChanged()
+        #expect(columns.isHeld)
+        #expect(columns.shown(reading: false) == .all)
+        columns.settle()
+        #expect(!columns.isHeld)
+        #expect(columns.shown(reading: false) == .detailOnly)
+        #expect(columns.shown(reading: true) == .detailOnly)
+    }
+
+    @Test func nothingIsHeldWhenTheSidebarStaysAsItIs() {
+        var columns = SidebarColumns()
+        // Not reading: the sidebar is where the new section wants it already.
+        columns.hold(reading: false)
+        #expect(!columns.isHeld)
+        // Out beside a reader and out otherwise too.
+        columns.show(.all, reading: true)
+        columns.hold(reading: true)
+        #expect(!columns.isHeld)
+        // The system's button while held lets go.
+        columns.show(.detailOnly, reading: false)
+        columns.show(.all, reading: true)
+        columns.hold(reading: true)
+        columns.show(.all, reading: false)
+        #expect(!columns.isHeld)
+        #expect(columns.shown(reading: false) == .all)
+    }
+
     @Test func theSidebarIsAwayWhileReadingAndBackAsItWas() {
         var columns = SidebarColumns()
         #expect(columns.shown(reading: false) == .all)

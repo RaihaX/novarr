@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Daily at 19:30: reinstall Novarr on the household's iPhone and iPad once their free
+     7-day signing reaches day 5. Script and install steps: ios/Scripts/renew-installs.sh.
+     If the Mac is asleep at 19:30, launchd runs it when the Mac next wakes. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>au.com.atomicinsights.novarr-ios-renew</string>
+  <key>ProgramArguments</key>
+  <array><string>/Users/reyhan.thee/Library/Application Support/novarr-ios-renew/renew-installs.sh</string></array>
+  <key>StartCalendarInterval</key>
+  <dict><key>Hour</key><integer>19</integer><key>Minute</key><integer>30</integer></dict>
+  <key>StandardOutPath</key><string>/tmp/novarr-ios-renew.log</string>
+  <key>StandardErrorPath</key><string>/tmp/novarr-ios-renew.log</string>
+</dict>
+</plist>
