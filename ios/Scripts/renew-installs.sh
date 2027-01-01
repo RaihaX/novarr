@@ -137,7 +137,16 @@ renew_app() {
   log "$name: due on ${(j:, :)due_names}$( (( dry_run )) && print ' (dry run)')"
 
   [[ -f "$app/embedded.mobileprovision" ]] && app_expiry="$(profile_expiry "$app/embedded.mobileprovision" || print 0)"
-  if (( dry_run || app_expiry - now < fresh_for )); then
+  # The last build is used again only while the branch has not moved since: an
+  # install must never put an older version of the app back on a device.
+  local built_commit head_commit moved=0
+  built_commit="$(cat "$derived.commit" 2>/dev/null || true)"
+  head_commit="$(git ls-remote "$remote" "refs/heads/$branch" 2>>"$log_file" | cut -f1)"
+  if [[ -n "$head_commit" && "$head_commit" != "$built_commit" ]]; then
+    moved=1
+    log "$name: $branch has moved since the last build, so it is built again."
+  fi
+  if (( dry_run || moved || app_expiry - now < fresh_for )); then
     if [[ ! -d "$clone/.git" ]]; then
       log "$name: cloning $remote."
       mkdir -p "$dir/repos"
@@ -193,6 +202,7 @@ renew_app() {
       failed_notes+=("$name: the build failed")
       return 1
     fi
+    git -C "$clone" rev-parse HEAD > "$derived.commit" 2>/dev/null || rm -f "$derived.commit"
     app_expiry="$(profile_expiry "$app/embedded.mobileprovision" || print 0)"
     log "$name: built. Its profile runs out $(when $app_expiry)."
     (( app_expiry - now < fresh_for )) && log "$name: warning: Xcode reused an older profile, so this build is not good for a full 7 days."
