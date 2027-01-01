@@ -46,6 +46,9 @@ class Novel extends Model
         "series",
         "series_index",
         "series_source",
+        // Books only: the owner's "fiction or non-fiction" (null: worked out
+        // from the tags, App\Support\LibraryGenres).
+        "fiction_override",
     ];
 
     /** In memory as in the database: a new row is a novel unless set. */
@@ -137,6 +140,8 @@ class Novel extends Model
         // Whether Open Library has a page for the ISBN (`books:check-isbn`).
         'isbn_known' => 'boolean',
         'isbn_checked_at' => 'datetime',
+        // The owner's correction (App\Support\LibraryGenres); null: none.
+        'fiction_override' => 'boolean',
     ];
 
     public function chapters(): HasMany

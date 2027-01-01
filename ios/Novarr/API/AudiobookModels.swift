@@ -123,16 +123,20 @@ struct AudiobookSummary: Codable, Hashable, Sendable, Identifiable {
     /// The owner asked for its ebook and it has not arrived yet: the audiobook
     /// is matched to it when it does. False from servers that don't send it.
     var ebookAsked: Bool
+    /// Its book's genres and whether that is fiction (`NovelSummary.genres`,
+    /// `.fiction`); empty and nil without a book, and from older servers.
+    var genres: [String]
+    var fiction: Bool?
 
     enum CodingKeys: String, CodingKey {
         case id, novelId, title, author, narrator, coverUrl, durationMs, progress, series, seriesIndex, asin
-        case foreignLanguage, status, ebookAsked
+        case foreignLanguage, status, ebookAsked, genres, fiction
     }
 
     init(id: Int, novelId: Int? = nil, title: String = "Untitled", author: String? = nil, narrator: String? = nil,
          coverUrl: URL? = nil, durationMs: Int64 = 0, progress: AudiobookProgress? = nil,
          series: String? = nil, seriesIndex: String? = nil, asin: String? = nil, foreignLanguage: String? = nil,
-         status: String? = nil, ebookAsked: Bool = false) {
+         status: String? = nil, ebookAsked: Bool = false, genres: [String] = [], fiction: Bool? = nil) {
         self.id = id
         self.novelId = novelId
         self.title = title
@@ -147,6 +151,8 @@ struct AudiobookSummary: Codable, Hashable, Sendable, Identifiable {
         self.foreignLanguage = foreignLanguage
         self.status = status
         self.ebookAsked = ebookAsked
+        self.genres = genres
+        self.fiction = fiction
     }
 
     init(from decoder: Decoder) throws {
@@ -158,6 +164,8 @@ struct AudiobookSummary: Codable, Hashable, Sendable, Identifiable {
         status = c.lenientString(.status).map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
             .flatMap { $0.isEmpty ? nil : $0 }
         ebookAsked = c.lenientBool(.ebookAsked) ?? false
+        genres = c.lossyArray(String.self, .genres)
+        fiction = c.lenientBool(.fiction)
         novelId = c.lenientInt(.novelId)
         title = c.lenientString(.title).flatMap { $0.isEmpty ? nil : $0 } ?? "Untitled"
         author = c.lenientString(.author)

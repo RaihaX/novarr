@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -15,6 +16,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Clear
+import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Upload
@@ -32,11 +34,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -50,9 +54,11 @@ import au.com.atomicinsights.novarr.api.AudiobooksPage
 import au.com.atomicinsights.novarr.api.rethrowIfCancellation
 import au.com.atomicinsights.novarr.app.AppModel
 import au.com.atomicinsights.novarr.app.SavedCopyRetry
+import au.com.atomicinsights.novarr.domain.AudiobookFilter
 import au.com.atomicinsights.novarr.domain.AudiobookMark
 import au.com.atomicinsights.novarr.domain.AudiobookMarks
 import au.com.atomicinsights.novarr.domain.BookSeries
+import au.com.atomicinsights.novarr.domain.LibraryFilter
 import au.com.atomicinsights.novarr.domain.ListeningSync
 import au.com.atomicinsights.novarr.domain.OwnerWording
 import au.com.atomicinsights.novarr.store.OfflineStore
@@ -62,12 +68,18 @@ import au.com.atomicinsights.novarr.ui.AudiobookMatchRoute
 import au.com.atomicinsights.novarr.ui.AudiobookUploadRoute
 import au.com.atomicinsights.novarr.ui.BookSeriesRoute
 import au.com.atomicinsights.novarr.ui.PlayerRoute
+import au.com.atomicinsights.novarr.ui.components.ActiveFilterChips
 import au.com.atomicinsights.novarr.ui.components.CenteredProgress
 import au.com.atomicinsights.novarr.ui.components.EmptyState
+import au.com.atomicinsights.novarr.ui.components.FiltersChip
+import au.com.atomicinsights.novarr.ui.components.FiltersSheetFrame
 import au.com.atomicinsights.novarr.ui.components.LoadFailed
 import au.com.atomicinsights.novarr.ui.components.LocalApp
 import au.com.atomicinsights.novarr.ui.components.OfflinePill
 import au.com.atomicinsights.novarr.ui.components.ReloadWhenServerAnswers
+import au.com.atomicinsights.novarr.ui.components.SheetChoices
+import au.com.atomicinsights.novarr.ui.components.SheetGenres
+import au.com.atomicinsights.novarr.ui.components.SheetPicker
 import au.com.atomicinsights.novarr.ui.components.isWide
 import au.com.atomicinsights.novarr.ui.lists.SelectionEffects
 import au.com.atomicinsights.novarr.ui.lists.SelectionTopBar
@@ -107,6 +119,52 @@ class AudiobooksViewModel(private val app: AppModel) : ViewModel() {
     private var page = 1
     private var searchJob: Job? = null
 
+    /**
+     * Every audiobook seen in the whole list (never only a search's answer):
+     * what the Filters sheet offers is worked out from these, so searching
+     * doesn't take a chosen filter away.
+     */
+    var known by mutableStateOf<List<AudiobookSummary>>(emptyList())
+        private set
+
+    /** The whole list was loaded to its end at least once, so a genre or narrator [known] lacks is on no audiobook. */
+    var knowsAll by mutableStateOf(false)
+        private set
+
+    /** What is chosen in the Filters sheet, remembered; [AudiobookFilter.effective] says what is in effect. */
+    var choices by mutableStateOf(AudiobookFilter.Choices())
+        private set
+
+    private var filtersOpen = false
+    private var moreJob: Job? = null
+
+    /** Counts the times the list started again from its first page: a later page of an earlier list is dropped. */
+    private var listing = 0
+
+    init {
+        viewModelScope.launch {
+            choices = AudiobookFilter.Choices.decoded(app.prefs.string("listen.choices"))
+            loadRest()
+        }
+    }
+
+    fun choose(change: (AudiobookFilter.Choices) -> AudiobookFilter.Choices) {
+        choices = change(choices)
+        viewModelScope.launch { app.prefs.setString("listen.choices", choices.encoded()) }
+        loadRest()
+    }
+
+    /** The Filters sheet opened or closed: its options and counts are about the whole list. */
+    fun filtersShown(open: Boolean) {
+        filtersOpen = open
+        loadRest()
+    }
+
+    /** The filters look at what is loaded, and the list comes a page at a time: with one chosen (or the sheet open) every page is needed. */
+    private val needsAll: Boolean get() = filtersOpen || choices != AudiobookFilter.Choices()
+
+    private fun loadRest() { if (needsAll) loadMore() }
+
     /** Long-press multi-select over audiobook ids; categories and read marks go to each one's book (novel_id). */
     val selection = SeriesSelection(app, viewModelScope)
 
@@ -117,16 +175,16 @@ class AudiobooksViewModel(private val app: AppModel) : ViewModel() {
     fun chosenBooks(): List<Int> = chosen().mapNotNull { it.novelId }.distinct()
 
     /**
-     * Audiobooks of one book series are one tile, unless a search is on (it
-     * may match only some of them) or a multi-select is (audiobooks are
-     * selected one by one). Only what is loaded so far is grouped: a later
+     * Audiobooks of one book series are one tile, unless a search or a filter
+     * ([filtered]) is on (it may match only some of them) or a multi-select
+     * is (audiobooks are selected one by one). Only what is loaded so far is grouped: a later
      * page can add to a tile.
      */
-    val groupsBookSeries: Boolean get() = search.isBlank() && !selection.active
+    fun groupsBookSeries(filtered: Boolean): Boolean = search.isBlank() && !filtered && !selection.active
 
     /** The grid's tiles: [shown] grouped by book series when [groupsBookSeries], else one per audiobook. */
-    fun tiles(shown: List<AudiobookSummary>): List<BookSeries.Tile<AudiobookSummary>> =
-        if (groupsBookSeries) BookSeries.audiobooks(shown) else shown.map { BookSeries.Tile.Single(it) }
+    fun tiles(shown: List<AudiobookSummary>, filtered: Boolean): List<BookSeries.Tile<AudiobookSummary>> =
+        if (groupsBookSeries(filtered)) BookSeries.audiobooks(shown) else shown.map { BookSeries.Tile.Single(it) }
 
     /** How many selected audiobooks have no book, so they are left out of categories and marks. */
     fun unmatched(): Int = chosen().count { it.novelId == null }
@@ -140,7 +198,7 @@ class AudiobooksViewModel(private val app: AppModel) : ViewModel() {
         }
         if (query.isEmpty()) {
             val result = app.load(OfflineStore.Key.audiobooks) { it.audiobooks(page = 1) }
-            result.value?.let(::show)
+            result.value?.let { show(it) }
             fromCache = result.fromCache || (result.error != null && loaded)
             retry.ended(result.error)
             failure = if (!loaded) result.error?.userMessage ?: "Couldn't load audiobooks." else null
@@ -148,7 +206,7 @@ class AudiobooksViewModel(private val app: AppModel) : ViewModel() {
         } else {
             val session = app.active
             try {
-                session?.client?.audiobooks(page = 1, search = query)?.let(::show)
+                session?.client?.audiobooks(page = 1, search = query)?.let { show(it, query) }
                 failure = null
                 fromCache = false
                 retry.ended(null)
@@ -160,31 +218,54 @@ class AudiobooksViewModel(private val app: AppModel) : ViewModel() {
             }
         }
         refreshing = false
+        loadRest()
     }
 
-    private fun show(result: AudiobooksPage) {
+    /** The first page of a list: of every audiobook, or of a [search]'s answer. */
+    private fun show(result: AudiobooksPage, search: String? = null) {
+        listing++
         items = result.audiobooks
         hasMore = result.hasMore
         page = result.page.coerceAtLeast(1)
         loaded = true
+        listed = search
+        if (search == null) learn(result)
     }
 
+    /** What [items] is a search for; null for the whole list. The field can already say more than was searched. */
+    private var listed: String? = null
+
+    /** Adds a page of the whole list to [known]; complete, it is [items] exactly (audiobooks gone from the server go). */
+    private fun learn(page: AudiobooksPage) {
+        known = if (page.hasMore) (items + known).distinctBy { it.id } else items
+        if (!page.hasMore) knowsAll = true
+    }
+
+    /** The next page, or every page left while a filter needs them ([needsAll]). A failure ends it ("Show more" stays). */
     fun loadMore() {
-        if (loadingMore || !hasMore) return
+        if (moreJob?.isActive == true || !hasMore) return
         loadingMore = true
-        viewModelScope.launch {
+        moreJob = viewModelScope.launch {
             try {
-                val next = app.active?.client?.audiobooks(page = page + 1, search = search.trim().ifEmpty { null })
-                if (next != null) {
-                    items = (items + next.audiobooks).distinctBy { it.id }
-                    hasMore = next.hasMore
-                    page = next.page.coerceAtLeast(page + 1)
-                }
+                do { val went = loadNextPage() } while (went && hasMore && needsAll)
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
             }
             loadingMore = false
         }
+    }
+
+    /** False when there is no server to ask. */
+    private suspend fun loadNextPage(): Boolean {
+        val from = listing
+        val next = app.active?.client?.audiobooks(page = page + 1, search = listed) ?: return false
+        // The list started again meanwhile (a search, a refresh): this page belongs to the old one, so the new one's is next.
+        if (from != listing) return if (hasMore) loadNextPage() else true
+        items = (items + next.audiobooks).distinctBy { it.id }
+        hasMore = next.hasMore
+        page = next.page.coerceAtLeast(page + 1)
+        if (listed == null) learn(next)
+        return true
     }
 
     /** Searches as the reader types (a short pause first). */
@@ -217,6 +298,16 @@ fun AudiobooksScreen(nav: NavController) {
     val marker = rememberAudiobookMarker(snackbar)
     val shownItems = AudiobookMarks.shown(model.items, marks)
     val continuing = AudiobookMarks.continuing(model.continueItems, marks)
+    // The Filters sheet's choices narrow the list below; what they can be comes from every audiobook known.
+    val known = remember(model.known, marks) { AudiobookMarks.shown(model.known, marks) }
+    val offered = remember(known) { AudiobookFilter.offered(known) }
+    val choices = AudiobookFilter.effective(model.choices, offered, partial = !model.knowsAll)
+    val active = AudiobookFilter.active(choices)
+    val visible = AudiobookFilter.apply(shownItems, choices)
+    // Neither searched nor filtered: Continue listening and the uploads show above the list.
+    val whole = model.search.isBlank() && active.isEmpty()
+    var filtersSheet by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(filtersSheet) { model.filtersShown(filtersSheet) }
     LaunchedEffect(model.items) { selection.retain(model.items.map { it.id }) }
     LaunchedEffect(listsOffered) { if (listsOffered && !app.lists.loaded.value) app.lists.refresh() }
     // Back from Match to a book (opened from the selection's menu): the list again, so "Not matched" goes, and the confirmation.
@@ -256,9 +347,9 @@ fun AudiobooksScreen(nav: NavController) {
                 }
                 SelectionTopBar(
                     count = selection.selection.count,
-                    allSelected = selection.selection.allSelected(model.items.map { it.id }),
+                    allSelected = selection.selection.allSelected(visible.map { it.id }),
                     onClose = selection::exit,
-                    onSelectAll = { selection.selectAll(model.items.map { it.id }) },
+                    onSelectAll = { selection.selectAll(visible.map { it.id }) },
                     // Disabled outright when none of the selection has a book.
                     categorise = if (listsOffered && books.isNotEmpty()) ({ skippedNote()?.let { selection.notice = it }; selection.openCategories(books) }) else null,
                     markRead = if (books.isNotEmpty()) ({ read -> skippedNote()?.let { selection.notice = it }; selection.markRead(read, books.toSet()) }) else null,
@@ -304,27 +395,34 @@ fun AudiobooksScreen(nav: NavController) {
             ) {
                 val full: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
                 item(span = full) {
-                    OutlinedTextField(
-                        value = model.search,
-                        onValueChange = model::updateSearch,
-                        placeholder = { Text("Search audiobooks") },
-                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                        trailingIcon = {
-                            if (model.search.isNotEmpty()) {
-                                IconButton(onClick = { model.updateSearch("") }) { Icon(Icons.Outlined.Clear, contentDescription = "Clear search") }
-                            }
-                        },
-                        singleLine = true,
-                        shape = CircleShape,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = model.search,
+                                onValueChange = model::updateSearch,
+                                placeholder = { Text("Search audiobooks", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                                trailingIcon = {
+                                    if (model.search.isNotEmpty()) {
+                                        IconButton(onClick = { model.updateSearch("") }) { Icon(Icons.Outlined.Clear, contentDescription = "Clear search") }
+                                    }
+                                },
+                                singleLine = true,
+                                shape = CircleShape,
+                                modifier = Modifier.weight(1f),
+                            )
+                            // Nothing to filter by (an empty list): no control.
+                            if (offered.any) FiltersChip(active.size, "Filters") { filtersSheet = true }
+                        }
+                        if (active.isNotEmpty()) ActiveFilterChips(active) { choice -> model.choose { it.without(choice) } }
+                    }
                 }
                 if (SavedCopy.showsOfflinePill(model.fromCache, model.retry.fetchFailed, reachable)) {
                     item(span = full) { Box(contentAlignment = Alignment.Center) { OfflinePill() } }
                 }
                 // Uploads started on this device (nothing when there are none).
-                if (model.search.isBlank()) item(span = full) { AudiobookUploadsList(inset = 0.dp) }
-                if (model.search.isBlank() && continuing.isNotEmpty()) {
+                if (whole) item(span = full) { AudiobookUploadsList(inset = 0.dp) }
+                if (whole && continuing.isNotEmpty()) {
                     item(span = full) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("Continue listening", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
@@ -353,7 +451,18 @@ fun AudiobooksScreen(nav: NavController) {
                         )
                     }
                     else -> {
-                        items(model.tiles(shownItems), key = { tile ->
+                        // While more pages load the answer may still come: only the spinner below, until they end.
+                        if (visible.isEmpty() && !model.loadingMore) {
+                            item(key = "nothing", span = full) {
+                                val filters = active.joinToString(" · ") { it.label }
+                                if (model.search.isBlank()) {
+                                    EmptyState("Nothing here", "Nothing matches “$filters”.", Icons.Outlined.FilterList)
+                                } else {
+                                    EmptyState("No results", "Nothing matches “${model.search}” with “$filters”.", Icons.Outlined.Search)
+                                }
+                            }
+                        }
+                        items(model.tiles(visible, filtered = active.isNotEmpty()), key = { tile ->
                             when (tile) {
                                 is BookSeries.Tile.Single -> tile.item.id
                                 is BookSeries.Tile.Group -> "book-series:${tile.key}"
@@ -388,7 +497,8 @@ fun AudiobooksScreen(nav: NavController) {
                             }
                         }
                         if (model.hasMore) {
-                            item(span = full) {
+                            // Keyed, so the message above coming and going never makes it a new row that asks again.
+                            item(key = "more", span = full) {
                                 LaunchedEffect(model.items.size) { model.loadMore() }
                                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                     if (model.loadingMore) CenteredProgress() else TextButton(onClick = model::loadMore) { Text("Show more") }
@@ -400,6 +510,9 @@ fun AudiobooksScreen(nav: NavController) {
             }
         }
     }
+    if (filtersSheet) {
+        ListenFiltersSheet(model, offered, choices, shownItems, onDismiss = { filtersSheet = false })
+    }
     selection.categoriesFor?.let { ids ->
         SetCategoriesSheet(
             ids,
@@ -410,5 +523,53 @@ fun AudiobooksScreen(nav: NavController) {
                 selection.notice = failure ?: "Categories saved."
             },
         )
+    }
+}
+
+/**
+ * Listen's filters, in the same sheet as the Library's: [choices] are those
+ * in effect, [items] what is listed before them (a search's answer while
+ * one is on), which the counts are of.
+ */
+@Composable
+private fun ListenFiltersSheet(
+    model: AudiobooksViewModel,
+    offered: AudiobookFilter.Offered,
+    choices: AudiobookFilter.Choices,
+    items: List<AudiobookSummary>,
+    onDismiss: () -> Unit,
+) {
+    fun count(choices: AudiobookFilter.Choices) = AudiobookFilter.count(items, choices)
+    FiltersSheetFrame(
+        canClear = AudiobookFilter.active(choices).isNotEmpty(),
+        onClear = { model.choose { AudiobookFilter.Choices() } },
+        onDismiss = onDismiss,
+    ) {
+        if (offered.progress) {
+            SheetChoices("Progress", AudiobookFilter.Progress.entries, choices.progress, { it.title }, { count(choices.copy(progress = it)) }) { option ->
+                model.choose { it.copy(progress = option) }
+            }
+        }
+        if (offered.fiction) {
+            SheetChoices("Fiction or non-fiction", LibraryFilter.Fiction.entries, choices.fiction, { it.title }, { count(choices.copy(fiction = it)) }) { option ->
+                model.choose { it.copy(fiction = option) }
+            }
+        }
+        if (offered.length) {
+            SheetChoices("Length", AudiobookFilter.Length.entries, choices.length, { it.title }, { count(choices.copy(length = it)) }) { option ->
+                model.choose { it.copy(length = option) }
+            }
+        }
+        if (offered.narrators.isNotEmpty()) {
+            SheetPicker("Narrator", offered.narrators, choices.narrator) { name -> model.choose { it.copy(narrator = name) } }
+        }
+        if (offered.genres.isNotEmpty()) {
+            SheetGenres(
+                offered.genres,
+                choices.genres,
+                count = { genre -> count(if (genre in choices.genres) choices else choices.toggled(genre)) },
+                onToggle = { genre -> model.choose { it.toggled(genre) } },
+            )
+        }
     }
 }

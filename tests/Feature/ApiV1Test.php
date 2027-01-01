@@ -37,6 +37,8 @@ class ApiV1Test extends TestCase
         'favourite',
         // All the book's audiobooks in listening order: [{id, duration_ms, title, series_index}].
         'audiobooks',
+        // The Library filters: genre names, a book's fiction (true / false / null), a comic's publisher.
+        'genres', 'fiction', 'publisher',
     ];
 
     private const REF_KEYS = ['id', 'label', 'chapter', 'book'];
@@ -117,7 +119,7 @@ class ApiV1Test extends TestCase
         $json = $this->getJson('/api/v1/meta')->assertOk()->json();
 
         // `auth`: added by sign-in (auth contract); off by default. `requests`: reader requests offered.
-        $this->assertSame(['android', 'android_app', 'api_version', 'app', 'audiobooks', 'auth', 'author_catalogue', 'book_uploads', 'books', 'comics', 'favourites', 'home_prefs', 'instance', 'lists', 'manga_cbz', 'requests', 'search', 'series_authors', 'server_version', 'updates'], $this->sorted(array_keys($json)));
+        $this->assertSame(['android', 'android_app', 'api_version', 'app', 'audiobooks', 'auth', 'author_catalogue', 'book_uploads', 'books', 'comics', 'favourites', 'home_prefs', 'instance', 'library_filters', 'lists', 'manga_cbz', 'requests', 'search', 'series_authors', 'server_version', 'updates'], $this->sorted(array_keys($json)));
         $this->assertTrue($json['requests']);
         // No APK published in tests; the instance id is stable and not the key.
         $this->assertNull($json['android']);

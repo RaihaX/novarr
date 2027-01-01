@@ -10,7 +10,6 @@ import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.semantics.stateDescription
-import au.com.atomicinsights.novarr.ui.components.NovarrBottomSheet
 import au.com.atomicinsights.novarr.domain.Categories
 import au.com.atomicinsights.novarr.ui.CategoriesRoute
 import au.com.atomicinsights.novarr.ui.lists.SelectedMark
@@ -24,11 +23,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.Button
-import androidx.compose.material3.InputChip
-import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -36,7 +31,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -53,11 +47,7 @@ import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.semantics.heading
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -74,6 +64,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -118,6 +109,13 @@ import au.com.atomicinsights.novarr.ui.CollectionRoute
 import au.com.atomicinsights.novarr.ui.HighlightsRoute
 import au.com.atomicinsights.novarr.ui.NovelRoute
 import au.com.atomicinsights.novarr.ui.SeriesByAuthorRoute
+import au.com.atomicinsights.novarr.ui.components.ActiveFilterChips
+import au.com.atomicinsights.novarr.ui.components.FiltersChip
+import au.com.atomicinsights.novarr.ui.components.FiltersSheetFrame
+import au.com.atomicinsights.novarr.ui.components.SheetChoices
+import au.com.atomicinsights.novarr.ui.components.SheetGenres
+import au.com.atomicinsights.novarr.ui.components.SheetGroup
+import au.com.atomicinsights.novarr.ui.components.SheetPicker
 import au.com.atomicinsights.novarr.ui.components.isWide
 import au.com.atomicinsights.novarr.ui.components.CenteredProgress
 import au.com.atomicinsights.novarr.ui.components.Cover
@@ -127,7 +125,6 @@ import au.com.atomicinsights.novarr.ui.components.LoadFailed
 import au.com.atomicinsights.novarr.ui.components.LocalApp
 import au.com.atomicinsights.novarr.ui.components.OfflinePill
 import au.com.atomicinsights.novarr.ui.components.OriginBadge
-import au.com.atomicinsights.novarr.ui.components.readableWidth
 import au.com.atomicinsights.novarr.domain.Origin
 import au.com.atomicinsights.novarr.domain.SavedCopy
 import au.com.atomicinsights.novarr.ui.components.ProgressLine
@@ -172,6 +169,9 @@ class LibraryViewModel(private val app: AppModel) : ViewModel() {
     /** The chosen Origin option, remembered like the other filters; ignored while the filter is hidden. */
     var originChoice by mutableStateOf(Origin.Filter.ALL)
         private set
+
+    /** What is chosen in each shelf's own filters, remembered per shelf; see [choices] for what is in effect. */
+    private var shelfChoices by mutableStateOf<Map<Shelf, LibraryFilter.Choices>>(emptyMap())
     private var loadedRevision = -1
     private var loadedAt = 0L
 
@@ -187,6 +187,7 @@ class LibraryViewModel(private val app: AppModel) : ViewModel() {
             app.prefs.string("library.sort")?.let { v -> Sort.entries.firstOrNull { it.name == v } }?.let { sort = it }
             app.prefs.string("library.list")?.let { tabKey = it.ifEmpty { "all" } }
             app.prefs.string("library.origin")?.let { v -> Origin.Filter.entries.firstOrNull { it.name == v } }?.let { originChoice = it }
+            shelfChoices = Shelf.entries.associateWith { LibraryFilter.Choices.decoded(app.prefs.string(choicesKey(it))) }
         }
     }
 
@@ -195,13 +196,29 @@ class LibraryViewModel(private val app: AppModel) : ViewModel() {
     fun select(value: Sort) { sort = value; save("library.sort", value.name) }
     fun select(value: Origin.Filter) { originChoice = value; save("library.origin", value.name) }
     fun select(value: Categories.Tab) { tabKey = value.key; save("library.list", value.key) }
+
+    /** Changes the shown shelf's own filters (from what is remembered, so a choice hidden just now is kept). */
+    fun choose(change: (LibraryFilter.Choices) -> LibraryFilter.Choices) {
+        val value = change(shelfChoices[shelf] ?: LibraryFilter.Choices())
+        shelfChoices = shelfChoices + (shelf to value)
+        save(choicesKey(shelf), value.encoded())
+    }
+
+    private fun choicesKey(shelf: Shelf) = "library.choices.${shelf.name}"
     private fun save(key: String, value: String) = viewModelScope.launch { app.prefs.setString(key, value) }
 
-    /** The Filters sheet's "Clear all": every choice that hides series back to All (the sort stays). */
-    fun clearFilters() { select(Filter.ALL); select(Origin.Filter.ALL) }
+    /** The Filters sheet's "Clear all": every choice that hides series on this shelf back to All (the sort stays). */
+    fun clearFilters() { select(Filter.ALL); select(Origin.Filter.ALL); choose { LibraryFilter.Choices() } }
+
+    /** A chip under the search field was tapped. */
+    fun remove(choice: LibraryFilter.Active) = when (choice) {
+        is LibraryFilter.Active.Status -> select(Filter.ALL)
+        is LibraryFilter.Active.FromOrigin -> select(Origin.Filter.ALL)
+        else -> choose { it.without(choice) }
+    }
 
     /** The choices in effect that hide series: the Filters count and the removable chips. */
-    val active: List<LibraryFilter.Active> get() = LibraryFilter.active(filter, origin)
+    val active: List<LibraryFilter.Active> get() = LibraryFilter.active(filter, origin, choices)
 
     /** The tab in effect: a remembered category deleted elsewhere is All (null until the lists say). */
     fun tab(lists: List<ReadingList>): Categories.Tab? = Categories.Tab.from(tabKey, lists)
@@ -233,13 +250,20 @@ class LibraryViewModel(private val app: AppModel) : ViewModel() {
      */
     val originOffered: Boolean get() = shelf != Shelf.BOOKS && Origin.offered(novels)
     val origin: Origin.Filter get() = if (originOffered) Origin.effective(originChoice, novels) else Origin.Filter.ALL
-    fun visible(list: ReadingList?): List<NovelSummary> = LibraryFilter.apply(onShelf, filter, sort, search, list, origin)
+
+    /** The shelf's own filters its series can answer. Derived, so the whole shelf is not read again for every count. */
+    val offered: LibraryFilter.Offered by derivedStateOf { LibraryFilter.offered(onShelf, shelf) }
+
+    /** The shelf's own choices in effect. */
+    val choices: LibraryFilter.Choices by derivedStateOf { LibraryFilter.effective(shelfChoices[shelf] ?: LibraryFilter.Choices(), offered) }
+    fun visible(list: ReadingList?): List<NovelSummary> = LibraryFilter.apply(onShelf, filter, sort, search, list, origin, choices)
 
     /** The grid's tiles: [visible] with book series (Books) and collections (Comics) as one tile each ([BookSeries.libraryTiles]). */
     fun tiles(visible: List<NovelSummary>): List<BookSeries.Tile<NovelSummary>> =
-        BookSeries.libraryTiles(visible, shelf, search, filter, origin, selecting = selection.active)
-    fun count(filter: Filter, list: ReadingList?) = LibraryFilter.count(onShelf, list, filter, origin)
-    fun count(origin: Origin.Filter, list: ReadingList?) = LibraryFilter.count(onShelf, list, filter, origin)
+        BookSeries.libraryTiles(visible, shelf, search, filter, origin, selecting = selection.active, choices = choices)
+    fun count(filter: Filter, list: ReadingList?) = LibraryFilter.count(onShelf, list, filter, origin, choices)
+    fun count(origin: Origin.Filter, list: ReadingList?) = LibraryFilter.count(onShelf, list, filter, origin, choices)
+    fun count(choices: LibraryFilter.Choices, list: ReadingList?) = LibraryFilter.count(onShelf, list, filter, origin, choices)
     fun count(shelf: Shelf, list: ReadingList?) = ReadingLists.filter(LibraryFilter.shelf(novels, shelf), list).size
 
     fun refreshIfStale() {
@@ -399,38 +423,10 @@ fun LibraryScreen(nav: NavController) {
             ) {
                 SearchPill(model.search, onChange = { model.search = it }, Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))
-                FilterChip(
-                    selected = active.isNotEmpty(),
-                    onClick = { filtersSheet = true },
-                    label = { Text(LibraryFilter.filtersLabel(active.size), maxLines = 1) },
-                    leadingIcon = { Icon(Icons.Outlined.FilterList, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    modifier = Modifier.semantics {
-                        contentDescription = if (active.isEmpty()) "Filters and sort" else "Filters and sort, ${active.size} on"
-                    },
-                )
+                FiltersChip(active.size, "Filters and sort") { filtersSheet = true }
             }
             // Only with something chosen: one row of the choices, each removed with a tap.
-            if (active.isNotEmpty()) {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(active, key = { it.label }) { choice ->
-                        InputChip(
-                            selected = true,
-                            onClick = {
-                                when (choice) {
-                                    is LibraryFilter.Active.Status -> model.select(Filter.ALL)
-                                    is LibraryFilter.Active.FromOrigin -> model.select(Origin.Filter.ALL)
-                                }
-                            },
-                            label = { Text(choice.label, maxLines = 1) },
-                            trailingIcon = { Icon(Icons.Outlined.Clear, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                            modifier = Modifier.semantics { contentDescription = "${choice.label}. Remove filter" },
-                        )
-                    }
-                }
-            }
+            if (active.isNotEmpty()) ActiveFilterChips(active, PaddingValues(horizontal = 16.dp), onRemove = model::remove)
             PullToRefreshBox(
                 isRefreshing = model.refreshing,
                 onRefresh = { model.load(pull = true) },
@@ -529,7 +525,7 @@ private fun LibraryEmpty(model: LibraryViewModel, list: ReadingList?) {
     when {
         model.search.isNotBlank() -> EmptyState(
             "No results",
-            if (model.filter == Filter.ALL && model.origin == Origin.Filter.ALL) {
+            if (model.active.isEmpty()) {
                 "Nothing on this shelf matches “${model.search}”."
             } else {
                 // A series may match the search but not the filters: say which ones are on.
@@ -573,10 +569,8 @@ private fun otherShelves(model: LibraryViewModel, list: ReadingList): String {
 }
 
 /** "Reading", "Korean", or "Reading · Korean": the filters in effect, for the empty state. */
-private fun filters(model: LibraryViewModel): String = listOfNotNull(
-    model.filter.title.takeIf { model.filter != Filter.ALL || model.origin == Origin.Filter.ALL },
-    model.origin.takeIf { it != Origin.Filter.ALL }?.let { if (it == Origin.Filter.UNKNOWN) "Unknown origin" else it.title },
-).joinToString(" · ")
+private fun filters(model: LibraryViewModel): String =
+    model.active.joinToString(" · ") { it.label }.ifEmpty { Filter.ALL.title }
 
 /**
  * The search field, 48 dp high rather than a text field's 56: with the tabs
@@ -632,73 +626,68 @@ fun SearchPill(
 }
 
 /**
- * Library's filters and sort in one sheet: the status, the origin (when
- * offered) and the order. A choice applies at once; "Clear all" puts the
- * filters back to All (the order stays: it hides nothing).
+ * Library's filters and sort in one sheet: the status, the origin and the
+ * shelf's own filters (when offered), and the order. A choice applies at
+ * once; "Clear all" puts the filters back to All (the order stays: it hides
+ * nothing).
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun FiltersSheet(model: LibraryViewModel, list: ReadingList?, onDismiss: () -> Unit) {
-    NovarrBottomSheet(onDismissRequest = onDismiss, skipPartiallyExpanded = true) {
-        Column(
-            Modifier
-                .readableWidth(640.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 16.dp)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Filters", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
-                TextButton(onClick = model::clearFilters, enabled = model.active.isNotEmpty()) { Text("Clear all") }
+    val offered = model.offered
+    val choices = model.choices
+    FiltersSheetFrame(canClear = model.active.isNotEmpty(), onClear = model::clearFilters, onDismiss = onDismiss) {
+        SheetGroup("Status") {
+            Filter.entries.forEach { filter ->
+                FilterChip(
+                    selected = model.filter == filter,
+                    onClick = { model.select(filter) },
+                    label = { Text(if (model.novels.isEmpty()) filter.title else "${filter.title} ${model.count(filter, list)}") },
+                )
             }
-            SheetGroup("Status") {
-                Filter.entries.forEach { filter ->
-                    FilterChip(
-                        selected = model.filter == filter,
-                        onClick = { model.select(filter) },
-                        label = { Text(if (model.novels.isEmpty()) filter.title else "${filter.title} ${model.count(filter, list)}") },
-                    )
-                }
-            }
-            if (model.originOffered) {
-                SheetGroup("Origin") {
-                    Origin.Filter.entries.forEach { option ->
-                        FilterChip(
-                            selected = model.origin == option,
-                            onClick = { model.select(option) },
-                            label = { Text("${option.title} ${model.count(option, list)}") },
-                        )
-                    }
-                }
-            }
-            SheetGroup("Sort by") {
-                Sort.entries.forEach { sort ->
-                    FilterChip(
-                        selected = model.sort == sort,
-                        onClick = { model.select(sort) },
-                        label = { Text(sort.title) },
-                    )
-                }
-            }
-            Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("Done") }
         }
-    }
-}
-
-/** A titled group of single-choice chips in the Filters sheet. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SheetGroup(title: String, chips: @Composable () -> Unit) {
-    Column {
-        Text(
-            title,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp).semantics { heading() },
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
+        if (model.originOffered) {
+            SheetChoices("Origin", Origin.Filter.entries, model.origin, { it.title }, { model.count(it, list) }) { model.select(it) }
+        }
+        if (offered.seriesStatus) {
+            SheetChoices("Series status", LibraryFilter.SeriesStatus.entries, choices.seriesStatus, { it.title }, { model.count(choices.copy(seriesStatus = it), list) }) { option ->
+                model.choose { it.copy(seriesStatus = option) }
+            }
+        }
+        if (offered.fiction) {
+            SheetChoices("Fiction or non-fiction", LibraryFilter.Fiction.entries, choices.fiction, { it.title }, { model.count(choices.copy(fiction = it), list) }) { option ->
+                model.choose { it.copy(fiction = option) }
+            }
+        }
+        if (offered.audiobook) {
+            SheetChoices("Audiobook", LibraryFilter.HasAudiobook.entries, choices.audiobook, { it.title }, { model.count(choices.copy(audiobook = it), list) }) { option ->
+                model.choose { it.copy(audiobook = option) }
+            }
+        }
+        if (offered.series) {
+            SheetChoices("Series", LibraryFilter.InSeries.entries, choices.series, { it.title }, { model.count(choices.copy(series = it), list) }) { option ->
+                model.choose { it.copy(series = option) }
+            }
+        }
+        if (offered.publishers.isNotEmpty()) {
+            SheetPicker("Publisher", offered.publishers, choices.publisher) { name -> model.choose { it.copy(publisher = name) } }
+        }
+        if (offered.genres.isNotEmpty()) {
+            SheetGenres(
+                offered.genres,
+                choices.genres,
+                count = { genre -> model.count(if (genre in choices.genres) choices else choices.toggled(genre), list) },
+                onToggle = { genre -> model.choose { it.toggled(genre) } },
+            )
+        }
+        SheetGroup("Sort by") {
+            Sort.entries.forEach { sort ->
+                FilterChip(
+                    selected = model.sort == sort,
+                    onClick = { model.select(sort) },
+                    label = { Text(sort.title) },
+                )
+            }
+        }
     }
 }
 

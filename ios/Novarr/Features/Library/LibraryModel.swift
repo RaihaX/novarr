@@ -1,8 +1,8 @@
 import Foundation
 import Observation
 
-/// The Library: the medium shelves, the category tabs, the status and
-/// origin filters, sort and search (each remembered), and the multi-select.
+/// The Library: the medium shelves, the category tabs, the status, origin
+/// and other filters, sort and search (each remembered), and the multi-select.
 /// Mirrors android ui/library/LibraryScreen.kt (LibraryViewModel).
 @MainActor
 @Observable
@@ -33,6 +33,8 @@ final class LibraryModel {
     var originChoice: SeriesOrigin.Filter {
         didSet { UserDefaults.standard.set(originChoice.rawValue, forKey: "library.origin") }
     }
+    /// Each shelf's own filters as chosen, remembered; see `choices(comics:)` for those in effect.
+    private var shelfChoices: [LibraryFilter.Shelf: LibraryFilter.Choices]
     /// The chosen category tab (`Categories.Tab.key`: "all", "none" or a category's id), remembered.
     private(set) var tabKey: String
 
@@ -42,6 +44,7 @@ final class LibraryModel {
         sort = defaults.string(forKey: "library.sort").flatMap(LibraryFilter.Sort.init) ?? .lastRead
         shelfChoice = defaults.string(forKey: "library.shelf").flatMap(LibraryFilter.Shelf.init) ?? .novels
         originChoice = defaults.string(forKey: "library.origin").flatMap(SeriesOrigin.Filter.init) ?? .all
+        shelfChoices = Dictionary(uniqueKeysWithValues: LibraryFilter.Shelf.allCases.map { ($0, .stored($0, defaults)) })
         tabKey = defaults.string(forKey: "library.list").flatMap { $0.isEmpty ? nil : $0 } ?? "all"
     }
 
@@ -68,51 +71,67 @@ final class LibraryModel {
         originOffered(comics: comics) ? SeriesOrigin.effective(originChoice, novels) : .all
     }
 
-    /// The status and origin choices in effect (the Filters control and its chips).
-    func activeChoices(comics: Bool) -> [LibraryFilter.ActiveChoice] {
-        LibraryFilter.activeChoices(filter: filter, origin: origin(comics: comics))
+    /// The genre, series status… choices in effect on the shelf shown.
+    func choices(comics: Bool) -> LibraryFilter.Choices {
+        let shelf = shelf(comics: comics)
+        return self[chosenOn: shelf].effective(on: shelf, LibraryFilter.shelf(novels, shelf))
     }
 
-    /// Removes one chip's choice.
-    func clear(_ choice: LibraryFilter.ActiveChoice) {
+    /// A shelf's own filters as chosen, whether in effect or not (one hidden just now is kept).
+    subscript(chosenOn shelf: LibraryFilter.Shelf) -> LibraryFilter.Choices {
+        get { shelfChoices[shelf] ?? LibraryFilter.Choices() }
+        set {
+            shelfChoices[shelf] = newValue
+            newValue.store(shelf, .standard)
+        }
+    }
+
+    /// Every choice in effect (the Filters control and its chips).
+    func activeChoices(comics: Bool) -> [LibraryFilter.ActiveChoice] {
+        LibraryFilter.activeChoices(filter: filter, origin: origin(comics: comics), choices: choices(comics: comics))
+    }
+
+    /// Removes one chip's choice (on the shelf shown).
+    func clear(_ choice: LibraryFilter.ActiveChoice, comics: Bool) {
+        let shelf = shelf(comics: comics)
         switch choice {
         case .status: filter = .all
+        case .genre(let name): self[chosenOn: shelf].genres.removeAll { $0 == name }
+        case .fiction: self[chosenOn: shelf].fiction = .all
+        case .seriesStatus: self[chosenOn: shelf].seriesStatus = .all
+        case .audiobook: self[chosenOn: shelf].audiobook = .all
+        case .inSeries: self[chosenOn: shelf].inSeries = .all
+        case .publisher: self[chosenOn: shelf].publisher = nil
         case .origin: originChoice = .all
         }
     }
 
-    /// The Filters sheet's "Clear all".
-    func clearFilters() {
+    /// The Filters sheet's "Clear all": the status, the origin and the shown
+    /// shelf's own filters (the other shelves keep theirs).
+    func clearFilters(comics: Bool) {
         filter = .all
         originChoice = .all
+        self[chosenOn: shelf(comics: comics)] = LibraryFilter.Choices()
     }
 
     func visible(list: ReadingList?, comics: Bool) -> [NovelSummary] {
         LibraryFilter.apply(onShelf(comics: comics), filter: filter, sort: sort, search: search, list: list,
-                            origin: origin(comics: comics))
+                            origin: origin(comics: comics), choices: choices(comics: comics))
     }
 
     /// The Books shelf shows a book series of two or more books as one tile,
     /// the Comics shelf a collection of two or more comics
     /// (`BookSeriesGrouping`), in All and in a category, but not (nil) while
-    /// searching, while a status or origin filter (Reading, Finished…) hides
+    /// searching, while a filter (Reading, Korean, Fantasy…) hides
     /// part of the shelf, or while selecting (selection is per series).
     func grouping(comics: Bool) -> LibraryGroupKind? {
-        guard filter == .all, origin(comics: comics) == .all,
+        guard activeChoices(comics: comics).isEmpty,
               search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !selection.active else { return nil }
         switch shelf(comics: comics) {
         case .books: return .bookSeries
         case .comics: return .comicCollection
         case .novels, .manga: return nil
         }
-    }
-
-    func count(_ filter: LibraryFilter.Filter, list: ReadingList?, comics: Bool) -> Int {
-        LibraryFilter.count(onShelf(comics: comics), list: list, filter: filter, origin: origin(comics: comics))
-    }
-
-    func count(_ origin: SeriesOrigin.Filter, list: ReadingList?, comics: Bool) -> Int {
-        LibraryFilter.count(onShelf(comics: comics), list: list, filter: filter, origin: origin)
     }
 
     func count(_ shelf: LibraryFilter.Shelf, list: ReadingList?) -> Int {

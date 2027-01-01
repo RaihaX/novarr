@@ -341,8 +341,10 @@ class LibraryAggregatesTest extends TestCase
                 // the reader's reading lists (one indexed lookup; the list
                 // filter, App\Services\ReadingLists::forLibrary()). Cold also: the
                 // admin's Downloads "Needs you" nav badge (one statement, cached a minute).
-                $this->assertLessThanOrEqual(11, count($cold), implode("\n", $cold));
-                $this->assertLessThanOrEqual(6, count($warm), implode("\n", $warm));
+                // Both: the library's tag names for the Genre filter (one
+                // statement, App\Support\LibraryGenreIndex).
+                $this->assertLessThanOrEqual(12, count($cold), implode("\n", $cold));
+                $this->assertLessThanOrEqual(7, count($warm), implode("\n", $warm));
                 $this->assertSame(1, count(array_filter($cold, fn($q) => str_contains($q, 'MAX(download_date)'))));
                 $this->assertSame([], array_values(array_filter($warm, fn($q) => str_contains($q, 'from "novel_chapters"'))));
             }

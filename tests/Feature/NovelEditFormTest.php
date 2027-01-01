@@ -182,4 +182,50 @@ class NovelEditFormTest extends TestCase
             $this->assertSame($before, $after->only([...self::SCRAPE_COLUMNS, 'description']), $medium);
         }
     }
+
+    // --- Fiction or non-fiction (books) ---------------------------------------
+
+    public function test_a_books_fiction_choice_is_saved_and_handed_back(): void
+    {
+        $book = $this->series('Defiant', ['medium' => 'book', 'translator_url' => 'book://library/abc']);
+        $book->tags()->attach(\App\Tag::create(['name' => 'Fantasy'])->id);
+        $form = fn(): array => $this->formData($this->get(route('novels.edit', $book->id))->assertOk()->getContent());
+
+        $html = $this->get(route('novels.edit', $book->id))->assertOk()->getContent();
+        $this->assertStringContainsString('Work it out from the genres', $html);
+        $this->assertStringContainsString('Worked out from its genres: fiction.', $html);
+        $this->assertSame('', $form()['fiction_override']);
+
+        // Sent unchanged: still worked out.
+        $this->put(route('novels.update', $book->id), $form())->assertRedirect();
+        $this->assertNull($book->fresh()->fiction_override);
+
+        $this->put(route('novels.update', $book->id), ['fiction_override' => '0'] + $form())->assertRedirect();
+        $this->assertFalse($book->fresh()->fiction_override);
+        $this->assertSame('0', $form()['fiction_override']);
+        // What the tags say is still shown, and the tags are as they were.
+        $this->get(route('novels.edit', $book->id))->assertSee('Worked out from its genres: fiction.');
+        $this->assertSame(['Fantasy'], $book->tags()->pluck('name')->all());
+
+        $this->put(route('novels.update', $book->id), ['fiction_override' => '1'] + $form())->assertRedirect();
+        $this->assertTrue($book->fresh()->fiction_override);
+
+        // An update that does not send it leaves it; blank hands it back.
+        $this->put(route('novels.update', $book->id), ['name' => 'Defiant'])->assertRedirect();
+        $this->assertTrue($book->fresh()->fiction_override);
+        $this->put(route('novels.update', $book->id), ['fiction_override' => ''] + $form())->assertRedirect();
+        $this->assertNull($book->fresh()->fiction_override);
+
+        $this->put(route('novels.update', $book->id), ['fiction_override' => 'maybe'])->assertSessionHasErrors('fiction_override');
+    }
+
+    public function test_only_a_book_is_asked_whether_it_is_fiction(): void
+    {
+        foreach (['novel' => 'https://source.test/frost', 'manga' => 'https://suwayomi.test/manga/3', 'comic' => 'comic://library/saga'] as $medium => $url) {
+            $series = $this->series("A {$medium}", ['medium' => $medium, 'translator_url' => $url]);
+            $this->get(route('novels.edit', $series->id))->assertOk()->assertDontSee('name="fiction_override"', false);
+            $this->put(route('novels.update', $series->id), ['name' => "A {$medium}", 'fiction_override' => '0'])->assertRedirect();
+            $this->assertNull($series->fresh()->fiction_override, $medium);
+        }
+    }
 }

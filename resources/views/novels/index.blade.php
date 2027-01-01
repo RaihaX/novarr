@@ -10,7 +10,7 @@
     $originCounts ??= [];
     $activeSeries ??= null;
     $activeSeriesCount ??= 0;
-    $hasFilters = request('search') || request()->filled('status') || request()->filled('tag') || $filter !== 'all' || $activeList || $activeOrigin || $activeSeries !== null;
+    $hasFilters = request('search') || $narrowing['active'] || request()->filled('tag') || $filter !== 'all' || $activeList || $activeOrigin || $activeSeries !== null;
     $libraryTitle = LibraryMedium::title($medium);
     $mediumNoun = LibraryMedium::noun($medium);
     // Chip / toggle links keep every other query parameter and the library
@@ -60,22 +60,35 @@
     $activeTagName ??= null;
     // The filters behind the "Filters" control (App\Support\LibraryFilters):
     // its count, and one removable chip each under the toolbar.
-    $filterState = ['filter' => $filter, 'list' => $activeList['id'] ?? null, 'tag' => $activeTag, 'origin' => $activeOrigin];
+    $narrowed = $narrowing['active'];
+    $filterState = ['filter' => $filter, 'list' => $activeList['id'] ?? null, 'tag' => $activeTag, 'origin' => $activeOrigin] + $narrowed;
     $filterCount = \App\Support\LibraryFilters::count($filterState);
     $removeUrl = fn(array $drop) => request()->fullUrlWithQuery(array_fill_keys($drop, null) + ['page' => null, 'medium' => $medium]);
+    $fictionChoices = ['fiction' => 'Fiction', 'nonfiction' => 'Non-fiction'];
+    $statusChoices = ['1' => 'Completed', '0' => 'Ongoing'];
+    $inSeriesChoices = ['yes' => 'In a series', 'no' => 'Standalone'];
+    // [filter key, label, the URL without it]; each genre is a chip of its own.
     $activeChips = [];
     foreach (\App\Support\LibraryFilters::active($filterState) as $fKey) {
-        $activeChips[$fKey] = match ($fKey) {
+        if ($fKey === 'genre') {
+            foreach ($narrowed['genre'] as $genre) {
+                $others = array_values(array_diff($narrowed['genre'], [$genre]));
+                $activeChips[] = ['genre', 'Genre: ' . $genre, request()->fullUrlWithQuery(['genre' => $others ?: null, 'page' => null, 'medium' => $medium])];
+            }
+            continue;
+        }
+        $activeChips[] = [$fKey, ...match ($fKey) {
             'filter' => [$chips[$filter][0] ?? ucfirst($filter), $removeUrl(['filter', 'ids'])],
             'list' => ['Category: ' . $activeList['name'], $removeUrl(['list'])],
+            'fiction' => [$fictionChoices[$narrowed['fiction']], $removeUrl(['fiction'])],
+            'status' => [$statusChoices[$narrowed['status']], $removeUrl(['status'])],
+            'in_series' => [$inSeriesChoices[$narrowed['in_series']], $removeUrl(['in_series'])],
+            'publisher' => ['Publisher: ' . $narrowed['publisher'], $removeUrl(['publisher'])],
             'tag' => ['Tag: ' . ($activeTagName ?? 'unknown'), $removeUrl(['tag'])],
             'origin' => ['Origin: ' . ($activeOrigin === 'unknown' ? 'Unknown' : \App\Novel::originCountryName(strtoupper($activeOrigin))), $removeUrl(['origin'])],
-        };
+        }];
     }
-    // From 768px the status chips have their own row: the chip under the
-    // toolbar would repeat it.
-    $activeWide = array_diff_key($activeChips, ['filter' => true]);
-    $clearAllUrl = $removeUrl(['filter', 'ids', 'list', 'tag', 'origin']);
+    $clearAllUrl = $removeUrl([...\App\Support\LibraryFilters::KEYS, 'ids']);
 @endphp
 
 @section('title', $libraryTitle)
@@ -161,10 +174,13 @@
          control and the view toggle. The filters themselves are in the
          sheet below; the hidden fields carry them through a search. --}}
     <form method="GET" action="{{ route('novels.index') }}" class="lib-tools" role="search">
-        @foreach(['filter' => $filter === 'all' ? null : $filter, 'ids' => request('ids'), 'view' => $view, 'status' => request('status'), 'medium' => $medium, 'series' => $activeSeries, 'list' => $activeList['id'] ?? null, 'tag' => $activeTag, 'origin' => $activeOrigin] as $k => $v)
+        @foreach(['filter' => $filter === 'all' ? null : $filter, 'ids' => request('ids'), 'view' => $view, 'medium' => $medium, 'series' => $activeSeries, 'list' => $activeList['id'] ?? null, 'tag' => $activeTag, 'origin' => $activeOrigin] + array_diff_key($narrowed, ['genre' => true]) as $k => $v)
             @if($v !== null && $v !== '' && is_scalar($v))
                 <input type="hidden" name="{{ $k }}" value="{{ $v }}">
             @endif
+        @endforeach
+        @foreach($narrowed['genre'] ?? [] as $genre)
+            <input type="hidden" name="genre[]" value="{{ $genre }}">
         @endforeach
         <input type="search" name="search" aria-label="Search {{ LibraryMedium::plural($medium) }}" class="form-control lib-search" placeholder="Search {{ LibraryMedium::plural($medium) }}…" value="{{ request('search') }}">
         {{-- Library: Novels or Manga, remembered in the session; switching
@@ -201,15 +217,8 @@
         </div>
     </form>
 
-    {{-- The filters that are on, each removable; one line that scrolls sideways. --}}
     @if($activeChips)
-        <div class="lib-active {{ $activeWide ? '' : 'lib-only-phone' }}" role="group" aria-label="Filters that are on" data-scroll-strip>
-            @foreach($activeChips as $fKey => [$fLabel, $fUrl])
-                <a href="{{ $fUrl }}" class="lib-active-chip {{ $fKey === 'filter' ? 'lib-only-phone' : '' }}" data-active-filter="{{ $fKey }}" aria-label="Remove filter: {{ $fLabel }}">
-                    <span>{{ $fLabel }}</span><x-icon name="x" :size="14" />
-                </a>
-            @endforeach
-        </div>
+        @include('partials.filter-chips', ['chips' => $activeChips])
     @endif
 </div>
 
@@ -222,7 +231,7 @@
     <form method="GET" action="{{ route('novels.index') }}" class="nv-sheet-panel lib-filter-panel" data-lib-filters>
         <div class="nv-sheet-handle" aria-hidden="true"></div>
         <h2 class="nv-sheet-title" id="libFiltersTitle">Filters</h2>
-        @foreach(['search' => request('search'), 'view' => $view, 'status' => request('status'), 'medium' => $medium, 'series' => $activeSeries] as $k => $v)
+        @foreach(['search' => request('search'), 'view' => $view, 'medium' => $medium, 'series' => $activeSeries] as $k => $v)
             @if($v !== null && $v !== '' && is_scalar($v))
                 <input type="hidden" name="{{ $k }}" value="{{ $v }}">
             @endif
@@ -251,6 +260,24 @@
                         @endforeach
                     </select>
                 </div>
+            @endif
+
+            {{-- Worked out from the series themselves (NovelController::libraryNarrowing()):
+                 each is here only when this library can answer it. --}}
+            @if($narrowing['genres'])
+                @include('partials.filter-genre', ['genreCounts' => $narrowing['genres'], 'activeGenres' => $narrowed['genre'] ?? []])
+            @endif
+            @if($narrowing['fiction'])
+                @include('partials.filter-choice', ['name' => 'fiction', 'legend' => 'Fiction or non-fiction', 'choices' => $fictionChoices, 'active' => $narrowed['fiction'] ?? null])
+            @endif
+            @if($narrowing['status_offered'])
+                @include('partials.filter-choice', ['name' => 'status', 'legend' => 'Series status', 'choices' => $statusChoices, 'active' => $narrowed['status'] ?? null])
+            @endif
+            @if($narrowing['in_series'])
+                @include('partials.filter-choice', ['name' => 'in_series', 'legend' => 'Series', 'choices' => $inSeriesChoices, 'active' => $narrowed['in_series'] ?? null])
+            @endif
+            @if($narrowing['publishers'])
+                @include('partials.filter-select', ['name' => 'publisher', 'legend' => 'Publisher', 'all' => 'All publishers', 'options' => $narrowing['publishers'], 'active' => $narrowed['publisher'] ?? null])
             @endif
 
             @if($tags->isNotEmpty())

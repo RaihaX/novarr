@@ -5,17 +5,39 @@
 {{-- Every audiobook (books' and standalone ones) and the reader's Continue
      listening first (App\Http\Controllers\AudiobookController::index(),
      App\Audiobooks\AudiobookShelf): filter chips with counts, a search, a
-     sort and a grid / table toggle, in the Books library's pattern. --}}
+     sort, a Filters sheet (genre, fiction or non-fiction, narrator, length)
+     and a grid / table toggle, in the Books library's pattern. --}}
 @php
-    // Every link keeps the others' state (search, filter, sort, view; sort
+    // Every link keeps the others' state (search, chip, filters, sort, view; sort
     // and view explicit so a link never depends on the session) and drops
     // the page.
-    $shelfState = ['q' => $q, 'filter' => $filter === 'all' ? null : $filter, 'sort' => $sort, 'view' => $view];
-    $shelfUrl = fn(array $over = []) => route('audiobooks.index', array_filter(array_merge($shelfState, $over), fn($v) => $v !== null && $v !== ''));
-    $narrowed = $q !== '' || $filter !== 'all';
+    $shelfState = ['q' => $q, 'filter' => $filter === 'all' ? null : $filter, 'sort' => $sort, 'view' => $view] + $filters;
+    $shelfUrl = fn(array $over = []) => route('audiobooks.index', array_filter(array_merge($shelfState, $over), fn($v) => $v !== null && $v !== '' && $v !== []));
+    $narrowed = $q !== '' || $filter !== 'all' || $filters;
     $chips = ['all' => 'All', 'listening' => 'Listening', 'unstarted' => 'Not started', 'finished' => 'Finished'];
     if ($isOwner) {
         $chips['nobook'] = 'No book';
+    }
+    // The filters behind the "Filters" control (App\Support\LibraryFilters):
+    // its count, and one removable chip for each choice. The status chips
+    // (All, Listening…) always show by themselves, so they are not counted.
+    $filterCount = \App\Support\LibraryFilters::count($filters);
+    $noFilters = array_fill_keys(array_diff(\App\Support\LibraryFilters::KEYS, ['filter']), null);
+    $fictionChoices = ['fiction' => 'Fiction', 'nonfiction' => 'Non-fiction'];
+    $lengthChoices = array_map(fn(array $l) => $l[0], \App\Audiobooks\AudiobookShelf::LENGTHS);
+    $activeChips = [];
+    foreach (\App\Support\LibraryFilters::active($filters) as $fKey) {
+        if ($fKey === 'genre') {
+            foreach ($filters['genre'] as $genre) {
+                $activeChips[] = ['genre', 'Genre: ' . $genre, $shelfUrl(['genre' => array_values(array_diff($filters['genre'], [$genre]))])];
+            }
+            continue;
+        }
+        $activeChips[] = [$fKey, match ($fKey) {
+            'fiction' => $fictionChoices[$filters['fiction']],
+            'narrator' => 'Narrator: ' . $filters['narrator'],
+            'length' => $lengthChoices[$filters['length']],
+        }, $shelfUrl([$fKey => null])];
     }
 @endphp
 
@@ -91,7 +113,7 @@
                 {{ number_format($unmatched) }} of them {{ $unmatched === 1 ? 'is' : 'are' }} waiting for you to decide.
             @endif
         @endif
-        <a href="{{ $shelfUrl(['filter' => 'nobook', 'q' => null]) }}">Show {{ $nobook === 1 ? 'it' : 'them' }}</a>
+        <a href="{{ $shelfUrl(['filter' => 'nobook', 'q' => null] + $noFilters) }}">Show {{ $nobook === 1 ? 'it' : 'them' }}</a>
     </p>
 @endif
 
@@ -108,16 +130,19 @@
     </nav>
 
     <form method="GET" action="{{ route('audiobooks.index') }}" class="lib-tools" role="search">
-        @foreach(['filter' => $filter === 'all' ? null : $filter, 'view' => $view] as $k => $v)
+        @foreach(['filter' => $filter === 'all' ? null : $filter, 'view' => $view] + array_diff_key($filters, ['genre' => true]) as $k => $v)
             @if($v !== null)
                 <input type="hidden" name="{{ $k }}" value="{{ $v }}">
             @endif
+        @endforeach
+        @foreach($filters['genre'] ?? [] as $genre)
+            <input type="hidden" name="genre[]" value="{{ $genre }}">
         @endforeach
         <input type="search" name="q" class="form-control lib-search" placeholder="Search audiobooks…" aria-label="Search audiobooks: title, author, narrator or series" value="{{ $q }}">
         @if($q !== '')
             <a href="{{ $shelfUrl(['q' => null]) }}" class="btn btn-ghost" aria-label="All: clear the search">All</a>
         @endif
-        <label class="lib-sort">
+        <label class="lib-sort lib-only-wide">
             <span class="visually-hidden">Sort by</span>
             <select name="sort" class="form-select" id="audiobooksSort" onchange="this.form.requestSubmit()">
                 @foreach(\App\Audiobooks\AudiobookShelf::SORTS as $key => $label)
@@ -126,23 +151,83 @@
             </select>
         </label>
         <noscript><button type="submit" class="btn btn-secondary">Apply</button></noscript>
+        @if($total > 0)
+        <button type="button" class="btn btn-secondary lib-filters-btn {{ $filterCount ? 'is-on' : '' }}" id="libFiltersOpen"
+                data-sheet-open="#libFilters" aria-haspopup="dialog" aria-controls="libFilters" aria-expanded="false"
+                data-filter-count="{{ $filterCount }}" @if($filterCount) aria-label="Filters, {{ $filterCount }} on" @endif>
+            <x-icon name="filter" :size="14" /><span>Filters</span>
+            @if($filterCount)<span class="lib-filters-count">· {{ $filterCount }}</span>@endif
+        </button>
+        @endif
         <div class="btn-group segmented lib-viewtoggle" role="group" aria-label="View">
-            <a href="{{ $shelfUrl(['view' => 'grid']) }}" data-view-choice="grid"
+            <a href="{{ $shelfUrl(['view' => 'grid']) }}" data-view-choice="grid" title="Grid"
                class="btn btn-secondary {{ $view === 'grid' ? 'active' : '' }}" @if($view === 'grid') aria-current="true" @endif>
-                <x-icon name="layout-grid" :size="14" /> Grid
+                <x-icon name="layout-grid" :size="14" /><span class="lib-viewtoggle-label">Grid</span>
             </a>
-            <a href="{{ $shelfUrl(['view' => 'table']) }}" data-view-choice="table"
+            <a href="{{ $shelfUrl(['view' => 'table']) }}" data-view-choice="table" title="Table"
                class="btn btn-secondary {{ $view === 'table' ? 'active' : '' }}" @if($view === 'table') aria-current="true" @endif>
-                <x-icon name="list" :size="14" /> Table
+                <x-icon name="list" :size="14" /><span class="lib-viewtoggle-label">Table</span>
             </a>
         </div>
     </form>
+
+    @if($activeChips)
+        @include('partials.filter-chips', ['chips' => $activeChips])
+    @endif
 </div>
+
+@if($total > 0)
+{{-- The Filters sheet, as the Library's (resources/js/modal.js and
+     library-filters.js). Applying keeps the search, chip, sort and view.
+     Each filter is here only when some audiobook can answer it. --}}
+<div class="nv-sheet lib-filter-sheet" id="libFilters" role="dialog" aria-modal="true" aria-labelledby="libFiltersTitle" hidden>
+    <button type="button" class="nv-sheet-backdrop" data-sheet-close tabindex="-1" aria-label="Close"></button>
+    <form method="GET" action="{{ route('audiobooks.index') }}" class="nv-sheet-panel lib-filter-panel" data-lib-filters>
+        <div class="nv-sheet-handle" aria-hidden="true"></div>
+        <h2 class="nv-sheet-title" id="libFiltersTitle">Filters</h2>
+        @foreach(['q' => $q, 'filter' => $filter === 'all' ? null : $filter, 'view' => $view] as $k => $v)
+            @if($v !== null && $v !== '')
+                <input type="hidden" name="{{ $k }}" value="{{ $v }}">
+            @endif
+        @endforeach
+
+        <div class="lib-filter-body">
+            @if($offers['genres'])
+                @include('partials.filter-genre', ['genreCounts' => $offers['genres'], 'activeGenres' => $filters['genre'] ?? []])
+            @endif
+            @if($offers['fiction'])
+                @include('partials.filter-choice', ['name' => 'fiction', 'legend' => 'Fiction or non-fiction', 'choices' => $fictionChoices, 'active' => $filters['fiction'] ?? null])
+            @endif
+            @if($offers['narrators'])
+                @include('partials.filter-select', ['name' => 'narrator', 'legend' => 'Narrator', 'all' => 'All narrators', 'options' => $offers['narrators'], 'active' => $filters['narrator'] ?? null])
+            @endif
+            @if($offers['length'])
+                @include('partials.filter-choice', ['name' => 'length', 'legend' => 'Length', 'choices' => $lengthChoices, 'active' => $filters['length'] ?? null])
+            @endif
+
+            {{-- Sort: inline in the toolbar from 768px; here on a phone. --}}
+            <div class="lib-filter-group lib-only-phone">
+                <label class="lib-filter-legend" for="libFilterSort">Sort</label>
+                <select name="sort" id="libFilterSort" class="form-select">
+                    @foreach(\App\Audiobooks\AudiobookShelf::SORTS as $key => $label)
+                        <option value="{{ $key }}" @selected($sort === $key)>{{ $label }}</option>
+                    @endforeach
+                </select>
+            </div>
+        </div>
+
+        <div class="lib-filter-foot">
+            <a href="{{ $shelfUrl($noFilters) }}" class="btn btn-ghost" data-filter-clear @unless($filterCount) aria-disabled="true" @endunless>Clear all</a>
+            <button type="submit" class="btn btn-primary" data-filter-apply>Done</button>
+        </div>
+    </form>
+</div>
+@endif
 
 @if($audiobooks->isEmpty())
     @if($total > 0)
-        {{-- A search or a chip with no hits. --}}
-        <x-empty id="audiobooksEmpty" icon="filter" title="No audiobook matches" :action="['href' => $shelfUrl(['q' => null, 'filter' => null]), 'label' => 'Clear filters']">
+        {{-- A search, a chip or a filter with no hits. --}}
+        <x-empty id="audiobooksEmpty" icon="filter" title="No audiobook matches" :action="['href' => $shelfUrl(['q' => null, 'filter' => null] + $noFilters), 'label' => 'Clear filters']">
             Try a different search, or clear the filters to see every audiobook.
         </x-empty>
     @else

@@ -168,6 +168,14 @@ struct NovelSummary: Codable, Hashable, Sendable, Identifiable {
     /// counts finished chapters only); nil without a place, or from an older
     /// server. For what to continue (`ContinueRule`) and nothing else.
     var positionAt: Date? = nil
+    /// Genre names to filter by, in display order, worked out by the server
+    /// from `tags`; empty without any, or from an older server.
+    var genres: [String] = []
+    /// A book's fiction (true) or non-fiction (false); nil when the server
+    /// can't tell, for other media, or from an older server.
+    var fiction: Bool? = nil
+    /// A comic's publisher; nil without one, for other media, or from an older server.
+    var publisher: String? = nil
 }
 
 /// What a series is made of: text chapters (web novels, books) or page
@@ -203,6 +211,7 @@ extension NovelSummary {
         case chaptersTotal, chaptersDownloaded, chaptersRead, chaptersNew
         case readPercent, downloadPercent, finished, lastReadAt, updatedAt, resumeChapterId, medium
         case originCountry, wantToRead, audiobook, favourite, audiobooks, series, seriesIndex, positionAt
+        case genres, fiction, publisher
     }
 
     var isManga: Bool { medium.lowercased() == Medium.manga }
@@ -248,6 +257,10 @@ extension NovelSummary {
         audiobooks = c.lossyArray(AudiobookRef.self, .audiobooks)
         series = c.lenientString(.series).flatMap { BookSeriesGrouping.key($0) == nil ? nil : $0 }
         seriesIndex = c.lenientDouble(.seriesIndex).flatMap { $0.isFinite ? $0 : nil }
+        genres = c.lossyArray(String.self, .genres)
+        fiction = c.lenientBool(.fiction)
+        publisher = c.lenientString(.publisher).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .flatMap { $0.isEmpty ? nil : $0 }
     }
 
     /// The book's audiobooks in listening order; empty when it has none. A server

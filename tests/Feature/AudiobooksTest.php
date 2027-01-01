@@ -38,10 +38,10 @@ class AudiobooksTest extends TestCase
     use RefreshDatabase;
     use UsesAccounts;
 
-    private const SUMMARY_KEYS = ['id', 'novel_id', 'title', 'author', 'narrator', 'cover_url', 'duration_ms', 'progress', 'series', 'series_index', 'language', 'foreign_language', 'status', 'ebook_asked'];
+    private const SUMMARY_KEYS = ['id', 'novel_id', 'title', 'author', 'narrator', 'cover_url', 'duration_ms', 'progress', 'series', 'series_index', 'language', 'foreign_language', 'status', 'ebook_asked', 'genres', 'fiction'];
 
     private const DETAIL_KEYS = [
-        'id', 'novel_id', 'title', 'author', 'narrator', 'cover_url', 'duration_ms', 'progress', 'status', 'ebook_asked',
+        'id', 'novel_id', 'title', 'author', 'narrator', 'cover_url', 'duration_ms', 'progress', 'status', 'ebook_asked', 'genres', 'fiction',
         'description', 'year', 'size_bytes', 'parts', 'chapters', 'bookmarks', 'series', 'series_index', 'asin', 'language', 'foreign_language', 'catalogue_links',
     ];
 

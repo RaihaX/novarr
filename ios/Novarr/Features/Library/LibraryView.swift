@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The Library: medium tabs (Web Novels · Manga · Comics · Books), the
 /// category tabs (All · each category in order · Uncategorised), one Filters
-/// control (status and origin, in a sheet) with chips for the choices in
+/// control (status, genre, origin…, in a sheet) with chips for the choices in
 /// effect, search and sort, and the multi-select (a context menu's
 /// "Select", then taps) with Set categories, Mark read / unread (with Undo)
 /// and Download. On Books, a book series' books share one tile; on Comics, a
@@ -35,21 +35,25 @@ struct LibraryView: View {
         let selection = model.selection
         ScrollView {
             VStack(alignment: .leading, spacing: sizeClass == .regular ? 12 : 8) {
-                // The status and origin filters sit behind one Filters control at the end of
+                // The filters sit behind one Filters control at the end of
                 // the last tab row, so the covers start near the top (they took a row of their own).
                 let categories = listsOffered && !app.lists.lists.isEmpty
                 let choices = model.activeChoices(comics: comics)
                 HStack(spacing: 12) {
                     shelfTabs(list: list).fadesTrailingEdge(!categories)
-                    if !categories { filtersButton(choices.count) }
+                    if !categories { FiltersButton(count: choices.count) { showFilters = true } }
                 }
                 if categories {
                     HStack(spacing: 12) {
                         categoryTabs.fadesTrailingEdge()
-                        filtersButton(choices.count)
+                        FiltersButton(count: choices.count) { showFilters = true }
                     }
                 }
-                if !choices.isEmpty { activeChips(choices) }
+                if !choices.isEmpty {
+                    ActiveFilterChips(choices: choices, title: { $0.title(unit) }) {
+                        model.clear($0, comics: comics)
+                    }
+                }
                 if SavedCopy.showsOfflinePill(showingSaved: model.isShowingCache, fetchFailed: model.retry.fetchFailed, reachable: app.isReachable) {
                     OfflinePill().frame(maxWidth: .infinity)
                 }
@@ -180,86 +184,61 @@ struct LibraryView: View {
         }
     }
 
-    /// "Filters", or "Filters · 2" with choices in effect: opens the sheet.
-    private func filtersButton(_ count: Int) -> some View {
-        Button { showFilters = true } label: {
-            Chip(selected: count > 0) {
-                Image(systemName: "line.3.horizontal.decrease")
-                Text(LibraryFilter.filtersLabel(activeCount: count))
-            }
-            .fixedSize()
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(count > 0 ? "Filters, \(count) on" : "Filters")
-    }
-
-    /// The choices in effect as one row of chips; a tap removes one.
-    private func activeChips(_ choices: [LibraryFilter.ActiveChoice]) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(choices) { choice in
-                    Button { model.clear(choice) } label: {
-                        Chip(selected: true) {
-                            Text(choice.title(unit))
-                            Image(systemName: "xmark").font(.caption2.weight(.semibold))
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Remove filter: \(choice.title(unit))")
-                }
-            }
-            .padding(.vertical, 2)
-        }
-        .scrollClipDisabled()
-    }
-
-    /// The status and origin choices, with their counts, "Clear all" and "Done".
+    /// Every filter the shelf has, with their counts (of the category shown), "Clear all" and "Done".
     private func filtersSheet(list: ReadingList?) -> some View {
-        let count = model.activeChoices(comics: comics).count
-        return NavigationStack {
-            Form {
-                Section("Status") {
-                    Picker("Status", selection: $model.filter) {
-                        ForEach(LibraryFilter.Filter.allCases) { filter in
-                            countedRow(filter.title(unit), model.novels.isEmpty ? nil
-                                       : model.count(filter, list: list, comics: comics)).tag(filter)
-                        }
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                }
-                if model.originOffered(comics: comics) {
-                    Section("Origin") {
-                        Picker("Origin", selection: Binding(get: { model.origin(comics: comics) },
-                                                            set: { model.originChoice = $0 })) {
-                            ForEach(SeriesOrigin.Filter.allCases) { option in
-                                countedRow(option.title, model.count(option, list: list, comics: comics)).tag(option)
-                            }
-                        }
-                        .pickerStyle(.inline)
-                        .labelsHidden()
-                    }
-                }
-            }
-            .navigationTitle("Filters")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Clear all") { model.clearFilters() }.disabled(count == 0)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { showFilters = false }
-                }
-            }
+        let shelf = model.shelf(comics: comics)
+        let onShelf = model.onShelf(comics: comics)
+        let listed = ReadingLists.filter(onShelf, list: list)
+        let origin = model.origin(comics: comics)
+        let choices = model.choices(comics: comics)
+        /// The count with one of the shelf's own filters changed.
+        func count(_ changed: LibraryFilter.Choices) -> Int {
+            LibraryFilter.count(listed, list: nil, filter: model.filter, origin: origin, choices: changed)
         }
-        .presentationDetents([.medium, .large])
-    }
-
-    private func countedRow(_ title: String, _ count: Int?) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            if let count { Text("\(count)").foregroundStyle(.secondary).monospacedDigit() }
+        func offered(_ kind: LibraryFilter.Choices.Kind) -> Bool {
+            LibraryFilter.Choices.offered(kind, on: shelf, onShelf)
+        }
+        return FiltersSheet(count: model.activeChoices(comics: comics).count,
+                            clearAll: { model.clearFilters(comics: comics) }) {
+            FilterSection(title: "Status", options: LibraryFilter.Filter.allCases, selection: $model.filter,
+                          label: { $0.title(unit) },
+                          count: { model.novels.isEmpty ? nil
+                              : LibraryFilter.count(listed, list: nil, filter: $0, origin: origin, choices: choices) })
+            if model.originOffered(comics: comics) {
+                FilterSection(title: "Origin", options: SeriesOrigin.Filter.allCases,
+                              selection: $model.originChoice, label: \.title,
+                              count: { LibraryFilter.count(listed, list: nil, filter: model.filter, origin: $0, choices: choices) })
+            }
+            if offered(.seriesStatus) {
+                FilterSection(title: "Series status", options: SeriesStatusFilter.allCases,
+                              selection: $model[chosenOn: shelf].seriesStatus, label: \.title,
+                              count: { count(choices.with(\.seriesStatus, $0)) })
+            }
+            if offered(.fiction) {
+                FilterSection(title: "Fiction or non-fiction", options: FictionFilter.allCases,
+                              selection: $model[chosenOn: shelf].fiction, label: \.title,
+                              count: { count(choices.with(\.fiction, $0)) })
+            }
+            if offered(.audiobook) {
+                FilterSection(title: "Audiobook", options: HasAudiobookFilter.allCases,
+                              selection: $model[chosenOn: shelf].audiobook, label: \.title,
+                              count: { count(choices.with(\.audiobook, $0)) })
+            }
+            if offered(.inSeries) {
+                FilterSection(title: "Series", options: InSeriesFilter.allCases,
+                              selection: $model[chosenOn: shelf].inSeries, label: \.title,
+                              count: { count(choices.with(\.inSeries, $0)) })
+            }
+            if offered(.publisher) {
+                let counts = LibraryFilter.publisherCounts(listed, filter: model.filter, origin: origin, choices: choices)
+                FilterNamesRow(title: "Publisher", names: LibraryFilter.publishers(onShelf), chosen: choices.publisher,
+                               count: { counts[FilterOptions.key($0)] ?? 0 }) { model[chosenOn: shelf].publisher = $0 }
+            }
+            if offered(.genre) {
+                let counts = LibraryFilter.genreCounts(listed, filter: model.filter, origin: origin, choices: choices)
+                FilterGenresSection(genres: FilterOptions.genres(onShelf.map(\.genres)), chosen: choices.genres,
+                                    count: { counts[$0] ?? 0 }) { model[chosenOn: shelf].toggle(genre: $0) }
+            }
         }
     }
 
@@ -318,7 +297,7 @@ struct LibraryView: View {
         let onShelf = model.onShelf(comics: comics)
         let reason = list.map { ReadingLists.emptyReason($0, library: model.novels, shelf: onShelf) }
         if !model.search.trimmingCharacters(in: .whitespaces).isEmpty {
-            let plain = model.filter == .all && model.origin(comics: comics) == .all
+            let plain = model.activeChoices(comics: comics).isEmpty
             ContentUnavailableView("No results", systemImage: "magnifyingglass", description: Text(plain
                 ? "Nothing on this shelf matches “\(model.search)”."
                 : "Nothing on this shelf matches “\(model.search)” with “\(filtersText)”."))
@@ -359,11 +338,9 @@ struct LibraryView: View {
 
     /// "Reading", "Korean", or "Reading · Korean": the filters in effect, for the empty state.
     private var filtersText: String {
-        let origin = model.origin(comics: comics)
-        return [
-            (model.filter != .all || origin == .all) ? model.filter.title(unit) : nil,
-            origin == .all ? nil : (origin == .unknown ? "Unknown origin" : origin.title),
-        ].compactMap { $0 }.joined(separator: " · ")
+        let choices = model.activeChoices(comics: comics)
+        return choices.isEmpty ? LibraryFilter.Filter.all.title
+            : choices.map { $0.title(unit) }.joined(separator: " · ")
     }
 }
 

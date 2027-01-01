@@ -26,6 +26,15 @@ class LibraryFiltersTest extends TestCase
         $this->assertSame(['tag'], LibraryFilters::active(['tag' => '7']));
     }
 
+    public function test_every_chosen_genre_counts_and_ongoing_is_a_choice(): void
+    {
+        $state = ['filter' => 'all', 'genre' => ['Fantasy', 'Romance'], 'status' => '0', 'tag' => '7', 'in_series' => 'no'];
+        $this->assertSame(['genre', 'status', 'in_series', 'tag'], LibraryFilters::active($state));
+        $this->assertSame(5, LibraryFilters::count($state));
+        $this->assertSame(0, LibraryFilters::count(['genre' => [], 'status' => null, 'fiction' => '']));
+        $this->assertSame(3, LibraryFilters::count(['length' => 'under5', 'narrator' => 'Kate Reading', 'fiction' => 'nonfiction']));
+    }
+
     public function test_search_sort_view_and_series_are_not_filters(): void
     {
         $this->assertSame(0, LibraryFilters::count([

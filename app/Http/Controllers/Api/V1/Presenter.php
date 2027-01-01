@@ -11,6 +11,7 @@ use App\Services\NovelHealth;
 use App\Services\ReadingPositions;
 use App\Services\ReadState;
 use App\Services\ResumePoint;
+use App\Support\LibraryGenres;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
@@ -26,6 +27,7 @@ class Presenter
         'id', 'name', 'author', 'status', 'paused_at', 'no_of_chapters',
         'scrape_failures', 'toc_failures', 'origin', 'origin_language', 'medium',
         'origin_source', 'origin_confidence', 'series', 'series_index',
+        'publisher', 'fiction_override',
     ];
 
     /**
@@ -89,6 +91,7 @@ class Presenter
         $r = $context['reading'][$id] ?? ['read' => 0, 'new' => 0, 'total' => 0, 'percent' => 0, 'finished' => false];
         $a = $context['aggregates'][$id] ?? ['downloaded' => 0, 'source' => 0, 'last_read' => null, 'last_download' => null];
         $download = NovelHealth::downloadProgress((int) $a['downloaded'], (int) $a['source'], (int) ($novel->no_of_chapters ?? 0));
+        $tagNames = $novel->tags->pluck('name')->all();
 
         return [
             'id' => $id,
@@ -126,6 +129,14 @@ class Presenter
             // owner): the apps group the Comics library by them.
             'series' => (string) $novel->series !== '' ? (string) $novel->series : null,
             'series_index' => (string) $novel->series !== '' && $novel->series_index !== null ? (float) $novel->series_index : null,
+            // What the apps' Library filters read. Genre names worked out from
+            // its tags, in display order, [] for none (App\Support\LibraryGenres).
+            'genres' => LibraryGenres::forTags($tagNames, $novel->isBook(), $novel->fiction_override),
+            // A book: true for fiction, false for non-fiction, null when nothing
+            // settles it; always null for other media (never asked).
+            'fiction' => $novel->isBook() ? LibraryGenres::fiction($tagNames, $novel->fiction_override) : null,
+            // A comic's publisher; null for other media and when unknown.
+            'publisher' => $novel->isComic() && trim((string) $novel->publisher) !== '' ? trim((string) $novel->publisher) : null,
             // On the reader's "Want to read" (the built-in reading list).
             'want_to_read' => isset($context['want_to_read'][$id]),
             // Its first audiobook in listening order (App\Audiobook), or null: {id, duration_ms}.

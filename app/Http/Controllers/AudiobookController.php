@@ -47,6 +47,7 @@ class AudiobookController extends Controller
 
     /**
      * The shelf (App\Audiobooks\AudiobookShelf): ?q= search, ?filter= chip,
+     * the Filters sheet's ?genre[]=, ?fiction=, ?narrator= and ?length=,
      * ?sort= and ?view=grid|table (both remembered in the session when
      * given explicitly), ?page=.
      */
@@ -75,10 +76,14 @@ class AudiobookController extends Controller
             'q' => $param('q'),
             'filter' => $param('filter'),
             'sort' => $sort,
+            'genre' => $request->query('genre'),
+            'fiction' => $param('fiction'),
+            'narrator' => $param('narrator'),
+            'length' => $param('length'),
         ], $owner);
         // A series of two or more is one tile / row, except while searching or filtering.
         $paged = \App\Audiobooks\AudiobookShelf::page($listed, $page, self::SHELF_PAGE, \App\Audiobooks\AudiobookShelf::entries($listed));
-        $plain = $listed['q'] === '' && $listed['filter'] === 'all';
+        $plain = $listed['q'] === '' && $listed['filter'] === 'all' && $listed['filters'] === [];
 
         return view('audiobooks.index', [
             'audiobooks' => $paged['audiobooks'],
@@ -86,6 +91,9 @@ class AudiobookController extends Controller
             'continue' => $plain && $page === 1 ? ApiAudiobooks::continueShelf($this->progress, $userId) : [],
             'q' => $listed['q'],
             'filter' => $listed['filter'],
+            // The Filters sheet: the choices in effect, and what it offers.
+            'filters' => $listed['filters'],
+            'offers' => $listed['offers'],
             'sort' => $listed['sort'],
             'view' => $view,
             'counts' => $listed['counts'],
