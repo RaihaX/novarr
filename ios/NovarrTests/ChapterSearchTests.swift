@@ -355,6 +355,18 @@ struct ChapterSearchModelTests {
         #expect(home.searchingAudiobooks)
     }
 
+    @Test func aTitleTypedBeforeTheLibraryLoadedIsFoundOnceItHas() async throws {
+        let app = makeApp { request, _ in
+            let novels = request.url?.path.hasSuffix("/novels") == true
+            return (200, Data((novels ? #"{"novels":[{"id":4,"name":"The Silent Sword Saint"}]}"# : "{}").utf8))
+        }
+        let home = HomeModel()
+        home.search("sword", app: app)
+        #expect(home.seriesResults.isEmpty)
+        await home.refreshLibrary(app: app)
+        #expect(home.seriesResults.map(\.id) == [4])
+    }
+
     @Test func aResultOpensAtItsMatchAndSendsNoPosition() async throws {
         let posts = Locked<[String]>([])
         let app = makeApp { request, _ in

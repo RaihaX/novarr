@@ -27,7 +27,9 @@ final class HomeModel {
 
     // Search: the library on this device at once, the server's audiobooks after a pause in typing.
     private(set) var query = ""
-    private(set) var seriesResults: [NovelSummary] = []
+    /// Looked up as it is shown, not kept from when the text was typed: a
+    /// library still loading then (just after launch) answers once it is there.
+    var seriesResults: [NovelSummary] { HomeShelves.search(query, novels: library.novels.values) }
     private(set) var audiobookResults: [AudiobookSummary] = []
     private(set) var searchingAudiobooks = false
     @ObservationIgnored private var audiobookSearch: Task<Void, Never>?
@@ -127,7 +129,6 @@ final class HomeModel {
             searchingAudiobooks = false
             return
         }
-        seriesResults = HomeShelves.search(text, novels: library.novels.values)
         audiobookSearch?.cancel()
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty, app.serverMeta?.audiobooks == true, let client = app.client else {

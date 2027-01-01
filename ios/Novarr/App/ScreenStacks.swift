@@ -85,17 +85,37 @@ final class ScreenStack {
 struct SidebarColumns: Equatable {
     private var chosen = NavigationSplitViewVisibility.all
     private var besideReader = NavigationSplitViewVisibility.detailOnly
+    /// The sidebar kept as it is while the section picked in it comes on screen.
+    private var held: NavigationSplitViewVisibility?
 
-    func shown(reading: Bool) -> NavigationSplitViewVisibility { reading ? besideReader : chosen }
+    func shown(reading: Bool) -> NavigationSplitViewVisibility { held ?? (reading ? besideReader : chosen) }
 
     func isOut(reading: Bool) -> Bool { shown(reading: reading) != .detailOnly }
 
     mutating func show(_ columns: NavigationSplitViewVisibility, reading: Bool) {
+        held = nil
         if reading { besideReader = columns } else { chosen = columns }
     }
 
     /// Another reader or section: a reader starts with the whole width.
     mutating func readerChanged() { besideReader = .detailOnly }
+
+    /// A section is picked in a sidebar brought out beside a reader, and the
+    /// sidebar is otherwise kept away: it stays out until `settle()`. Closed in
+    /// the same update that puts the new section on screen, the section's
+    /// search field came up empty and dead (iPadOS 27).
+    mutating func hold(reading: Bool) {
+        let now = shown(reading: reading)
+        if reading, now != chosen { held = now }
+    }
+
+    /// The picked section is on screen: the sidebar goes back to how it was left.
+    mutating func settle() { held = nil }
+
+    var isHeld: Bool { held != nil }
+
+    /// Milliseconds the sidebar is held: long enough for the section to be drawn.
+    static let settleDelay = 50
 }
 
 /// Every section's stack, made as it is first shown. Another server or

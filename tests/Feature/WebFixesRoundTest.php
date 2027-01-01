@@ -73,11 +73,18 @@ class WebFixesRoundTest extends TestCase
         File::ensureDirectoryExists(storage_path('app/ePub'));
         $this->epub = GenerateePub::epubPath($novel);
         File::put($this->epub, 'epub-bytes');
-        $novel->forceFill(['epub_generated' => now()->setDate(2026, 3, 4)])->save();
+        // This year's date goes without its year (a fixed year here failed on 1 January).
+        $novel->forceFill(['epub_generated' => now()->setDate(now()->year, 3, 4)])->save();
 
         $html = $this->get(route('novels.show', $novel->id))->assertOk()->getContent();
         $this->assertMatchesRegularExpression('#<li id="epubDownloadItem" class="">#', $html);
         $this->assertStringContainsString('<span class="item-suffix">4 Mar</span>', $html);
+
+        // Another year's is shown with it.
+        $lastYear = now()->year - 1;
+        $novel->forceFill(['epub_generated' => now()->setDate($lastYear, 3, 4)])->save();
+        $html = $this->get(route('novels.show', $novel->id))->assertOk()->getContent();
+        $this->assertStringContainsString('<span class="item-suffix">4 Mar '.$lastYear.'</span>', $html);
     }
 
     public function test_a_missing_epub_redirects_a_browser_back_and_404s_for_clients(): void
