@@ -312,7 +312,7 @@ class FavouritesTest extends TestCase
         $this->assertTrue($meta['favourites']);
         // Added last in its day: only what came later follows it (older clients ignore what they do not know).
         $keys = array_keys($meta);
-        $this->assertSame(['series_authors', 'author_catalogue'], array_slice($keys, array_search('favourites', $keys, true) + 1));
+        $this->assertSame(['series_authors', 'author_catalogue', 'library_filters'], array_slice($keys, array_search('favourites', $keys, true) + 1));
 
         $novel = $this->novel();
         $this->putJson("/api/v1/novels/{$novel->id}/favourite")->assertOk();

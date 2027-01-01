@@ -8,15 +8,17 @@ use App\AudiobookChapter;
 use App\AudiobookPart;
 use App\Audiobooks\AudiobookLanguage;
 use App\Audiobooks\ListeningProgress;
+use App\Novel;
 use App\Services\CatalogueLinks;
+use App\Support\LibraryGenres;
 use App\Support\SignedUrls;
 
 /**
  * JSON shapes of the audiobooks API (the audiobooks contract, v1):
  *
- *   Summary  {id, novel_id, title, author, narrator, cover_url, duration_ms, progress, series, series_index, language, foreign_language, status, ebook_asked}
+ *   Summary  {id, novel_id, title, author, narrator, cover_url, duration_ms, progress, series, series_index, language, foreign_language, status, ebook_asked, genres, fiction}
  *   Detail   Summary + {description, year, size_bytes, parts, chapters, bookmarks, series, series_index, asin, language, foreign_language, catalogue_links}
- *            (status and ebook_asked stay where the summary has them)
+ *            (status, ebook_asked, genres and fiction stay where the summary has them)
  *   progress null | {position_ms, finished, updated_at}
  *
  * catalogue_links is [{catalogue, label, url, exact, kind}]: its Audible
@@ -31,6 +33,9 @@ use App\Support\SignedUrls;
  * another than the library's, or the library's own when the same book also
  * has an audiobook in another language; null otherwise.
  *
+ * genres / fiction are its book's (App\Support\LibraryGenres, always read
+ * as a book), for the Listen filters: [] and null without one.
+ *
  * author / cover are the matched book's when it has one (the audiobook's
  * own tags otherwise); title is the book's name when this is the book's
  * only audiobook, its own when the book has several (the parts of a
@@ -43,15 +48,27 @@ use App\Support\SignedUrls;
 class AudiobookPresenter
 {
     /**
-     * Load what summary() reads (the book and its cover, and the book
-     * request of those waiting on one) on these audiobooks.
+     * The relations summary() reads of an audiobook's book: its cover and
+     * its tags' names (the genres).
+     *
+     * @return array<int|string, mixed>
+     */
+    public static function bookRelations(): array
+    {
+        return ['novel.file', 'novel.tags' => fn($q) => $q->select('tags.id', 'tags.name')];
+    }
+
+    /**
+     * Load what summary() reads (the book with its cover and tags, and the
+     * book request of those waiting on one) on these audiobooks. A fixed
+     * number of statements, whatever their number.
      *
      * @param  \Illuminate\Database\Eloquent\Collection<int, Audiobook>|Audiobook  $audiobooks
      */
     public static function load($audiobooks)
     {
         if ($audiobooks instanceof Audiobook) {
-            $audiobooks->loadMissing('novel.file');
+            $audiobooks->loadMissing(static::bookRelations());
             if ($audiobooks->novel_id === null && $audiobooks->book_request_id !== null) {
                 $audiobooks->loadMissing('bookRequest');
             }
@@ -59,7 +76,7 @@ class AudiobookPresenter
             return $audiobooks;
         }
         // A soft-deleted book reads as none: the audiobook is standalone meanwhile.
-        $audiobooks->loadMissing('novel.file');
+        $audiobooks->loadMissing(static::bookRelations());
         // ebook_asked: one query for those waiting on a book request, none when none is.
         $waiting = $audiobooks->filter(fn(Audiobook $a) => $a->novel_id === null && $a->book_request_id !== null);
         if ($waiting->isNotEmpty()) {
@@ -72,10 +89,13 @@ class AudiobookPresenter
     public static function summary(Audiobook $audiobook, ?object $progress): array
     {
         $series = $audiobook->effectiveSeries();
+        /** @var ?Novel $book */
+        $book = $audiobook->novel_id !== null ? $audiobook->novel : null;
+        $tagNames = $book?->tags->pluck('name')->all() ?? [];
 
         return [
             'id' => (int) $audiobook->id,
-            'novel_id' => $audiobook->novel_id !== null && $audiobook->novel !== null ? (int) $audiobook->novel_id : null,
+            'novel_id' => $book !== null ? (int) $audiobook->novel_id : null,
             'title' => $audiobook->displayTitle(),
             'author' => $audiobook->displayAuthor(),
             'narrator' => $audiobook->narrator ?: null,
@@ -95,6 +115,10 @@ class AudiobookPresenter
             'status' => (string) $audiobook->status,
             // Without a book and waiting on a pending book request ("Ask for the ebook"): Audiobook::ebookAskedFor().
             'ebook_asked' => $audiobook->ebookAskedFor(),
+            // Its book's genres, and whether that is fiction (true / false, null
+            // when nothing settles it): App\Support\LibraryGenres. Without a book: [] and null.
+            'genres' => $book !== null ? LibraryGenres::forTags($tagNames, true, $book->fiction_override) : [],
+            'fiction' => $book !== null ? LibraryGenres::fiction($tagNames, $book->fiction_override) : null,
         ];
     }
 

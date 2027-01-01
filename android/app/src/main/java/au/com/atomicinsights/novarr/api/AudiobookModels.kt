@@ -71,6 +71,10 @@ data class AudiobookSummary(
     @Serializable(with = LooseString::class) val status: String? = null,
     /** Owner: its ebook has been asked for and has not arrived; false from a server that predates it. */
     @SerialName("ebook_asked") @Serializable(with = LooseFlag::class) val ebookAsked: Boolean = false,
+    /** Its book's genres, as on [NovelSummary.genres]; empty without a book, or from an older server. */
+    @Serializable(with = StringList::class) val genres: List<String> = emptyList(),
+    /** Its book's [NovelSummary.fiction]; null when unknown, without a book, or from an older server. */
+    @Serializable(with = BooleanOrNull::class) val fiction: Boolean? = null,
 ) {
     val authorOrNull: String? get() = author?.takeIf { it.isNotBlank() }
 

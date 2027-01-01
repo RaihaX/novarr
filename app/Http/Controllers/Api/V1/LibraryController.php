@@ -88,6 +88,10 @@ class LibraryController extends Controller
             // That page also lists the series Hardcover has for an author and the
             // library lacks (false: Hardcover is not set up, or switched off).
             'author_catalogue' => \App\Books\AuthorCatalogue::enabled(),
+            // The summaries carry what the Library's filters read (`genres`,
+            // `fiction`, `publisher`). Informational: a client offers a filter
+            // when the data it loaded can answer it.
+            'library_filters' => true,
         ]);
     }
 
@@ -223,7 +227,7 @@ class LibraryController extends Controller
     {
         // translator_url and the comicvine_* ones used below are among the links' columns.
         $novel = Presenter::loadNovels([(int) $id], [
-            'description', 'source_fail_streak', 'source_recheck_at', 'publisher', 'start_year', 'comicvine_issues',
+            'description', 'source_fail_streak', 'source_recheck_at', 'start_year', 'comicvine_issues',
             ...array_diff(CatalogueLinks::NOVEL_COLUMNS, Presenter::SUMMARY_COLUMNS),
         ])
             ->get((int) $id);
@@ -255,9 +259,9 @@ class LibraryController extends Controller
             'missing_issues' => MissingIssues::forNovel($novel),
         ];
         if ($novel->isComic()) {
-            // A comic's run (App\Comics\ComicIdentity): only for comics, so other media keep their shape.
+            // A comic's run (App\Comics\ComicIdentity), with the summary's
+            // `publisher`: only for comics, so other media keep their shape.
             $body += [
-                'publisher' => $novel->publisher ?: null,
                 'start_year' => $novel->start_year ? (int) $novel->start_year : null,
                 // The run's issue count on Comic Vine (null: not identified).
                 'issue_count' => $novel->comicvine_issues !== null ? (int) $novel->comicvine_issues : null,

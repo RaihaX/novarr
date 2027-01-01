@@ -20,14 +20,18 @@ export function applyLabel(dirty) {
     return dirty ? 'Apply' : 'Done';
 }
 
-/** The names a submit should send: empty values dropped, each name once (the first non-empty). */
+/**
+ * The names a submit should send: empty values dropped, each name once (the
+ * first non-empty), except a list ("genre[]"), which keeps each of its values once.
+ */
 export function submittedEntries(entries) {
     const seen = new Set();
     const out = [];
     for (const [k, v] of entries || []) {
         const value = String(v ?? '');
-        if (value === '' || seen.has(k)) continue;
-        seen.add(k);
+        const key = String(k).endsWith('[]') ? `${k}=${value}` : k;
+        if (value === '' || seen.has(key)) continue;
+        seen.add(key);
         out.push([k, value]);
     }
     return out;

@@ -11,6 +11,8 @@ use App\Services\CatalogueLinks;
 use App\Services\DuplicateSeries;
 use App\Services\ReadState;
 use App\Services\ResumePoint;
+use App\Support\LibraryGenreIndex;
+use App\Support\LibraryGenres;
 
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -236,10 +238,6 @@ class NovelController extends Controller
         // name order, exactly like the old `ORDER BY <key>, name`.
         $query = Novel::query()->select(['id', 'name', 'no_of_chapters', 'series', 'series_index']);
 
-        if ($request->filled('status')) {
-            $query->where('status', $request->status);
-        }
-
         if ($request->filled('tag')) {
             $query->whereHas('tags', fn($q) => $q->where('tags.id', $request->tag));
         }
@@ -284,8 +282,10 @@ class NovelController extends Controller
         // for them on every page/filter change; a download drops them for
         // every reader, a read only the reader's own (see CacheHelper).
         // Both caches are library-wide; one statement (this medium's ids, with
-        // the origin the chips need) scopes them to the library shown.
-        $members = Novel::where('medium', $medium)->get(['id', 'origin', 'origin_language', 'origin_source', 'origin_confidence', 'medium']);
+        // the origin the chips need and what the filters below read) scopes
+        // them to the library shown.
+        $members = Novel::where('medium', $medium)->orderBy('id')
+            ->get(['id', 'origin', 'origin_language', 'origin_source', 'origin_confidence', 'medium', 'series', 'publisher', 'fiction_override']);
         $memberIds = array_flip($members->pluck('id')->map(fn($id) => (int) $id)->all());
 
         // Origin filter (?origin=jp|kr|cn|en|unknown, in the URL like ?tag=):
@@ -300,6 +300,17 @@ class NovelController extends Controller
             $query->originCountry($activeOrigin === 'unknown' ? null : strtoupper($activeOrigin));
         } else {
             $activeOrigin = null;
+        }
+
+        // Genre, fiction or non-fiction, series status, in a series or
+        // standalone, publisher: those this library offers; a choice it
+        // does not offer is ignored.
+        $narrowing = static::libraryNarrowing($request, $medium, $members);
+        if ($narrowing['status'] !== null) {
+            $query->where('status', $narrowing['status']);
+        }
+        if ($narrowing['ids'] !== null) {
+            $query->whereIn('id', $narrowing['ids'] ?: [0]);
         }
         $reading = array_intersect_key(static::libraryReading()['reading'], $memberIds);
         $aggregates = static::libraryAggregates();
@@ -380,11 +391,11 @@ class NovelController extends Controller
         session(['library_view' => $view]);
 
         // Shelves (Reading / Not started / Finished) only head the grid in its
-        // default state: last-read sort, no chip, search, tag or status
+        // default state: last-read sort, no chip, search, tag or other
         // filter. They group the current page's tiles (pagination and order
         // are unchanged); any explicit sort or filter shows one flat list.
         $shelved = $view === 'grid' && $sort === 'read' && $filter === 'all'
-            && !$request->filled('search') && !$request->filled('tag') && !$request->filled('status')
+            && !$request->filled('search') && !$request->filled('tag') && $narrowing['active'] === []
             && $activeList === null && $activeOrigin === null && $activeSeries === null;
 
         // Books: a series is one card in the grid and one row in the table
@@ -430,10 +441,111 @@ class NovelController extends Controller
             'activeTagName' => $activeTagModel?->name,
             'originCounts' => $originCounts,
             'activeOrigin' => $activeOrigin,
+            // The filters of libraryNarrowing(): what the sheet offers, and what is chosen.
+            'narrowing' => $narrowing,
             // The reader's lists ({id, name, count in this library, other}) and the chosen one.
             'readingLists' => $readingLists,
             'activeList' => $activeList,
         ]);
+    }
+
+    /**
+     * The Library filters worked out from the series themselves, for one
+     * library: what the Filters sheet offers, what the request chose of it,
+     * and the ids that leaves. Genre (?genre[]=, all of them must fit) and
+     * the series status (?status=1|0, not for books); Books also fiction or
+     * non-fiction (?fiction=) and in a series or standalone (?in_series=,
+     * not the one named series of ?series=); Comics also the publisher
+     * (?publisher=).
+     *
+     * A filter is offered only when some series can answer it, and a choice
+     * that is not offered (another library's, a genre nothing here has) is
+     * ignored: no chip, nothing narrowed. A series whose answer is unknown
+     * matches no choice. One statement (LibraryGenreIndex), whatever the
+     * size of the library.
+     *
+     * @param  \Illuminate\Database\Eloquent\Collection<int, Novel>  $members  the library's series, by id
+     * @return array{
+     *     genres: array<string, int>,
+     *     fiction: bool,
+     *     status_offered: bool,
+     *     in_series: bool,
+     *     publishers: array<string, int>,
+     *     active: array<string, string|list<string>>,
+     *     status: ?string,
+     *     ids: ?list<int>
+     * }
+     *   genres / publishers: each offered one and how many series have it;
+     *   active: the choices in effect by query parameter; status: the
+     *   chosen status, left to SQL; ids: the series the other choices
+     *   leave, null when none is made.
+     */
+    private static function libraryNarrowing(Request $request, string $medium, \Illuminate\Database\Eloquent\Collection $members): array
+    {
+        $isBooks = $medium === Novel::MEDIUM_BOOK;
+        // A query parameter as a string (an array in the URL reads as none).
+        $param = fn(string $key) => is_scalar($v = $request->query($key)) ? trim((string) $v) : '';
+        $active = [];
+        $sets = [];
+
+        $index = LibraryGenreIndex::forMedium($medium, $members->mapWithKeys(fn(Novel $n) => [(int) $n->id => $n->fiction_override])->all());
+        $genreCounts = $index->counts();
+        $genres = array_values(array_intersect(LibraryGenres::known($request->query('genre')), array_keys($genreCounts)));
+        if ($genres !== []) {
+            $active['genre'] = $genres;
+            $sets[] = $index->withGenres($genres);
+        }
+
+        $fictionOffered = $isBooks && $index->knowsFiction();
+        if ($fictionOffered && in_array($param('fiction'), ['fiction', 'nonfiction'], true)) {
+            $active['fiction'] = $param('fiction');
+            $sets[] = $index->withFiction($active['fiction'] === 'fiction');
+        }
+
+        // A book is complete on arrival: no status to ask about.
+        $statusOffered = !$isBooks && $members->isNotEmpty();
+        if ($statusOffered && in_array($param('status'), ['1', '0'], true)) {
+            $active['status'] = $param('status');
+        }
+
+        $inSeries = $isBooks ? $members->filter(fn(Novel $n) => trim((string) $n->series) !== '')->modelKeys() : [];
+        if ($inSeries !== [] && in_array($param('in_series'), ['yes', 'no'], true)) {
+            $active['in_series'] = $param('in_series');
+            $sets[] = $active['in_series'] === 'yes' ? $inSeries : array_values(array_diff($members->modelKeys(), $inSeries));
+        }
+
+        // Publishers, compared without case; the first spelling is the one shown.
+        $publishers = [];
+        $byPublisher = [];
+        foreach ($medium === Novel::MEDIUM_COMIC ? $members : [] as $comic) {
+            $publisher = trim((string) $comic->publisher);
+            if ($publisher !== '') {
+                $key = mb_strtolower($publisher);
+                $publishers[$key] ??= $publisher;
+                $byPublisher[$key][] = (int) $comic->id;
+            }
+        }
+        $chosen = mb_strtolower($param('publisher'));
+        if (isset($publishers[$chosen])) {
+            $active['publisher'] = $publishers[$chosen];
+            $sets[] = $byPublisher[$chosen];
+        }
+        $publisherCounts = [];
+        foreach ($publishers as $key => $publisher) {
+            $publisherCounts[$publisher] = count($byPublisher[$key]);
+        }
+        uksort($publisherCounts, fn($a, $b) => strnatcasecmp((string) $a, (string) $b));
+
+        return [
+            'genres' => $genreCounts,
+            'fiction' => $fictionOffered,
+            'status_offered' => $statusOffered,
+            'in_series' => $inSeries !== [],
+            'publishers' => $publisherCounts,
+            'active' => $active,
+            'status' => $active['status'] ?? null,
+            'ids' => $sets === [] ? null : array_values(array_intersect(...$sets)),
+        ];
     }
 
     /**
@@ -751,6 +863,8 @@ class NovelController extends Controller
         return view('novels.edit', [
             'novel' => $novel,
             'groups' => \App\Group::orderBy('label')->get(['id', 'label']),
+            // What a book's tags say by themselves (null: nothing settles it), whatever the owner chose.
+            'fictionFromTags' => $novel->isBook() ? LibraryGenres::fiction($novel->tags->pluck('name')) : null,
         ]);
     }
 
@@ -1293,9 +1407,16 @@ class NovelController extends Controller
             'origin_language' => 'nullable|in:en,zh,ko,ja,vi,th,id,tl,es,other',
             'series' => 'nullable|string|max:255',
             'series_index' => 'nullable|numeric|min:0|max:999999',
+            'fiction_override' => 'nullable|boolean',
         ]);
 
         $object = $this->novels->findOrFail($id);
+
+        // A book's "Fiction or non-fiction": the owner's answer, or blank to
+        // work it out from its tags (App\Support\LibraryGenres).
+        if ($object->isBook() && $request->has('fiction_override')) {
+            $object->fiction_override = $request->filled('fiction_override') ? $request->boolean('fiction_override') : null;
+        }
 
         // A book's series, set by the owner (series_source manual): a weaker
         // source never changes it. Cleared, it stays "no series" ('' and

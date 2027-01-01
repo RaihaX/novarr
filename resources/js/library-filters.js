@@ -1,9 +1,9 @@
 /**
- * The Library's Filters sheet ([data-lib-filters], novels/index): the sheet
- * itself opens and closes through modal.js (data-sheet-open). Here: the
- * primary button reads "Done" until a choice changes, then "Apply";
- * "Done" only closes the sheet, and applying leaves empty fields out of the
- * URL. Without this script the form still submits as a plain GET.
+ * The Library's Filters sheet ([data-lib-filters], novels/index; the
+ * Audiobooks page's too, audiobooks/index): the sheet itself opens and
+ * closes through modal.js (data-sheet-open). Here: the primary button reads
+ * "Done" until a choice changes, then "Apply"; "Done" only closes the
+ * sheet, and applying leaves empty fields out of the URL. Without this script the form still submits as a plain GET.
  * Decisions in ./library-filters-logic.js. Bound per Turbo visit.
  */
 import { choicesKey, isDirty, applyLabel, submittedEntries } from './library-filters-logic';
@@ -34,7 +34,7 @@ export function initLibraryFilters() {
     // Each opening starts from what the page shows.
     sheet?.addEventListener('nv:sheet-open', () => {
         form.reset();
-        form.querySelector('.tag-picker-search')?.dispatchEvent(new Event('input'));
+        form.querySelectorAll('.tag-picker-search').forEach((search) => search.dispatchEvent(new Event('input')));
         initial = current();
         paint();
     }, { signal });

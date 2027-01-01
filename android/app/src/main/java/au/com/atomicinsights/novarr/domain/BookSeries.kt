@@ -128,8 +128,9 @@ object BookSeries {
         filter: LibraryFilter.Filter,
         origin: Origin.Filter,
         selecting: Boolean,
+        choices: LibraryFilter.Choices = LibraryFilter.Choices(),
     ): List<Tile<NovelSummary>> {
-        val whole = search.isBlank() && filter == LibraryFilter.Filter.ALL && origin == Origin.Filter.ALL && !selecting
+        val whole = search.isBlank() && LibraryFilter.active(filter, origin, choices).isEmpty() && !selecting
         return when {
             whole && shelf == LibraryFilter.Shelf.BOOKS -> books(visible)
             whole && shelf == LibraryFilter.Shelf.COMICS -> comics(visible)

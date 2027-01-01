@@ -32,7 +32,7 @@
     <form method="POST" action="{{ route('novels.update', $novel->id) }}" enctype="multipart/form-data" novalidate>
         @csrf
         @method('PUT')
-        <x-form-errors :fields="['name' => 'name', 'author' => 'author', 'no_of_chapters' => 'no_of_chapters', 'group_id' => 'group_id', 'series' => 'series', 'series_index' => 'series_index', 'origin' => 'origin', 'origin_language' => 'origin_language', 'description' => 'description', 'translator_url' => 'translator_url', 'novelupdates_url' => 'novelupdates_url', 'chapter_url' => 'chapter_url', 'alternative_url' => 'alternative_url', 'image' => 'image']" />
+        <x-form-errors :fields="['name' => 'name', 'author' => 'author', 'no_of_chapters' => 'no_of_chapters', 'group_id' => 'group_id', 'series' => 'series', 'series_index' => 'series_index', 'fiction_override' => 'fiction_override', 'origin' => 'origin', 'origin_language' => 'origin_language', 'description' => 'description', 'translator_url' => 'translator_url', 'novelupdates_url' => 'novelupdates_url', 'chapter_url' => 'chapter_url', 'alternative_url' => 'alternative_url', 'image' => 'image']" />
 
         <div class="novel-form">
             <div class="novel-form-section">
@@ -92,6 +92,22 @@
                             <label for="series_index" class="form-label">Number in series</label>
                             <input type="number" name="series_index" id="series_index" class="form-control @error('series_index') is-invalid @enderror" min="0" max="999999" step="any" value="{{ old('series_index', \App\Books\BookSeries::formatIndex($novel->series_index)) }}" @invalid('series_index', 'series_index')>
                             <x-field-error field="series_index" input="series_index" />
+                        </div>
+                        {{-- Blank hands it back to the tags (App\Support\LibraryGenres). --}}
+                        @php $fictionValue = (string) old('fiction_override', $novel->fiction_override === null ? '' : (int) $novel->fiction_override); @endphp
+                        <div class="field field-half">
+                            <label for="fiction_override" class="form-label">Fiction or non-fiction</label>
+                            <select name="fiction_override" id="fiction_override" class="form-select @error('fiction_override') is-invalid @enderror" @invalid('fiction_override', 'fiction_override', 'fictionFromTags')>
+                                <option value="" @selected($fictionValue === '')>Work it out from the genres</option>
+                                <option value="1" @selected($fictionValue === '1')>Fiction</option>
+                                <option value="0" @selected($fictionValue === '0')>Non-fiction</option>
+                            </select>
+                            <x-field-error field="fiction_override" input="fiction_override" />
+                            <div class="form-text" id="fictionFromTags">{{ match ($fictionFromTags) {
+                                true => 'Worked out from its genres: fiction.',
+                                false => 'Worked out from its genres: non-fiction.',
+                                null => 'Its genres do not say which it is.',
+                            } }} A choice here is yours; the book's tags stay as they are.</div>
                         </div>
                     @elseif($novel->isComic())
                         {{-- A comic's collection: the same columns as a book's series, set here only. --}}

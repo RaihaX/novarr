@@ -4,6 +4,8 @@ namespace App\Audiobooks;
 
 use App\Audiobook;
 use App\Http\Controllers\Api\V1\AudiobookPresenter;
+use App\Support\LibraryGenreIndex;
+use App\Support\LibraryGenres;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -14,18 +16,20 @@ use Illuminate\Support\Facades\DB;
  * Libraries hold hundreds of audiobooks, not millions, so this works as the
  * Books library does (NovelController::sortLibraryIds()): one statement
  * reads the light columns of every audiobook (with its book's name and
- * author), one more reads the reader's progress rows, and the search,
- * filters, counts and sorts run in PHP. Only the page's audiobooks are then
+ * author), one more the reader's progress rows and one the books' tag names
+ * (LibraryGenreIndex), and the search, filters, counts and sorts run in PHP. Only the page's audiobooks are then
  * loaded as models (AudiobookPresenter::load()). A fixed number of
  * statements, whatever the size of the library.
  *
  * Filters: all, listening (started, not finished), unstarted (no progress
  * or at 0, not finished), finished, and for the owner nobook (not linked
- * to a book). Sorts: see SORTS; every one is total (ties end on the id).
+ * to a book). Behind the page's "Filters" control, each combined with the
+ * chip, the search and each other (narrowing()): genre and fiction or
+ * non-fiction (its book's), narrator and length. Sorts: see SORTS; every one is total (ties end on the id).
  *
  * Series: an audiobook's BOOK series is its book's, else its own
  * (Audiobook::seriesOf()); the Series sort and the "Series #N" labels use
- * it, and on the plain shelf (no search, no chip) a series of two or more
+ * it, and on the plain shelf (no search, chip or filter) a series of two or more
  * audiobooks is one tile (entries(), AudiobookSeriesCard).
  */
 class AudiobookShelf
@@ -45,6 +49,16 @@ class AudiobookShelf
 
     public const DEFAULT_SORT = 'title';
 
+    private const HOUR_MS = 3_600_000;
+
+    /** Length filter key => [label, from (hours, included), to (hours, not included; null: no end)]. */
+    public const LENGTHS = [
+        'under5' => ['Under 5 hours', 0, 5],
+        '5to10' => ['5 to 10 hours', 5, 10],
+        '10to20' => ['10 to 20 hours', 10, 20],
+        'over20' => ['Over 20 hours', 20, null],
+    ];
+
     /** The filters a reader may use: nobook is the owner's. */
     public static function filtersFor(bool $owner): array
     {
@@ -58,9 +72,35 @@ class AudiobookShelf
     }
 
     /**
+     * The narrators a stored value names: split on commas and semicolons
+     * only ("A & B" stays one name), blanks dropped. Pure.
+     *
+     * @return list<string>
+     */
+    public static function narrators(?string $value): array
+    {
+        return array_values(array_filter(array_map('trim', preg_split('/[,;]/', (string) $value) ?: []), fn(string $name) => $name !== ''));
+    }
+
+    /** The LENGTHS key of a duration; null for an unknown one (0). Pure. */
+    public static function lengthOf(int $durationMs): ?string
+    {
+        if ($durationMs <= 0) {
+            return null;
+        }
+        foreach (self::LENGTHS as $key => [, , $to]) {
+            if ($to === null || $durationMs < $to * self::HOUR_MS) {
+                return $key;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Search, count, filter and sort the whole shelf for a reader.
      *
-     * @param  array{q?: string, filter?: string, sort?: string}  $options
+     * @param  array{q?: string, filter?: string, sort?: string, genre?: mixed, fiction?: string, narrator?: string, length?: string}  $options
      * @return array{
      *     ids: list<int>,
      *     counts: array<string, int>,
@@ -70,11 +110,15 @@ class AudiobookShelf
      *     library: int,
      *     nobook: int,
      *     unmatched: int,
-     *     progress: array<int, object>
+     *     progress: array<int, object>,
+     *     filters: array<string, string|list<string>>,
+     *     offers: array{genres: array<string, int>, fiction: bool, narrators: array<string, int>, length: bool}
      * }
      *   ids: the filtered set in sort order; shelf: what entries() reads of
      *   each of them (id => title, series, series_index, duration_ms, state); counts: each chip over the
-     *   searched set; library: every audiobook; nobook / unmatched: the
+     *   searched and narrowed set; filters: the genre / fiction / narrator /
+     *   length choices in effect; offers: what the Filters sheet offers, over
+     *   the whole library (narrowing()); library: every audiobook; nobook / unmatched: the
      *   whole library's audiobooks without a book, and how many of those
      *   wait for the owner (status unmatched); progress: the reader's rows
      *   keyed by audiobook id.
@@ -91,10 +135,12 @@ class AudiobookShelf
                 $join->on('n.id', '=', 'a.novel_id')->whereNull('n.deleted_at');
             })
             ->whereNull('a.deleted_at')
+            ->orderBy('a.id')
             ->get([
                 'a.id', 'a.title', 'a.original_title', 'a.author', 'a.narrator', 'a.series', 'a.series_index',
                 'a.duration_ms', 'a.added_at', 'a.novel_id', 'a.status', 'n.id as book_id', 'n.name as book_name', 'n.author as book_author',
                 'n.series as book_series', 'n.series_index as book_series_index',
+                'n.fiction_override as book_fiction_override',
             ]);
 
         // 2. The reader's progress rows (all of them: no id list to send).
@@ -126,9 +172,15 @@ class AudiobookShelf
                 'progress' => $p,
                 'series' => $series['series'],
                 'series_index' => $series['series_index'],
+                'book_id' => $bookId,
+                'narrators' => self::narrators($row->narrator),
+                'length' => self::lengthOf((int) $row->duration_ms),
             ];
         }
         $library = count($items);
+
+        // The Filters sheet: what it offers (the whole library), and what is chosen of it.
+        ['offers' => $offers, 'filters' => $filters, 'items' => $items] = self::narrowing($items, $options);
 
         // Search: title, original title, author, narrator, series (its book's or its own), the book's name and author.
         if ($q !== '') {
@@ -144,7 +196,7 @@ class AudiobookShelf
             });
         }
 
-        // Every chip's count over the searched set.
+        // Every chip's count over the searched and narrowed set.
         $counts = array_fill_keys(self::filtersFor($owner), 0);
         foreach ($items as $item) {
             $counts['all']++;
@@ -180,13 +232,87 @@ class AudiobookShelf
             'nobook' => $nobook,
             'unmatched' => $unmatched,
             'progress' => $progress,
+            'filters' => $filters,
+            'offers' => $offers,
         ];
+    }
+
+    /**
+     * The filters behind the "Filters" control, over the whole library:
+     * genre (?genre[]=: all of them must fit) and fiction or non-fiction,
+     * both its book's; narrator (any of its names, without case); length
+     * (LENGTHS). Each is offered only when some audiobook can answer it, and
+     * a choice that is not offered is ignored; an audiobook whose answer is
+     * unknown (no book, no narrator, no duration) matches no choice. One
+     * statement (the books' tags), none when no audiobook has a book.
+     *
+     * @param  array<int, array>  $items  list()'s, by audiobook id
+     * @return array{offers: array{genres: array<string, int>, fiction: bool, narrators: array<string, int>, length: bool}, filters: array<string, string|list<string>>, items: array<int, array>}
+     */
+    private static function narrowing(array $items, array $options): array
+    {
+        $overrides = [];
+        foreach ($items as $item) {
+            if ($item['book_id'] !== null) {
+                $override = $item['row']->book_fiction_override;
+                $overrides[$item['book_id']] = $override !== null ? (bool) $override : null;
+            }
+        }
+        $index = $overrides !== [] ? LibraryGenreIndex::forAudiobooks($overrides) : null;
+        $genresOf = fn(array $item) => $item['book_id'] !== null ? $index->genresOf($item['book_id']) : [];
+        $fictionOf = fn(array $item) => $item['book_id'] !== null ? $index->fictionOf($item['book_id']) : null;
+
+        // Each narrator once, without case; the first spelling is the one shown.
+        $names = [];
+        $held = [];
+        foreach ($items as $item) {
+            foreach (array_unique(array_map('mb_strtolower', $item['narrators'])) as $i => $key) {
+                $names[$key] ??= $item['narrators'][$i];
+                $held[$key] = ($held[$key] ?? 0) + 1;
+            }
+        }
+        $narrators = [];
+        foreach ($names as $key => $name) {
+            $narrators[$name] = $held[$key];
+        }
+        uksort($narrators, fn($a, $b) => strnatcasecmp((string) $a, (string) $b));
+
+        $offers = [
+            'genres' => LibraryGenreIndex::countGenres(array_map($genresOf, $items)),
+            'fiction' => $index !== null && $index->knowsFiction(),
+            'narrators' => $narrators,
+            'length' => array_filter($items, fn(array $item) => $item['length'] !== null) !== [],
+        ];
+
+        $filters = [];
+        $genres = array_values(array_intersect(LibraryGenres::known($options['genre'] ?? null), array_keys($offers['genres'])));
+        if ($genres !== []) {
+            $filters['genre'] = $genres;
+            $items = array_filter($items, fn(array $item) => array_diff($genres, $genresOf($item)) === []);
+        }
+        $fiction = ['fiction' => true, 'nonfiction' => false][(string) ($options['fiction'] ?? '')] ?? null;
+        if ($offers['fiction'] && $fiction !== null) {
+            $filters['fiction'] = $fiction ? 'fiction' : 'nonfiction';
+            $items = array_filter($items, fn(array $item) => $fictionOf($item) === $fiction);
+        }
+        $narrator = mb_strtolower(trim((string) ($options['narrator'] ?? '')));
+        if (isset($names[$narrator])) {
+            $filters['narrator'] = $names[$narrator];
+            $items = array_filter($items, fn(array $item) => in_array($narrator, array_map('mb_strtolower', $item['narrators']), true));
+        }
+        $length = (string) ($options['length'] ?? '');
+        if ($offers['length'] && array_key_exists($length, self::LENGTHS)) {
+            $filters['length'] = $length;
+            $items = array_filter($items, fn(array $item) => $item['length'] === $length);
+        }
+
+        return ['offers' => $offers, 'filters' => $filters, 'items' => $items];
     }
 
     /**
      * One page of a list() result: its items in order (an audiobook, or an
      * AudiobookSeriesCard for a series grouped by entries()) with the models
-     * loaded (book and cover: two statements, whatever the page holds),
+     * loaded (book, cover and tags: a statement each, whatever the page holds),
      * whether there is a next page, and the filtered total (a series
      * counting as one item, as in the Books grid).
      *
@@ -238,7 +364,7 @@ class AudiobookShelf
      * series order (number, unnumbered last, then title), the first being
      * the cover], placed where its first audiobook came in the order;
      * sorted by title, it goes by the series' name. Every other audiobook
-     * stays an id. Off while searching or filtering by a chip (part of a
+     * stays an id. Off while searching or filtering (part of a
      * series would be hidden inside a tile): then every id on its own.
      * PHP over list()'s rows: no statement.
      *
@@ -246,7 +372,7 @@ class AudiobookShelf
      */
     public static function entries(array $listed): array
     {
-        if (($listed['q'] ?? '') !== '' || ($listed['filter'] ?? 'all') !== 'all') {
+        if (($listed['q'] ?? '') !== '' || ($listed['filter'] ?? 'all') !== 'all' || ($listed['filters'] ?? []) !== []) {
             return $listed['ids'];
         }
         $shelf = $listed['shelf'];

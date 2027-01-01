@@ -211,6 +211,12 @@ data class NovelSummary(
     @Serializable(with = LooseString::class) val series: String? = null,
     /** The book's number in [series] (1, 2.5); null when unknown. */
     @SerialName("series_index") @Serializable(with = DoubleOrNull::class) val seriesIndex: Double? = null,
+    /** Genre names the server worked out from the tags, in its display order; empty when none, or from an older server. */
+    @Serializable(with = StringList::class) val genres: List<String> = emptyList(),
+    /** Books: fiction or not; null when unknown, for other media, or from an older server. */
+    @Serializable(with = BooleanOrNull::class) val fiction: Boolean? = null,
+    /** A comic's publisher; null when unknown, for other media, or from an older server. */
+    @Serializable(with = LooseString::class) val publisher: String? = null,
 ) {
     /**
      * The book's audiobooks in listening order, on any server: `audiobooks`

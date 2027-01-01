@@ -105,11 +105,23 @@ enum LibraryFilter {
     /// One choice in effect under the Filters control (a removable chip).
     enum ActiveChoice: Hashable, Identifiable, Sendable {
         case status(Filter)
+        case genre(String)
+        case fiction(FictionFilter)
+        case seriesStatus(SeriesStatusFilter)
+        case audiobook(HasAudiobookFilter)
+        case inSeries(InSeriesFilter)
+        case publisher(String)
         case origin(SeriesOrigin.Filter)
 
         var id: String {
             switch self {
             case .status(let filter): "status." + filter.rawValue
+            case .genre(let name): "genre." + name
+            case .fiction(let fiction): "fiction." + fiction.rawValue
+            case .seriesStatus(let status): "seriesStatus." + status.rawValue
+            case .audiobook(let audiobook): "audiobook." + audiobook.rawValue
+            case .inSeries(let series): "inSeries." + series.rawValue
+            case .publisher(let name): "publisher." + name
             case .origin(let origin): "origin." + origin.rawValue
             }
         }
@@ -119,23 +131,34 @@ enum LibraryFilter {
         func title(_ unit: ChapterUnit) -> String {
             switch self {
             case .status(let filter): filter.title(unit)
+            case .genre(let name), .publisher(let name): name
+            case .fiction(let fiction): fiction.title
+            case .seriesStatus(let status): status.title
+            case .audiobook(let audiobook): audiobook.title
+            case .inSeries(let series): series.title
             case .origin(let origin): origin == .unknown ? "Unknown origin" : origin.title
             }
         }
     }
 
-    /// The choices in effect: a status other than All, an origin other than
-    /// All (pass the origin in effect: `.all` while the Origin filter is hidden).
-    static func activeChoices(filter: Filter, origin: SeriesOrigin.Filter) -> [ActiveChoice] {
-        var choices: [ActiveChoice] = []
-        if filter != .all { choices.append(.status(filter)) }
-        if origin != .all { choices.append(.origin(origin)) }
-        return choices
+    /// The choices in effect: everything other than All
+    /// (pass the origin and `choices` in effect: a hidden filter's choice is no choice).
+    static func activeChoices(filter: Filter, origin: SeriesOrigin.Filter, choices: Choices = Choices()) -> [ActiveChoice] {
+        var active: [ActiveChoice] = []
+        if filter != .all { active.append(.status(filter)) }
+        if origin != .all { active.append(.origin(origin)) }
+        active += choices.genres.map(ActiveChoice.genre)
+        if choices.fiction != .all { active.append(.fiction(choices.fiction)) }
+        if choices.seriesStatus != .all { active.append(.seriesStatus(choices.seriesStatus)) }
+        if choices.audiobook != .all { active.append(.audiobook(choices.audiobook)) }
+        if choices.inSeries != .all { active.append(.inSeries(choices.inSeries)) }
+        if let publisher = choices.publisher { active.append(.publisher(publisher)) }
+        return active
     }
 
     /// How many choices are in effect, for "Filters · 2".
-    static func activeCount(filter: Filter, origin: SeriesOrigin.Filter) -> Int {
-        activeChoices(filter: filter, origin: origin).count
+    static func activeCount(filter: Filter, origin: SeriesOrigin.Filter, choices: Choices = Choices()) -> Int {
+        activeChoices(filter: filter, origin: origin, choices: choices).count
     }
 
     /// The Filters control's label: "Filters", or "Filters · 2" with choices in effect.
@@ -144,23 +167,25 @@ enum LibraryFilter {
     }
 
     /// The grid: `novels` in `list` (when one is chosen: a category tab),
-    /// matching the status `filter`, the `origin` filter and `search`, sorted.
+    /// matching the status `filter`, the `origin` filter, the `choices` ones and `search`, sorted.
     static func apply(_ novels: [NovelSummary], filter: Filter, sort: Sort, search: String,
-                      list: ReadingList? = nil, origin: SeriesOrigin.Filter = .all) -> [NovelSummary] {
+                      list: ReadingList? = nil, origin: SeriesOrigin.Filter = .all,
+                      choices: Choices = Choices()) -> [NovelSummary] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let filtered = ReadingLists.filter(novels, list: list).filter { novel in
-            guard filter.matches(novel), origin.matches(novel) else { return false }
+            guard filter.matches(novel), origin.matches(novel), choices.matches(novel) else { return false }
             guard !query.isEmpty else { return true }
             return matches(novel.name, query) || novel.author.map { matches($0, query) } == true
         }
         return sorted(filtered, by: sort)
     }
 
-    /// A chip's or Origin option's count: the series in `list` matching both
-    /// the status `filter` and the `origin` filter (search is not counted).
+    /// An option's count: the series in `list` matching the status `filter`,
+    /// the `origin` filter and the `choices` ones (search is not counted).
     static func count(_ novels: [NovelSummary], list: ReadingList?, filter: Filter,
-                      origin: SeriesOrigin.Filter = .all) -> Int {
-        ReadingLists.filter(novels, list: list).lazy.filter { filter.matches($0) && origin.matches($0) }.count
+                      origin: SeriesOrigin.Filter = .all, choices: Choices = Choices()) -> Int {
+        ReadingLists.filter(novels, list: list).lazy
+            .filter { filter.matches($0) && origin.matches($0) && choices.matches($0) }.count
     }
 
     static func sorted(_ novels: [NovelSummary], by sort: Sort) -> [NovelSummary] {

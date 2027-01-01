@@ -30,6 +30,15 @@ test('a submit leaves empty fields out of the URL', () => {
     assert.deepEqual(submittedEntries([['sort', ''], ['sort', 'name'], ['sort', 'read']]), [['sort', 'name']]);
 });
 
+test('a submit keeps every value of a list (genre[]), each once', () => {
+    assert.deepEqual(
+        submittedEntries([['genre[]', 'Fantasy'], ['genre[]', 'Romance'], ['genre[]', 'Fantasy'], ['genre[]', ''], ['fiction', ''], ['status', '0']]),
+        [['genre[]', 'Fantasy'], ['genre[]', 'Romance'], ['status', '0']],
+    );
+    // One more genre ticked is a change.
+    assert.equal(isDirty(choicesKey([['genre[]', 'Fantasy']]), choicesKey([['genre[]', 'Fantasy'], ['genre[]', 'Romance']])), true);
+});
+
 test('tag search: case ignored, blank shows everything', () => {
     assert.equal(tagMatches('Science Fiction', 'sci'), true);
     assert.equal(tagMatches('Science Fiction', 'FICTION'), true);

@@ -395,7 +395,7 @@ class AudiobookController extends Controller
     {
         $query = Audiobook::query()->whereKey($id);
         if ($full) {
-            $query->with(['parts', 'chapters', 'novel.file']);
+            $query->with(['parts', 'chapters', ...AudiobookPresenter::bookRelations()]);
         }
         $audiobook = $query->first();
         if ($audiobook === null) {

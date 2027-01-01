@@ -40,7 +40,7 @@ struct ComicCollectionTests {
         let model = LibraryModel()
         await model.load(app: app)
         model.shelfChoice = shelf
-        model.clearFilters()
+        model.clearFilters(comics: true)
         model.search = ""
         return (model, app)
     }
@@ -48,7 +48,7 @@ struct ComicCollectionTests {
     /// The remembered choices the model writes, put back afterwards.
     private func keepingChoices(_ body: () async throws -> Void) async rethrows {
         let defaults = UserDefaults.standard
-        let keys = ["library.shelf", "library.filter", "library.origin"]
+        let keys = ["library.shelf", "library.filter", "library.origin"] + LibraryFilter.Shelf.allCases.map(LibraryFilter.Choices.key)
         let before = keys.map { defaults.object(forKey: $0) }
         defer { for (key, value) in zip(keys, before) { defaults.set(value, forKey: key) } }
         try await body()

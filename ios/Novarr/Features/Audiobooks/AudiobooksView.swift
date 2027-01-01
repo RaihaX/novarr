@@ -1,36 +1,88 @@
 import SwiftUI
 
-/// Every audiobook (paged, searchable) and "Continue listening"; the first
-/// page is saved for offline. Mirrors android AudiobooksViewModel.
+/// Every audiobook (paged, searchable, filtered here) and "Continue
+/// listening"; the first page is saved for offline. Mirrors android AudiobooksViewModel.
 @MainActor
 @Observable
 final class AudiobooksModel {
-    private(set) var items: [AudiobookSummary] = []
+    /// A list as far as its pages were fetched.
+    private struct Paged {
+        var items: [AudiobookSummary] = []
+        var page = 1
+        var hasMore = false
+        /// What was searched for; nil: every audiobook.
+        var query: String?
+        /// Told apart from the same list loaded anew, which a late page must not land in.
+        var id = UUID()
+
+        init() {}
+
+        init(_ first: AudiobooksPage, query: String? = nil) {
+            items = first.audiobooks
+            page = max(first.page, 1)
+            hasMore = first.hasMore
+            self.query = query
+        }
+
+        mutating func append(_ next: AudiobooksPage) {
+            var seen = Set(items.map(\.id))
+            items += next.audiobooks.filter { seen.insert($0.id).inserted }
+            hasMore = next.hasMore
+            page = max(next.page, page + 1)
+        }
+    }
+
+    /// Every audiobook: what the filters offer comes from these, also while searching.
+    private var library = Paged()
+    /// What the search found; nil when not searching.
+    private var results: Paged?
     private(set) var continueItems: [AudiobookSummary] = []
     private(set) var loaded = false
-    private(set) var hasMore = false
     private(set) var loadingMore = false
     private(set) var failure: String?
     private(set) var fromCache = false
     /// Loads again when the server answers after a failed fetch.
     let retry = SavedCopyRetry()
     var search = ""
+    /// The filters' choices, remembered; see `filter` for those in effect.
+    var filterChoice = AudiobookFilter.stored(.standard) {
+        didSet { filterChoice.store(.standard) }
+    }
     /// The multi-select, over audiobook ids (categories and book marks go to each one's book).
     let selection = SeriesSelection()
-    @ObservationIgnored private var page = 1
+    /// Loads that are fetching every page for the filters.
+    private var completing = 0
     @ObservationIgnored private var searchTask: Task<Void, Never>?
 
     static let listKey = OfflineStore.Key.custom("audiobooks/list.json")
     static let continueKey = OfflineStore.Key.custom("audiobooks/continue.json")
 
+    /// The audiobooks listed: what the search found, or all of them (before the filters).
+    var items: [AudiobookSummary] { (results ?? library).items }
+    var hasMore: Bool { (results ?? library).hasMore }
+    /// Every audiobook fetched so far, whatever is searched for.
+    var allItems: [AudiobookSummary] { library.items }
+    /// The rest of the list is being fetched for the filters: what they match may still come.
+    var isCompleting: Bool { completing > 0 && (library.hasMore || hasMore) }
+
+    /// The choices in effect: one the audiobooks can't answer is ignored, but
+    /// only once all of them are here (its narrator may be on a later page).
+    var filter: AudiobookFilter {
+        completing > 0 && library.hasMore ? filterChoice : filterChoice.effective(library.items)
+    }
+
     func load(app: AppModel) async {
         retry.began(app)
         defer { retry.ended() }
         selection.attach(app)
+        // The server searches but doesn't filter: with a filter on, every page is needed.
+        let filtering = filterChoice.isActive
+        if filtering { completing += 1 }
+        defer { if filtering { completing -= 1 } }
         let query = search.trimmingCharacters(in: .whitespaces)
         if !loaded, query.isEmpty {
             if let cached = await app.cached(AudiobooksPage.self, Self.listKey) {
-                show(cached)
+                show(Paged(cached))
                 fromCache = true
             }
             if let cached = await app.cached([AudiobookSummary].self, Self.continueKey) { continueItems = cached }
@@ -38,7 +90,17 @@ final class AudiobooksModel {
         if query.isEmpty {
             let result = await app.load(Self.listKey) { try await $0.audiobooks(page: 1) }
             guard !result.wasCancelled else { return }
-            if let value = result.value { show(value) }
+            if let value = result.value {
+                var fresh = Paged(value)
+                // Asked again: a filter may have been chosen while the first page was on its way.
+                if filterChoice.isActive, !result.fromCache, let client = app.client {
+                    if library.items.isEmpty { show(fresh) }
+                    // A list already shown stays until the new one is whole, instead of shrinking meanwhile.
+                    fresh = await completed(fresh, client)
+                    guard !Task.isCancelled else { return }
+                }
+                show(fresh)
+            }
             fromCache = result.fromCache || (result.error != nil && loaded)
             retry.fetchFailed = result.error != nil
             failure = loaded ? nil : (result.error?.errorDescription ?? "Couldn't load audiobooks.")
@@ -47,34 +109,72 @@ final class AudiobooksModel {
         } else {
             guard let client = app.client else { return }
             do {
-                show(try await client.audiobooks(page: 1, search: query))
+                show(Paged(try await client.audiobooks(page: 1, search: query), query: query))
                 failure = nil
                 fromCache = false
                 retry.fetchFailed = false
             } catch {
                 guard !Task.isCancelled else { return }
                 failure = APIError.from(error).errorDescription
+                return
             }
+            if filterChoice.isActive { await completeLists(client) }
         }
     }
 
-    private func show(_ result: AudiobooksPage) {
-        items = result.audiobooks
-        hasMore = result.hasMore
-        page = max(result.page, 1)
+    private func show(_ list: Paged) {
+        if list.query == nil {
+            library = list
+            // A search begun while this was loading keeps its results.
+            if search.trimmingCharacters(in: .whitespaces).isEmpty { results = nil }
+        } else {
+            results = list
+        }
         loaded = true
     }
 
     func loadMore(app: AppModel) async {
-        guard !loadingMore, hasMore, let client = app.client else { return }
+        let list = results ?? library
+        guard !loadingMore, list.hasMore, let client = app.client else { return }
         loadingMore = true
         defer { loadingMore = false }
-        let query = search.trimmingCharacters(in: .whitespaces)
-        guard let next = try? await client.audiobooks(page: page + 1, search: query.isEmpty ? nil : query) else { return }
-        var seen = Set(items.map(\.id))
-        items += next.audiobooks.filter { seen.insert($0.id).inserted }
-        hasMore = next.hasMore
-        page = max(next.page, page + 1)
+        guard let next = try? await client.audiobooks(page: list.page + 1, search: list.query) else { return }
+        var longer = list
+        longer.append(next)
+        put(longer)
+    }
+
+    /// Fetches the pages not here yet: the filters' options and matches are
+    /// worked out on this device (the sheet was opened, or something chosen).
+    func loadAll(app: AppModel) async {
+        guard completing == 0, library.hasMore || hasMore, let client = app.client else { return }
+        completing += 1
+        defer { completing -= 1 }
+        await completeLists(client)
+    }
+
+    private func completeLists(_ client: APIClient) async {
+        put(await completed(library, client))
+        if let results { put(await completed(results, client)) }
+    }
+
+    /// `list` with every further page, or as many as could be fetched.
+    private func completed(_ list: Paged, _ client: APIClient) async -> Paged {
+        var list = list
+        while list.hasMore, let next = try? await client.audiobooks(page: list.page + 1, search: list.query) {
+            list.append(next)
+        }
+        return list
+    }
+
+    /// Puts a list with more pages in place, unless it was loaded anew, searched
+    /// again or got further meanwhile.
+    private func put(_ list: Paged) {
+        if list.id == library.id {
+            if list.page > library.page { library = list }
+        } else if let current = results, list.id == current.id, list.page > current.page {
+            results = list
+        }
     }
 
     /// Searches as the reader types (a short pause first).
@@ -89,7 +189,8 @@ final class AudiobooksModel {
 }
 
 /// The Listen tab's root: search, this device's uploads, Continue listening and every
-/// audiobook (a book series' audiobooks as one tile, except while searching).
+/// audiobook, behind the Library's Filters control (a book series' audiobooks
+/// as one tile, except while searching or filtering).
 struct AudiobooksView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -97,18 +198,22 @@ struct AudiobooksView: View {
     /// Owner only: the audiobook in the "Match to a book" sheet, and its confirmation.
     @State private var matching: AudiobookSummary?
     @State private var notice: String?
+    @State private var showFilters = false
 
     var body: some View {
         @Bindable var model = model
         let wide = sizeClass == .regular
         // This device's marks over the server's lists (shown at once, before any reload).
         let continueItems = app.listening.marks.continuing(model.continueItems)
+        let filter = model.filter
+        let visible = filter.apply(app.listening.marks.applied(model.items))
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 20) {
                 if SavedCopy.showsOfflinePill(showingSaved: model.fromCache, fetchFailed: model.retry.fetchFailed, reachable: app.isReachable) {
                     OfflinePill().frame(maxWidth: .infinity)
                 }
-                if model.search.isEmpty {
+                // Above the whole list only, not a narrowed one (searched or filtered).
+                if model.search.isEmpty, !filter.isActive {
                     AudiobookUploadsList(inset: 0)
                     if !continueItems.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
@@ -131,12 +236,25 @@ struct AudiobooksView: View {
                             .disabled(model.selection.active)
                             .opacity(model.selection.active ? 0.4 : 1)
                         }
-                        Text("All audiobooks")
-                            .font(.ui(.title3, .semibold))
-                            .accessibilityAddTraits(.isHeader)
                     }
                 }
-                content(wide: wide)
+                // Nothing to filter by: no control.
+                if AudiobookFilter.Kind.allCases.contains(where: { AudiobookFilter.offered($0, model.allItems) }) || filter.isActive {
+                    let choices = filter.activeChoices
+                    VStack(alignment: .leading, spacing: wide ? 12 : 8) {
+                        HStack(spacing: 12) {
+                            Text(model.search.isEmpty && !filter.isActive ? "All audiobooks" : "Audiobooks")
+                                .font(.ui(.title3, .semibold))
+                                .accessibilityAddTraits(.isHeader)
+                            Spacer(minLength: 0)
+                            FiltersButton(count: choices.count) { showFilters = true }
+                        }
+                        if !choices.isEmpty {
+                            ActiveFilterChips(choices: choices, title: \.title) { model.filterChoice.clear($0) }
+                        }
+                    }
+                }
+                content(visible, filter: filter, wide: wide)
             }
             .padding(.horizontal, wide ? 24 : 16)
             .padding(.vertical, 12)
@@ -156,22 +274,36 @@ struct AudiobooksView: View {
                 }
             }
         }
-        .audiobookSelection(model.selection, shown: app.listening.marks.applied(model.items)) { matching = $0 }
+        .audiobookSelection(model.selection, shown: visible) { matching = $0 }
         .audiobookMarkToast()
         .audiobookMatchSheet($matching, onMatched: { notice = $0 }) {
             Task { await model.load(app: app) }
         }
         .toast($notice)
+        .sheet(isPresented: $showFilters) { filtersSheet }
         .refreshable {
             await model.load(app: app)
             await app.listening.uploads.refresh()
         }
-        .task { await model.load(app: app) }
+        .task {
+            await model.load(app: app)
+            #if DEBUG
+            // Debug builds only: `-debugAudiobookFilters YES` opens the Filters sheet, for simulator screenshots.
+            if UserDefaults.standard.bool(forKey: "debugAudiobookFilters") { showFilters = true }
+            #endif
+        }
+        // The sheet's options and counts, and a choice's matches, are about every page.
+        .onChange(of: showFilters) { _, shown in
+            if shown { Task { await model.loadAll(app: app) } }
+        }
+        .onChange(of: model.filterChoice) { _, choice in
+            if choice.isActive { Task { await model.loadAll(app: app) } }
+        }
         .reloadsSavedCopy(model.retry, showingSaved: model.fromCache) { await model.load(app: app) }
     }
 
     @ViewBuilder
-    private func content(wide: Bool) -> some View {
+    private func content(_ visible: [AudiobookSummary], filter: AudiobookFilter, wide: Bool) -> some View {
         if !model.loaded, let failure = model.failure {
             LoadFailedView(title: "Audiobooks unavailable", message: failure) { await model.load(app: app) }
         } else if !model.loaded {
@@ -183,14 +315,22 @@ struct AudiobooksView: View {
                 description: Text(model.search.isEmpty
                                   ? "Audiobooks your server's owner adds show up here, and on the book's page."
                                   : "Try another title, author or narrator."))
+        } else if visible.isEmpty, model.isCompleting {
+            ProgressView().frame(maxWidth: .infinity).padding(.vertical, 60)
+        } else if visible.isEmpty {
+            let chosen = filter.activeChoices.map(\.title).joined(separator: " · ")
+            let query = model.search.trimmingCharacters(in: .whitespaces)
+            ContentUnavailableView("Nothing here", systemImage: "line.3.horizontal.decrease.circle",
+                                   description: Text(query.isEmpty ? "Nothing matches “\(chosen)”."
+                                                     : "Nothing matches “\(query)” with “\(chosen)”."))
         } else {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: wide ? 150 : 104), spacing: wide ? 22 : 14, alignment: .top)],
                       alignment: .leading, spacing: 20) {
-                let items = app.listening.marks.applied(model.items)
-                if model.search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !model.selection.active {
+                if model.search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !filter.isActive,
+                   !model.selection.active {
                     // Audiobooks of one book series (two or more listed) share a tile that opens the series.
-                    // Off while searching (the results are shown as found) and while selecting (one by one).
-                    ForEach(BookSeriesGrouping.audiobooks(items)) { entry in
+                    // Off while searching or filtering (the results are shown as found) and while selecting (one by one).
+                    ForEach(BookSeriesGrouping.audiobooks(visible)) { entry in
                         switch entry {
                         case .single(let item): tile(item)
                         case .group(let name, let audiobooks):
@@ -202,25 +342,62 @@ struct AudiobooksView: View {
                         }
                     }
                 } else {
-                    ForEach(items) { item in tile(item) }
+                    ForEach(visible) { item in tile(item) }
                 }
             }
             if model.hasMore {
                 Group {
-                    if model.loadingMore {
+                    if model.loadingMore || model.isCompleting {
                         ProgressView()
                     } else {
                         Button("Show more") { Task { await model.loadMore(app: app) } }
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .task(id: model.items.count) { await model.loadMore(app: app) }
+                .task(id: model.items.count) { if !model.isCompleting { await model.loadMore(app: app) } }
             }
         }
     }
 }
 
 extension AudiobooksView {
+    /// Every filter the audiobooks can answer, with "Clear all" and "Done".
+    /// The counts are of what is listed (what a search found, while searching).
+    fileprivate var filtersSheet: some View {
+        @Bindable var model = model
+        let all = app.listening.marks.applied(model.allItems)
+        let listed = app.listening.marks.applied(model.items)
+        let filter = model.filter
+        func offered(_ kind: AudiobookFilter.Kind) -> Bool { AudiobookFilter.offered(kind, all) }
+        return FiltersSheet(count: filter.activeChoices.count, clearAll: { model.filterChoice = AudiobookFilter() }) {
+            if offered(.progress) {
+                FilterSection(title: "Progress", options: AudiobookFilter.Progress.allCases,
+                              selection: $model.filterChoice.progress, label: \.title,
+                              count: { filter.with(\.progress, $0).count(listed) })
+            }
+            if offered(.fiction) {
+                FilterSection(title: "Fiction or non-fiction", options: FictionFilter.allCases,
+                              selection: $model.filterChoice.fiction, label: \.title,
+                              count: { filter.with(\.fiction, $0).count(listed) })
+            }
+            if offered(.length) {
+                FilterSection(title: "Length", options: AudiobookFilter.Length.allCases,
+                              selection: $model.filterChoice.length, label: \.title,
+                              count: { filter.with(\.length, $0).count(listed) })
+            }
+            if offered(.narrator) {
+                let counts = filter.narratorCounts(listed)
+                FilterNamesRow(title: "Narrator", names: AudiobookFilter.narrators(in: all), chosen: filter.narrator,
+                               count: { counts[FilterOptions.key($0)] ?? 0 }) { model.filterChoice.narrator = $0 }
+            }
+            if offered(.genre) {
+                let counts = filter.genreCounts(listed)
+                FilterGenresSection(genres: FilterOptions.genres(all.map(\.genres)), chosen: filter.genres,
+                                    count: { counts[$0] ?? 0 }) { model.filterChoice.toggle(genre: $0) }
+            }
+        }
+    }
+
     fileprivate func tile(_ item: AudiobookSummary) -> some View {
         let selection = model.selection
         let selected = selection.contains(item.id)
