@@ -11,13 +11,16 @@ use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
+use Tests\Support\EpubBuilder;
 use Tests\TestCase;
 
 /**
  * Better covers for the Books library (App\Books\BookCovers, `books:covers`,
  * "Find a better cover"): placeholder detection (missing, tiny, generated
  * text cards), candidates only of the same book, the largest portrait one,
- * the replace / upgrade rules, the owner's covers left alone, Calibre told.
+ * the replace / upgrade rules, the owner's covers left alone, Calibre told;
+ * the automatic choice's stricter rules (title with subtitle, edition words,
+ * language, own ISBN first, a series sibling's cover).
  * Images are made with GD; every catalogue is faked.
  */
 class BookCoversTest extends TestCase
@@ -28,8 +31,23 @@ class BookCoversTest extends TestCase
 
     private const GOOGLE_COVER = 'https://books.google.com/books/content?id=g1&printsec=frontcover&img=1&zoom=1';
 
+    /** The ISBN of EpubBuilder's ePubs. */
+    private const ISBN = '9780306406157';
+
     /** url => image bytes the fake answers. */
     private array $images = [];
+
+    /** Where this test's ePubs are, when it made any. */
+    private ?string $booksDir = null;
+
+    protected function tearDown(): void
+    {
+        if ($this->booksDir !== null) {
+            \Illuminate\Support\Facades\File::deleteDirectory($this->booksDir);
+            EpubBuilder::cleanup();
+        }
+        parent::tearDown();
+    }
 
     protected function setUp(): void
     {
@@ -228,20 +246,45 @@ class BookCoversTest extends TestCase
         return $book->fresh('file');
     }
 
-    /** Google and Open Library know "Dune" by Frank Herbert (and a "Dune" by someone else); covers from $this->images. */
-    private function fakeCatalogues(array $images): void
+    /** Give a book its ePub (ISBN self::ISBN). */
+    private function withEpub(Novel $book, string $language = 'en'): Novel
+    {
+        $this->booksDir ??= sys_get_temp_dir() . '/novarr-covers-' . uniqid();
+        @mkdir($this->booksDir, 0777, true);
+        config(['novarr.books.path' => $this->booksDir]);
+        copy(EpubBuilder::epub3(['isbn' => self::ISBN, 'language' => $language]), "{$this->booksDir}/{$book->id}.epub");
+
+        return $book;
+    }
+
+    /** A Google Books answer's item: its cover is at googleCover($id). */
+    private static function googleItem(string $id, string $title, string $author, array $info = []): array
+    {
+        return ['id' => $id, 'volumeInfo' => ['title' => $title, 'authors' => [$author], 'imageLinks' => ['thumbnail' => self::googleCover($id)]] + $info];
+    }
+
+    private static function googleCover(string $id): string
+    {
+        return "https://books.google.com/books/content?id={$id}&zoom=1";
+    }
+
+    /**
+     * Google and Open Library know "Dune" by Frank Herbert (and a "Dune" by
+     * someone else), or the given items / docs; covers from $this->images.
+     */
+    private function fakeCatalogues(array $images, ?array $googleItems = null, ?array $openLibraryDocs = null): void
     {
         $this->images = $images;
-        Http::fake(function (HttpRequest $r) {
+        Http::fake(function (HttpRequest $r) use ($googleItems, $openLibraryDocs) {
             $url = $r->url();
             if (str_starts_with($url, 'https://www.googleapis.com/')) {
-                return Http::response(['items' => [
+                return Http::response(['items' => $googleItems ?? [
                     ['id' => 'g1', 'volumeInfo' => ['title' => 'Dune', 'authors' => ['Frank Herbert'], 'imageLinks' => ['thumbnail' => 'http://books.google.com/books/content?id=g1&printsec=frontcover&img=1&zoom=1&edge=curl']]],
                     ['id' => 'g2', 'volumeInfo' => ['title' => 'Dune', 'authors' => ['Somebody Else'], 'imageLinks' => ['thumbnail' => 'https://books.google.com/books/content?id=g2&zoom=1']]],
                 ]]);
             }
             if (str_starts_with($url, 'https://openlibrary.org/search.json')) {
-                return Http::response(['docs' => [['key' => '/works/OL1W', 'title' => 'Dune', 'author_name' => ['Frank Herbert'], 'cover_i' => 42]]]);
+                return Http::response(['docs' => $openLibraryDocs ?? [['key' => '/works/OL1W', 'title' => 'Dune', 'author_name' => ['Frank Herbert'], 'cover_i' => 42]]]);
             }
             foreach ($this->images as $prefix => $bytes) {
                 if (str_starts_with($url, $prefix)) {
@@ -251,6 +294,12 @@ class BookCoversTest extends TestCase
 
             return Http::response('', 404);
         });
+    }
+
+    /** Open Library's cover of the edition self::ISBN. */
+    private static function isbnCover(): string
+    {
+        return 'https://covers.openlibrary.org/b/isbn/' . self::ISBN . '-L.jpg';
     }
 
     private function coverSize(Novel $book): array
@@ -337,10 +386,14 @@ class BookCoversTest extends TestCase
         $book = $this->book('Dune', 'Frank Herbert', self::photo(320, 480));
         $this->assertSame('kept', app(BookCovers::class)->check($book)['action'], '1.56× is not enough for a cover of unknown origin');
 
-        // A catalogue's cover: 1.5× is.
+        // Nor for a catalogue's cover…
         $book->forceFill(['cover_source' => BookCovers::SOURCE_CATALOGUE])->save();
-        $this->assertSame('replaced', app(BookCovers::class)->check($book->fresh('file'))['action']);
-        $this->assertSame([400, 600], $this->coverSize($book));
+        $this->assertSame('kept', app(BookCovers::class)->check($book->fresh('file'))['action']);
+
+        // …but the book's own edition needs only 1.5×.
+        $this->images[self::isbnCover()] = self::photo(400, 604);
+        $this->assertSame('replaced', app(BookCovers::class)->check($this->withEpub($book->fresh('file')))['action']);
+        $this->assertSame([400, 604], $this->coverSize($book));
 
         // 2× and more replaces one of unknown origin.
         Cache::flush();
@@ -380,6 +433,162 @@ class BookCoversTest extends TestCase
         $this->assertSame(['kept', 'no catalogue cover of this book'], array_slice(array_values(app(BookCovers::class)->check($book)), 0, 2));
     }
 
+    // --- The automatic choice ---------------------------------------------------
+
+    private function verdict(string $ours, string $theirs, ?string $series = null, array $entry = [], bool $isbn = false, ?string $language = 'en'): ?string
+    {
+        $book = (new Novel())->forceFill(['name' => $ours, 'series' => $series]);
+
+        return BookCovers::autoVerdict($book, ['title' => $theirs] + $entry, $isbn, $language);
+    }
+
+    public function test_the_automatic_choice_compares_titles_with_their_subtitles(): void
+    {
+        $different = BookCovers::REFUSED_TITLE;
+        $this->assertSame('a different title', $different);
+        $this->assertSame($different, $this->verdict('The Land: Founding', 'The Land: Monsters'));
+        $this->assertSame($different, $this->verdict('The Land: Founding', 'The Land'));
+        $this->assertNull($this->verdict('The Land: Founding', 'The Land: Founding'));
+        $this->assertNull($this->verdict('The Land: Founding', 'The Land: Founding: A LitRPG Saga'));
+        $this->assertSame($different, $this->verdict('Hyperion', 'The Fall of Hyperion'));
+        $this->assertSame($different, $this->verdict('Dune', 'Dune Messiah'));
+        $this->assertNull($this->verdict('Leviathan Wakes', 'Leviathan Wakes: The Expanse, Book 1', 'The Expanse'));
+        $this->assertNull($this->verdict('Dune', 'Dune (Dune #1)'));
+
+        // The same ISBN needs no title.
+        $this->assertNull($this->verdict('Dune', 'Dune Messiah', isbn: true));
+    }
+
+    public function test_a_generic_subtitle_is_the_same_title(): void
+    {
+        $this->assertNull($this->verdict('Dune', 'Dune: A Novel'));
+        $this->assertNull($this->verdict('Dune: A Science Fiction Novel', 'Dune'));
+        $this->assertNull($this->verdict('Leviathan Wakes', 'Leviathan Wakes: The Expanse, Book 1'), 'a place in a series, the series unknown');
+        $this->assertSame(BookCovers::REFUSED_TITLE, $this->verdict('Dune', 'Dune: The Battle of Arrakis'));
+        $this->assertSame(BookCovers::REFUSED_TITLE, $this->verdict('The Land: Founding', 'The Land: Chaos Seeds, Book 8'), 'a generic subtitle does not stand for ours');
+        $this->assertNull($this->verdict('Chapterhouse: Dune', 'Chapterhouse Dune'), 'the same words without the colon');
+    }
+
+    public function test_the_automatic_choice_refuses_box_sets_and_companion_editions(): void
+    {
+        $edition = 'a box set, collection or companion edition';
+        $this->assertSame($edition, $this->verdict('Throne of Glass', 'Throne of Glass Box Set'));
+        $this->assertSame($edition, $this->verdict('The Hunger Games', 'The Hunger Games: Movie Tie-in Edition'));
+        $this->assertSame($edition, $this->verdict('Dune', 'Dune: The Graphic Novel, Book 1'));
+        $this->assertSame($edition, $this->verdict('The Expanse', 'The Expanse: Books 1-3'));
+        $this->assertSame($edition, $this->verdict('Throne of Glass', 'Throne of Glass Box Set', isbn: true), 'the ISBN does not excuse it');
+        $this->assertNull($this->verdict('The Farseer Trilogy', 'The Farseer Trilogy'), 'the book is one itself');
+    }
+
+    public function test_the_automatic_choice_refuses_another_language(): void
+    {
+        $language = 'another language';
+        $this->assertSame($language, $this->verdict('Dune', 'Dune', entry: ['language' => 'it']));
+        $this->assertSame($language, $this->verdict('Dune', 'Dune', entry: ['language' => 'it'], isbn: true));
+        $this->assertNull($this->verdict('Dune', 'Dune', entry: ['languages' => ['en', 'ko']]));
+        $this->assertNull($this->verdict('Dune', 'Dune', entry: ['language' => null, 'languages' => []]));
+        $this->assertNull($this->verdict('Dune', 'Dune', entry: ['language' => 'it'], language: null));
+        $this->assertSame($language, $this->verdict('Dune', '듄', isbn: true, language: null), 'another script, whatever the languages say');
+        $this->assertNull($this->verdict('듄', '듄', language: null));
+    }
+
+    public function test_the_language_is_read_from_the_epub(): void
+    {
+        $this->assertSame('it', BookCovers::languageOf($this->withEpub($this->book(), 'it-IT')));
+        $this->assertNull(BookCovers::languageOf($this->book('No file')));
+    }
+
+    public function test_a_smaller_cover_of_the_right_title_beats_a_larger_one_of_the_series(): void
+    {
+        $this->fakeCatalogues([
+            self::googleCover('monsters') => self::photo(1000, 1500),
+            self::googleCover('founding') => self::photo(400, 600),
+        ], [
+            self::googleItem('monsters', 'The Land: Monsters', 'Aleron Kong'),
+            self::googleItem('founding', 'The Land: Founding', 'Aleron Kong'),
+        ], []);
+        $book = $this->book('The Land: Founding', 'Aleron Kong');
+
+        $this->assertSame('replaced', app(BookCovers::class)->check($book)['action']);
+        $this->assertSame([400, 600], $this->coverSize($book));
+    }
+
+    public function test_the_books_own_edition_wins_when_it_is_tall_enough(): void
+    {
+        $this->fakeCatalogues([self::GOOGLE_COVER => self::photo(800, 1200), self::isbnCover() => self::photo(330, 500)]);
+        $book = $this->withEpub($this->book());
+        $this->assertSame('replaced', app(BookCovers::class)->check($book)['action']);
+        $this->assertSame([330, 500], $this->coverSize($book));
+
+        $this->images[self::isbnCover()] = self::photo(290, 440);
+        $other = $this->withEpub($this->book());
+        $this->assertSame('replaced', app(BookCovers::class)->check($other)['action']);
+        $this->assertSame([800, 1200], $this->coverSize($other), 'its own is too small');
+    }
+
+    public function test_a_cover_a_series_sibling_wears_is_not_taken(): void
+    {
+        $bytes = self::photo(500, 750);
+        $this->fakeCatalogues([self::OL_COVER => $bytes]);
+        $sibling = $this->book('Dune Messiah');
+        $name = "cover-{$sibling->id}-" . substr(sha1($bytes), 0, 16) . '.jpg';
+        Storage::disk('public')->put($name, $bytes);
+        $sibling->attachCover($name);
+        $sibling->forceFill(['series' => 'Dune Chronicles'])->save();
+        $book = $this->book();
+        $book->forceFill(['series' => 'Dune Chronicles'])->save();
+
+        $result = app(BookCovers::class)->check($book);
+        $this->assertSame(['kept', 'no catalogue cover sure to be this edition'], [$result['action'], $result['reason']]);
+        $this->assertNull($book->fresh()->file()->first());
+
+        // Another series: nothing to do with it.
+        $book->forceFill(['series' => 'Other'])->save();
+        $this->assertSame('replaced', app(BookCovers::class)->check($book)['action']);
+    }
+
+    public function test_only_the_direct_isbn_cover_of_open_library_is_the_books_edition(): void
+    {
+        $this->fakeCatalogues([self::OL_COVER => self::photo(500, 750), self::isbnCover() => self::photo(330, 500)], [], [
+            ['key' => '/works/OL1W', 'title' => 'Dune', 'author_name' => ['Frank Herbert'], 'cover_i' => 42, 'isbn' => [self::ISBN], 'language' => ['eng', 'kor']],
+        ]);
+        $candidates = app(BookCovers::class)->candidates($this->withEpub($this->book()));
+
+        $this->assertSame([[750, false, true], [500, true, true]], array_map(fn($c) => [$c['height'], $c['isbn_match'], $c['auto']], $candidates));
+        $this->assertSame(['Dune', null, ['en', 'ko']], [$candidates[0]['title'], $candidates[0]['language'], $candidates[0]['languages']]);
+        $this->assertSame(['', null, []], [$candidates[1]['title'], $candidates[1]['language'], $candidates[1]['languages']]);
+    }
+
+    public function test_an_open_library_work_found_by_isbn_must_have_the_books_title(): void
+    {
+        $this->fakeCatalogues([self::OL_COVER => self::photo(500, 750), self::isbnCover() => self::photo(330, 500)], [], [
+            ['key' => '/works/OL2W', 'title' => 'Arrakis', 'author_name' => ['Frank Herbert'], 'cover_i' => 42, 'isbn' => [self::ISBN]],
+        ]);
+        $candidates = app(BookCovers::class)->candidates($this->withEpub($this->book()));
+
+        $this->assertSame([
+            ['Arrakis', false, false, 'a different title'],
+            ['', true, true, null],
+        ], array_map(fn($c) => [$c['title'], $c['isbn_match'], $c['auto'], $c['auto_reason']], $candidates));
+    }
+
+    public function test_the_same_picture_twice_is_listed_once_with_the_better_verdict(): void
+    {
+        $bytes = self::photo(500, 750);
+        $this->fakeCatalogues([self::googleCover('italian') => $bytes, self::googleCover('english') => $bytes], [
+            self::googleItem('italian', 'Dune', 'Frank Herbert', ['language' => 'it', 'industryIdentifiers' => [['type' => 'ISBN_13', 'identifier' => self::ISBN]]]),
+            self::googleItem('english', 'Dune: A Novel', 'Frank Herbert', ['language' => 'en']),
+        ], []);
+        $candidates = app(BookCovers::class)->candidates($this->withEpub($this->book()));
+
+        $this->assertCount(1, $candidates);
+        $this->assertSame(self::googleCover('italian'), $candidates[0]['url'], 'the first is kept');
+        $this->assertSame(['Dune: A Novel', 'en', [], true, true, null], array_map(
+            fn($key) => $candidates[0][$key],
+            ['title', 'language', 'languages', 'isbn_match', 'auto', 'auto_reason'],
+        ));
+    }
+
     // --- "Find a better cover" -------------------------------------------------
 
     public function test_the_owner_picks_a_cover_from_the_book_page(): void
@@ -398,6 +607,31 @@ class BookCoversTest extends TestCase
         $this->post(route('novels.covers.choose', $book->id), ['choice' => 9])->assertRedirect(route('novels.covers', $book->id))->assertSessionHas('error');
         $web = Novel::create(['name' => 'A Web Novel', 'status' => 0, 'group_id' => 1]);
         $this->get(route('novels.covers', $web->id))->assertNotFound();
+    }
+
+    public function test_the_chooser_still_offers_what_the_automatic_choice_refuses(): void
+    {
+        $this->fakeCatalogues([
+            self::googleCover('messiah') => self::photo(800, 1200),
+            self::googleCover('box') => self::photo(600, 900),
+            self::googleCover('italian') => self::photo(400, 600),
+        ], [
+            self::googleItem('messiah', 'Dune Messiah', 'Frank Herbert', ['language' => 'en']),
+            self::googleItem('box', 'Dune Box Set', 'Frank Herbert', ['language' => 'en']),
+            self::googleItem('italian', 'Dune', 'Frank Herbert', ['language' => 'it']),
+        ], []);
+        $book = $this->withEpub($this->book());
+
+        $this->assertSame([
+            ['Dune Messiah', false, 'a different title'],
+            ['Dune Box Set', false, 'a box set, collection or companion edition'],
+            ['Dune', false, 'another language'],
+        ], array_map(fn($c) => [$c['title'], $c['auto'], $c['auto_reason']], app(BookCovers::class)->chooserCandidates($book)));
+        $this->assertSame(['kept', 'no catalogue cover sure to be this edition'], array_slice(array_values(app(BookCovers::class)->check($book)), 0, 2));
+
+        $this->post(route('novels.covers.choose', $book->id), ['choice' => 1])->assertRedirect(route('novels.show', $book->id));
+        $this->assertSame([600, 900], $this->coverSize($book));
+        $this->assertSame(BookCovers::SOURCE_MANUAL, $book->fresh()->cover_source);
     }
 
     public function test_an_uploaded_cover_on_the_edit_page_is_the_owners(): void

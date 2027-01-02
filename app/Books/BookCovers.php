@@ -27,14 +27,22 @@ use Illuminate\Support\Facades\Storage;
  * book counts only when it is this book: the same ISBN, or the same title
  * (normalised, equal or one inside the other) AND an author word in common
  * (BookLibrary::authorsAgree()). Each candidate cover is downloaded, must
- * decode and be portrait (width / height MIN_ASPECT–MAX_ASPECT); the
- * largest (pixel area) wins. Google's thumbnail is also asked at zoom=0,
- * Apple's at 1200 px.
+ * decode and be portrait (width / height MIN_ASPECT–MAX_ASPECT). Google's
+ * thumbnail is also asked at zoom=0, Apple's at 1200 px. The chooser lists
+ * all of these, largest (pixel area) first.
+ *
+ * The automatic choice (automaticBest()) is stricter. It takes only
+ * candidates marked `auto`: autoVerdict() refuses box sets and companion
+ * editions, other languages, and titles that differ once subtitles are
+ * compared too. It refuses a picture another book of the same series
+ * already wears. Of what is left, a cover of the book's own edition
+ * (isbn_match) at least PREFERRED_ISBN_HEIGHT tall wins over a larger one
+ * of another edition; else the largest wins.
  *
  * Replaced automatically when the current cover is a placeholder, or the
- * best is at least UPGRADE_FACTOR × its area (STRICT_UPGRADE_FACTOR × for a
- * cover of unknown origin, unless the candidate is the same edition by
- * ISBN). Never a cover the owner chose (novels.cover_source 'manual'). An
+ * best is at least STRICT_UPGRADE_FACTOR × its area (UPGRADE_FACTOR × when
+ * the best is the same edition by ISBN). Never a cover the owner chose
+ * (novels.cover_source 'manual'). An
  * AI-painted cover (cover_source 'generated', App\Covers) counts as a
  * placeholder here: a real catalogue cover always replaces it (precedence
  * generated < catalogue < manual), and a book with one is checked again every
@@ -51,11 +59,41 @@ class BookCovers
     public const MIN_ASPECT = 0.55;
     public const MAX_ASPECT = 0.8;
 
-    /** A better cover replaces a catalogue one at this many times its area… */
+    /** A cover of the same edition (by ISBN) replaces a real one at this many times its area… */
     public const UPGRADE_FACTOR = 1.5;
 
-    /** …and a cover of unknown origin at this many (or the same edition by ISBN at UPGRADE_FACTOR). */
+    /** …and any other cover at this many. */
     public const STRICT_UPGRADE_FACTOR = 2.0;
+
+    /** A cover of the book's own edition at least this tall (pixels) is chosen over a larger one of another edition. */
+    public const PREFERRED_ISBN_HEIGHT = 450;
+
+    /** Why a candidate is not for the automatic choice (autoVerdict()). */
+    public const REFUSED_TITLE = 'a different title';
+    public const REFUSED_EDITION = 'a box set, collection or companion edition';
+    public const REFUSED_LANGUAGE = 'another language';
+
+    /**
+     * Words in a catalogue title that name something other than the book
+     * itself: several books in one, an adaptation, a book about the book.
+     * Regular expressions, matched as whole words in any case.
+     */
+    public const EDITION_WORDS = [
+        'box set', 'boxed set', 'boxset', 'collection', 'omnibus', 'trilogy', 'duology', 'quartet',
+        'complete series', 'complete saga',
+        'books? \d+\s*(?:-|–|to|&|and)\s*\d+',
+        'volumes? \d+\s*(?:-|–|to|&|and)\s*\d+',
+        '\d+[- ]books?',
+        'bundle', 'graphic novel', 'screenplay', 'audiobook', 'movie tie-in', 'tie-in', 'colou?ring book',
+        'study guide', 'sparknotes', 'summary', 'companion', 'tribute', 'cookbook', 'illustrated edition',
+    ];
+
+    /** Subtitles that say what kind of book it is or its place in a series, not which book (genericSubtitle()). */
+    public const GENERIC_SUBTITLES = [
+        '/^an? ([a-z]+ ){0,4}(novel|novella|thriller|mystery|romance|adventure|saga|story|tale|memoir|fantasy)$/',
+        '/^(book|volume|vol|part|episode) [a-z0-9]+$/',
+        '/ (book|volume|vol|part) [a-z0-9]+$/',
+    ];
 
     /** Candidate covers downloaded per book. */
     public const MAX_DOWNLOADS = 10;
@@ -302,15 +340,35 @@ class BookCovers
      * The catalogue covers of this book, downloaded and measured, largest
      * first (portrait, decodable only).
      *
-     * @return list<array{url: string, source: string, source_name: string, width: int, height: int, isbn_match: bool, bytes: string, ext: string}>
+     * `title`, `language` and `languages` are the catalogue entry's; `auto`
+     * says whether the automatic choice may use the cover, `auto_reason` why
+     * not (autoVerdict()). A cover reached through several entries is `auto`
+     * when one of them makes it so. `isbn_match`: the picture is of the
+     * book's own edition. Never so for a cover from Open Library's search,
+     * whose entries are works: the cover is that of any of their editions.
+     *
+     * @return list<array{url: string, source: string, source_name: string, isbn_match: bool, title: string,
+     *               language: ?string, languages: list<string>, auto: bool, auto_reason: ?string,
+     *               width: int, height: int, bytes: string, ext: string}>
      */
     public function candidates(Novel $book): array
     {
         $isbn = static::isbnOf($book);
+        $language = static::languageOf($book);
         $urls = [];
-        $add = function (string $url, string $source, bool $isbnMatch) use (&$urls) {
-            $urls[$url] ??= ['url' => $url, 'source' => $source, 'source_name' => BookLookup::SOURCE_NAMES[$source] ?? $source, 'isbn_match' => $isbnMatch];
+        $add = function (string $url, string $source, bool $isbnMatch, array $entry = [], ?string $refused = null) use (&$urls) {
+            $about = [
+                'title' => (string) ($entry['title'] ?? ''),
+                'language' => $entry['language'] ?? null,
+                'languages' => array_values((array) ($entry['languages'] ?? [])),
+                'auto' => $refused === null,
+                'auto_reason' => $refused,
+            ];
+            $urls[$url] ??= ['url' => $url, 'source' => $source, 'source_name' => BookLookup::SOURCE_NAMES[$source] ?? $source, 'isbn_match' => $isbnMatch] + $about;
             $urls[$url]['isbn_match'] = $urls[$url]['isbn_match'] || $isbnMatch;
+            if ($about['auto'] && !$urls[$url]['auto']) {
+                $urls[$url] = $about + $urls[$url];
+            }
         };
 
         if ($isbn !== null && BookLookup::sourceEnabled('openlibrary')) {
@@ -328,6 +386,8 @@ class BookCovers
                 if (!$isbnMatch && !static::sameBook($book, (string) $c['title'], implode(', ', (array) $c['authors']))) {
                     continue;
                 }
+                // Open Library answers an ISBN with a work, and every result counts as that ISBN's: its title must agree too.
+                $refused = static::autoVerdict($book, $c, $isbnMatch && $c['source'] !== 'openlibrary', $language);
                 foreach ((array) ($c['covers'] ?? []) as $cover) {
                     $url = (string) ($cover['url'] ?? '');
                     if ($url === '') {
@@ -335,15 +395,21 @@ class BookCovers
                     }
                     // Google's thumbnail, asked at its largest too.
                     if (($cover['source'] ?? '') === 'google' && str_contains($url, 'zoom=')) {
-                        $add(preg_replace('/zoom=\d/', 'zoom=0', $url) ?? $url, 'google', $isbnMatch && $c['source'] === 'google');
+                        $add(preg_replace('/zoom=\d/', 'zoom=0', $url) ?? $url, 'google', $isbnMatch && $c['source'] === 'google', $c, $refused);
                     }
-                    $add($url, (string) ($cover['source'] ?? $c['source']), $isbnMatch && ($cover['source'] ?? '') === $c['source']);
+                    $ownEdition = $isbnMatch && ($cover['source'] ?? '') === $c['source'] && $c['source'] !== 'openlibrary';
+                    $add($url, (string) ($cover['source'] ?? $c['source']), $ownEdition, $c, $refused);
                 }
             }
         }
 
+        // What the automatic choice may use is downloaded first.
+        $ordered = array_merge(
+            array_values(array_filter($urls, fn($c) => $c['auto'])),
+            array_values(array_filter($urls, fn($c) => !$c['auto'])),
+        );
         $measured = [];
-        foreach (array_slice(array_values($urls), 0, self::MAX_DOWNLOADS) as $candidate) {
+        foreach (array_slice($ordered, 0, self::MAX_DOWNLOADS) as $candidate) {
             $image = CatalogueHttp::image($candidate['url']);
             if ($image === null) {
                 continue;
@@ -356,17 +422,70 @@ class BookCovers
         }
         usort($measured, fn($a, $b) => [$b['width'] * $b['height'], $b['isbn_match']] <=> [$a['width'] * $a['height'], $a['isbn_match']]);
 
-        // The same picture at two addresses (zoom=0 / zoom=1 answering the same size): once.
-        $seen = [];
-
-        return array_values(array_filter($measured, function ($c) use (&$seen) {
+        // The same picture at two addresses (zoom=0 / zoom=1 answering the same size): once,
+        // the book's own edition or fit for the automatic choice when either address is.
+        $unique = [];
+        foreach ($measured as $c) {
             $hash = sha1($c['bytes']);
-            if (isset($seen[$hash])) {
-                return false;
-            }
+            if (!isset($unique[$hash])) {
+                $unique[$hash] = $c;
 
-            return $seen[$hash] = true;
-        }));
+                continue;
+            }
+            $unique[$hash]['isbn_match'] = $unique[$hash]['isbn_match'] || $c['isbn_match'];
+            if ($c['auto'] && !$unique[$hash]['auto']) {
+                $unique[$hash] = array_intersect_key($c, array_flip(['title', 'language', 'languages', 'auto', 'auto_reason'])) + $unique[$hash];
+            }
+        }
+
+        return array_values($unique);
+    }
+
+    /**
+     * The candidate the nightly job may use, or null: `auto`, not worn by
+     * another book of the series, then the largest of the book's own edition
+     * when one is at least PREFERRED_ISBN_HEIGHT tall, else the largest.
+     *
+     * @param  list<array>  $candidates  candidates(), in any order
+     */
+    public function automaticBest(Novel $book, array $candidates): ?array
+    {
+        $left = array_filter($candidates, fn($c) => $c['auto']);
+        if ($left === []) {
+            return null;
+        }
+        $worn = static::siblingCoverHashes($book);
+        $left = array_filter($left, fn($c) => !isset($worn[substr(sha1($c['bytes']), 0, 16)]));
+        $own = array_filter($left, fn($c) => $c['isbn_match'] && $c['height'] >= self::PREFERRED_ISBN_HEIGHT);
+        $left = array_values($own !== [] ? $own : $left);
+        usort($left, fn($a, $b) => $b['width'] * $b['height'] <=> $a['width'] * $a['height']);
+
+        return $left[0] ?? null;
+    }
+
+    /**
+     * The covers the other books of the series wear, as the hash in the file
+     * name apply() gives them. A cover under another name is left out: no
+     * file is read.
+     *
+     * @return array<string, true>
+     */
+    private static function siblingCoverHashes(Novel $book): array
+    {
+        $series = (string) $book->series;
+        if ($series === '') {
+            return [];
+        }
+        $hashes = [];
+        foreach (Novel::books()->where('series', $series)->where('id', '!=', $book->id)->with('file')->get() as $sibling) {
+            // The database may compare without case; the series must be the same string.
+            if ((string) $sibling->series === $series
+                && preg_match('/^cover-\d+-([0-9a-f]{16})\./', basename((string) $sibling->file?->file_path), $m) === 1) {
+                $hashes[$m[1]] = true;
+            }
+        }
+
+        return $hashes;
     }
 
     /**
@@ -399,14 +518,14 @@ class BookCovers
         }
 
         $candidates = $this->candidates($book);
-        $best = $candidates[0] ?? null;
+        $best = $this->automaticBest($book, $candidates);
         if ($best === null) {
-            return $out('kept', 'no catalogue cover of this book');
+            return $out('kept', $candidates === [] ? 'no catalogue cover of this book' : 'no catalogue cover sure to be this edition');
         }
         $area = $best['width'] * $best['height'];
         $currentArea = $current['width'] * $current['height'];
         if (!$current['placeholder']) {
-            $factor = $book->cover_source === self::SOURCE_CATALOGUE || $best['isbn_match'] ? self::UPGRADE_FACTOR : self::STRICT_UPGRADE_FACTOR;
+            $factor = $best['isbn_match'] ? self::UPGRADE_FACTOR : self::STRICT_UPGRADE_FACTOR;
             if ($area < $currentArea * $factor) {
                 return $out('kept', "the current cover is good enough ({$current['width']}×{$current['height']}, best {$best['width']}×{$best['height']})", $best);
             }
@@ -490,6 +609,120 @@ class BookCovers
         return BookLibrary::authorsAgree((string) $book->author, $authors);
     }
 
+    /**
+     * Whether the automatic choice may use a catalogue entry's covers: null
+     * when it may, else the reason (REFUSED_…). An entry matched by ISBN is
+     * not asked for the same title, but is still refused as a box set or
+     * another language. The author is sameBook()'s to check.
+     *
+     * @param  array{title?: ?string, language?: ?string, languages?: list<string>}  $entry  a BookLookup candidate
+     */
+    public static function autoVerdict(Novel $book, array $entry, bool $isbnMatch, ?string $bookLanguage): ?string
+    {
+        $ours = (string) $book->name;
+        $theirs = (string) ($entry['title'] ?? '');
+
+        foreach (self::EDITION_WORDS as $words) {
+            $pattern = '/\b(?:' . $words . ')\b/iu';
+            if (preg_match($pattern, $theirs) === 1 && preg_match($pattern, $ours) !== 1) {
+                return self::REFUSED_EDITION;
+            }
+        }
+
+        $languages = array_filter(array_merge([$entry['language'] ?? null], (array) ($entry['languages'] ?? [])));
+        if ($bookLanguage !== null && $languages !== [] && !in_array($bookLanguage, $languages, true)) {
+            return self::REFUSED_LANGUAGE;
+        }
+        $otherScript = '/[^\p{Latin}\p{Common}\p{Inherited}]/u';
+        if (preg_match($otherScript, $theirs) === 1 && preg_match($otherScript, $ours) !== 1) {
+            return self::REFUSED_LANGUAGE;
+        }
+
+        return $isbnMatch || static::sameFullTitle($book, $theirs) ? null : self::REFUSED_TITLE;
+    }
+
+    /**
+     * The same title, subtitle included: the same words throughout, or equal
+     * main titles and equal subtitles, a generic one (genericSubtitle())
+     * counting as none.
+     */
+    private static function sameFullTitle(Novel $book, string $title): bool
+    {
+        [$ourMain, $ourSubtitle, $ourWords] = static::titleParts((string) $book->name);
+        [$theirMain, $theirSubtitle, $theirWords] = static::titleParts($title);
+        if ($ourMain === '') {
+            return false;
+        }
+        // "Chapterhouse: Dune" and "Chapterhouse Dune": the same words, with or without the colon.
+        $whole = fn(string $t) => DuplicateSeries::normalize(preg_replace('/\s*[\(\[][^\)\]]*[\)\]]\s*/u', ' ', $t) ?? $t);
+        if ($whole((string) $book->name) === $whole($title)) {
+            return true;
+        }
+        if ($ourMain !== $theirMain) {
+            return false;
+        }
+        // A generic subtitle counts as none: "The Land: Founding" is not "The Land: Chaos Seeds, Book 8".
+        $ourSubtitle = $ourSubtitle !== '' && static::genericSubtitle($book, $ourSubtitle, $ourWords) ? '' : $ourSubtitle;
+        $theirSubtitle = $theirSubtitle !== '' && static::genericSubtitle($book, $theirSubtitle, $theirWords) ? '' : $theirSubtitle;
+
+        return $ourSubtitle === $theirSubtitle;
+    }
+
+    /**
+     * A title's main title and subtitle, normalised, without bracketed
+     * notes; '' for one it lacks. Anything after a second ": " is ignored.
+     * Third, the subtitle as lower-case words: the normal form has no
+     * spaces, which GENERIC_SUBTITLES needs.
+     *
+     * @return array{0: string, 1: string, 2: string}
+     */
+    private static function titleParts(string $title): array
+    {
+        $title = preg_replace('/\s*[\(\[][^\)\]]*[\)\]]\s*/u', ' ', $title) ?? $title;
+        $parts = array_values(array_filter(preg_split('/\s*:\s+/u', $title) ?: [], fn($part) => DuplicateSeries::normalize($part) !== ''));
+        $subtitle = $parts[1] ?? '';
+
+        return [
+            DuplicateSeries::normalize($parts[0] ?? ''),
+            DuplicateSeries::normalize($subtitle),
+            trim(preg_replace('/[^\p{L}\p{N}]+/u', ' ', mb_strtolower($subtitle)) ?? ''),
+        ];
+    }
+
+    /**
+     * Whether a subtitle only names the kind of book (GENERIC_SUBTITLES, on
+     * its $words) or the book's series (on its normal form, $subtitle).
+     */
+    private static function genericSubtitle(Novel $book, string $subtitle, string $words): bool
+    {
+        foreach (self::GENERIC_SUBTITLES as $pattern) {
+            if (preg_match($pattern, $words) === 1) {
+                return true;
+            }
+        }
+        $series = DuplicateSeries::normalize((string) $book->series);
+
+        return mb_strlen($series) >= 3 && str_contains($subtitle, $series);
+    }
+
+    /** The language code ("en") in the book's ePub, or null. */
+    public static function languageOf(Novel $book): ?string
+    {
+        try {
+            $path = BookLibrary::path($book);
+            if (!is_file($path)) {
+                return null;
+            }
+            $epub = Epub::open($path);
+            $language = $epub->metadata()['language'] ?? null;
+            $epub->close();
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return Epub::languageCode($language);
+    }
+
     /** The ISBN in the book's ePub, or null. */
     public static function isbnOf(Novel $book): ?string
     {
@@ -517,7 +750,7 @@ class BookCovers
      */
     public function chooserCandidates(Novel $book, bool $fresh = false): array
     {
-        $key = 'book_cover_choices_v1_' . $book->id;
+        $key = 'book_cover_choices_v2_' . $book->id;
         if (!$fresh && is_array($cached = Cache::get($key))) {
             return $cached;
         }
