@@ -480,7 +480,7 @@ class BookCovers
         foreach (Novel::books()->where('series', $series)->where('id', '!=', $book->id)->with('file')->get() as $sibling) {
             // The database may compare without case; the series must be the same string.
             if ((string) $sibling->series === $series
-                && preg_match('/^cover-\d+-([0-9a-f]{16})\./', basename((string) $sibling->file?->file_path), $m) === 1) {
+                && preg_match('/^cover-\d+-([0-9a-f]{16})\./', basename((string) $sibling->file?->getAttribute('file_path')), $m) === 1) {
                 $hashes[$m[1]] = true;
             }
         }
