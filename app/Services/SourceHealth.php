@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Console\Commands\ChapterScraper;
 use App\Novel;
+use App\NovelChapter;
 use App\Sources\AbstractSource;
 use App\Sources\Source;
 use App\Sources\SourceResolver;
@@ -123,6 +124,24 @@ class SourceHealth
                 // Not even the log: give up quietly.
             }
         }
+    }
+
+    /**
+     * A chapter download that failed on the series' own source. Not counted
+     * when the chapter was already set aside (unavailable_until set, by the
+     * manga fallback: no source could provide it): its slow retries fail for
+     * the reason already known, and counting them would keep a working
+     * source marked as failing for as long as a few of its chapters are
+     * missing. Its first failures, before it was set aside, were counted,
+     * and a retry that succeeds still counts as a success.
+     */
+    public static function recordChapterFailure(NovelChapter $chapter, string $category, ?string $message = null, ?Novel $novel = null): void
+    {
+        $novel ??= $chapter->novel;
+        if ($chapter->unavailable_until !== null || !$novel instanceof Novel) {
+            return;
+        }
+        self::record(self::keyForChapter($novel, (string) $chapter->url), self::KIND_CHAPTER, false, $category, $message);
     }
 
     /**

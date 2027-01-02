@@ -197,7 +197,7 @@ class ChapterScraper extends Command
 
             $category = $result->category ?: "fetch_failed";
             self::recordFailure($chapter, $category);
-            SourceHealth::record(SourceHealth::keyForChapter($chapter->novel, (string) $chapter->url), SourceHealth::KIND_CHAPTER, false, $category, "{$chapter->label}: " . self::failureHint($category, true));
+            SourceHealth::recordChapterFailure($chapter, $category, "{$chapter->label}: " . self::failureHint($category, true));
             $this->error("  ✗ The chapter's pages could not all be downloaded — not saved. " . self::failureHint($category, true)
                 . ($result->message ? " ({$result->message})" : ""));
             return 1;
@@ -233,7 +233,7 @@ class ChapterScraper extends Command
         // failure still counts towards the chapter's backoff.
         $category = $failureReason ?: ($wordCount == 0 ? "no_content" : "short_content");
         self::recordFailure($chapter, $category);
-        SourceHealth::record(SourceHealth::keyForChapter($chapter->novel, (string) $chapter->url), SourceHealth::KIND_CHAPTER, false, $category, "{$chapter->label}: " . self::failureHint($category));
+        SourceHealth::recordChapterFailure($chapter, $category, "{$chapter->label}: " . self::failureHint($category));
 
         $this->error("  ✗ Fetched only {$wordCount} words (need >{$minWords}) — not saved. {$hint}");
         return 1;
@@ -1149,7 +1149,7 @@ class ChapterScraper extends Command
         // Any other result between two content failures breaks the run.
         $run->consecutiveContent = SourceUnavailable::isContentFailure($category) ? $run->consecutiveContent + 1 : 0;
         $this->hostPace()->record($lane, $category);
-        SourceHealth::record(SourceHealth::keyForChapter($run->novel, (string) $item->url), SourceHealth::KIND_CHAPTER, false, $category, "{$item->label}: " . self::failureHint($category, $run->novel->hasPages()));
+        SourceHealth::recordChapterFailure($item, $category, "{$item->label}: " . self::failureHint($category, $run->novel->hasPages()), $run->novel);
 
         if (self::isNeedsReview($attempts) || $item->unavailable_until !== null) {
             // A long-dead chapter: retried on the slow cadence but kept out
@@ -1356,7 +1356,7 @@ class ChapterScraper extends Command
         );
 
         if ($item instanceof \App\NovelChapter) {
-            SourceHealth::record(SourceHealth::keyForChapter($novel, (string) $item->url), SourceHealth::KIND_CHAPTER, false, "exception", "{$item->label}: " . mb_substr($e->getMessage(), 0, 200));
+            SourceHealth::recordChapterFailure($item, "exception", "{$item->label}: " . mb_substr($e->getMessage(), 0, 200), $novel);
             try {
                 if (!self::isNeedsReview(self::recordFailure($item, "exception"))) {
                     $run->failed++;
