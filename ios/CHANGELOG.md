@@ -3,6 +3,15 @@
 Newest first. Each section is `## <MARKETING_VERSION> (<CURRENT_PROJECT_VERSION>)`
 from `project.yml`, then a short list in plain English for readers.
 
+## 2.24 (26)
+
+- New: more filters in the Library. Tap Filters in any Library tab and pick a genre. Pick several to see only the series that have them all.
+- Books: also filter by fiction or non-fiction, has an audiobook, and in a series or standalone. Comics: by publisher. Web novels, manga and comics: completed or ongoing.
+- Audiobooks: filter by genre, fiction or non-fiction, narrator, length and progress.
+- Each choice shows as a chip. Tap it to remove it, or Clear all to remove them together.
+- Fixed on iPad: Home's search field no longer goes blank after you leave a book through the sidebar.
+- Fixed: a search typed straight after opening the app now finds your series once the library has loaded.
+
 ## 2.23 (25)
 
 - New: comic collections. Related comics, such as the seasons of one title, now share one tile in the Library's Comics tab. Tap it to see them in reading order.
