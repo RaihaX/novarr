@@ -11,6 +11,13 @@ such bullets is not emailed to readers. Google Play takes at most 500
 characters: when a section is longer, write a shorter text for Play in
 `play/release-notes/<versionCode>.txt`.
 
+## 1.50 (51)
+
+- New: more filters in the Library. Tap Filters on any shelf and pick a genre. Pick several to see only the series that have them all.
+- Books: also filter by fiction or non-fiction, has an audiobook, and in a series or standalone. Comics: by publisher. Web novels, manga and comics: completed or ongoing.
+- Audiobooks: filter by genre, fiction or non-fiction, narrator, length and progress.
+- Each choice shows as a chip. Tap it to remove it, or Clear all to remove them together.
+
 ## 1.49 (50)
 
 - New: comic collections. Related comics, such as the seasons of one title, now share one tile on the Library's Comics shelf. Tap it to see them in reading order.
