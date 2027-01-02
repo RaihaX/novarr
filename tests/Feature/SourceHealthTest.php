@@ -237,6 +237,36 @@ class SourceHealthTest extends TestCase
         $this->assertStringContainsString('Chapter 3', (string) DB::table('source_stats')->where('reason', 'not_found')->value('last_error'));
     }
 
+    public function test_a_retry_of_a_chapter_already_set_aside_is_not_counted_as_a_failure(): void
+    {
+        $novel = $this->chapterNovel(3);
+        // Chapters 2 and 3 were set aside earlier (no source had them); the
+        // time has passed, so both are tried again. Chapter 1 is new.
+        NovelChapter::where('novel_id', $novel->id)->whereIn('chapter', [2, 3])->update([
+            'attempts' => 3,
+            'unavailable_until' => now()->subHour(),
+            'next_attempt_at' => now()->subHour(),
+        ]);
+        $this->fakeScraper(function ($chapter, ?string &$reason) {
+            if ((int) $chapter->chapter === 3) {
+                return '<p>' . str_repeat('word ', 400) . '</p>';
+            }
+            $reason = 'no_content';
+
+            return '';
+        });
+
+        Artisan::call('novel:chapter', ['novel' => $novel->id]);
+        $ids = NovelChapter::where('novel_id', $novel->id)->orderBy('chapter')->pluck('id', 'chapter')->all();
+        Artisan::call('novel:chapter', ['--chapter' => $ids[2]]);
+
+        // Chapter 1's failure counts; chapter 2's two retries do not; chapter
+        // 3 turned up after all and counts as a success.
+        $this->assertSame(['ok' => 1, 'failed' => 1], $this->sums('novelfull', 'chapter'), Artisan::output());
+        $this->assertStringContainsString('Chapter 1', (string) DB::table('source_stats')->where('reason', 'no_content')->value('last_error'));
+        $this->assertSame(5, (int) NovelChapter::find($ids[2])->attempts, 'the two retries themselves still happened');
+    }
+
     public function test_a_skipped_chapter_with_a_junk_url_is_not_recorded(): void
     {
         $novel = $this->chapterNovel(0);
